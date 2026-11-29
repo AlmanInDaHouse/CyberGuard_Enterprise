@@ -17,7 +17,7 @@ A command runs as root in the bundle's directory. `<project>` is the installatio
 | Place | What it holds |
 |---|---|
 | `<project>_ch_data` | ClickHouse's database `cyberguard`: `cges_events`, the endpoints' events, and `heartbeats`. The ClickHouse server also keeps its system log tables there ([ClickHouse's own logs](#clickhouses-own-logs)). |
-| `<project>_pg_data` | Postgres's database `cyberguard`: ingest's schema `ingest` (agents, enrollment tokens, the CA, alerts, incidents, playbook records) and the api's schema `api` (users, the audit log, the forensic key). |
+| `<project>_pg_data` | Postgres's database `cyberguard`: ingest's schema `ingest` (agents, enrollment tokens, the CA, alerts, incidents, the triage history, playbook records) and the api's schema `api` (users, invitations, the audit log, the forensic key). |
 | Ingest's memory | The IP addresses from which ingest refused enrollments for their tokens, with the refusals' times, for its limit on refused enrollments: at most 100 000 addresses, each counted for 15 minutes and held, at the longest, until ingest restarts. The limiter writes them to no store and no backup; ingest's request lines hold the same addresses in the container logs ([Logs](#logs)). |
 | `<project>_redis_data` | The key-value store, Valkey (the compose's service `redis`), which runs with its append-only file on: sessions, rate-limit counters, TOTP replay keys and heartbeat nonces. |
 | `<project>_ch_backups` | ClickHouse's backup disk: a backup's archive, in clear, while `backup.sh` or `restore.sh` runs. |
@@ -74,7 +74,9 @@ The logon telemetry is personal data: each row ties an account, and through it a
 |---|---|
 | `api.users` | Each user's email address, which is the sign-in name; the password as an Argon2id hash; the TOTP secret, encrypted; the role and the status; when the user was created, last changed and last signed in. |
 | `api.audit_log` | Authentication, account-management, refusal and forensic-document records: time, acting user when available, action, target, outcome, request id and client address where the action has them, and details such as role/status, refusal reason or what the forensic key signed. Host CLI user creation has no authenticated acting user or HTTP client address; failed sign-in for an unknown account has no user id. It holds no email address, password, TOTP code or enrollment token. |
+| `api.invitations` | Each invitation and password reset of a user: the user's id, the org, which of the two it is, the token as its SHA-256 alone, when it was issued and when it expires, at most 72 hours later, and when it was completed or withdrawn. While it is open, the TOTP secret its completion enrolls, encrypted, which its completion or withdrawal clears. The token itself is not kept. |
 | `ingest.alerts`, `ingest.incidents`, `ingest.playbook_executions` | Alerts, incidents and playbook execution records name agents/rules and cite events by id; an alert's deduplication key names a process. An incident's `assigned_to` is written by nothing yet. A dry-run email step stores its rendered subject in its detail, so operator-supplied templates can add personal data to these records. |
+| `ingest.triage_history` | Each change of an incident's status or assignee, and of an alert's status: the incident or alert, the field, its old and new value, the time, and the Postgres role that made the change, not the person. An assignee is a user's id. The database writes a row on each such change and refuses to change or delete one. |
 | `ingest.agents`, `ingest.enrollment_tokens` | Each enrolled agent's id, org, public key, certificates and times; the host name, platform and agent version the endpoint last sent, each cut to 255 characters; the identifier of the token that enrolled it; its revocation, with its time and its reason, a text of the operator's that can name a person; and its copy flag, with the starts of its process that its last heartbeats gave ([agent-identity.md](agent-identity.md#what-the-server-holds-of-an-agent)). Each enrollment token as its SHA-256 alone, under an identifier, with its org, scope, state, uses and times: the token itself is not kept. |
 
 ### The key-value store
@@ -99,15 +101,15 @@ Each service reaches each store with its own credential, granted what its code u
 | ClickHouse | `cg_ingest`, ingest | Reads and inserts every row of `cges_events` and `heartbeats`. |
 | ClickHouse | `cg_api`, the api | Reads the rows of `cges_events` of class 1007 alone, and writes nothing; no heartbeat. |
 | ClickHouse | `cg_admin`, the administrator | Everything. Used by the store's initialisation, the `ingest-migrate` one-shot, `backup.sh` and `restore.sh` alone. |
-| Postgres | `cg_ingest`, ingest | Reads, inserts and updates agents, enrollment tokens, incidents, playbook records and the detection cursor, but cannot write an agent's revocation; reads and inserts the CA and alerts, and does not change them. No user, audit row or forensic key. |
-| Postgres | `cg_api`, the api | Users, which it reads, inserts and updates; the forensic key, which it reads and inserts; the audit log, which it appends to and never reads; alerts, incidents and playbook records, which it reads. No agent, enrollment token or CA. |
+| Postgres | `cg_ingest`, ingest | Reads, inserts and updates enrollment tokens, playbook records and the detection cursor. Reads and inserts agents, and of an agent updates its key, its certificates and their end, its last contact, what its endpoint last sent and its copy flag, never its revocation. Reads and inserts incidents, and of an incident updates its alerts, its severity, its techniques and the time of its change, never its status or its assignee. Reads and inserts the CA and alerts, and does not change them. No user, invitation, audit row, forensic key or triage history. |
+| Postgres | `cg_api`, the api | Users, which it reads, inserts and updates. Invitations, which it reads and inserts, and of which it writes the pending TOTP secret and the completion or withdrawal. The forensic key, which it reads and inserts. The audit log, which it reads and appends to. Alerts, incidents, playbook records and the triage history, which it reads; of an incident it updates the status and the assignee, and of an alert the status, each with the time of its change. Enrollment tokens, which it reads but for their hash, inserts and withdraws. Agents, which it reads but for their keys, their certificates and their process starts, and of which it writes the revocation. No CA. |
 | Postgres | `postgres`, the superuser | Everything. Used by the store's initialisation, `backup.sh` and `restore.sh` alone. |
 | Valkey | `cg_ingest`, ingest | The nonces alone. |
 | Valkey | `cg_api`, the api | The sessions, the rate-limit counters and the TOTP replay keys alone. |
 
-Neither runtime role in Postgres deletes a row, and neither ingest's nor the api's ClickHouse user reads the server's system log tables. The two migration one-shots run as each service's Postgres owner role.
+No route of the api writes an enrollment token, an agent, or an incident's or an alert's status or assignee yet: those rights are for its later routes (SPEC-026). Neither runtime role in Postgres deletes a row, and neither ingest's nor the api's ClickHouse user reads the server's system log tables. The two migration one-shots run as each service's Postgres owner role.
 
-Of class 1007, the api reads the events an incident's alerts cite: their ids, agent, activity, process id, the process's unique id, its name, image path, parent process id and time. Through the api, a signed-in user of any role reads the incidents, the alerts, an incident's events and its playbook records; an admin or an analyst requests an incident's forensic export or report, which leaves the server with the user who requested it, CyberGuard keeping no copy and recording each in the audit log; an admin lists the users, with their email addresses, roles and statuses, and manages them. An api route the dashboard does not call reaches no browser: until the dashboard's later pages land, the users' routes are reached from inside the api's container on the host (SPEC-023 §Operational §8).
+Of class 1007, the api reads the events an incident's alerts cite: their ids, agent, activity, process id, the process's unique id, its name, image path, parent process id and time. Through the api, a signed-in user of any role reads the incidents, the alerts, an incident's events and its playbook records; an admin or an analyst requests an incident's forensic export or report, which leaves the server with the user who requested it, CyberGuard keeping no copy and recording each in the audit log; an admin lists the users, with their email addresses, roles and statuses, and manages them from the dashboard's users page, a new user or a reset completed by the user through the invitation's link. An api route the dashboard does not call reaches no browser (SPEC-023 §Operational §8).
 
 Root on the host reads `.env`, and with it every store's credentials. So does whoever can use the host's Docker daemon, without `.env`: the compose gives each container, in its environment, the credentials and passphrases it uses, the relay's password among them. The host's administrators are trusted: the threat model accepts the insider at server-administrator level in the MVP.
 
@@ -119,7 +121,7 @@ Root on the host reads `.env`, and with it every store's credentials. So does wh
 | Connections, class 4001 | 365 days after their arrival | `CG_RETENTION_NETWORK_DAYS` |
 | Logons, class 3002 | 365 days after their arrival | `CG_RETENTION_LOGON_DAYS` |
 | Heartbeats | 30 days after their arrival | `CG_RETENTION_HEARTBEAT_DAYS` |
-| Users, the audit log, alerts, incidents, playbook records, agents, enrollment tokens | Without a period | None |
+| Users, invitations, the audit log, alerts, incidents, the triage history, playbook records, agents, enrollment tokens | Without a period | None |
 | Sessions, rate-limit counters, TOTP replay keys, nonces | Until their expiry ([The key-value store](#the-key-value-store)) | `CG_SESSION_IDLE_MINUTES`, `CG_SESSION_MAX_HOURS` |
 | ClickHouse's `query_log`, `query_thread_log`, `part_log` and `text_log` | 7 days | None |
 | ClickHouse's other system log tables | As the pinned ClickHouse image sets them, some without a period | None |
@@ -171,7 +173,7 @@ The supplied notification templates include no account name, IP address or event
 
 Encrypted:
 
-- In Postgres, with pgcrypto, each under a passphrase of `.env`: the CA's private key (`CG_INGEST_CA_PASSPHRASE`), each user's TOTP secret (`CG_API_DB_ENC_PASSPHRASE`) and the forensic private key (`CG_API_FORENSIC_PASSPHRASE`). Passwords are stored as Argon2id hashes.
+- In Postgres, with pgcrypto, each under a passphrase of `.env`: the CA's private key (`CG_INGEST_CA_PASSPHRASE`), each user's TOTP secret and an open invitation's pending one (`CG_API_DB_ENC_PASSPHRASE`) and the forensic private key (`CG_API_FORENSIC_PASSPHRASE`). Passwords are stored as Argon2id hashes.
 - The backups, with `gpg` (AES256) under `CG_BACKUP_PASSPHRASE`.
 
 Not encrypted by CyberGuard:
@@ -193,7 +195,7 @@ Not encrypted by CyberGuard:
 
 `backup.sh` writes two files into `CG_BACKUP_DIR`, mode `0700`, named by the time of the backup in UTC:
 
-- `cyberguard-postgres-<stamp>.dump.gpg`, a dump of the Postgres database `cyberguard`: the users with their password hashes and their TOTP secrets encrypted, the audit log, the alerts, the incidents, the playbook records, the agents, the enrollment tokens, and the CA's and the forensic key's private keys, encrypted;
+- `cyberguard-postgres-<stamp>.dump.gpg`, a dump of the Postgres database `cyberguard`: the users with their password hashes and their TOTP secrets encrypted, the invitations, the audit log, the alerts, the incidents, the triage history, the playbook records, the agents, the enrollment tokens, and the CA's and the forensic key's private keys, encrypted;
 - `cyberguard-clickhouse-<stamp>.zip.gpg`, an archive of the ClickHouse database `cyberguard`: every event of every class, past its period too while no merge has deleted it, and the heartbeats.
 
 They hold personal data, and they do not hold the key-value store, the certificates' and the proxy's volumes, the ClickHouse server's system log tables, the logs or `.env`. Each is encrypted as it leaves its container; the ClickHouse archive exists in clear on `<project>_ch_backups` until the script deletes it. When that delete, the last step of a run, fails, the script names the file to remove; a run that fails earlier deletes the archive as it exits and reports nothing of it. After any failed run, this command lists what the backup disk holds, and prints nothing when no archive is left:
@@ -227,6 +229,6 @@ Volume/file removal is logical deletion, not a secure-erasure guarantee for the 
 
 ### One person's data
 
-The bundle has no command or route that deletes one person's rows. A user is disabled, not deleted (`POST /v1/users/:id/status`); neither runtime role in Postgres deletes a row, the audit log is append-only by grant, and an execution record refuses deletion. An event, a logon among them, leaves ClickHouse at the end of its retention period, or, for the earlier of two copies an agent delivered, when a merge keeps the later one; it stays in the backups made before then until they are removed.
+The bundle has no command or route that deletes one person's rows. A user is disabled, not deleted (`POST /v1/users/:id/status`); neither runtime role in Postgres deletes a row, the audit log is append-only by grant, and an execution record and a row of the triage history refuse deletion. An event, a logon among them, leaves ClickHouse at the end of its retention period, or, for the earlier of two copies an agent delivered, when a merge keeps the later one; it stays in the backups made before then until they are removed.
 
 The one setting that removes events sooner is a shorter period ([Retention](#retention)), 7 days at the least. It applies to every row of its class, every person's alike, and takes effect at the next `docker compose up -d --wait`.

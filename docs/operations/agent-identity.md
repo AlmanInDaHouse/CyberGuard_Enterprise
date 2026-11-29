@@ -43,7 +43,7 @@ This release has no command or route that revokes an agent. Neither running serv
 
 ## Undoing a revocation
 
-Nothing in the product undoes a revocation. Once a revocation is set, the database refuses any change to it, and neither running service has the right to write it. The database's owner role for ingest, `cg_ingest_owner`, holds the trigger that refuses the change, and could disable it; this document gives no such step. An agent revoked by mistake stays revoked. Its endpoint is purged and enrolled anew with a new token, as [install.md](install.md#the-setups-result) says after its table, which gives it a new agent. The revoked agent's row and its events stay on the server.
+Nothing in the product undoes a revocation. Once a revocation is set, the database refuses any change to it. Ingest's runtime role has no right to write one; the api's has, for SPEC-026's route, which this release does not have. The database's owner role for ingest, `cg_ingest_owner`, holds the trigger that refuses the change, and could disable it; this document gives no such step. An agent revoked by mistake stays revoked. Its endpoint is purged and enrolled anew with a new token, as [install.md](install.md#the-setups-result) says after its table, which gives it a new agent. The revoked agent's row and its events stay on the server.
 
 ## A copied identity
 
