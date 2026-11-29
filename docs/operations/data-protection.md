@@ -74,7 +74,7 @@ The logon telemetry is personal data: each row ties an account, and through it a
 |---|---|
 | `api.users` | Each user's email address, which is the sign-in name; the password as an Argon2id hash; the TOTP secret, encrypted; the role and the status; when the user was created, last changed and last signed in. |
 | `api.audit_log` | Authentication, account-management, refusal and forensic-document records: time, acting user when available, action, target, outcome, request id and client address where the action has them, and details such as role/status, refusal reason or what the forensic key signed. Host CLI user creation has no authenticated acting user or HTTP client address; failed sign-in for an unknown account has no user id. It holds no email address, password, TOTP code or enrollment token. |
-| `api.invitations` | Each invitation and password reset of a user: the user's id, the org, which of the two it is, the token as its SHA-256 alone, when it was issued and when it expires, at most 72 hours later, and when it was completed or withdrawn. While it is open, the TOTP secret its completion enrolls, encrypted, which its completion or withdrawal clears. The token itself is not kept. |
+| `api.invitations` | Each invitation and password reset of a user: the user's id, the org, which of the two it is, the token as its SHA-256 alone, when it was issued and when it expires, at most 72 hours later, and when it was completed or withdrawn. Once its holder has asked for it, the TOTP secret its completion enrolls, encrypted, which its completion, its withdrawal or a new invitation of the user clears; an invitation that expires keeps it. The token itself is not kept. |
 | `ingest.alerts`, `ingest.incidents`, `ingest.playbook_executions` | Alerts, incidents and playbook execution records name agents/rules and cite events by id; an alert's deduplication key names a process. An incident's `assigned_to` is written by nothing yet. A dry-run email step stores its rendered subject in its detail, so operator-supplied templates can add personal data to these records. |
 | `ingest.triage_history` | Each change of an incident's status or assignee, and of an alert's status: the incident or alert, the field, its old and new value, the time, and the Postgres role that made the change, not the person. An assignee is a user's id. The database writes a row on each such change and refuses to change or delete one. |
 | `ingest.agents`, `ingest.enrollment_tokens` | Each enrolled agent's id, org, public key, certificates and times; the host name, platform and agent version the endpoint last sent, each cut to 255 characters; the identifier of the token that enrolled it; its revocation, with its time and its reason, a text of the operator's that can name a person; and its copy flag, with the starts of its process that its last heartbeats gave ([agent-identity.md](agent-identity.md#what-the-server-holds-of-an-agent)). Each enrollment token as its SHA-256 alone, under an identifier, with its org, scope, state, uses and times: the token itself is not kept. |
@@ -94,7 +94,7 @@ The browser holds two cookies of the dashboard's, `__Host-cgsess` (the session) 
 
 ## Who reads what
 
-Each service reaches each store with its own credential, granted what its code uses.
+Each service reaches each store with its own credential, granted what its code uses and, for the api, what its later routes will use.
 
 | Store | Credential | What it reads and writes |
 |---|---|---|
@@ -107,7 +107,7 @@ Each service reaches each store with its own credential, granted what its code u
 | Valkey | `cg_ingest`, ingest | The nonces alone. |
 | Valkey | `cg_api`, the api | The sessions, the rate-limit counters and the TOTP replay keys alone. |
 
-No route of the api writes an enrollment token, an agent, or an incident's or an alert's status or assignee yet: those rights are for its later routes (SPEC-026). Neither runtime role in Postgres deletes a row, and neither ingest's nor the api's ClickHouse user reads the server's system log tables. The two migration one-shots run as each service's Postgres owner role.
+No route of the api reads the audit log or the triage history, or writes an enrollment token, an agent, or an incident's or an alert's status or assignee, yet: those rights are for its later routes (SPEC-026). Neither runtime role in Postgres deletes a row, and neither ingest's nor the api's ClickHouse user reads the server's system log tables. The two migration one-shots run as each service's Postgres owner role.
 
 Of class 1007, the api reads the events an incident's alerts cite: their ids, agent, activity, process id, the process's unique id, its name, image path, parent process id and time. Through the api, a signed-in user of any role reads the incidents, the alerts, an incident's events and its playbook records; an admin or an analyst requests an incident's forensic export or report, which leaves the server with the user who requested it, CyberGuard keeping no copy and recording each in the audit log; an admin lists the users, with their email addresses, roles and statuses, and manages them from the dashboard's users page, a new user or a reset completed by the user through the invitation's link. An api route the dashboard does not call reaches no browser (SPEC-023 §Operational §8).
 
