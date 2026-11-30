@@ -144,15 +144,28 @@ fn pem_error_text(e: &rustls::pki_types::pem::Error) -> String {
 
 /// Outcome of one secure send attempt.
 pub enum SendResult {
-    /// Got an HTTP response with this status (2xx accepted, else rejected).
-    Status(u16),
+    /// Got an HTTP response with this status (2xx accepted, else rejected)
+    /// and its body, at most [`MAX_RESPONSE`] bytes.
+    Status(u16, Vec<u8>),
     /// Fatal: the server certificate did not validate (exit 6).
     ServerCertFatal(String),
-    /// Fatal: the server rejected our client certificate (exit 7).
-    ClientCertFatal(String),
+    /// The server refused the client certificate with a TLS alert, in the
+    /// handshake or as the session's first answer. With one pair, exit 7
+    /// (SPEC-003 FR-012); under a renewed pair while an older one is kept,
+    /// the agent goes back to the older (SPEC-025 §Operational §10).
+    CertificateAlert(String),
+    /// The authenticated connection closed or was reset with no HTTP
+    /// response after the request was sent. With one pair, exit 7 (SPEC-003
+    /// FR-012); a renewal's, or one under a renewed pair while an older one
+    /// is kept, is a failure tried again (SPEC-025 §Operational §9, §10).
+    NoResponse(String),
     /// Transient failure — retry per the backoff policy.
     Transient(String),
 }
+
+/// The most bytes of a response kept: a renewal's answer is a certificate
+/// and a few fields.
+pub const MAX_RESPONSE: usize = 64 * 1024;
 
 /// Sends one outer envelope over TLS 1.3 mTLS to a fixed host/port.
 pub struct SecureSender {
@@ -219,8 +232,9 @@ impl SecureSender {
         // — as a cert alert, or (less cleanly) as the server tearing down
         // the connection with no HTTP response. Both mean the same thing.
         match self.exchange(tls, path, body).await {
-            Ok(status) => SendResult::Status(status),
-            Err(ExchangeFail::Refused(m)) => SendResult::ClientCertFatal(m),
+            Ok((status, body)) => SendResult::Status(status, body),
+            Err(ExchangeFail::Alert(m)) => SendResult::CertificateAlert(m),
+            Err(ExchangeFail::NoResponse(m)) => SendResult::NoResponse(m),
             Err(ExchangeFail::Transient(m)) => SendResult::Transient(m),
         }
     }
@@ -230,7 +244,7 @@ impl SecureSender {
         mut tls: tokio_rustls::client::TlsStream<TcpStream>,
         path: &str,
         body: &[u8],
-    ) -> Result<u16, ExchangeFail> {
+    ) -> Result<(u16, Vec<u8>), ExchangeFail> {
         let request = format!(
             "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             self.host,
@@ -252,29 +266,37 @@ impl SecureSender {
                 Ok(0) => break,
                 Ok(n) => {
                     buf.extend_from_slice(&chunk[..n]);
-                    if buf.windows(2).any(|w| w == b"\r\n") {
+                    if response_complete(&buf) || buf.len() >= MAX_RESPONSE {
                         break;
                     }
                 }
-                // Nothing received yet and the connection failed: the
-                // server refused the authenticated session (client-cert
-                // rejection). Bytes already in flight => treat as transient.
+                // Nothing received yet and the connection failed: in TLS 1.3
+                // the server refuses the client certificate after the
+                // handshake, as an alert; any other failure here is a
+                // connection closed or reset with no response.
                 Err(e) if buf.is_empty() => {
-                    return Err(ExchangeFail::Refused(format!(
-                        "server refused the authenticated session: {e}"
-                    )));
+                    return Err(if certificate_alert(&e) {
+                        ExchangeFail::Alert(format!("server refused the client certificate: {e}"))
+                    } else {
+                        ExchangeFail::NoResponse(format!(
+                            "server refused the authenticated session: {e}"
+                        ))
+                    });
                 }
+                // A close after the headers ends the response, as before the
+                // body was read: the status stands.
+                Err(_) if header_end(&buf).is_some() => break,
                 Err(e) => return Err(ExchangeFail::Transient(format!("read: {e}"))),
             }
         }
 
         if buf.is_empty() {
-            return Err(ExchangeFail::Refused(
+            return Err(ExchangeFail::NoResponse(
                 "server closed the authenticated connection without an HTTP response".to_string(),
             ));
         }
         match parse_status(&buf) {
-            Some(status) => Ok(status),
+            Some(status) => Ok((status, response_body(&buf))),
             None => Err(ExchangeFail::Transient(
                 "incomplete HTTP response".to_string(),
             )),
@@ -284,9 +306,10 @@ impl SecureSender {
 
 /// Why a post-handshake HTTP exchange failed.
 enum ExchangeFail {
-    /// The server refused the mutually-authenticated session (client-cert
-    /// rejection) — fatal, exit 7.
-    Refused(String),
+    /// The server refused the client certificate with a TLS alert.
+    Alert(String),
+    /// The connection closed or was reset with no HTTP response.
+    NoResponse(String),
     /// A mid-exchange I/O failure — transient, retry.
     Transient(String),
 }
@@ -304,21 +327,70 @@ fn classify_handshake_error(e: &std::io::Error) -> SendResult {
         return SendResult::Transient(e.to_string());
     };
 
-    use rustls::AlertDescription as Ad;
     match rustls_err {
         rustls::Error::InvalidCertificate(_) => SendResult::ServerCertFatal(rustls_err.to_string()),
-        rustls::Error::AlertReceived(
-            Ad::AccessDenied
+        rustls::Error::AlertReceived(alert) if refuses_certificate(*alert) => {
+            SendResult::CertificateAlert(rustls_err.to_string())
+        }
+        other => SendResult::Transient(other.to_string()),
+    }
+}
+
+/// The TLS alerts that refuse the client's certificate.
+fn refuses_certificate(alert: rustls::AlertDescription) -> bool {
+    use rustls::AlertDescription as Ad;
+    matches!(
+        alert,
+        Ad::AccessDenied
             | Ad::BadCertificate
             | Ad::CertificateExpired
             | Ad::CertificateRevoked
             | Ad::CertificateUnknown
             | Ad::UnknownCA
             | Ad::CertificateRequired
-            | Ad::UnsupportedCertificate,
-        ) => SendResult::ClientCertFatal(rustls_err.to_string()),
-        other => SendResult::Transient(other.to_string()),
-    }
+            | Ad::UnsupportedCertificate
+    )
+}
+
+/// A read error that is the server's alert refusing the certificate.
+fn certificate_alert(e: &std::io::Error) -> bool {
+    matches!(
+        rustls_error_in(e),
+        Some(rustls::Error::AlertReceived(alert)) if refuses_certificate(*alert)
+    )
+}
+
+/// The response's headers have ended and its body, by `Content-Length`, is
+/// all there; without the header, only the close ends it.
+fn response_complete(buf: &[u8]) -> bool {
+    let Some(end) = header_end(buf) else {
+        return false;
+    };
+    content_length(&buf[..end]).is_some_and(|length| buf.len() >= end + 4 + length)
+}
+
+fn header_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+fn content_length(head: &[u8]) -> Option<usize> {
+    String::from_utf8_lossy(head).lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse().ok())
+            .flatten()
+    })
+}
+
+/// The body of a response, as much as was read.
+fn response_body(buf: &[u8]) -> Vec<u8> {
+    let Some(end) = header_end(buf) else {
+        return Vec::new();
+    };
+    let body = &buf[end + 4..];
+    let length = content_length(&buf[..end]).unwrap_or(body.len());
+    body[..length.min(body.len())].to_vec()
 }
 
 /// The reason a failed request did not trust the server's certificate, when

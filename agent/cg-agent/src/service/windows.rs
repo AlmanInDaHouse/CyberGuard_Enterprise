@@ -436,12 +436,16 @@ async fn serve(
     }
     crate::log_identity_ready(&identity.agent_id);
     config.agent.id = identity.agent_id.clone();
+    // SPEC-024 Amendment 2026-11-30: the service's identity sets, in its
+    // custody, for SPEC-025's renewal.
+    let sets = crate::identity::sets::IdentitySets::installed(&config, &identity_custody);
     let outcome = crate::run_secure_within(
         config,
         identity,
         Capture::Platform { holds_lock },
         stopped(stop),
         Some(STOP_BUDGET),
+        sets,
     )
     .await;
     match outcome {

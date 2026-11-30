@@ -174,3 +174,73 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 }
+
+/// The fields of a certificate SPEC-025's renewal reads: its issuer's name,
+/// as DER, and its `notAfter`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateValidity {
+    pub issuer: Vec<u8>,
+    pub not_after: chrono::DateTime<chrono::Utc>,
+}
+
+/// [`CertificateValidity`] of the first `CERTIFICATE` block of `pem_text`.
+pub fn certificate_validity(pem_text: &str) -> Result<CertificateValidity, String> {
+    let certificates = certificates_in(pem_text)?;
+    let first = certificates
+        .first()
+        .ok_or_else(|| "no CERTIFICATE block".to_string())?;
+    certificate_validity_der(first.as_ref())
+}
+
+/// The same from the certificate's DER.
+pub fn certificate_validity_der(der: &[u8]) -> Result<CertificateValidity, String> {
+    let mut outer = Reader(der);
+    let mut certificate = Reader(outer.expect(SEQUENCE, "Certificate")?);
+    let mut tbs = Reader(certificate.expect(SEQUENCE, "tbsCertificate")?);
+    if tbs.peek() == Some(VERSION) {
+        tbs.next("version")?;
+    }
+    tbs.expect(INTEGER, "serialNumber")?;
+    tbs.expect(SEQUENCE, "signature")?;
+    let issuer = tbs.expect(SEQUENCE, "issuer")?.to_vec();
+    let mut validity = Reader(tbs.expect(SEQUENCE, "validity")?);
+    validity.next("notBefore")?;
+    let (tag, value) = validity.next("notAfter")?;
+    Ok(CertificateValidity {
+        issuer,
+        not_after: time_of(tag, value)?,
+    })
+}
+
+const UTC_TIME: u8 = 0x17;
+const GENERALIZED_TIME: u8 = 0x18;
+
+/// An X.509 `Time` (RFC 5280 §4.1.2.5): `UTCTime` `YYMMDDHHMMSSZ`, whose
+/// years 50 to 99 are 1950 to 1999, or `GeneralizedTime` `YYYYMMDDHHMMSSZ`.
+fn time_of(tag: u8, value: &[u8]) -> Result<chrono::DateTime<chrono::Utc>, String> {
+    // ASCII digits and `Z` alone, so that no slice below splits a character.
+    if !value.iter().all(|b| b.is_ascii_digit() || *b == b'Z') {
+        return Err("notAfter is not a time".to_string());
+    }
+    let text = std::str::from_utf8(value).map_err(|_| "notAfter is not text".to_string())?;
+    let full = match tag {
+        UTC_TIME if text.len() == 13 => {
+            let century = if text[..2].parse::<u8>().map_err(|_| "notAfter's year")? >= 50 {
+                "19"
+            } else {
+                "20"
+            };
+            format!("{century}{text}")
+        }
+        GENERALIZED_TIME if text.len() == 15 => text.to_string(),
+        _ => {
+            return Err(format!(
+                "notAfter of tag {tag:#04x} and length {}",
+                text.len()
+            ))
+        }
+    };
+    chrono::NaiveDateTime::parse_from_str(&full, "%Y%m%d%H%M%SZ")
+        .map(|time| time.and_utc())
+        .map_err(|_| "notAfter cannot be read".to_string())
+}

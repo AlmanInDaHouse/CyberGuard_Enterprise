@@ -46,6 +46,7 @@ fn start_run(
             let _ = stopped.await;
         },
         budget,
+        None,
     ));
     (stop, run, trust_anchor)
 }

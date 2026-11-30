@@ -25,6 +25,7 @@ pub mod identity;
 pub mod instance_lock;
 pub mod logon;
 pub mod paths;
+pub mod renewal;
 pub mod secure_storage;
 pub mod service;
 pub mod shutdown;
@@ -251,7 +252,10 @@ pub async fn run_secure<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    run_secure_within(config, identity, capture, shutdown_signal, None)
+    // The console's identity sets, beside its configured paths (SPEC-024
+    // Amendment 2026-11-30, item 8).
+    let sets = crate::identity::sets::IdentitySets::console(&config);
+    run_secure_within(config, identity, capture, shutdown_signal, None, sets)
         .await
         .map(|_| ())
 }
@@ -286,6 +290,7 @@ pub async fn run_secure_within<F>(
     capture: Capture,
     shutdown_signal: F,
     stop_budget: Option<Duration>,
+    sets: Option<crate::identity::sets::IdentitySets>,
 ) -> Result<StopOutcome, AgentError>
 where
     F: Future<Output = ()> + Send + 'static,
@@ -314,25 +319,58 @@ where
     let trust_anchor_pem = std::fs::read(trust_anchor_path).map_err(|e| {
         TlsError::ClientConfig(format!("read trust anchor {trust_anchor_path}: {e}"))
     })?;
-    let client_config = crate::tls::build_client_config(&trust_anchor_pem, &identity)?;
     // SPEC-003 Amendment 2026-05-22: heartbeat connects to heartbeat_url
     // when set (enroll/heartbeat on different ports), else server.url.
     let timeout = Duration::from_secs(config.heartbeat.request_timeout_seconds);
-    let sender =
-        crate::tls::SecureSender::new(client_config, config.server.heartbeat_target(), timeout)?;
+    let server_url = config.server.heartbeat_target().to_string();
+    // SPEC-024 Amendment 2026-11-30, item 5: what the identity step read,
+    // read again for the older pair a start keeps while it presents a
+    // renewal's next set, when that is the identity it was given.
+    let reading = sets
+        .as_ref()
+        .and_then(|sets| sets.read(false).ok())
+        .filter(|reading| {
+            reading.identity.keypair.public_key_bytes() == identity.keypair.public_key_bytes()
+        });
+    // A reading that fails here, where the identity step's passed, keeps a
+    // next set on disk counted, so that its renames are still taken and no
+    // renewal writes over it (SPEC-024 Amendment 2026-11-30, items 2 and 3).
+    let (older, next_on_disk) = match reading {
+        Some(reading) => (reading.older, reading.next_on_disk),
+        None => (
+            None,
+            sets.as_ref()
+                .is_some_and(|sets| std::fs::symlink_metadata(&sets.next.identity).is_ok()),
+        ),
+    };
+    let agent_id = identity.agent_id.clone();
+    let active = crate::delivery::Pair::new(identity, &trust_anchor_pem, &server_url, timeout)?;
+    if sets.is_some() && !active.renewable() {
+        tracing::warn!("the certificate's end cannot be read; the agent will not renew it");
+    }
+    let older = older.and_then(|older| {
+        crate::delivery::Pair::new(older, &trust_anchor_pem, &server_url, timeout).ok()
+    });
+    let pairs = crate::delivery::Pairs::new(
+        active,
+        older,
+        next_on_disk,
+        sets,
+        trust_anchor_pem,
+        server_url,
+        timeout,
+    );
 
     let agent_block = AgentBlock {
-        agent_id: identity.agent_id.clone(),
+        agent_id,
         agent_version: AGENT_VERSION.to_string(),
         agent_platform: detect_platform().to_string(),
         agent_hostname: config.agent.hostname.clone(),
     };
 
     let mut delivery = crate::delivery::Delivery::new(
-        &sender,
+        pairs,
         agent_block,
-        &identity.agent_id,
-        &identity.keypair,
         &config.heartbeat,
         start_time,
         ring,

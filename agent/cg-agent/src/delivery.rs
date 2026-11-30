@@ -22,6 +22,15 @@
 //! On shutdown the caller stops the capture, then `finish` makes one
 //! attempt at a final `going_offline` POST carrying the batch in flight,
 //! or else the next batch, or no events.
+//!
+//! The certificate renewal (SPEC-025 §Operational §8 to §11) runs here: at
+//! the start and before each POST, with none in flight, the agent asks for a
+//! certificate when the one it presents ends within 45 days and its last
+//! attempt was more than an hour ago; it keeps the answer as the next set
+//! (SPEC-024 Amendment 2026-11-30) and presents it through a sender of its
+//! own, keeping the older pair until a request under the new one is
+//! answered `2xx`, which promotes the next set on disk; a TLS alert that
+//! refuses the new certificate withdraws it and goes back to the older pair.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -38,6 +47,8 @@ use crate::crypto::AgentKeypair;
 use crate::envelope::{build_envelope, AgentBlock, HeartbeatStatus};
 use crate::errors::{AgentError, SigningError, TlsError};
 use crate::etw::{EventRing, OverflowWarning, RingEvent};
+use crate::identity::sets::IdentitySets;
+use crate::identity::Identity;
 use crate::paths::{DevicePathMap, UnresolvedPathLog};
 use crate::tls::{SecureSender, SendResult};
 
@@ -80,15 +91,187 @@ pub(crate) struct Finished {
 enum Attempt {
     Delivered,
     Transient(String),
-    Rejected(u16),
+    /// A non-2xx answer and the `error` its body names.
+    Rejected(u16, Option<String>),
+}
+
+/// One pair the agent can present: its identity and a sender of its own,
+/// whose client configuration resumes no TLS session of another pair
+/// (SPEC-025 §Operational §10).
+pub(crate) struct Pair {
+    identity: Identity,
+    sender: SecureSender,
+    /// The presented certificate's `notAfter` (§8); `None` when it cannot
+    /// be read, and then the agent never asks.
+    not_after: Option<chrono::DateTime<Utc>>,
+}
+
+impl Pair {
+    /// Whether the presented certificate's end can be read (SPEC-025 §8).
+    pub(crate) fn renewable(&self) -> bool {
+        self.not_after.is_some()
+    }
+
+    pub(crate) fn new(
+        identity: Identity,
+        trust_anchor_pem: &[u8],
+        server_url: &str,
+        timeout: Duration,
+    ) -> Result<Self, TlsError> {
+        let config = crate::tls::build_client_config(trust_anchor_pem, &identity)?;
+        let sender = SecureSender::new(config, server_url, timeout)?;
+        let not_after = crate::x509::certificate_validity(&identity.client_certificate_pem)
+            .ok()
+            .map(|validity| validity.not_after);
+        Ok(Pair {
+            identity,
+            sender,
+            not_after,
+        })
+    }
+}
+
+/// The pair the agent presents, the older one it keeps during a swap, and
+/// what the renewal needs (SPEC-025 §Operational §8 to §10).
+pub(crate) struct Pairs {
+    active: Pair,
+    older: Option<Pair>,
+    /// A next set is on disk whose renames remain (SPEC-024 Amendment
+    /// 2026-11-30, item 3).
+    next_on_disk: bool,
+    /// Where the identity is written; `None`, and no renewal, when the
+    /// configuration names no identity files.
+    sets: Option<IdentitySets>,
+    schedule: crate::renewal::Schedule,
+    trust_anchor_pem: Vec<u8>,
+    server_url: String,
+    timeout: Duration,
+}
+
+impl Pairs {
+    pub(crate) fn new(
+        active: Pair,
+        older: Option<Pair>,
+        next_on_disk: bool,
+        sets: Option<IdentitySets>,
+        trust_anchor_pem: Vec<u8>,
+        server_url: String,
+        timeout: Duration,
+    ) -> Self {
+        Pairs {
+            active,
+            older,
+            next_on_disk,
+            sets,
+            schedule: crate::renewal::Schedule::default(),
+            trust_anchor_pem,
+            server_url,
+            timeout,
+        }
+    }
+
+    /// A request under the active pair was answered `2xx`: the server has
+    /// made its certificate the agent's (SPEC-025 §Operational §3), so the
+    /// older pair goes and the next set's renames are taken.
+    fn accepted(&mut self) {
+        if self.older.take().is_some() {
+            tracing::info!("the renewed certificate is in use; the older pair is removed");
+        }
+        if !self.next_on_disk {
+            return;
+        }
+        let Some(sets) = &self.sets else {
+            return;
+        };
+        match sets.promote() {
+            Ok(()) => self.next_on_disk = false,
+            Err(e) => tracing::warn!(
+                error = %e,
+                "the renewed certificate's files could not be renamed; tried again after the next accepted request"
+            ),
+        }
+    }
+
+    /// A TLS alert refused the active certificate. With an older pair, the
+    /// next set is withdrawn and the older pair presented again (`true`);
+    /// without one, the refusal is SPEC-003 FR-012's (`false`).
+    fn fall_back(&mut self, reason: &str) -> bool {
+        let Some(older) = self.older.take() else {
+            return false;
+        };
+        if let Some(sets) = &self.sets {
+            if let Err(e) = sets.withdraw() {
+                tracing::warn!(error = %e, "the renewed certificate's files could not be deleted");
+            }
+        }
+        self.active = older;
+        self.next_on_disk = false;
+        tracing::warn!(
+            reason = %reason,
+            "the renewed certificate was refused; going on with the older one"
+        );
+        true
+    }
+
+    /// Keep a renewal's answer: checked (§10), written as the next set, and
+    /// presented through a sender of its own, the active pair kept as the
+    /// older one. Anything that fails keeps the active pair, with a line.
+    fn keep(&mut self, answer: &[u8], new: &AgentKeypair) {
+        let agent_id = self.active.identity.agent_id.clone();
+        let enrolled = match crate::renewal::check_answer(
+            answer,
+            &agent_id,
+            new,
+            &self.active.identity.client_certificate_pem,
+        ) {
+            Ok(enrolled) => enrolled,
+            Err(reason) => {
+                tracing::warn!(reason = %reason, "certificate renewal answer discarded");
+                return;
+            }
+        };
+        let Some(sets) = &self.sets else {
+            return;
+        };
+        if let Err(e) = sets.write_next(&enrolled) {
+            tracing::warn!(
+                error = %e,
+                "the renewed certificate could not be written; the current one is kept"
+            );
+            return;
+        }
+        let identity = Identity {
+            agent_id,
+            keypair: AgentKeypair::from_secret_bytes(&enrolled.secret_seed),
+            client_certificate_pem: enrolled.client_certificate_pem.clone(),
+        };
+        match Pair::new(
+            identity,
+            &self.trust_anchor_pem,
+            &self.server_url,
+            self.timeout,
+        ) {
+            Ok(pair) => {
+                let not_after = pair.not_after.map(|t| t.to_rfc3339()).unwrap_or_default();
+                self.older = Some(std::mem::replace(&mut self.active, pair));
+                self.next_on_disk = true;
+                tracing::info!(not_after = %not_after, "agent certificate renewed");
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "the renewed certificate cannot be presented; it is withdrawn");
+                if let Err(e) = sets.withdraw() {
+                    tracing::warn!(error = %e, "the renewed certificate's files could not be deleted");
+                }
+            }
+        }
+    }
 }
 
 /// The delivery loop's state.
 pub(crate) struct Delivery<'a> {
-    sender: &'a SecureSender,
+    pairs: Pairs,
     agent_block: AgentBlock,
-    agent_id: &'a str,
-    keypair: &'a AgentKeypair,
+    agent_id: String,
     heartbeat: &'a HeartbeatConfig,
     start_time: Instant,
     ring: Option<Arc<EventRing>>,
@@ -101,20 +284,17 @@ pub(crate) struct Delivery<'a> {
 impl<'a> Delivery<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        sender: &'a SecureSender,
+        pairs: Pairs,
         agent_block: AgentBlock,
-        agent_id: &'a str,
-        keypair: &'a AgentKeypair,
         heartbeat: &'a HeartbeatConfig,
         start_time: Instant,
         ring: Option<Arc<EventRing>>,
         paths: DevicePathMap,
     ) -> Self {
         Self {
-            sender,
+            agent_id: pairs.active.identity.agent_id.clone(),
+            pairs,
             agent_block,
-            agent_id,
-            keypair,
             heartbeat,
             start_time,
             ring,
@@ -163,6 +343,16 @@ impl<'a> Delivery<'a> {
             if in_flight.is_none() {
                 let batch_due = self.batch_due(now);
                 if heartbeat_due || batch_due {
+                    // SPEC-025 §Operational §8: at the start and before each
+                    // POST, with no other request in flight.
+                    let renewed = tokio::select! {
+                        renewed = self.renew_if_due() => Some(renewed),
+                        _ = &mut shutdown => None,
+                    };
+                    match renewed {
+                        None => return Ok(None),
+                        Some(renewed) => renewed?,
+                    }
                     if !heartbeat_due {
                         batch_post_since_tick = true;
                     }
@@ -220,14 +410,24 @@ impl<'a> Delivery<'a> {
                         true
                     }
                 }
-                Attempt::Rejected(status) => {
+                Attempt::Rejected(status, reason) => {
                     pending.rejections += 1;
-                    tracing::warn!(
-                        sequence_number = pending.batch.sequence,
-                        response_status = status,
-                        attempt = pending.rejections,
-                        "signed envelope rejected by server"
-                    );
+                    // SPEC-025 §Operational §11: the reason the body names.
+                    match reason {
+                        Some(reason) => tracing::warn!(
+                            sequence_number = pending.batch.sequence,
+                            response_status = status,
+                            reason = %reason,
+                            attempt = pending.rejections,
+                            "signed envelope rejected by server"
+                        ),
+                        None => tracing::warn!(
+                            sequence_number = pending.batch.sequence,
+                            response_status = status,
+                            attempt = pending.rejections,
+                            "signed envelope rejected by server"
+                        ),
+                    }
                     if pending.rejections >= self.heartbeat.max_retries {
                         self.drop_rejected(&pending.batch, status);
                         false
@@ -333,13 +533,13 @@ impl<'a> Delivery<'a> {
             .iter()
             .map(|event| match event {
                 RingEvent::Process(event) => {
-                    let rendered = render_process_activity(event, self.agent_id, &self.paths);
+                    let rendered = render_process_activity(event, &self.agent_id, &self.paths);
                     self.unresolved
                         .note(&event.image_file_name, &rendered.process.image_file_name);
                     CgesEvent::Process(rendered)
                 }
                 RingEvent::Network(event) => {
-                    CgesEvent::Network(render_network_activity(event, self.agent_id))
+                    CgesEvent::Network(render_network_activity(event, &self.agent_id))
                 }
                 RingEvent::Logon(event) => CgesEvent::Authentication(render_authentication(event)),
             })
@@ -354,14 +554,103 @@ impl<'a> Delivery<'a> {
     /// Seal and send one attempt at `batch` with `status`: a fresh
     /// envelope (`sent_at`, `uptime_seconds`), nonce and signature around
     /// the same events.
-    async fn attempt(&self, batch: &Batch, status: HeartbeatStatus) -> Result<Attempt, AgentError> {
+    async fn attempt(
+        &mut self,
+        batch: &Batch,
+        status: HeartbeatStatus,
+    ) -> Result<Attempt, AgentError> {
         let timeout = Duration::from_secs(self.heartbeat.request_timeout_seconds);
         self.attempt_within(batch, status, timeout).await
     }
 
+    /// SPEC-025 §Operational §8 and §9: when the presented certificate ends
+    /// within 45 days and the last attempt was more than an hour ago, ask for
+    /// a certificate for a new key, through the active pair's sender. A
+    /// failed attempt keeps the active pair, discards the new key, and is
+    /// tried again after an hour; a handshake that refuses the active
+    /// certificate is SPEC-003 FR-012's, unless an older pair is kept. While a
+    /// swap is incomplete (an older pair kept, or a next set on disk) the
+    /// agent does not ask: a renewal's write would delete the next set the
+    /// server may have made the agent's (SPEC-024 Amendment 2026-11-30, item
+    /// 2).
+    async fn renew_if_due(&mut self) -> Result<(), AgentError> {
+        let now = Utc::now();
+        let Some(not_after) = self.pairs.active.not_after else {
+            return Ok(());
+        };
+        if self.pairs.sets.is_none()
+            || self.pairs.older.is_some()
+            || self.pairs.next_on_disk
+            || !self.pairs.schedule.due(not_after, now)
+        {
+            return Ok(());
+        }
+        self.pairs.schedule.attempted(now);
+        let new = match AgentKeypair::generate() {
+            Ok(new) => new,
+            Err(e) => {
+                tracing::warn!(error = %e, "certificate renewal failed; tried again in an hour");
+                return Ok(());
+            }
+        };
+        // §9: a failed attempt never ends the process, a request that cannot
+        // be built or serialized included.
+        let bytes = crate::renewal::request(
+            &self.agent_id,
+            self.sequence + 1,
+            &self.pairs.active.identity.keypair,
+            &new,
+            now,
+        )
+        .and_then(|request| {
+            serde_json::to_vec(&request)
+                .map_err(|e| SigningError::Canonical(format!("serialize renewal: {e}")))
+        });
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                tracing::warn!(error = %e, "certificate renewal failed; tried again in an hour");
+                return Ok(());
+            }
+        };
+        let send = self
+            .pairs
+            .active
+            .sender
+            .send(crate::renewal::RENEW_PATH, &bytes);
+        let result = match tokio::time::timeout(self.pairs.timeout, send).await {
+            Ok(result) => result,
+            Err(_) => SendResult::Transient("request timed out".to_string()),
+        };
+        match result {
+            SendResult::Status(s, body) if (200..300).contains(&s) => self.pairs.keep(&body, &new),
+            SendResult::Status(s, body) => match crate::renewal::error_of(&body) {
+                Some(reason) => tracing::warn!(
+                    response_status = s,
+                    reason = %reason,
+                    "certificate renewal refused; tried again in an hour"
+                ),
+                None => tracing::warn!(
+                    response_status = s,
+                    "certificate renewal refused; tried again in an hour"
+                ),
+            },
+            SendResult::Transient(m) | SendResult::NoResponse(m) => {
+                tracing::warn!(error = %m, "certificate renewal failed; tried again in an hour")
+            }
+            SendResult::ServerCertFatal(m) => return Err(TlsError::ServerCertUntrusted(m).into()),
+            SendResult::CertificateAlert(m) => {
+                if !self.pairs.fall_back(&m) {
+                    return Err(TlsError::ClientCertRejected(m).into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// [`Self::attempt`], timed out after `timeout`.
     async fn attempt_within(
-        &self,
+        &mut self,
         batch: &Batch,
         status: HeartbeatStatus,
         timeout: Duration,
@@ -375,17 +664,23 @@ impl<'a> Delivery<'a> {
         );
         inner.events = batch.events.clone();
         let sent_at = inner.sent_at.clone();
-        let outer = crate::signing::seal_envelope(inner, self.agent_id, self.keypair, &sent_at)?;
+        let outer = crate::signing::seal_envelope(
+            inner,
+            &self.agent_id,
+            &self.pairs.active.identity.keypair,
+            &sent_at,
+        )?;
         let bytes = serde_json::to_vec(&outer)
             .map_err(|e| SigningError::Canonical(format!("serialize outer envelope: {e}")))?;
 
-        let result =
-            match tokio::time::timeout(timeout, self.sender.send(HEARTBEAT_PATH, &bytes)).await {
-                Ok(result) => result,
-                Err(_) => SendResult::Transient("request timed out".to_string()),
-            };
+        let send = self.pairs.active.sender.send(HEARTBEAT_PATH, &bytes);
+        let result = match tokio::time::timeout(timeout, send).await {
+            Ok(result) => result,
+            Err(_) => SendResult::Transient("request timed out".to_string()),
+        };
         Ok(match result {
-            SendResult::Status(s) if (200..300).contains(&s) => {
+            SendResult::Status(s, _) if (200..300).contains(&s) => {
+                self.pairs.accepted();
                 tracing::info!(
                     sequence_number = batch.sequence,
                     status = ?status,
@@ -397,13 +692,30 @@ impl<'a> Delivery<'a> {
                 );
                 Attempt::Delivered
             }
-            SendResult::Status(s) if (500..600).contains(&s) => {
+            SendResult::Status(s, _) if (500..600).contains(&s) => {
                 Attempt::Transient(format!("server status {s}"))
             }
-            SendResult::Status(s) => Attempt::Rejected(s),
+            SendResult::Status(s, body) => Attempt::Rejected(s, crate::renewal::error_of(&body)),
             SendResult::Transient(m) => Attempt::Transient(m),
             SendResult::ServerCertFatal(m) => return Err(TlsError::ServerCertUntrusted(m).into()),
-            SendResult::ClientCertFatal(m) => return Err(TlsError::ClientCertRejected(m).into()),
+            // SPEC-025 §Operational §10: under a renewed pair while the older
+            // one is kept, an alert goes back to the older pair and any other
+            // failure is tried again under the new one; with one pair, both
+            // are SPEC-003 FR-012's exit 7.
+            SendResult::CertificateAlert(m) => {
+                if self.pairs.fall_back(&m) {
+                    Attempt::Transient(m)
+                } else {
+                    return Err(TlsError::ClientCertRejected(m).into());
+                }
+            }
+            SendResult::NoResponse(m) => {
+                if self.pairs.older.is_some() {
+                    Attempt::Transient(m)
+                } else {
+                    return Err(TlsError::ClientCertRejected(m).into());
+                }
+            }
         })
     }
 
