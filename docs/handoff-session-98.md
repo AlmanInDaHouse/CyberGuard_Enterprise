@@ -276,12 +276,13 @@ Verdict: ALL GREEN
   success`, `Verdict: ALL GREEN`. The branch is deleted, local and on origin. *How Session 99
   resumes* step 2 is done; its start protocol finds `main` at this section's commit, with the
   branch `main` alone.
-- The fonts' OFL-1.1 is in #130's entry in `docs/debts.md`, as a sixth legal reading. Read on
+- The fonts' OFL-1.1 is in #130's entry in `docs/debts.md`, with its reading. Read on
   2026-11-30: both packages are production dependencies of the dashboard, so the image's
   THIRD-PARTY-NOTICES carry their LICENSE (each font's copyright line and the licence's text). The
   woff2 files a browser downloads carry, in their name tables, the copyright line (name ID 0) and
-  the licence's URL (name ID 14), but not the licence's text (name ID 13). The reading itself
-  stays Manuel's.
+  the licence's URL (name ID 14), but not the licence's text (name ID 13). Manuel accepted the
+  reading as it stands on 2026-11-30: "OFL ok, dalo por bueno". #130 keeps the other five, and
+  *Waiting on Manuel*'s fonts item is met.
 
 ## How Session 99 resumes
 
