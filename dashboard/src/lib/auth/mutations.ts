@@ -26,10 +26,14 @@ export interface MutationRoute {
   readonly path: (id: string) => AuthPath;
   /** Whether the dashboard's route has an `[id]`. */
   readonly hasId: boolean;
-  /** The body's fields, each a string, and no other; none for `{}`. */
+  /** The body's fields, each a string unless `integers` names it, and no other; none for `{}`. */
   readonly fields: readonly string[];
   /** The fields among them that may also be `null`. */
   readonly nullable?: readonly string[];
+  /** The fields among them that are integers, sent on as JSON numbers. */
+  readonly integers?: readonly string[];
+  /** The fields among them that may be absent. */
+  readonly optional?: readonly string[];
   /** Whether the call carries the session and its CSRF token. */
   readonly session: boolean;
   /** The api's `200` ended every session of the user: both cookies are cleared. */
@@ -104,6 +108,20 @@ export const MUTATIONS = {
     fields: ["reason"],
     session: true,
   },
+  tokenIssue: {
+    path: () => "/v1/enrollment-tokens",
+    hasId: false,
+    fields: ["uses", "hours"],
+    integers: ["uses", "hours"],
+    optional: ["hours"],
+    session: true,
+  },
+  tokenWithdraw: {
+    path: (id) => `/v1/enrollment-tokens/${id}/withdraw`,
+    hasId: true,
+    fields: [],
+    session: true,
+  },
 } as const satisfies Record<string, MutationRoute>;
 
 /** An `[id]` as the api writes ids. Any other text, a `/` among them, reaches no api path. */
@@ -128,10 +146,11 @@ const PASSED_THROUGH: Record<number, string> = {
 };
 
 /** `application/json` (any parameters), up to the limit, an object with exactly the route's
- *  fields, each a string, or `null` where the route admits it. The body sent on holds those
- *  fields alone, in the route's order. */
+ *  fields, those it names optional aside, each a string, an integer where the route names one,
+ *  or `null` where the route admits it. The body sent on holds those fields alone, in the
+ *  route's order. */
 async function readBody(req: Request, route: MutationRoute): Promise<string | null> {
-  const { fields, nullable = [] } = route;
+  const { fields, nullable = [], integers = [], optional = [] } = route;
   const mediaType = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") return null;
   let text: string | null;
@@ -150,12 +169,20 @@ async function readBody(req: Request, route: MutationRoute): Promise<string | nu
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
-  if (Object.keys(record).sort().join(",") !== [...fields].sort().join(",")) return null;
-  const out: Record<string, string | null> = {};
+  if (Object.keys(record).some((key) => !fields.includes(key))) return null;
+  const out: Record<string, string | number | null> = {};
   for (const field of fields) {
+    if (!Object.hasOwn(record, field)) {
+      if (optional.includes(field)) continue;
+      return null;
+    }
     const value = record[field];
-    if (typeof value !== "string" && !(value === null && nullable.includes(field))) return null;
-    out[field] = value;
+    if (integers.includes(field)) {
+      if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
+    } else if (typeof value !== "string" && !(value === null && nullable.includes(field))) {
+      return null;
+    }
+    out[field] = value as string | number | null;
   }
   return JSON.stringify(out);
 }

@@ -14,8 +14,8 @@ import { type Answer, answerByPath } from "./helpers/api-routes";
 // the users' page but for an admin; and the triage part: with a viewer's session an incident's
 // page shows the assignee and no triage control and no download, and the alerts' page no
 // control; with an analyst's or an admin's, the triage controls and the downloads; the agents'
-// entry for an analyst and an admin (phase 3, its page's own tests in dash-ac-010-agents). The
-// tokens' and audit view's entries come with the pages that bring them.
+// entry for an analyst and an admin, and the tokens' for an admin (phase 3, the pages' own tests
+// in dash-ac-010-agents and dash-ac-012-tokens). The audit view's entry comes with its page.
 
 const jar = vi.hoisted(() => ({ header: "" }));
 vi.mock("next/headers", () => ({
@@ -96,7 +96,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("the entries by role: the agents' page for an admin and an analyst, the users' for an admin", () => {
+test("the entries by role: the agents' page for an admin and an analyst, the tokens' and the users' for an admin", () => {
   const labels = (role: string) => navEntries(role).map((e) => `${e.label} ${e.href}`);
   const common = ["Incidents /incidents", "Alerts /alerts"];
   expect(labels("viewer")).toEqual([...common, "Account /account"]);
@@ -104,6 +104,7 @@ test("the entries by role: the agents' page for an admin and an analyst, the use
   expect(labels("admin")).toEqual([
     ...common,
     "Agents /agents",
+    "Tokens /tokens",
     "Users /users",
     "Account /account",
   ]);
@@ -141,7 +142,7 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
       .map((a) => a.getAttribute("href"));
     expect(links).toEqual(
       role === "admin"
-        ? ["/incidents", "/alerts", "/agents", "/users", "/account"]
+        ? ["/incidents", "/alerts", "/agents", "/tokens", "/users", "/account"]
         : role === "analyst"
           ? ["/incidents", "/alerts", "/agents", "/account"]
           : ["/incidents", "/alerts", "/account"],

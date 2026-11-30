@@ -3,6 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { POST as accountPassword } from "../app/api/account/password/route";
 import { POST as agentRevoke } from "../app/api/agents/[id]/revoke/route";
 import { POST as alertStatus } from "../app/api/alerts/[id]/status/route";
+import { POST as tokenWithdraw } from "../app/api/enrollment-tokens/[id]/withdraw/route";
+import { POST as tokenIssue } from "../app/api/enrollment-tokens/route";
 import { POST as incidentAssignee } from "../app/api/incidents/[id]/assignee/route";
 import { POST as incidentStatus } from "../app/api/incidents/[id]/status/route";
 import { POST as invitationComplete } from "../app/api/invitations/complete/route";
@@ -34,7 +36,9 @@ interface Case {
   name: string;
   handler: Handler;
   api: string;
-  body: Record<string, string>;
+  body: Record<string, unknown>;
+  /** A body whose first field has a type the route refuses, where setting it to 1 does not. */
+  badType?: Record<string, unknown>;
   hasId: boolean;
   session: boolean;
 }
@@ -144,6 +148,23 @@ const CASES: Case[] = [
     hasId: true,
     session: true,
   },
+  {
+    name: "enrollment-tokens",
+    handler: tokenIssue as Handler,
+    api: "/v1/enrollment-tokens",
+    body: { uses: 50, hours: 24 },
+    badType: { uses: "50", hours: 24 },
+    hasId: false,
+    session: true,
+  },
+  {
+    name: "enrollment-tokens/[id]/withdraw",
+    handler: tokenWithdraw,
+    api: `/v1/enrollment-tokens/${ID}/withdraw`,
+    body: {},
+    hasId: true,
+    session: true,
+  },
 ];
 
 const fetchMock = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response(null));
@@ -172,7 +193,7 @@ function call(c: Case, headers: Record<string, string> = {}, body?: string, id =
 }
 
 /** A body's JSON followed by spaces, `size` bytes in all: JSON that only its size refuses. */
-const padded = (body: Record<string, string>, size: number) => {
+const padded = (body: Record<string, unknown>, size: number) => {
   const text = JSON.stringify(body);
   return text + " ".repeat(size - text.length);
 };
@@ -281,7 +302,11 @@ describe.each(CASES)("dash_ac_009 — POST /api/$name", (c) => {
 
   const extra = JSON.stringify({ ...c.body, extra: "x" });
   const firstKey = Object.keys(c.body)[0];
-  const badType = firstKey ? JSON.stringify({ ...c.body, [firstKey]: 1 }) : "[]";
+  const badType = c.badType
+    ? JSON.stringify(c.badType)
+    : firstKey
+      ? JSON.stringify({ ...c.body, [firstKey]: 1 })
+      : "[]";
   const missing = firstKey
     ? JSON.stringify(Object.fromEntries(Object.entries(c.body).slice(1)))
     : "null";
@@ -382,6 +407,36 @@ describe("dash_ac_009 — the password change", () => {
     const res = await call(password);
     expect(res.status).toBe(401);
     expect(res.headers.getSetCookie()).toEqual([]);
+  });
+});
+
+// The token's issue takes integers, `hours` absent for one use (SPEC-026 §Data contracts §3): the
+// handler sends on the fields it read, as numbers; the api decides their bounds.
+describe("dash_ac_009 — the token's integers", () => {
+  const issue = CASES.find((c) => c.name === "enrollment-tokens") as Case;
+
+  test.each([[{ uses: 1 }], [{ uses: 50, hours: 168 }], [{ uses: 5000, hours: 1 }]])(
+    "%j is sent on as it came",
+    async (body) => {
+      answer(201, { ok: true });
+      const res = await call(issue, {}, JSON.stringify(body));
+      expect(res.status).toBe(201);
+      expect(JSON.parse(String(sent().init?.body))).toEqual(body);
+    },
+  );
+
+  test.each([
+    [{ uses: 1.5 }],
+    [{ uses: "1" }],
+    [{ uses: null }],
+    [{ uses: Number.MAX_SAFE_INTEGER + 1 }],
+    [{ uses: 2, hours: "24" }],
+    [{ hours: 24 }],
+    [{}],
+  ])("%j answers 400 without calling the api", async (body) => {
+    const res = await call(issue, {}, JSON.stringify(body));
+    expect(res.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

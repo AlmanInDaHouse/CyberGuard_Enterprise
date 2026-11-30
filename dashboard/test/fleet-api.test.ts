@@ -2,13 +2,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getAgents } from "../src/lib/api/agents";
 import type { ApiClient } from "../src/lib/api/client";
+import { getTokens } from "../src/lib/api/tokens";
 import type { AuthApi } from "../src/lib/auth/api";
 import { MUTATIONS, handleMutation } from "../src/lib/auth/mutations";
 
 // SPEC-026 §Operational §9, phase 3, against the real api in-process (services/api's buildApp
 // and app.inject over testcontainers, as dash_ac_001 and dash_ac_009 run it): the reads the
-// agents' page makes and its revocation handler (SC-F3-004, a stolen laptop), by the users of
-// the org `default`, signed in through the api's login.
+// agents' page makes and its revocation handler (SC-F3-004, a stolen laptop), and the tokens'
+// page's reads and handlers (SC-F3-003, a rollout), by the users of the org `default`, signed in
+// through the api's login.
 
 const ORIGIN = "https://soc.example";
 const SAME_ORIGIN = { origin: ORIGIN, host: "soc.example", "sec-fetch-site": "same-origin" };
@@ -178,5 +180,68 @@ describe("the agents' page against the api", () => {
   test("another org's agent is not found", async () => {
     const res = await revoke("admin", ids.other, "not ours");
     expect(res.status).toBe(404);
+  });
+});
+
+const issue = (role: string, body: unknown) =>
+  handleMutation(
+    post("/api/enrollment-tokens", body, browser[role]?.cookies ?? ""),
+    api,
+    MUTATIONS.tokenIssue,
+  );
+
+const withdraw = (role: string, tokenId: string) =>
+  handleMutation(
+    post(`/api/enrollment-tokens/${tokenId}/withdraw`, {}, browser[role]?.cookies ?? ""),
+    api,
+    MUTATIONS.tokenWithdraw,
+    tokenId,
+  );
+
+describe("the tokens' page against the api", () => {
+  test("an admin issues a token for several uses through the handler; the list shows it, not the token", async () => {
+    const res = await issue("admin", { uses: 50, hours: 168 });
+    expect(res.status).toBe(201);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const issued = (await res.json()) as { token_id: string; token: string; max_uses: number };
+    expect(issued.max_uses).toBe(50);
+    expect(issued.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const list = await getTokens(client, browser.admin?.session, undefined);
+    const item = list.ok ? list.data.items.find((t) => t.token_id === issued.token_id) : undefined;
+    expect(item).toMatchObject({ max_uses: 50, uses: 0, withdrawn_at: null, state: "active" });
+    expect(JSON.stringify(list)).not.toContain(issued.token);
+  });
+
+  test("a token for one use; out of bounds, the api's 400", async () => {
+    const one = await issue("admin", { uses: 1 });
+    expect(one.status).toBe(201);
+    expect(((await one.json()) as { max_uses: number }).max_uses).toBe(1);
+    expect((await issue("admin", { uses: 1001, hours: 24 })).status).toBe(400);
+    expect((await issue("admin", { uses: 1, hours: 24 })).status).toBe(400);
+  });
+
+  test("an admin withdraws once; the list shows it withdrawn", async () => {
+    const issued = (await (await issue("admin", { uses: 1 })).json()) as { token_id: string };
+    const res = await withdraw("admin", issued.token_id);
+    expect(res.status).toBe(204);
+    const again = await withdraw("admin", issued.token_id);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "already_withdrawn" });
+    const list = await getTokens(client, browser.admin?.session, undefined);
+    const item = list.ok ? list.data.items.find((t) => t.token_id === issued.token_id) : undefined;
+    expect(item?.state).toBe("withdrawn");
+  });
+
+  test("an analyst's and a viewer's issue, withdrawal and read are the api's 403", async () => {
+    const issued = (await (await issue("admin", { uses: 1 })).json()) as { token_id: string };
+    for (const role of ["analyst", "viewer"]) {
+      expect((await issue(role, { uses: 1 })).status).toBe(403);
+      expect((await withdraw(role, issued.token_id)).status).toBe(403);
+      expect(await getTokens(client, browser[role]?.session, undefined)).toEqual({
+        ok: false,
+        reason: "forbidden",
+      });
+    }
   });
 });

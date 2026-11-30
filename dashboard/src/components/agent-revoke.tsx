@@ -83,7 +83,8 @@ export function AgentRevoke({ agentId, label }: { agentId: string; label: string
             />
           </label>
           <p className="text-[12px] text-ink-muted">
-            Every endpoint that holds this agent's key is refused, and nothing undoes it.
+            Every endpoint that holds this agent's key is refused, and nothing in the product undoes
+            it.
           </p>
           <div className="flex gap-2">
             <Button

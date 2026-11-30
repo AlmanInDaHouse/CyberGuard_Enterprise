@@ -1,19 +1,21 @@
 import { SignOutButton } from "@/components/sign-out-button";
 import { canReadAgents } from "@/lib/api/agents";
 import type { SessionUser } from "@/lib/api/session";
+import { canManageTokens } from "@/lib/api/tokens";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 /** The navigation's entries for a role (SPEC-026 §Operational §1 and §9): every role reads the
  *  incidents, the alerts and its own account; an admin and an analyst reach the agents' page;
- *  only an admin reaches the users' page. The role shows or hides an entry; the api's checks
- *  decide. */
+ *  only an admin reaches the tokens' and the users' pages. The role shows or hides an entry;
+ *  the api's checks decide. */
 export function navEntries(role: string): { href: string; label: string }[] {
   return [
     { href: "/incidents", label: "Incidents" },
     { href: "/alerts", label: "Alerts" },
     ...(canReadAgents(role) ? [{ href: "/agents", label: "Agents" }] : []),
+    ...(canManageTokens(role) ? [{ href: "/tokens", label: "Tokens" }] : []),
     ...(role === "admin" ? [{ href: "/users", label: "Users" }] : []),
     { href: "/account", label: "Account" },
   ];
