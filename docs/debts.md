@@ -28,9 +28,9 @@ close, the debts it opens and closes and the destinations it changes, each
 *Entry* that amendment, and *Open* the number the landing states; at its
 close the session adds its handoff to those entries and states the number.
 
-**Open: 53** at Session 98's close, the count `docs/handoff-session-98.md` states (Session 98
-landed the dashboard's visual design, RUSTSEC-2026-0620's fix and SPEC-026's phase 3 api half but
-the revocation; it closed #178 and opened #179).
+**Open: 52** at Session 99's close, the count `docs/handoff-session-99.md` states (Session 99
+landed SPEC-026's revocation route, its phase 3 pages and its phase 4, the audit view; it
+closed #179 and opened none).
 
 "Sweep" in a destination is the debt sweep of the latest handoff's *How
 Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-session-88-resumes`);
@@ -92,12 +92,12 @@ Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-sessi
 | 171 | The custody module's opens (`custody::open_raw`, `agent/cg-agent/src/custody.rs:465-471`) leave the last component's reparse point unfollowed but set no `SECURITY_SQOS_PRESENT \| SECURITY_IDENTIFICATION`: a LocalSystem open whose earlier components pass through a junction an ordinary user planted in a `<P>` they made could reach a named pipe whose server identifies or impersonates SYSTEM, bounded by Windows' rules for mount points and by `SeImpersonatePrivilege` | `handoff-session-86.md#debts` | The custody verb's restatement (roadmap, *The remaining order to sale*, step 5), which reads the same directories, or the release's pre-release sweep (step 6), whichever comes first |
 | 172 | deploy-ci's `freePort()` (`deploy/docker/test/lib.mjs:102`) frees a port and returns it, and Compose binds it seconds later: another process can take it between, which failed `upgrade.test.mjs` once (`Bind for 127.0.0.1:40817 failed: port is already allocated`, run 44981409285, green on its re-run) | `handoff-session-91.md#debts` | A port the stack binds itself (`0`, read back from Compose) or a retry of `compose up` on that error, when the bundle's tests next change or it recurs |
 | 173 | The product cannot replace ingest's CA: ingest generates it at its first start, a restore brings back the backed-up one, and no command replaces it, so a compromise of its key is recovered only by a new installation with every endpoint enrolled anew and the history left in the old one | `handoff-session-92.md#debts`; `docs/operations/agent-identity.md#the-compromise-of-ingests-ca` | With #99's ADR separating the CA, for Manuel's "sí" |
-| 179 | R13 (`docs/security/threat-model.md:328`) still names the session token and a login's password and code alone, though the Amendment 2026-11-20 (SPEC-026) restates it with the password change's, the invitations', their completion's and the TOTP provisioning URI, which cross the dashboard-api leg since Session 94, and the enrollment token | `handoff-session-98.md#debts` | Session 99, the commit that lands `/tokens`, whose enrollment token is the restatement's last item: R13 restated whole by the amendment's text |
 
 ## Closed
 
 | # | Debt | Closed by | Entry |
 |---|---|---|---|
+| 179 | R13 (`docs/security/threat-model.md:328`) named the session token and a login's password and code alone, though the Amendment 2026-11-20 (SPEC-026) restates it with the password change's, the invitations', their completion's, the TOTP provisioning URI and the enrollment token | `57445fd`: R13 restated whole by the amendment's text with the tokens' page; `b7c1a35`: the §9 Dashboard line's "which the secrets R13 names cross too" | `handoff-session-99.md#debts` |
 | 178 | The threat model's Amendment 2026-11-20 (SPEC-025) adds to §8's assets at risk and to the accepted threats were not in its as-built lines, though the host name's code landed | `b482426`: the host name, platform and version in §8's as-built line; the ten-year CA and the token for several uses in the accepted threats' line, after the api's token route (`99d1c91`) | `handoff-session-97.md#debts`; `handoff-session-98.md#debts` |
 | 177 | The threat model's Amendment 2026-11-20 (SPEC-026) adds to §8's assets at risk and to the accepted threats were not in its as-built lines, though their code landed | `3dc6069`: the invitations and the triage history in §8's as-built line, the compromised api's rights and the operators' data shown in the accepted threats' line, the audit view's reading named for its route (phase 4) | `handoff-session-96.md#debts`; `handoff-session-97.md#debts` |
 | 176 | `docs/operations/data-protection.md` stated the Postgres roles' rights before `0011` (and `cg_api`'s audit-log `SELECT` of `0008`) | `baa9c74` and `0354a04`: the stores, tables, retention, encryption, backups and the two runtime roles' rows restated from `0008`'s and `0011`'s grants, the api's rights ahead of its routes named, an expired invitation's pending secret; `agent-identity.md`'s revocation writers with `0011` | `handoff-session-95.md#debts`; `handoff-session-96.md#debts` |

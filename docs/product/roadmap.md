@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-98.md](../handoff-session-98.md)).
+([handoff-session-99.md](../handoff-session-99.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -664,7 +664,12 @@ recommended option:
    to `55c6d46`: the agents' inventory, the enrollment tokens), with #178's
    threat-model lines (`b482426`); the revocation waits for the threat
    model's Amendment 2026-11-30 (SPEC-026), on an owner-review branch, then
-   phase 3's pages (`docs/handoff-session-98.md`).
+   phase 3's pages (`docs/handoff-session-98.md`). S99: F3's pages are all
+   built: SPEC-026's Amendment 2026-11-30 (`d16148b`), the revocation's
+   route (`e1c2307`), `/agents` and `/tokens` (`39f2a93` to `b7c1a35`, #179
+   closed), the audit log's route and `/audit` (`8b6b5cc`, `59beba3`); F4's
+   agent renewal, after its SPEC-024 amendment, is next
+   (`docs/handoff-session-99.md`).
 5. **The custody verb for the setup's hosts** (`show`, `in-place`,
    `aside`, and `legacy` if its restatement keeps it; #166), its contract restated first (SPEC-024 Amendment
    2026-11-20, point 6).
