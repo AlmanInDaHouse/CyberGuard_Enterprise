@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-96.md](../handoff-session-96.md)).
+([handoff-session-97.md](../handoff-session-97.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -654,7 +654,11 @@ recommended option:
    api's triage routes and the triage history's read landed (`51704a8`,
    `30a8e23`), with R5's threat-model amendment (`445c0a1`) and #176's
    runbook restatement (`baa9c74`, `0354a04`); phase 2's pages are next
-   (`docs/handoff-session-96.md`).
+   (`docs/handoff-session-96.md`). S97: phase 2's pages landed (`cbd7f4c`,
+   `a2f2bf0`, `94d8ca1`: the triage handlers, the downloads, `/incidents`,
+   an incident's detail with its controls, `/alerts`), with #177's
+   threat-model lines (`3dc6069`); phase 3, the tokens and the agents, is
+   next (`docs/handoff-session-97.md`).
 5. **The custody verb for the setup's hosts** (`show`, `in-place`,
    `aside`, and `legacy` if its restatement keeps it; #166), its contract restated first (SPEC-024 Amendment
    2026-11-20, point 6).
