@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-97.md](../handoff-session-97.md)).
+([handoff-session-98.md](../handoff-session-98.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -658,7 +658,13 @@ recommended option:
    `a2f2bf0`, `94d8ca1`: the triage handlers, the downloads, `/incidents`,
    an incident's detail with its controls, `/alerts`), with #177's
    threat-model lines (`3dc6069`); phase 3, the tokens and the agents, is
-   next (`docs/handoff-session-97.md`).
+   next (`docs/handoff-session-97.md`). S98: the dashboard's visual design
+   (`ec34c83`, `8c45eca`), RUSTSEC-2026-0620's fix under the elevated gate
+   (`f4075a0`), and phase 3's api half but the revocation landed (`c293692`
+   to `55c6d46`: the agents' inventory, the enrollment tokens), with #178's
+   threat-model lines (`b482426`); the revocation waits for the threat
+   model's Amendment 2026-11-30 (SPEC-026), on an owner-review branch, then
+   phase 3's pages (`docs/handoff-session-98.md`).
 5. **The custody verb for the setup's hosts** (`show`, `in-place`,
    `aside`, and `legacy` if its restatement keeps it; #166), its contract restated first (SPEC-024 Amendment
    2026-11-20, point 6).
