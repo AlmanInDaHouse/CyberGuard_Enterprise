@@ -430,6 +430,7 @@ describe("the order of checks of the new user routes", () => {
     "/v1/incidents/:id/status",
     "/v1/incidents/:id/assignee",
     "/v1/alerts/:id/status",
+    "/v1/enrollment-tokens/:id/withdraw",
   ]) {
     test(`${path}: a non-canonical :id is a 404 before the body, an extra field a 400`, async () => {
       const before = await snapshot();
@@ -460,4 +461,14 @@ describe("the order of checks of the new user routes", () => {
       expect(await auditSince(mark)).toEqual([]);
     });
   }
+
+  test("/v1/agents/:id: a non-canonical :id is a 404", async () => {
+    const res = await apph.app.inject({
+      method: "GET",
+      url: `/v1/agents/{${agent}}`,
+      cookies: { cgsess: token("analyst") },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
 });

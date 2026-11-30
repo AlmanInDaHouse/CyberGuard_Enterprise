@@ -6,7 +6,9 @@ import { BadRequestError } from "../errors.js";
  * 50, at most 200) after an opaque `cursor`, keyset over the order the route names, answered as
  * `{ items, next_cursor }` (SPEC-009 NFR-009-001). The cursor holds the last row's time as a
  * count of microseconds since 1970, which Postgres's time keeps exactly, and its id. A cursor the
- * api did not issue, or a parameter given twice, is a 400 before any store is read.
+ * api did not issue, or a filter or cursor given twice, is a 400 before any store is read; a
+ * `limit` that is not a positive number, or is given twice, reads as the default, as the other
+ * lists read it.
  */
 
 const MAX_LIMIT = 200;
