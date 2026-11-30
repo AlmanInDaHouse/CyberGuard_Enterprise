@@ -19,7 +19,7 @@ Every mutation is a route handler under `app/api/` that calls the api on the ser
 
 ## Visual design
 
-Decided in Session 98 (`docs/handoff-session-98.md`), on Manuel's request for a SOC's interface:
+Decided in Session 98, on Manuel's request for a SOC's interface:
 
 - **Type.** Two variable faces with a width axis, served from the dashboard's own origin, which the CSP requires: Archivo (`@fontsource-variable/archivo` 5.3.0) for the interface, its titles and labels set wide and in capitals; Martian Mono (`@fontsource-variable/martian-mono` 5.3.0), set narrow, for machine data: ids, times, scores, rule ids, process ids and paths. Both are under the SIL Open Font License 1.1, admitted by name in `.github/scripts/licences-allowed.json`; the system's faces follow in each stack.
 - **Colour.** The tokens are RGB triplets in `app/globals.css`, read by `tailwind.config.ts`: a graphite neutral, warm paper in the light theme and deep graphite in the dark, which follows the system's preference (a switch would need an inline script before the first paint, which the CSP refuses). One cool hue, the accent, marks what can be acted on; the warm ramp is reserved for the severities, OCSF 0 to 6, and no warm colour is decorative. A status is neutral with a glyph of its own, so it does not rest on colour.
