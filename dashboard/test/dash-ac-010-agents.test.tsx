@@ -271,16 +271,19 @@ describe("/agents — an admin's revocation", () => {
     });
   });
 
-  test("a reason of more than 500 characters, or of spaces alone, is not sent", async () => {
+  test("a reason of more than 500 code points is not sent; 1 to 500 are, as the api counts them", async () => {
     const r = await openRevocation();
     const reason = r.getByRole("textbox", { name: "Reason for revoking WS-FIN-014" });
     const confirm = r.getByRole("button", { name: "Confirm revocation" });
     fireEvent.change(reason, { target: { value: "x".repeat(501) } });
     expect(confirm).toBeDisabled();
-    fireEvent.change(reason, { target: { value: "   " } });
+    fireEvent.change(reason, { target: { value: "🔒".repeat(501) } });
     expect(confirm).toBeDisabled();
-    // 500 characters outside the basic plane are 1000 UTF-16 units: taken.
+    // 500 code points outside the basic plane are 1000 UTF-16 units: taken.
     fireEvent.change(reason, { target: { value: "🔒".repeat(500) } });
+    expect(confirm).toBeEnabled();
+    // The api takes any reason of 1 to 500 code points, spaces alone among them.
+    fireEvent.change(reason, { target: { value: " " } });
     expect(confirm).toBeEnabled();
     expect(fetchMock).not.toHaveBeenCalled();
   });

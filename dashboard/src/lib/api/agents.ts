@@ -64,8 +64,8 @@ export async function getAgents(
 }
 
 /** A revocation's reason as the api bounds it: 1 to 500 code points, counted as the database's
- *  `char_length` counts them, and not blank, which the page asks for though the api takes it. */
+ *  `char_length` counts them. */
 export function reasonAccepted(reason: string): boolean {
   const n = [...reason].length;
-  return n >= 1 && n <= 500 && reason.trim() !== "";
+  return n >= 1 && n <= 500;
 }

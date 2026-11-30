@@ -41,7 +41,7 @@ A revocation is kept on the agent's row: its time, which the database sets, and 
 
 An admin revokes an agent on the dashboard's agents page, **Agents** in its navigation:
 
-1. Find the agent by its host name, or by the token that enrolled it, which the **Token id** filter takes.
+1. Find the agent's row: the list shows each agent's host name, the latest enrolled first, and the **Token id** filter shows the agents a token enrolled.
 2. Choose **Revoke** on its row, and write the reason, of 1 to 500 code points: a text of the operator's, which the page shows to every admin and analyst of the org, and which can name a person ([data-protection.md](data-protection.md#postgres)).
 3. Choose **Confirm revocation**. The page shows the agent as revoked, with the time and the reason.
 
