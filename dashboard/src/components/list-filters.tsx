@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { AGENT_STATES } from "@/lib/api/agents";
 import { ALERT_STATUSES, INCIDENT_STATUSES, SEVERITIES, statusLabel } from "@/lib/triage";
 
 // SPEC-026 §Operational §9, phase 2: the lists' filters, plain forms that read the page again
@@ -78,6 +79,45 @@ export function AlertsFilter({
           defaultValue={agentId ?? ""}
           pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
           placeholder="Any agent"
+          className={`${input} cg-data w-[22rem]`}
+        />
+      </label>
+      <Button type="submit" variant="secondary" size="sm">
+        Filter
+      </Button>
+    </form>
+  );
+}
+
+/** `/agents`'s filters: the state, active (not revoked) or revoked, and the enrolling token. */
+export function AgentsFilter({
+  state,
+  tokenId,
+}: {
+  state: string | undefined;
+  tokenId: string | undefined;
+}) {
+  return (
+    <form method="get" action="/agents" aria-label="Filter agents" className={bar}>
+      <label className={field} htmlFor="agents-state">
+        State
+        <select id="agents-state" name="state" defaultValue={state ?? ""} className={input}>
+          <option value="">Any</option>
+          {AGENT_STATES.map((s) => (
+            <option key={s} value={s}>
+              {statusLabel(s)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={field} htmlFor="agents-token">
+        Token id
+        <input
+          id="agents-token"
+          name="token_id"
+          defaultValue={tokenId ?? ""}
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+          placeholder="Any token"
           className={`${input} cg-data w-[22rem]`}
         />
       </label>

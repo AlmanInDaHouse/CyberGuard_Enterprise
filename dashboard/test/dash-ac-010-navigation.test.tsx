@@ -13,9 +13,9 @@ import { type Answer, answerByPath } from "./helpers/api-routes";
 // shared by every page, its entries by the role `GET /v1/auth/session` answers, with no entry for
 // the users' page but for an admin; and the triage part: with a viewer's session an incident's
 // page shows the assignee and no triage control and no download, and the alerts' page no
-// control; with an analyst's or an admin's, the triage controls and the downloads. The agents',
-// tokens' and audit view's entries, and the revocation, come with the phases that bring those
-// pages.
+// control; with an analyst's or an admin's, the triage controls and the downloads; the agents'
+// entry for an analyst and an admin (phase 3, its page's own tests in dash-ac-010-agents). The
+// tokens' and audit view's entries come with the pages that bring them.
 
 const jar = vi.hoisted(() => ({ header: "" }));
 vi.mock("next/headers", () => ({
@@ -96,12 +96,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("the entries by role: the users' page for an admin alone", () => {
+test("the entries by role: the agents' page for an admin and an analyst, the users' for an admin", () => {
   const labels = (role: string) => navEntries(role).map((e) => `${e.label} ${e.href}`);
   const common = ["Incidents /incidents", "Alerts /alerts"];
   expect(labels("viewer")).toEqual([...common, "Account /account"]);
-  expect(labels("analyst")).toEqual([...common, "Account /account"]);
-  expect(labels("admin")).toEqual([...common, "Users /users", "Account /account"]);
+  expect(labels("analyst")).toEqual([...common, "Agents /agents", "Account /account"]);
+  expect(labels("admin")).toEqual([
+    ...common,
+    "Agents /agents",
+    "Users /users",
+    "Account /account",
+  ]);
   expect(labels("Admin")).toEqual([...common, "Account /account"]);
 });
 
@@ -136,8 +141,10 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
       .map((a) => a.getAttribute("href"));
     expect(links).toEqual(
       role === "admin"
-        ? ["/incidents", "/alerts", "/users", "/account"]
-        : ["/incidents", "/alerts", "/account"],
+        ? ["/incidents", "/alerts", "/agents", "/users", "/account"]
+        : role === "analyst"
+          ? ["/incidents", "/alerts", "/agents", "/account"]
+          : ["/incidents", "/alerts", "/account"],
     );
     expect(screen.getByText(`${role}@dash010.test`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();

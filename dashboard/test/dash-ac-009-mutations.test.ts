@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { POST as accountPassword } from "../app/api/account/password/route";
+import { POST as agentRevoke } from "../app/api/agents/[id]/revoke/route";
 import { POST as alertStatus } from "../app/api/alerts/[id]/status/route";
 import { POST as incidentAssignee } from "../app/api/incidents/[id]/assignee/route";
 import { POST as incidentStatus } from "../app/api/incidents/[id]/status/route";
@@ -132,6 +133,14 @@ const CASES: Case[] = [
     handler: alertStatus,
     api: `/v1/alerts/${ID}/status`,
     body: { status: "resolved", revision: "1780000000000000" },
+    hasId: true,
+    session: true,
+  },
+  {
+    name: "agents/[id]/revoke",
+    handler: agentRevoke,
+    api: `/v1/agents/${ID}/revoke`,
+    body: { reason: "laptop stolen, ticket 4411" },
     hasId: true,
     session: true,
   },

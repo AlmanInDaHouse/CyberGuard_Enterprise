@@ -98,6 +98,12 @@ export const MUTATIONS = {
     fields: ["status", "revision"],
     session: true,
   },
+  agentRevoke: {
+    path: (id) => `/v1/agents/${id}/revoke`,
+    hasId: true,
+    fields: ["reason"],
+    session: true,
+  },
 } as const satisfies Record<string, MutationRoute>;
 
 /** An `[id]` as the api writes ids. Any other text, a `/` among them, reaches no api path. */

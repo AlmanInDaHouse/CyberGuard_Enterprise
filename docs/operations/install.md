@@ -508,7 +508,7 @@ A result that begins with `0x8007` ends with the code in its last four hexadecim
 
 ### Check that the agent reports
 
-The dashboard has no agents page yet; a later release adds it. Check the installed agent's executable against its line in `SHA256SUMS`, the line of `cg-agent-<version>-x86_64-pc-windows-msvc.exe`:
+The dashboard's agents page, **Agents** in its navigation for an admin or an analyst, shows the agent once it has enrolled, by its host name, with its last heartbeat and its certificate's end ([agent-identity.md](agent-identity.md#what-the-server-holds-of-an-agent)). On the endpoint, check the installed agent's executable against its line in `SHA256SUMS`, the line of `cg-agent-<version>-x86_64-pc-windows-msvc.exe`:
 
 <!-- deploy_ac_021: endpoint-binary -->
 
