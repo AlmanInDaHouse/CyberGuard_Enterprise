@@ -4400,6 +4400,175 @@ perfectamente"). Manuel approved this text, at `5198ce6`, on 2026-11-20, in chat
 covers the three threats its threat-model amendment accepts, F3's scope and point 7's reading
 of #87. Status stays **Accepted**.
 
+## Amendment 2026-11-30: the renewal's writes of the identity
+
+**What surfaced it.** SPEC-025's agent half, the last part of roadmap step 4. Its §Operational §10
+has the agent keep both pairs after a renewal, "with the custody SPEC-024 gives the identity in each
+layout", remove the old one once a request under the new one is answered with a `2xx`, remove the
+new one when the server answers its certificate with a TLS alert that refuses a certificate, and,
+at a start that finds both, present the newer; its renew_ac_104 asks that the swap, interrupted after
+each of its steps, leave the next start a matching pair the server accepts; and its *Depends on*
+asks for this amendment before the agent half's code. This SPEC writes the identity once: three
+files, each created new and never over an existing file (the Amendment 2026-11-04, item 4), an
+`identity.json` whose fingerprint is the key's (its item 5; SPEC-002 FR-008), an identity that is
+never overwritten (§Operational §2), any subset of the three refused with code 5, and a purge that
+removes those three names in `identity\` and leaves any other with 15 (the Amendment 2026-11-15,
+points 5 and 6). Nothing here says where a second pair lives, in what order the swap writes it, or
+how a start reads what an interrupted swap leaves.
+
+**Amendment.**
+
+1. **The next set.** In installed mode `identity\` holds, beside `cert.pem`, `key.dat` and
+   `identity.json`, the *current set*, a renewal's *next set*: `key.dat.next`, `cert.pem.next` and
+   `identity.json.next`, each of the form of the file it is named after: the new key sealed with
+   machine-scope DPAPI as at enrollment (§Operational §2), the certificate document of the
+   renewal's answer, and `identity.json`'s fields for the new key, the `agent_id`, the new key's
+   fingerprint, and the answer's `issued_at` and `expires_at`, which are informational (SPEC-025
+   §Operational §8). The names are fixed, as the current set's are (the Amendment 2026-11-04, item
+   1), and no configuration key names them (SPEC-025 §Operational §12). The setup's readings of the
+   data root, its preflight and the adoption read the name `identity` alone, and are unchanged.
+2. **Writing the next set.** The renewal's answer passes SPEC-025 §Operational §10's checks and,
+   for its certificate, the consistency of the Amendment 2026-11-04, item 5, with the new key and
+   the Amendment 2026-11-07's reading of its document; an answer that fails any of them is
+   discarded, a failed attempt of SPEC-025 §Operational §9, not code 3, and nothing is written.
+   Then, before any request under the new pair, the agent deletes any next file already there
+   (item 4's deletion; one it cannot delete is a failed attempt, as below) and writes
+   `key.dat.next`, then `cert.pem.next`, then `identity.json.next`, each as the Amendment
+   2026-11-04, item 4, writes the current set's: created new, with its final security, owner SYSTEM
+   and a protected DACL for SYSTEM alone, and flushed before the next.
+   `identity.json.next`, flushed, completes the next set. Until then the new key is held in the
+   agent's memory alone, zeroed when it is dropped, and the current set is the agent's identity on
+   disk (SPEC-002 NFR-005). A step that fails is a failed attempt of SPEC-025 §Operational §9:
+   the agent deletes the next files it wrote as item 4 deletes them, discards the new key and goes
+   on with the current set, with no exit; files it cannot delete are read by the next start as item
+   5 states.
+3. **The promotion.** Once a request under the next set is answered with a `2xx`, which by SPEC-025
+   §Operational §3 means the server has made its certificate the agent's, the agent renames
+   `key.dat.next` onto `key.dat`, then `cert.pem.next` onto `cert.pem`, then `identity.json.next`
+   onto `identity.json`: each a rename within `identity\` that replaces the current file and is
+   written through before the next, of a source opened without following a reparse point and
+   checked as the Amendment 2026-11-04, item 3, checks the identity's files. A renamed file keeps the
+   security descriptor it was created with, so no file is restricted after it is written. The
+   current set's old files are removed by being replaced, and only by this step, so the old pair is
+   never removed before the server has accepted a request under the new one. A rename that fails
+   stops the promotion there, with a `warn` line; the renames that remain are taken after each later
+   `2xx` under that set, in the same run or after a start, until no next file remains.
+4. **Withdrawing the next set.** When SPEC-025 §Operational §10 has the agent remove the new pair,
+   on a TLS alert that refuses its certificate while the current set is the older pair of item 5,
+   the agent deletes `identity.json.next`, then `cert.pem.next`, then `key.dat.next`, each opened
+   without following a reparse point, checked as the Amendment 2026-11-04, item 3, checks the
+   identity's files, and deleted through that handle, and goes on with the current set. A deletion
+   that fails stops the withdrawal there, with a `warn` line, so that no `cert.pem.next` or
+   `key.dat.next` is deleted while `identity.json.next` remains; the agent does not present the
+   next set again in that run, and the next start reads what is left (item 5). The same deletion, of
+   the next files there are, precedes item 2's writes and undoes a write of item 2 that fails. A
+   TLS alert that refuses the next set's certificate once there is no older pair, a rename of item
+   3 having been made, withdraws nothing: it is item 5's code 7 for an agent with one pair.
+5. **A start.** The identity step's custody checks (the Amendment 2026-11-04, item 3) cover each of
+   the six files that exists, with the same policy, order and code 5, before any of them is read.
+   Then:
+   - **Without `identity.json.next`, or with one that does not parse**, the next files are a next
+     set whose write stopped, since no request is made under a next set before its
+     `identity.json.next` is flushed: the start deletes them as item 4 deletes, logging a deletion
+     that fails and leaving what it could not delete, and the identity is the current set, read as
+     the Amendment 2026-11-04, items 4 and 5, read it.
+   - **With an `identity.json.next` that parses**, the identity is the *assembled set*: for each of
+     the three names, the next file when it exists, the current file otherwise. It is complete and
+     consistent as the Amendment 2026-11-04, item 5, and the Amendment 2026-11-07 state, or the
+     start is code 5 with the Amendment 2026-11-04, item 4's repair, and it neither enrolls nor goes
+     on with the current set. When the three current files are present and form a consistent set of
+     the same `agent_id` whose key is not the assembled set's, that current set is the *older pair*:
+     the agent presents the assembled set, and only on a TLS alert that refuses its certificate
+     withdraws the next set (item 4) and goes on with the older pair. Otherwise the assembled set is
+     the agent's one pair, a handshake that refuses it is SPEC-003 FR-012's code 7, which SPEC-025
+     keeps for an agent with one pair, and the renames of item 3 that remain follow its first `2xx`.
+
+   So every state that items 2 to 4 leave, after any of their steps, is read as a matching pair the
+   server has accepted or holds as the agent's pending certificate: until `identity.json.next` is
+   flushed, the current set, the next files deleted; from then until the first rename, both pairs,
+   the next set presented and the current one kept as the older pair; after each rename, the
+   assembled set, which is the new pair, while the current files left form no older pair; after the
+   last, the current set, which is the new pair; and, during a withdrawal or the undoing of a write,
+   both pairs while `identity.json.next` remains, and the current set once it is deleted. A complete
+   next set whose files do not match, or an `identity.json.next` beside a `key.dat` the promotion
+   has not replaced and no `key.dat.next`, is no state these steps leave, and is code 5.
+6. **One writer.** The service writes, renames and deletes these files on its secure path, which
+   holds the instance lock from before its identity step (the second Amendment 2026-11-01, item 1),
+   as enrollment and the purge do; no other route of the product writes in `identity\`. A console
+   start that goes on without the lock, for privilege (that item), deletes no next file at its
+   identity step and otherwise reads the identity as item 5 states, before its capture start fails
+   with code 9; a console reaches a renewal only once its capture has started, holding the lock, or
+   on a platform without capture, which takes no lock and whose one process is the writer.
+7. **The purge.** The Amendment 2026-11-15, point 5's names in `identity\` become
+   `identity.json.next`, `cert.pem.next`, `key.dat.next`, `cert.pem`, `key.dat` and
+   `identity.json`, and its point 6 removes `identity\`'s files in that order, the next set first,
+   so that a purge stopped among them leaves a state item 5 reads. Every other name stays as point 5
+   leaves it.
+8. **The console.** The console, a development layout (the Amendment 2026-11-20), renews with the
+   same steps and the same reading at its start. Its next files are named after its configured
+   `enrollment.key_path`, `enrollment.cert_path` and `enrollment.identity_path`, with `.next`
+   appended, each written and restricted as its enrollment writes its identity (SPEC-002 FR-007),
+   and renamed onto its current file; at its start it keeps FR-008's fingerprint check alone (the
+   Amendment 2026-11-04, item 5), for the assembled set and the older pair alike: a set is
+   consistent there when its key's fingerprint is its `identity.json`'s, and its current set is the
+   older pair when it is so consistent, its `identity.json` names the assembled set's `agent_id` and
+   its key is not the assembled set's.
+
+**Tests.** Unelevated, over temporary roots, with the current user in SYSTEM's place as
+install_ac_005's and the purge's tests run: the next set's writes in their order and with their
+security; a failure injected at each write, rename and deletion; each state items 2 to 4 leave after
+each of their steps, read by a start as item 5 states (renew_ac_104); the custody checks of the
+next files; an `identity.json.next` cut short, deleted with its set; an assembled set that does not
+match, code 5; the purge's removal of the next names in
+item 7's order, stopped after each; and the console's steps. SPEC-025's renew_ac_103 and
+renew_ac_104 assert the swap against the agent's test servers. No test is confined to `rust-ci`'s
+Windows job or to `package-ci`.
+
+**Effect.**
+
+- §Operational §2's "never overwrites a valid identity" and the Amendment 2026-11-04, item 4's
+  "never over an existing file" hold for enrollment and for every write but item 3's renames, which
+  replace the current set's files with the next set once the server has accepted it. §Operational
+  §1's "a second identity" does not include a next set, which is the same agent's.
+- §Scope's out-of-scope "Certificate renewal, revocation and server enrollment hardening (#88/#89)
+  remain F4" and §Risks' "absent F4 renewal" read: renewal is SPEC-025's, and its writes of the
+  identity are this amendment's.
+- install_ac_006's "preserve agent ID/key fingerprint", install_ac_011's "preserve config, CA, ID and
+  key", §Operational §4's repair "without resetting configuration, anchor, agent ID or keys" and the
+  Amendment 2026-11-15's reinstallation "verified under the key the first enrollment certified" read
+  with "until a renewal": after one, the key is the one the last promotion made the current set's,
+  and a restart, a repair, an upgrade or a reinstallation changes it no more than before.
+  install_ac_005's "partial/mismatched state fails closed" applies to the current set without a
+  next set and to the assembled set; an interrupted renewal's states are read by item 5.
+- §Operational §4's "This phase introduces no identity format migration" holds: no existing file
+  changes form. While the release-tag freeze holds (`docs/security/release-protection.md`), no
+  release is published, so every released agent will read the next set; an older binary that ignored
+  it never runs over one, since a downgrade is refused (29).
+- SPEC-002 FR-008 holds for each set, each `identity.json`'s fingerprint being its own key's, and
+  FR-007's files gain their next names, by scope, as SPEC-025 already amends SPEC-002.
+- The Amendment 2026-11-04, item 3's "Another file in `identity\` is neither checked nor read"
+  holds for every name but the next set's three, which item 5 checks and reads.
+- Code 5 gains item 5's causes: a next file that fails the custody check, and an assembled set that
+  is not complete and consistent; no exit code, setting, dependency, privilege or ADR is added.
+  Debt #171's opens are those the custody module already makes; `identity\` is SYSTEM's alone, so
+  no ordinary user places a mount point there.
+- The threat model does not change with this text (Manuel's choice of 2026-11-30): its key-custody
+  line holds, the next set being in the same custody as the current one. R5 (`:320`) and the
+  certificates' line (`:311`) change with the agent half's code, as the threat model's Amendment
+  2026-11-22 (SPEC-025, SPEC-026) says, R5 from the text its Amendment 2026-11-30 (SPEC-026) gives
+  it.
+- With the change that implements it, the installation runbook's list of what the purge removes
+  gains the next names, which `deploy-ci` compares with the code, and the runbooks' lines that this
+  release's agent does not renew (`docs/operations/install.md`, `docs/operations/agent-identity.md`,
+  `docs/operations/backup-and-restore.md`) are revised.
+
+Manuel approved this amendment's content on 2026-11-30, before its text, in chat, choosing the
+recommended options of the question put to him: the next set in `identity\` under SYSTEM's custody,
+the start's reading, the promotion by rename and the purge's removal of the next names ("Sí,
+redacta así (Recomendado)"), and no threat-model line for the second key at rest ("Sin línea nueva
+(Recomendado)"). Claude Code wrote the text under that approval, after its review. Status stays
+**Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
