@@ -378,8 +378,57 @@ says so in its *Revoking an agent*.
 **Its effect.** No data contract, operational section or acceptance criterion changes. The
 runbooks' branch and pull request stay before the release, as the item says.
 
+## Amendment 2026-11-30: the runbook between the route and its page
+
+**What surfaced it.** The threat model's Amendment 2026-11-30 (SPEC-026), ratified by Manuel
+on 2026-11-30, updates R5 in two steps: by the commit that lands the api's route
+`POST /v1/agents/:id/revoke`, then by the commit that lands the dashboard's agents page that
+calls it (§Operational §9, phase 3). It leaves the runbook's sentences on the revocation to this
+SPEC: the Amendment 2026-11-22 gives the second step's text, and no amendment gives the first
+step's, nor *Undoing a revocation*'s. Between the two steps the route exists and no runbook step
+reaches it: the api is reachable from no network outside the host (ADR-0022 §2), and the
+runbooks give no step in the database (Manuel's choice of 2026-11-22). The runbook also bounds
+the reason at 1 to 500 characters, where §Data contracts §3 bounds it in code points, which the
+column's `CHECK` counts (`char_length`,
+`services/ingest/src/db/migrations/0010_agent_certificates.ts:51-53`).
+
+**The amendment.** *Out of scope*'s runbooks item also covers, in
+`docs/operations/agent-identity.md`, by the commit that lands the route, through its pull
+request:
+
+1. *Revoking an agent*: in its first paragraph, "a reason of 1 to 500 characters" reads "a
+   reason of 1 to 500 code points"; its second paragraph reads:
+
+   > The api's route `POST /v1/agents/:id/revoke` revokes an agent for an admin, with its
+   > reason, and writes an `agent.revoke` row in the audit log, which holds no reason, in the
+   > same transaction (SPEC-026). An admin revokes on the dashboard's agents page, which
+   > SPEC-026 adds after the route (roadmap F3), and this section then gives its steps. The api
+   > is reachable from no network outside the host, and this document gives no step that calls
+   > it, nor any step in the database. Until that page lands, an agent whose key is out of the
+   > operator's control stays accepted, and whoever holds that key and the agent's certificate
+   > can renew it. Publication waits for roadmap F2 to F4, F3 among them
+   > ([README.md](README.md)).
+
+2. *Undoing a revocation*: "Ingest's runtime role has no right to write one; the api's has, for
+   SPEC-026's route, which this release does not have." reads "Ingest's runtime role has no
+   right to write one; the api's writes one, by its route for an admin, and cannot change it."
+   The rest of the section is unchanged, and this text stands once the agents page lands.
+3. *A copied identity*: "Until the revocation's route lands, purge and enroll anew each endpoint
+   known to hold the key: the old agent stays accepted for any copy not purged." reads "Until
+   the dashboard's agents page lands, through which an admin revokes, purge and enroll anew each
+   endpoint known to hold the key: the old agent stays accepted for any copy not purged."
+
+The Amendment 2026-11-22's two items apply by the commit that lands the agents page: its first
+replaces item 1's second paragraph, its steps keeping the reason's bound in code points, and its
+second replaces item 3's sentence.
+
+**Its effect.** No data contract, operational section or acceptance criterion changes. The
+runbook's sentences on the revocation change with the route's commit and the page's, in their
+pull requests, as the threat model's Amendment 2026-11-30 (SPEC-026) says, and not in the
+runbooks' branch that the item names for the rest, which stays before the release.
+
 ## References
 
 - [ADR-0014](../adr/0014-human-authentication-model.md), [ADR-0022](../adr/0022-single-node-production-deployment.md) — their Amendments 2026-11-20.
 - [SPEC-007](SPEC-007-incident-grouping-mvp.md), [SPEC-008](SPEC-008-auth-core.md), [SPEC-009](SPEC-009-read-slice.md), [SPEC-023](SPEC-023-production-deployment.md), [SPEC-025](SPEC-025-agent-certificate-renewal-revocation.md).
-- [Threat model](../security/threat-model.md) — R3, R7, R13 and R14; its Amendment 2026-11-20 (SPEC-026).
+- [Threat model](../security/threat-model.md) — R3, R5, R7, R13, R14 and R18; its Amendments 2026-11-20 (SPEC-026) and 2026-11-30 (SPEC-026).
