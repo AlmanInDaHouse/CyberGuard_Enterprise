@@ -68,6 +68,8 @@ test('report_ac_004 (2): null cg_mitre degrades cleanly to "none mapped"', async
     title: "Empty incident",
     severity_id: 0,
     cg_mitre: null,
+    assignee_email: null,
+    revision: "0",
     window_start: "2026-06-05T10:00:00.000Z",
     assigned_to: null,
     created_at: "2026-06-05T10:00:00.000Z",

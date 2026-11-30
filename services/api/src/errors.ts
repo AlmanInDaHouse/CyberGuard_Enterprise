@@ -40,9 +40,14 @@ export class ForbiddenError extends Error {
   }
 }
 
-/** A malformed request parameter — mapped to 400 (SPEC-009 Amendment 2026-10-14 §2). */
+/** A malformed request parameter — mapped to 400 (SPEC-009 Amendment 2026-10-14 §2). Its
+ *  `code` is the body's `error`: `bad_request`, or the reason SPEC-026 §Data contracts §3 names
+ *  (`invalid_assignee`). */
 export class BadRequestError extends Error {
-  constructor(message = "bad request") {
+  constructor(
+    message = "bad request",
+    readonly code = "bad_request",
+  ) {
     super(message);
     this.name = "BadRequestError";
   }

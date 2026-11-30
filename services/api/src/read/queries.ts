@@ -1,5 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { BadRequestError } from "../errors.js";
 import { fromStore } from "../stores.js";
 import type {
@@ -29,6 +29,13 @@ import type {
 
 const MAX_LIMIT = 200;
 const DEFAULT_LIMIT = 50;
+
+/** What a read runs on: the pool, or a triage write's client inside its transaction. */
+type Db = Pool | PoolClient;
+
+/** SPEC-026 §Data contracts §3: a row's `revision`, the decimal count of microseconds since
+ *  1970 of its `updated_at`, which a triage write sends back. */
+export const REVISION_SQL = "(extract(epoch FROM updated_at) * 1000000)::bigint::text";
 
 /** A UUID in canonical text form, either case (SPEC-009 Amendment 2026-10-14 §1). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -112,6 +119,7 @@ interface IncidentRow {
   alert_count: number;
   window_start: Date;
   updated_at: Date;
+  revision: string;
 }
 
 export async function listIncidents(
@@ -142,7 +150,8 @@ export async function listIncidents(
   const r = await fromStore(() =>
     pool.query<IncidentRow>(
       `SELECT incident_id, agent_id, status, title, severity_id, cg_mitre,
-            cardinality(alert_ids) AS alert_count, window_start, updated_at
+            cardinality(alert_ids) AS alert_count, window_start, updated_at,
+            ${REVISION_SQL} AS revision
      FROM ingest.incidents WHERE ${where.join(" AND ")}
      ORDER BY updated_at DESC, incident_id DESC LIMIT $${args.length}`,
       args,
@@ -160,6 +169,7 @@ export async function listIncidents(
     alert_count: Number(row.alert_count),
     window_start: row.window_start.toISOString(),
     updated_at: row.updated_at.toISOString(),
+    revision: row.revision,
   }));
   const last = page[page.length - 1];
   const next_cursor =
@@ -181,6 +191,8 @@ interface IncidentDetailRow {
   created_at: Date;
   updated_at: Date;
   alert_ids: string[];
+  revision: string;
+  assignee_email: string | null;
 }
 interface AlertRow {
   alert_id: string;
@@ -195,6 +207,7 @@ interface AlertRow {
   // node-postgres convention, like IncidentDetailRow.alert_ids). The forensic drill
   // consumes it; mapAlert does NOT expose it (ResolvedAlert/IncidentDetail unchanged).
   source_events: string[];
+  revision: string;
 }
 
 function mapAlert(a: AlertRow): ResolvedAlert {
@@ -207,11 +220,11 @@ function mapAlert(a: AlertRow): ResolvedAlert {
     cg_mitre: a.cg_mitre,
     event_time: a.event_time.toISOString(),
     final_score: a.final_score,
+    revision: a.revision,
   };
 }
 
-const ALERT_COLS =
-  "alert_id, title, severity_id, status, rule_id, cg_mitre, event_time, final_score::float8 AS final_score, source_events";
+const ALERT_COLS = `alert_id, title, severity_id, status, rule_id, cg_mitre, event_time, final_score::float8 AS final_score, source_events, ${REVISION_SQL} AS revision`;
 
 /**
  * The incident's row and its alert rows, org-scoped: the one resolution the detail, the
@@ -219,14 +232,17 @@ const ALERT_COLS =
  * not exist or is another org's.
  */
 async function readIncidentRows(
-  pool: Pool,
+  pool: Db,
   orgId: string,
   id: string,
 ): Promise<{ inc: IncidentDetailRow; alerts: AlertRow[] } | null> {
   const ir = await fromStore(() =>
     pool.query<IncidentDetailRow>(
       `SELECT incident_id, agent_id, status, title, severity_id, cg_mitre, window_start,
-            assigned_to, created_at, updated_at, alert_ids
+            assigned_to, created_at, updated_at, alert_ids, ${REVISION_SQL} AS revision,
+            (SELECT u.email FROM users u
+              WHERE u.user_id::text = incidents.assigned_to
+                AND u.org_id = incidents.org_id) AS assignee_email
      FROM ingest.incidents WHERE incident_id = $1 AND org_id = $2`,
       [id, orgId],
     ),
@@ -254,8 +270,10 @@ function detailOf(inc: IncidentDetailRow, alerts: AlertRow[]): IncidentDetail {
     cg_mitre: inc.cg_mitre,
     window_start: inc.window_start.toISOString(),
     assigned_to: inc.assigned_to,
+    assignee_email: inc.assignee_email,
     created_at: inc.created_at.toISOString(),
     updated_at: inc.updated_at.toISOString(),
+    revision: inc.revision,
     alerts: alerts.map(mapAlert),
   };
 }
@@ -266,12 +284,25 @@ function sourceEventIds(alerts: AlertRow[]): string[] {
 }
 
 export async function getIncidentDetail(
-  pool: Pool,
+  pool: Db,
   orgId: string,
   id: string,
 ): Promise<IncidentDetail | null> {
   const read = await readIncidentRows(pool, orgId, id);
   return read && detailOf(read.inc, read.alerts);
+}
+
+/** One alert of the org, as the lists answer it, or null (SPEC-026 §Data contracts §3: an
+ *  alert's status change answers the alert). */
+export async function readAlert(db: Db, orgId: string, id: string): Promise<ResolvedAlert | null> {
+  const r = await fromStore(() =>
+    db.query<AlertRow>(
+      `SELECT ${ALERT_COLS} FROM ingest.alerts WHERE alert_id = $1 AND org_id = $2`,
+      [id, orgId],
+    ),
+  );
+  const row = r.rows[0];
+  return row ? mapAlert(row) : null;
 }
 
 /**

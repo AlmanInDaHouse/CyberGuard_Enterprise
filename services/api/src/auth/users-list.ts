@@ -131,6 +131,15 @@ export async function listUsersPage(
   };
 }
 
+/** Whom an incident can be assigned to (SPEC-026 §Operational §6), as a condition on the user
+ *  `u`: an active admin or analyst with a password and a confirmed factor, and no open
+ *  invitation. The list below and the assignment's check share it. */
+export const ASSIGNABLE_SQL = `u.status = 'active' AND u.role IN ('admin', 'analyst')
+          AND u.password_hash IS NOT NULL AND u.totp_enrolled
+          AND NOT EXISTS (SELECT 1 FROM invitations i
+                           WHERE i.user_id = u.user_id
+                             AND i.completed_at IS NULL AND i.withdrawn_at IS NULL)`;
+
 /**
  * `GET /v1/users/assignable`: the org's active admins and analysts with a password and a
  * confirmed factor and no open invitation, in `(email, user_id)` order: whom an incident can be
@@ -157,11 +166,7 @@ export async function listAssignable(
     pool.query<{ user_id: string; email: string }>(
       `SELECT u.user_id, u.email
          FROM users u
-        WHERE u.org_id = $1 AND u.status = 'active' AND u.role IN ('admin', 'analyst')
-          AND u.password_hash IS NOT NULL AND u.totp_enrolled
-          AND NOT EXISTS (SELECT 1 FROM invitations i
-                           WHERE i.user_id = u.user_id
-                             AND i.completed_at IS NULL AND i.withdrawn_at IS NULL)
+        WHERE u.org_id = $1 AND ${ASSIGNABLE_SQL}
           ${after}
         ORDER BY u.email, u.user_id
         LIMIT $${args.length}`,

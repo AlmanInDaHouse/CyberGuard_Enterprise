@@ -16,6 +16,7 @@ import {
 import { registerReadRoutes } from "./read/routes.js";
 import type { Services } from "./services.js";
 import { fromStore } from "./stores.js";
+import { registerTriageRoutes } from "./triage/routes.js";
 
 type LoggerOpt = FastifyServerOptions["logger"];
 
@@ -93,7 +94,7 @@ export function buildApp(services: Services, logger: LoggerOpt = false): Fastify
       }
       return reply.code(403).send({ error: "forbidden" });
     }
-    if (err instanceof BadRequestError) return reply.code(400).send({ error: "bad_request" });
+    if (err instanceof BadRequestError) return reply.code(400).send({ error: err.code });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found" });
     if (err instanceof ConflictError) return reply.code(409).send({ error: err.code });
     if (err instanceof NotImplementedError) {
@@ -117,5 +118,6 @@ export function buildApp(services: Services, logger: LoggerOpt = false): Fastify
   app.get("/health", async () => ({ status: "ok" }));
   registerAuthRoutes(app, services);
   registerReadRoutes(app, services);
+  registerTriageRoutes(app, services);
   return app;
 }

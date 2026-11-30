@@ -93,7 +93,10 @@ function reportDocument(detail: IncidentDetail, exp: ForensicExport) {
         line("inc-agent", `Agent: ${detail.agent_id}`),
         line("inc-status", `Status: ${detail.status}`),
         line("inc-sev", `Severity OCSF: ${detail.severity_id}`),
-        line("inc-assignee", `Assigned to: ${detail.assigned_to ?? "unassigned"}`),
+        line(
+          "inc-assignee",
+          `Assigned to: ${detail.assignee_email ?? detail.assigned_to ?? "unassigned"}`,
+        ),
         line("inc-window", `Window start: ${detail.window_start}`),
         line("inc-times", `Created: ${detail.created_at}   Updated: ${detail.updated_at}`),
       ]),

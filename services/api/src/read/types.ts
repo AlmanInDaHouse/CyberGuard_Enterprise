@@ -11,6 +11,8 @@ export interface ResolvedAlert {
   cg_mitre: { tactics: string[]; techniques: string[] } | null;
   event_time: string;
   final_score: number;
+  // SPEC-026 §Data contracts §3: what a triage write sends back.
+  revision: string;
 }
 
 export interface IncidentListItem {
@@ -24,6 +26,7 @@ export interface IncidentListItem {
   alert_count: number;
   window_start: string;
   updated_at: string;
+  revision: string;
 }
 
 export interface IncidentDetail {
@@ -36,8 +39,11 @@ export interface IncidentDetail {
   cg_mitre: { tactics: string[]; techniques: string[] } | null;
   window_start: string;
   assigned_to: string | null;
+  // SPEC-026: the email of the org's user `assigned_to` names, or null.
+  assignee_email: string | null;
   created_at: string;
   updated_at: string;
+  revision: string;
   alerts: ResolvedAlert[];
 }
 

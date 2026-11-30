@@ -9,7 +9,7 @@ import {
   RateLimitError,
   StoreUnavailableError,
 } from "../errors.js";
-import { asStore } from "../stores.js";
+import { asStore, inTransaction as runInTransaction } from "../stores.js";
 import { appendAudit } from "./audit.js";
 import { constantWorkHash, hashPassword, verifyPassword } from "./password.js";
 import {
@@ -145,16 +145,6 @@ function sessionOf(ctx: RequestContext): SessionInfo {
   return ctx.session;
 }
 
-/** Whether an error is the server's answer, with a SQLSTATE, rather than the connection's. */
-function isServerAnswer(err: unknown): boolean {
-  return err instanceof pg.DatabaseError;
-}
-
-/** An integrity violation (SQLSTATE class 23): the connection is sound. */
-function isIntegrityViolation(err: unknown): boolean {
-  return isServerAnswer(err) && String((err as { code?: unknown }).code).startsWith("23");
-}
-
 /** A Postgres unique violation, seen through the store view. */
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -221,39 +211,9 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
     ]);
   }
 
-  /**
-   * Run `work` in one transaction on one client; any failure rolls it back.
-   * - A store failure leaves the pool with its client (item 15), a statement cancelled
-   *   by `statement_timeout` included; only an integrity violation (a taken address)
-   *   returns the connection to the pool.
-   * - A failure of the connection itself, not an answer of the server (a timeout, a
-   *   reset), is not followed by a ROLLBACK, which would wait behind the query that
-   *   hung: closing the connection rolls the transaction back.
-   * - A COMMIT that got no answer leaves the outcome unknown, and is marked so. A COMMIT
-   *   the server refused rolled back, and is not.
-   */
-  async function inTransaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
-    const db = asStore(await pool.connect());
-    let broken = false;
-    let committing = false;
-    try {
-      await db.query("BEGIN");
-      const result = await work(db);
-      committing = true;
-      await db.query("COMMIT");
-      return result;
-    } catch (err) {
-      const store = err instanceof StoreUnavailableError;
-      const answered = store && isServerAnswer(err.cause);
-      broken = store && !isIntegrityViolation(err.cause);
-      if (!store || answered) await db.query("ROLLBACK").catch(() => {});
-      if (committing && store && !answered) {
-        Object.assign(err, { commitUncertain: true });
-      }
-      throw err;
-    } finally {
-      db.release(broken);
-    }
+  /** Run `work` in one transaction on one client of the store view (`stores.ts`). */
+  function inTransaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
+    return runInTransaction(pool, work);
   }
 
   /**

@@ -804,4 +804,72 @@ describe("the api's code runs as cg_api", () => {
     });
     expect(exported.statusCode, exported.body).toBe(200);
   });
+
+  // SPEC-026 §Operational §6: the triage writes lock their row FOR UPDATE and the assignee FOR
+  // SHARE, update the triage columns and append the audit row as cg_api; the history's read
+  // reads it through cg_incident_reader.
+  test("the triage routes change an incident and an alert, and read the history, as cg_api", async () => {
+    const org = "deploy-004-triage";
+    const agentId = globalThis.crypto.randomUUID();
+    const alertId = globalThis.crypto.randomUUID();
+    const incidentId = globalThis.crypto.randomUUID();
+    await ensureAgent(fixtures, agentId, org);
+    await insertAlertRow(fixtures, { alertId, agentId, orgId: org });
+    await insertIncidentRow(fixtures, { incidentId, agentId, orgId: org, alertIds: [alertId] });
+    const admin = await insertUserDirect(fixtures, {
+      email: "triage@deploy004.test",
+      role: "admin",
+      orgId: org,
+    });
+    await seedSession(runtime, {
+      token: "tok-deploy-004-triage",
+      userId: admin,
+      role: "admin",
+      orgId: org,
+    });
+    const as = {
+      cookies: { cgsess: "tok-deploy-004-triage" },
+      headers: { "x-csrf-token": "csrf-tok-deploy-004-triage" },
+    };
+    const revision = async () =>
+      (await app.inject({ method: "GET", url: `/v1/incidents/${incidentId}`, ...as })).json() as {
+        revision: string;
+        alerts: { revision: string }[];
+      };
+    const status = await app.inject({
+      method: "POST",
+      url: `/v1/incidents/${incidentId}/status`,
+      payload: { status: "acknowledged", revision: (await revision()).revision },
+      ...as,
+    });
+    expect(status.statusCode, status.body).toBe(200);
+    const assigned = await app.inject({
+      method: "POST",
+      url: `/v1/incidents/${incidentId}/assignee`,
+      payload: { user_id: admin, revision: (await revision()).revision },
+      ...as,
+    });
+    expect(assigned.statusCode, assigned.body).toBe(200);
+    expect((assigned.json() as { assignee_email: string }).assignee_email).toBe(
+      "triage@deploy004.test",
+    );
+    const alert = await app.inject({
+      method: "POST",
+      url: `/v1/alerts/${alertId}/status`,
+      payload: { status: "acknowledged", revision: (await revision()).alerts[0]?.revision },
+      ...as,
+    });
+    expect(alert.statusCode, alert.body).toBe(200);
+    const history = await app.inject({
+      method: "GET",
+      url: `/v1/triage-history?object_id=${incidentId}`,
+      ...as,
+    });
+    expect(history.statusCode, history.body).toBe(200);
+    const items = (history.json() as { items: { field: string; changed_by_role: string }[] }).items;
+    expect(items.map((i) => [i.field, i.changed_by_role])).toEqual([
+      ["assigned_to", "cg_api"],
+      ["status", "cg_api"],
+    ]);
+  });
 });

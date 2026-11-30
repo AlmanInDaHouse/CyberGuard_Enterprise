@@ -44,6 +44,8 @@ const ids: Record<Role, string> = { admin: "", analyst: "", viewer: "" };
 /** A user of the org for the `:id` of the user routes. */
 let target = "";
 let incident = "";
+let alert = "";
+const TRIAGERS: Role[] = ["admin", "analyst"];
 
 const SECTION_3: Route[] = [
   { method: "GET", path: "/v1/auth/session", roles: ALL, mutation: false, expect: 200 },
@@ -111,6 +113,33 @@ const SECTION_3: Route[] = [
     body: {},
     expect: 204,
   },
+  // SPEC-026 §Operational §6: a revision no row has passes every check before the write, and is
+  // 409 there.
+  {
+    method: "POST",
+    path: "/v1/incidents/:id/status",
+    roles: TRIAGERS,
+    mutation: true,
+    body: { status: "acknowledged", revision: "0" },
+    expect: 409,
+  },
+  {
+    method: "POST",
+    path: "/v1/incidents/:id/assignee",
+    roles: TRIAGERS,
+    mutation: true,
+    body: { user_id: null, revision: "0" },
+    expect: 409,
+  },
+  {
+    method: "POST",
+    path: "/v1/alerts/:id/status",
+    roles: TRIAGERS,
+    mutation: true,
+    body: { status: "acknowledged", revision: "0" },
+    expect: 409,
+  },
+  { method: "GET", path: "/v1/triage-history", roles: ADMIN, mutation: false, expect: 200 },
 ];
 
 const READS: Route[] = [
@@ -143,7 +172,12 @@ function token(role: Role): string {
 }
 
 function urlOf(route: Route): string {
-  return route.path.replace(":id", route.path.startsWith("/v1/users") ? target : incident);
+  const id = route.path.startsWith("/v1/users")
+    ? target
+    : route.path.startsWith("/v1/alerts")
+      ? alert
+      : incident;
+  return route.path.replace(":id", id);
 }
 
 function send(route: Route, opts: { role?: Role; csrf?: boolean; url?: string }) {
@@ -168,7 +202,12 @@ async function snapshot(): Promise<string> {
             (SELECT string_agg(user_id::text || role || status || totp_enrolled::text, ',' ORDER BY user_id)
                FROM users WHERE org_id = $1) AS org_users,
             (SELECT string_agg(coalesce(withdrawn_at::text, '-') || coalesce(completed_at::text, '-'), ',' ORDER BY invitation_id)
-               FROM invitations) AS ends`,
+               FROM invitations) AS ends,
+            (SELECT string_agg(status || coalesce(assigned_to, '-') || updated_at::text, ',' ORDER BY incident_id)
+               FROM ingest.incidents WHERE org_id = $1) AS incidents,
+            (SELECT string_agg(status || updated_at::text, ',' ORDER BY alert_id)
+               FROM ingest.alerts WHERE org_id = $1) AS alerts,
+            (SELECT count(*) FROM ingest.triage_history WHERE org_id = $1)::text AS history`,
     [ORG],
   );
   return JSON.stringify(r.rows[0]);
@@ -208,6 +247,7 @@ beforeAll(async () => {
   incident = globalThis.crypto.randomUUID();
   const agentId = globalThis.crypto.randomUUID();
   const alertId = globalThis.crypto.randomUUID();
+  alert = alertId;
   await ensureAgent(config, agentId, ORG);
   await insertAlertRow(config, {
     alertId,
@@ -348,6 +388,9 @@ describe("the order of checks of the new user routes", () => {
     "/v1/users/:id/invitation",
     "/v1/users/:id/reset",
     "/v1/users/:id/invitation/withdraw",
+    "/v1/incidents/:id/status",
+    "/v1/incidents/:id/assignee",
+    "/v1/alerts/:id/status",
   ]) {
     test(`${path}: a non-canonical :id is a 404 before the body, an extra field a 400`, async () => {
       const before = await snapshot();
@@ -358,14 +401,17 @@ describe("the order of checks of the new user routes", () => {
       };
       const notCanonical = await apph.app.inject({
         method: "POST",
-        url: path.replace(":id", `{${target}}`),
+        url: urlOf({ method: "POST", path, roles: ADMIN, mutation: true }).replace(
+          /[0-9a-f-]{36}/,
+          (id) => `{${id}}`,
+        ),
         payload: "{",
         ...admin,
       });
       expect(notCanonical.statusCode).toBe(404);
       const extra = await apph.app.inject({
         method: "POST",
-        url: path.replace(":id", target),
+        url: urlOf({ method: "POST", path, roles: ADMIN, mutation: true }),
         payload: { x: 1 },
         ...admin,
       });
