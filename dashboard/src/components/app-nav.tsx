@@ -4,11 +4,12 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 /** The navigation's entries for a role (SPEC-026 §Operational §1 and §9): every role reads the
- *  incidents and its own account; only an admin reaches the users' page. The role shows or
- *  hides an entry; the api's checks decide. */
+ *  incidents, the alerts and its own account; only an admin reaches the users' page. The role
+ *  shows or hides an entry; the api's checks decide. */
 export function navEntries(role: string): { href: string; label: string }[] {
   return [
     { href: "/incidents", label: "Incidents" },
+    { href: "/alerts", label: "Alerts" },
     ...(role === "admin" ? [{ href: "/users", label: "Users" }] : []),
     { href: "/account", label: "Account" },
   ];

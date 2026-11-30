@@ -1,23 +1,27 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { RequestCookies } from "next/dist/server/web/spec-extension/cookies";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import AlertsPage from "../app/alerts/page";
 import IncidentDetailPage from "../app/incidents/[id]/page";
 import IncidentsPage from "../app/incidents/page";
+import { type Answer, answerByPath } from "./helpers/api-routes";
 
 // dash_ac_007 and dash_ac_008, at the pages themselves — SPEC-009's second Amendment
 // 2026-10-15, items 6 and 7: the incident pages read with `Cookie: cgsess=<token>` (the
 // browser's `__Host-cgsess` under the api's name, SPEC-023 §Operational §7) and
 // no other cookie, with no Cookie header without a session, and carry the sign-out
 // button, in the navigation, after the session's read (SPEC-026 §Operational §9). Next's
-// `cookies()` is the browser's cookies; `fetch` is the read API.
+// `cookies()` is the browser's cookies; `fetch` is the read API. The alerts' page, which
+// SPEC-026's second phase adds, reads the same way.
 
 const jar = vi.hoisted(() => ({ header: "" }));
 vi.mock("next/headers", () => ({
   cookies: async () => new RequestCookies(new Headers({ cookie: jar.header })),
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -35,18 +39,16 @@ const INCIDENT = {
   cg_mitre: { tactics: [], techniques: [] },
   window_start: "2026-06-01T00:00:00.000Z",
   assigned_to: null,
+  assignee_email: null,
   created_at: "2026-06-01T00:00:00.000Z",
   updated_at: "2026-06-01T00:00:00.000Z",
+  revision: "1780000000000001",
   alerts: [],
 };
 
-const fetchMock = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response(null));
+const ID = INCIDENT.incident_id;
 
-function answer(status: number, body?: unknown) {
-  fetchMock.mockResolvedValueOnce(
-    new Response(body === undefined ? null : JSON.stringify(body), { status }),
-  );
-}
+const fetchMock = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response(null));
 
 function cookieSent(): string | null {
   return new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("cookie");
@@ -68,21 +70,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const PAGES = [
-  ["the incidents list", () => IncidentsPage(), { items: [], next_cursor: null }],
+const PAGES: readonly [string, () => Promise<ReactElement>, Record<string, Answer>][] = [
+  [
+    "the incidents list",
+    () => IncidentsPage({ searchParams: Promise.resolve({}) }),
+    { "/v1/incidents": [200, { items: [], next_cursor: null }] },
+  ],
   [
     "the incident detail",
-    () => IncidentDetailPage({ params: Promise.resolve({ id: INCIDENT.incident_id }) }),
-    INCIDENT,
+    () => IncidentDetailPage({ params: Promise.resolve({ id: ID }) }),
+    {
+      [`/v1/incidents/${ID}`]: [200, INCIDENT],
+      [`/v1/incidents/${ID}/events`]: [200, { incident_id: ID, events: [] }],
+      [`/v1/incidents/${ID}/playbook-executions`]: [200, { incident_id: ID, executions: [] }],
+    },
   ],
-] as const;
+  [
+    "the alerts list",
+    () => AlertsPage({ searchParams: Promise.resolve({}) }),
+    { "/v1/alerts": [200, { items: [], next_cursor: null }] },
+  ],
+];
 
-test.each(PAGES)("%s reads with the session alone and shows sign-out", async (_n, page, body) => {
+test.each(PAGES)("%s reads with the session alone and shows sign-out", async (_n, page, reads) => {
   jar.header = "theme=dark; __Host-cgsess=tok-pages; __Host-cgcsrf=csrf-pages";
-  answer(200, SESSION);
-  answer(200, body);
+  answerByPath(fetchMock, { "/v1/auth/session": [200, SESSION], ...reads });
   render(await page());
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(1 + Object.keys(reads).length);
   for (const [, init] of fetchMock.mock.calls) {
     expect(new Headers(init?.headers).get("cookie")).toBe("cgsess=tok-pages");
   }
@@ -91,14 +105,14 @@ test.each(PAGES)("%s reads with the session alone and shows sign-out", async (_n
 
 test.each(PAGES)("%s reads a cgsess of another shape as no session", async (_n, page) => {
   jar.header = "__Host-cgsess=a%0Ab; __Host-cgcsrf=csrf-pages";
-  answer(401);
+  answerByPath(fetchMock, { "/v1/auth/session": [401] });
   await expect(page()).rejects.toThrow("redirect /login");
   expect(cookieSent()).toBeNull();
 });
 
 test.each(PAGES)("%s sends no Cookie header without a session", async (_n, page) => {
   jar.header = "theme=dark; __Host-cgcsrf=csrf-pages";
-  answer(401);
+  answerByPath(fetchMock, { "/v1/auth/session": [401] });
   await expect(page()).rejects.toThrow("redirect /login");
   expect(cookieSent()).toBeNull();
 });

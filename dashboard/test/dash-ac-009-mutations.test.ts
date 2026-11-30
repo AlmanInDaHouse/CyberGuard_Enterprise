@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { POST as accountPassword } from "../app/api/account/password/route";
+import { POST as alertStatus } from "../app/api/alerts/[id]/status/route";
+import { POST as incidentAssignee } from "../app/api/incidents/[id]/assignee/route";
+import { POST as incidentStatus } from "../app/api/incidents/[id]/status/route";
 import { POST as invitationComplete } from "../app/api/invitations/complete/route";
 import { POST as invitationTotp } from "../app/api/invitations/totp/route";
 import { POST as userInvitation } from "../app/api/users/[id]/invitation/route";
@@ -107,6 +110,30 @@ const CASES: Case[] = [
     body: { token: "aW52aXRhdGlvbg", password: "a new one 12", totp_code: "123456" },
     hasId: false,
     session: false,
+  },
+  {
+    name: "incidents/[id]/status",
+    handler: incidentStatus,
+    api: `/v1/incidents/${ID}/status`,
+    body: { status: "acknowledged", revision: "1780000000000000" },
+    hasId: true,
+    session: true,
+  },
+  {
+    name: "incidents/[id]/assignee",
+    handler: incidentAssignee,
+    api: `/v1/incidents/${ID}/assignee`,
+    body: { user_id: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", revision: "1780000000000000" },
+    hasId: true,
+    session: true,
+  },
+  {
+    name: "alerts/[id]/status",
+    handler: alertStatus,
+    api: `/v1/alerts/${ID}/status`,
+    body: { status: "resolved", revision: "1780000000000000" },
+    hasId: true,
+    session: true,
   },
 ];
 
@@ -346,6 +373,28 @@ describe("dash_ac_009 — the password change", () => {
     const res = await call(password);
     expect(res.status).toBe(401);
     expect(res.headers.getSetCookie()).toEqual([]);
+  });
+});
+
+describe("dash_ac_009 — the assignee's null", () => {
+  const assignee = CASES.find((c) => c.name === "incidents/[id]/assignee") as Case;
+  const status = CASES.find((c) => c.name === "incidents/[id]/status") as Case;
+
+  test("an assignee's user_id may be null, which is sent on as null", async () => {
+    answer(200, { incident_id: ID });
+    const res = await call(assignee, {}, JSON.stringify({ user_id: null, revision: "17" }));
+    expect(res.status).toBe(200);
+    expect(JSON.parse(String(sent().init?.body))).toEqual({ user_id: null, revision: "17" });
+  });
+
+  test.each([
+    ["a null revision", assignee, { user_id: null, revision: null }],
+    ["a null status", status, { status: null, revision: "17" }],
+  ])("%s answers 400 without calling the api", async (_n, c, body) => {
+    const res = await call(c, {}, JSON.stringify(body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_request" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

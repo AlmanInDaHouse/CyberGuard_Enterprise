@@ -28,6 +28,8 @@ export interface MutationRoute {
   readonly hasId: boolean;
   /** The body's fields, each a string, and no other; none for `{}`. */
   readonly fields: readonly string[];
+  /** The fields among them that may also be `null`. */
+  readonly nullable?: readonly string[];
   /** Whether the call carries the session and its CSRF token. */
   readonly session: boolean;
   /** The api's `200` ended every session of the user: both cookies are cleared. */
@@ -77,10 +79,29 @@ export const MUTATIONS = {
     fields: ["token", "password", "totp_code"],
     session: false,
   },
+  incidentStatus: {
+    path: (id) => `/v1/incidents/${id}/status`,
+    hasId: true,
+    fields: ["status", "revision"],
+    session: true,
+  },
+  incidentAssignee: {
+    path: (id) => `/v1/incidents/${id}/assignee`,
+    hasId: true,
+    fields: ["user_id", "revision"],
+    nullable: ["user_id"],
+    session: true,
+  },
+  alertStatus: {
+    path: (id) => `/v1/alerts/${id}/status`,
+    hasId: true,
+    fields: ["status", "revision"],
+    session: true,
+  },
 } as const satisfies Record<string, MutationRoute>;
 
 /** An `[id]` as the api writes ids. Any other text, a `/` among them, reaches no api path. */
-const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+export const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 const FORBIDDEN: Answer = { status: 403, body: { error: "forbidden" } };
 const UNAUTHORIZED: Answer = { status: 401, body: { error: "unauthorized" } };
@@ -101,8 +122,10 @@ const PASSED_THROUGH: Record<number, string> = {
 };
 
 /** `application/json` (any parameters), up to the limit, an object with exactly the route's
- *  fields, each a string. The body sent on holds those fields alone, in the route's order. */
-async function readBody(req: Request, fields: readonly string[]): Promise<string | null> {
+ *  fields, each a string, or `null` where the route admits it. The body sent on holds those
+ *  fields alone, in the route's order. */
+async function readBody(req: Request, route: MutationRoute): Promise<string | null> {
+  const { fields, nullable = [] } = route;
   const mediaType = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") return null;
   let text: string | null;
@@ -122,10 +145,10 @@ async function readBody(req: Request, fields: readonly string[]): Promise<string
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (Object.keys(record).sort().join(",") !== [...fields].sort().join(",")) return null;
-  const out: Record<string, string> = {};
+  const out: Record<string, string | null> = {};
   for (const field of fields) {
     const value = record[field];
-    if (typeof value !== "string") return null;
+    if (typeof value !== "string" && !(value === null && nullable.includes(field))) return null;
     out[field] = value;
   }
   return JSON.stringify(out);
@@ -167,7 +190,7 @@ export async function handleMutation(
     path = route.path("");
   }
 
-  const body = await readBody(req, route.fields);
+  const body = await readBody(req, route);
   if (body === null) return respond(BAD_REQUEST);
 
   let res: AuthApiResponse;

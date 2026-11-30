@@ -1,0 +1,69 @@
+import { AlertsTable } from "@/components/alerts-table";
+import { AppShell } from "@/components/app-nav";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { AlertsFilter } from "@/components/list-filters";
+import { Pager } from "@/components/pager";
+import { getAlerts } from "@/lib/api/alerts";
+import { listPath } from "@/lib/api/incidents";
+import { UUID } from "@/lib/auth/mutations";
+import { signedIn } from "@/lib/signed-in";
+import { ALERT_STATUSES, SEVERITIES, canTriage, searchParam } from "@/lib/triage";
+import { redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
+
+type Params = {
+  status?: string | string[];
+  severity_id?: string | string[];
+  agent_id?: string | string[];
+  cursor?: string | string[];
+};
+
+/** `/alerts` (SPEC-026 §Operational §9, phase 2): the org's alerts, every role's, with their
+ *  status, severity and agent filters, their pages by the api's cursor, a refresh every 30
+ *  seconds while it is open, and, for an admin or an analyst, each alert's status control.
+ *  A filter the list does not know is not sent; a refusal of the api returns to the filters'
+ *  first page when the page read was not the first, else to the unfiltered list. */
+export default async function AlertsPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const raw = await searchParams;
+  const given = {
+    status: searchParam(raw.status),
+    severity: searchParam(raw.severity_id),
+    agent: searchParam(raw.agent_id),
+  };
+  const filters = {
+    status: (ALERT_STATUSES as readonly string[]).includes(given.status ?? "")
+      ? given.status
+      : undefined,
+    severity_id: SEVERITIES.some((s) => s.id === given.severity) ? given.severity : undefined,
+    agent_id: given.agent !== undefined && UUID.test(given.agent) ? given.agent : undefined,
+  };
+  const cursor = searchParam(raw.cursor);
+  const { user, client, cookieHeader } = await signedIn();
+  const result = await getAlerts(client, cookieHeader, { ...filters, cursor });
+  if (!result.ok) {
+    if (result.reason === "bad_request") {
+      redirect(cursor === undefined ? "/alerts" : listPath("/alerts", filters));
+    }
+    redirect("/login");
+  }
+
+  return (
+    <AppShell user={user}>
+      <h1 className="mb-4 text-xl font-semibold">Alerts</h1>
+      <AlertsFilter
+        status={filters.status}
+        severityId={filters.severity_id}
+        agentId={filters.agent_id}
+      />
+      <AlertsTable items={result.data.items} canTriage={canTriage(user.role)} />
+      <Pager
+        base="/alerts"
+        filters={filters}
+        cursor={cursor}
+        nextCursor={result.data.next_cursor}
+      />
+      <AutoRefresh />
+    </AppShell>
+  );
+}

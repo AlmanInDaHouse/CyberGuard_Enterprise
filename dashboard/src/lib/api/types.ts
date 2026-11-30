@@ -16,6 +16,8 @@ export interface ResolvedAlert {
   cg_mitre: { tactics: string[]; techniques: string[] } | null;
   event_time: string;
   final_score: number;
+  // SPEC-026 §Data contracts §3: what a triage write sends back.
+  revision: string;
 }
 
 export interface IncidentListItem {
@@ -29,6 +31,7 @@ export interface IncidentListItem {
   alert_count: number;
   window_start: string;
   updated_at: string;
+  revision: string;
 }
 
 export interface IncidentDetail {
@@ -41,8 +44,11 @@ export interface IncidentDetail {
   cg_mitre: { tactics: string[]; techniques: string[] } | null;
   window_start: string;
   assigned_to: string | null;
+  // SPEC-026: the email of the org's user `assigned_to` names, or null.
+  assignee_email: string | null;
   created_at: string;
   updated_at: string;
+  revision: string;
   alerts: ResolvedAlert[];
 }
 
@@ -51,4 +57,56 @@ export type AlertListItem = ResolvedAlert;
 export interface Page<T> {
   items: T[];
   next_cursor: string | null;
+}
+
+// SPEC-010: `GET /v1/incidents/:id/events`, the events an incident's alerts name.
+export interface TimelineEvent {
+  event_id: string;
+  agent_id: string;
+  activity_id: number;
+  process_pid: number;
+  process_uid: string;
+  process_name: string;
+  image_file_name: string;
+  process_parent_pid: number | null;
+  event_time: string;
+}
+
+export interface EventTimeline {
+  incident_id: string;
+  events: TimelineEvent[];
+}
+
+// SPEC-022 §Data contracts §4: `GET /v1/incidents/:id/playbook-executions`.
+export interface PlaybookExecutionStep {
+  step_id: string;
+  action: string;
+  mode: string;
+  outcome: string;
+  detail: string;
+  started_at: string;
+  finished_at: string;
+  link: string;
+}
+
+export interface PlaybookExecution {
+  execution_id: string;
+  playbook_id: string;
+  playbook_version: number;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  chain_head: string | null;
+  steps: PlaybookExecutionStep[];
+}
+
+export interface PlaybookExecutions {
+  incident_id: string;
+  executions: PlaybookExecution[];
+}
+
+// SPEC-026 §Data contracts §3: an item of `GET /v1/users/assignable`.
+export interface AssignableUser {
+  user_id: string;
+  email: string;
 }

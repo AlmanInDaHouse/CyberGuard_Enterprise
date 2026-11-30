@@ -25,8 +25,10 @@ const incident: IncidentDetail = {
   cg_mitre: { tactics: ["execution"], techniques: ["T1059.001"] },
   window_start: "2026-06-01T00:00:00.000Z",
   assigned_to: null,
+  assignee_email: null,
   created_at: "2026-06-01T00:00:00.000Z",
   updated_at: "2026-06-01T00:05:00.000Z",
+  revision: "1780272300000000",
   alerts: [
     {
       alert_id: "33333333-3333-3333-3333-333333333333",
@@ -37,6 +39,7 @@ const incident: IncidentDetail = {
       cg_mitre: { tactics: ["execution"], techniques: ["T1059.001"] },
       event_time: "2026-06-01T00:00:00.000Z",
       final_score: 0.9,
+      revision: "1780272000000000",
     },
   ],
 };
@@ -52,6 +55,7 @@ const listItems: IncidentListItem[] = [
     alert_count: 1,
     window_start: "2026-06-01T00:00:00.000Z",
     updated_at: "2026-06-01T00:05:00.000Z",
+    revision: "1780272300000000",
   },
 ];
 

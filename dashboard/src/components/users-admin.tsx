@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { postJson } from "@/lib/client-post";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
@@ -51,27 +52,6 @@ function refusal(action: Action, status: number, code: string | undefined): stri
   return "The service is unavailable";
 }
 
-/** POST a JSON body to one of the dashboard's handlers: its status and its body, or status 0
- *  when it did not answer. */
-async function post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
-  try {
-    const res = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    let parsed: unknown;
-    try {
-      parsed = await res.json();
-    } catch {
-      parsed = undefined;
-    }
-    return { status: res.status, body: parsed };
-  } catch {
-    return { status: 0, body: undefined };
-  }
-}
-
 /** A user's open invitation, as the list shows it. */
 function invitationText(invitation: UserItem["invitation"]): string {
   if (invitation === null) return "none";
@@ -115,7 +95,7 @@ export function UsersAdmin({
   ): Promise<boolean> {
     setPending(true);
     setMessage(undefined);
-    const res = await post(path, body);
+    const res = await postJson(path, body);
     setPending(false);
     if (res.status === 401) {
       router.push("/login");
