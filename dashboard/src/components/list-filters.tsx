@@ -1,5 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { AGENT_STATES } from "@/lib/api/agents";
+import {
+  type AuditLogQuery,
+  OBJECT_KINDS,
+  OUTCOMES,
+  type TriageHistoryQuery,
+} from "@/lib/api/audit";
 import { ALERT_STATUSES, INCIDENT_STATUSES, SEVERITIES, statusLabel } from "@/lib/triage";
 
 // SPEC-026 §Operational §9, phase 2: the lists' filters, plain forms that read the page again
@@ -119,6 +125,134 @@ export function AgentsFilter({
           pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
           placeholder="Any token"
           className={`${input} cg-data w-[22rem]`}
+        />
+      </label>
+      <Button type="submit" variant="secondary" size="sm">
+        Filter
+      </Button>
+    </form>
+  );
+}
+
+const timeField = `${input} cg-data w-[15rem]`;
+const timePlaceholder = "2026-11-30T00:00:00Z";
+
+/** `/audit`'s audit log filters: action, user, outcome and a time range, as the api reads them. */
+export function AuditLogFilter({ query }: { query: AuditLogQuery }) {
+  return (
+    <form method="get" action="/audit" aria-label="Filter the audit log" className={bar}>
+      <label className={field} htmlFor="audit-action">
+        Action
+        <input
+          id="audit-action"
+          name="action"
+          defaultValue={query.action ?? ""}
+          placeholder="Any action"
+          className={`${input} cg-data w-[14rem]`}
+        />
+      </label>
+      <label className={field} htmlFor="audit-user">
+        User id
+        <input
+          id="audit-user"
+          name="user_id"
+          defaultValue={query.user_id ?? ""}
+          placeholder="Any user"
+          className={`${input} cg-data w-[22rem]`}
+        />
+      </label>
+      <label className={field} htmlFor="audit-outcome">
+        Outcome
+        <select
+          id="audit-outcome"
+          name="outcome"
+          defaultValue={query.outcome ?? ""}
+          className={input}
+        >
+          <option value="">Any</option>
+          {OUTCOMES.map((o) => (
+            <option key={o} value={o}>
+              {statusLabel(o)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={field} htmlFor="audit-since">
+        Since
+        <input
+          id="audit-since"
+          name="since"
+          defaultValue={query.since ?? ""}
+          placeholder={timePlaceholder}
+          className={timeField}
+        />
+      </label>
+      <label className={field} htmlFor="audit-until">
+        Until
+        <input
+          id="audit-until"
+          name="until"
+          defaultValue={query.until ?? ""}
+          placeholder={timePlaceholder}
+          className={timeField}
+        />
+      </label>
+      <Button type="submit" variant="secondary" size="sm">
+        Filter
+      </Button>
+    </form>
+  );
+}
+
+/** `/audit`'s triage history filters: the object's kind and id and a time range. */
+export function TriageHistoryFilter({ query }: { query: TriageHistoryQuery }) {
+  return (
+    <form method="get" action="/audit" aria-label="Filter the triage history" className={bar}>
+      <input type="hidden" name="view" value="triage" />
+      <label className={field} htmlFor="history-kind">
+        Object
+        <select
+          id="history-kind"
+          name="object_kind"
+          defaultValue={query.object_kind ?? ""}
+          className={input}
+        >
+          <option value="">Any</option>
+          {OBJECT_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {statusLabel(k)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={field} htmlFor="history-object">
+        Object id
+        <input
+          id="history-object"
+          name="object_id"
+          defaultValue={query.object_id ?? ""}
+          placeholder="Any object"
+          className={`${input} cg-data w-[22rem]`}
+        />
+      </label>
+      <label className={field} htmlFor="history-since">
+        Since
+        <input
+          id="history-since"
+          name="since"
+          defaultValue={query.since ?? ""}
+          placeholder={timePlaceholder}
+          className={timeField}
+        />
+      </label>
+      <label className={field} htmlFor="history-until">
+        Until
+        <input
+          id="history-until"
+          name="until"
+          defaultValue={query.until ?? ""}
+          placeholder={timePlaceholder}
+          className={timeField}
         />
       </label>
       <Button type="submit" variant="secondary" size="sm">

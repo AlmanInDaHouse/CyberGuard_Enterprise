@@ -8,7 +8,13 @@ export interface ApiResponse {
 }
 
 export interface ApiClient {
-  get(path: string, cookieHeader: string | undefined): Promise<ApiResponse>;
+  /** `forwarded` is the request's `X-Forwarded-For`, which only the reads that record a source
+   *  address send (SPEC-026 §Operational §9). */
+  get(
+    path: string,
+    cookieHeader: string | undefined,
+    forwarded?: Record<string, string>,
+  ): Promise<ApiResponse>;
 }
 
 /** Why `API_BASE_URL` is refused (SPEC-023 §Data contracts §3): set, it is an `http:` or
@@ -41,9 +47,9 @@ export function apiBaseUrl(env: Record<string, string | undefined> = process.env
  *  read-API over HTTP, never caching (every read reflects current auth + data). */
 export function httpApiClient(baseUrl: string): ApiClient {
   return {
-    async get(path, cookieHeader) {
+    async get(path, cookieHeader, forwarded = {}) {
       const res = await fetch(new URL(path, baseUrl), {
-        headers: cookieHeader ? { cookie: cookieHeader } : {},
+        headers: { ...forwarded, ...(cookieHeader ? { cookie: cookieHeader } : {}) },
         cache: "no-store",
       });
       const body = res.status === 200 ? await res.json() : undefined;
