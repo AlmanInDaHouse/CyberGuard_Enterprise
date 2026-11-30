@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Providers } from "./providers";
+// The two faces, each a variable font with its width axis, served from the dashboard's own
+// origin (the CSP admits no other): Archivo for the interface, Martian Mono for machine data.
+import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/martian-mono/wdth.css";
 import "./globals.css";
 
 // Every page is rendered at request time, so Next puts the response's CSP nonce on its
@@ -16,7 +20,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900">
+      <body className="min-h-screen bg-canvas text-ink">
         <Providers>{children}</Providers>
       </body>
     </html>

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -43,11 +44,12 @@ export function SignOutButton() {
   return (
     <div className="flex items-center gap-3">
       {message && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="cg-refusal py-1">
           {message}
         </p>
       )}
-      <Button onClick={onClick} disabled={pending}>
+      <Button variant="secondary" size="sm" onClick={onClick} disabled={pending}>
+        <LogOut aria-hidden="true" className="size-3.5" />
         Sign out
       </Button>
     </div>

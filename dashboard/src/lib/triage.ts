@@ -43,6 +43,18 @@ export const SEVERITIES: readonly { id: string; name: string }[] = [
   { id: "6", name: "Fatal" },
 ];
 
+/** A severity id's name, `Unknown` for an id outside 0–6. */
+export function severityName(id: number | string): string {
+  return SEVERITIES.find((s) => s.id === String(id))?.name ?? "Unknown";
+}
+
+/** A status as a page shows it: `false_positive` → `False positive`. A control's options keep
+ *  the api's values. */
+export function statusLabel(status: string): string {
+  const words = status.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export type TriageKind = "incident" | "alert";
 
 /** What a control says for a refusal of the dashboard's handler, by its status and the api's

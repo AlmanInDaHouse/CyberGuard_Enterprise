@@ -1,10 +1,8 @@
 "use client";
 
+import { REFRESH_INTERVAL_MS } from "@/lib/refresh";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-
-/** The lists' refresh, a constant of the code (SPEC-026 §Operational §10). */
-export const REFRESH_INTERVAL_MS = 30_000;
 
 /** A list page's refresh while it is open (SPEC-026 §Operational §9, phase 2): every 30 seconds
  *  the router reads the page again on the server, by the same reads, with no WebSocket

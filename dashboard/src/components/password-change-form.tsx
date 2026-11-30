@@ -14,7 +14,7 @@ const MESSAGES: Record<number, string> = {
 };
 const UNAVAILABLE = "The service is unavailable";
 
-const inputClass = "rounded-md border border-slate-300 px-3 py-2";
+const inputClass = "cg-input";
 
 /**
  * `/account`'s password change (SPEC-026 §Operational §9, phase 1): the current password, the
@@ -68,12 +68,12 @@ export function PasswordChangeForm() {
   }
 
   return (
-    <form className="flex max-w-sm flex-col gap-3" onSubmit={onSubmit}>
-      <h2 className="text-lg font-semibold">Change password</h2>
-      <p className="text-sm text-slate-700">
+    <form className="cg-panel flex max-w-md flex-col gap-4 p-5" onSubmit={onSubmit}>
+      <h2 className="cg-section-title">Change password</h2>
+      <p className="cg-quiet">
         Every session of yours ends, this one included; sign in again with the new password.
       </p>
-      <label className="flex flex-col gap-1 text-sm" htmlFor="current-password">
+      <label className="cg-label" htmlFor="current-password">
         Current password
         <input
           id="current-password"
@@ -84,7 +84,7 @@ export function PasswordChangeForm() {
           className={inputClass}
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm" htmlFor="new-password">
+      <label className="cg-label" htmlFor="new-password">
         New password
         <input
           id="new-password"
@@ -95,7 +95,7 @@ export function PasswordChangeForm() {
           className={inputClass}
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm" htmlFor="repeat-password">
+      <label className="cg-label" htmlFor="repeat-password">
         Repeat the new password
         <input
           id="repeat-password"
@@ -106,7 +106,7 @@ export function PasswordChangeForm() {
           className={inputClass}
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm" htmlFor="password-totp">
+      <label className="cg-label" htmlFor="password-totp">
         Authenticator code
         <input
           id="password-totp"
@@ -118,7 +118,7 @@ export function PasswordChangeForm() {
         />
       </label>
       {message && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="cg-refusal">
           {message}
         </p>
       )}

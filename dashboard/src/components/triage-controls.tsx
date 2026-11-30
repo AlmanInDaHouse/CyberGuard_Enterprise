@@ -3,7 +3,14 @@
 import { Button } from "@/components/ui/button";
 import type { AssignableUser } from "@/lib/api/types";
 import { postJson } from "@/lib/client-post";
-import { type TriageKind, alertTargets, incidentTargets, triageRefusal } from "@/lib/triage";
+import {
+  type TriageKind,
+  alertTargets,
+  incidentTargets,
+  statusLabel,
+  triageRefusal,
+} from "@/lib/triage";
+import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -44,13 +51,13 @@ function useTriage(kind: TriageKind) {
 function Refusal({ message }: { message: string | undefined }) {
   if (message === undefined) return null;
   return (
-    <p role="alert" className="text-sm text-red-700">
+    <p role="alert" className="cg-refusal">
       {message}
     </p>
   );
 }
 
-const select = "rounded-md border border-slate-300 px-2 py-1 text-sm";
+const select = "cg-input cg-input-sm min-w-[10rem]";
 
 /** An incident's status: the transitions §6 allows from its status. */
 export function IncidentStatusControl({
@@ -68,7 +75,7 @@ export function IncidentStatusControl({
   if (targets.length === 0) return null;
   const target = targets.includes(chosen) ? chosen : (targets[0] as string);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <select
           aria-label="New status of the incident"
@@ -78,11 +85,12 @@ export function IncidentStatusControl({
         >
           {targets.map((t) => (
             <option key={t} value={t}>
-              {t}
+              {statusLabel(t)}
             </option>
           ))}
         </select>
         <Button
+          size="sm"
           disabled={pending}
           onClick={() => run(`/api/incidents/${incidentId}/status`, { status: target, revision })}
         >
@@ -117,10 +125,11 @@ export function AssigneeControl({
   useEffect(() => setChosen(current), [current, revision]);
   const listed = assignedTo === null || users.some((u) => u.user_id === assignedTo);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <select
           aria-label="Assignee"
+          translate="no"
           value={chosen}
           onChange={(e) => setChosen(e.target.value)}
           className={select}
@@ -136,6 +145,8 @@ export function AssigneeControl({
           ))}
         </select>
         <Button
+          size="sm"
+          variant="secondary"
           disabled={pending || chosen === current}
           onClick={() =>
             run(`/api/incidents/${incidentId}/assignee`, {
@@ -157,10 +168,13 @@ export function AlertStatusControl({
   alertId,
   status,
   revision,
+  compact = false,
 }: {
   alertId: string;
   status: string;
   revision: string;
+  /** A table row's control: the select narrower. */
+  compact?: boolean;
 }) {
   const { pending, message, run } = useTriage("alert");
   const targets = alertTargets(status);
@@ -168,21 +182,23 @@ export function AlertStatusControl({
   if (targets.length === 0) return null;
   const target = targets.includes(chosen) ? chosen : (targets[0] as string);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <select
           aria-label="New status of the alert"
           value={target}
           onChange={(e) => setChosen(e.target.value)}
-          className={select}
+          className={cn(select, compact && "min-w-[8.5rem]")}
         >
           {targets.map((t) => (
             <option key={t} value={t}>
-              {t}
+              {statusLabel(t)}
             </option>
           ))}
         </select>
         <Button
+          size="sm"
+          variant="secondary"
           disabled={pending}
           onClick={() => run(`/api/alerts/${alertId}/status`, { status: target, revision })}
         >

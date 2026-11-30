@@ -9,6 +9,7 @@ import type { ReadResult } from "@/lib/api/result";
 import { getAssignableUsers } from "@/lib/api/users";
 import { signedIn } from "@/lib/signed-in";
 import { canTriage } from "@/lib/triage";
+import { ArrowLeft } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -46,8 +47,14 @@ export default async function IncidentDetailPage({ params }: { params: Promise<{
   ]);
 
   return (
-    <AppShell user={user}>
-      <h1 className="mb-4 text-xl font-semibold">Incident {id}</h1>
+    <AppShell user={user} section="/incidents">
+      <a
+        href="/incidents"
+        className="cg-link inline-flex w-fit items-center gap-1.5 text-[12.5px] text-ink-muted"
+      >
+        <ArrowLeft aria-hidden="true" className="size-3.5" />
+        Incidents
+      </a>
       <IncidentDetailView
         incident={result.data}
         canTriage={triager}

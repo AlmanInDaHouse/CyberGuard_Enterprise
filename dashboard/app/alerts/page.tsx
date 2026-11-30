@@ -1,8 +1,9 @@
 import { AlertsTable } from "@/components/alerts-table";
-import { AppShell } from "@/components/app-nav";
+import { AppShell, PageHeader } from "@/components/app-nav";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { AlertsFilter } from "@/components/list-filters";
 import { Pager } from "@/components/pager";
+import { LiveMark } from "@/components/ui/live-mark";
 import { getAlerts } from "@/lib/api/alerts";
 import { listPath } from "@/lib/api/incidents";
 import { UUID } from "@/lib/auth/mutations";
@@ -53,8 +54,10 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
   }
 
   return (
-    <AppShell user={user}>
-      <h1 className="mb-4 text-xl font-semibold">Alerts</h1>
+    <AppShell user={user} section="/alerts">
+      <PageHeader kicker="Triage" title="Alerts" actions={<LiveMark />}>
+        The org's alerts, the latest event first.
+      </PageHeader>
       <AlertsFilter
         status={filters.status}
         severityId={filters.severity_id}

@@ -27,7 +27,7 @@ export function QrCode({ text, label }: { text: string; label: string }) {
       width={240}
       height={240}
       shapeRendering="crispEdges"
-      className="rounded-md border border-slate-300"
+      className="rounded border border-line-strong bg-white p-1"
     >
       <rect width={size} height={size} fill="#ffffff" />
       <path d={path} fill="#000000" />

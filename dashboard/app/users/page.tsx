@@ -1,4 +1,4 @@
-import { AppShell } from "@/components/app-nav";
+import { AppShell, PageHeader } from "@/components/app-nav";
 import { UsersAdmin } from "@/components/users-admin";
 import { getUsers } from "@/lib/api/users";
 import { signedIn } from "@/lib/signed-in";
@@ -26,8 +26,10 @@ export default async function UsersPage({
   }
 
   return (
-    <AppShell user={user}>
-      <h1 className="mb-4 text-xl font-semibold">Users</h1>
+    <AppShell user={user} section="/users">
+      <PageHeader kicker="Administration" title="Users">
+        The org's accounts, their roles, and the invitations that open them.
+      </PageHeader>
       <UsersAdmin page={result.data} selfId={user.user_id} cursor={cursor} />
     </AppShell>
   );

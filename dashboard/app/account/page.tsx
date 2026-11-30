@@ -1,4 +1,4 @@
-import { AppShell } from "@/components/app-nav";
+import { AppShell, PageHeader } from "@/components/app-nav";
 import { PasswordChangeForm } from "@/components/password-change-form";
 import { signedIn } from "@/lib/signed-in";
 
@@ -8,9 +8,10 @@ export const dynamic = "force-dynamic";
 export default async function AccountPage() {
   const { user } = await signedIn();
   return (
-    <AppShell user={user}>
-      <h1 className="mb-4 text-xl font-semibold">Account</h1>
-      <p className="mb-4 text-sm text-slate-700">Role: {user.role}</p>
+    <AppShell user={user} section="/account">
+      <PageHeader kicker="Your account" title="Account">
+        Role: {user.role}
+      </PageHeader>
       <PasswordChangeForm />
     </AppShell>
   );

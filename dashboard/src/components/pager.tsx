@@ -1,3 +1,4 @@
+import { buttonVariants } from "@/components/ui/button";
 import { listPath } from "@/lib/api/incidents";
 import Link from "next/link";
 
@@ -17,14 +18,20 @@ export function Pager({
 }) {
   if (cursor === undefined && nextCursor === null) return null;
   return (
-    <nav aria-label="Pages" className="mt-4 flex gap-4 text-sm">
+    <nav aria-label="Pages" className="flex items-center justify-end gap-2">
       {cursor !== undefined && (
-        <Link href={listPath(base, filters)} className="underline">
+        <Link
+          href={listPath(base, filters)}
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
           First page
         </Link>
       )}
       {nextCursor !== null && (
-        <Link href={listPath(base, { ...filters, cursor: nextCursor })} className="underline">
+        <Link
+          href={listPath(base, { ...filters, cursor: nextCursor })}
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
           Next page
         </Link>
       )}

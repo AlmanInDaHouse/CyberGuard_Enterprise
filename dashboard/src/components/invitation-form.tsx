@@ -1,5 +1,6 @@
 "use client";
 
+import { AuthFrame } from "@/components/auth-frame";
 import { QrCode } from "@/components/qr-code";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -31,7 +32,7 @@ type State =
   | { step: "setup"; token: string; setup: Setup }
   | { step: "done" };
 
-const inputClass = "rounded-md border border-slate-300 px-3 py-2";
+const inputClass = "cg-input";
 
 /** POST a JSON body to one of the dashboard's invitation handlers; `null` when it did not
  *  answer. */
@@ -117,36 +118,33 @@ export function InvitationForm() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 p-6">
-      <h1 className="text-xl font-semibold">CyberGuard SOC — your invitation</h1>
-      {state.step === "reading" && (
-        <p className="text-sm text-slate-700">Reading the invitation…</p>
-      )}
+    <AuthFrame kicker="CyberGuard SOC" title="Your invitation">
+      {state.step === "reading" && <p className="cg-quiet">Reading the invitation…</p>}
       {state.step === "no-invitation" && (
-        <p className="text-sm text-slate-700">
+        <p className="cg-quiet">
           This page holds no invitation. Open the invitation's link again, as the admin gave it to
           you.
         </p>
       )}
       {state.step === "refused" && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="cg-refusal">
           {state.message}
         </p>
       )}
       {state.step === "done" && (
-        <p className="text-sm text-slate-700">
+        <p className="cg-quiet">
           Your account is ready.{" "}
-          <Link href="/login" className="underline">
+          <Link href="/login" className="cg-link font-semibold text-ink">
             Sign in
           </Link>
         </p>
       )}
       {state.step === "setup" && (
         <>
-          <p className="text-sm text-slate-700">
-            The account: <span className="font-medium">{state.setup.email}</span>
+          <p className="cg-quiet">
+            The account: <span className="font-semibold text-ink">{state.setup.email}</span>
           </p>
-          <p className="text-sm text-slate-700">
+          <p className="cg-quiet">
             Scan the code with your authenticator app, or enter the text below in it. Opening the
             link again shows a new code, which replaces this one.
           </p>
@@ -154,11 +152,11 @@ export function InvitationForm() {
             text={state.setup.provisioning_uri}
             label="QR code of the authenticator's setup"
           />
-          <code className="break-all rounded-md bg-slate-100 p-2 text-xs">
+          <code className="cg-data block break-all rounded border border-line bg-sunken p-2.5 text-[11px] text-ink-muted">
             {state.setup.provisioning_uri}
           </code>
-          <form className="flex flex-col gap-3" onSubmit={onSubmit}>
-            <label className="flex flex-col gap-1 text-sm" htmlFor="invitation-password">
+          <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+            <label className="cg-label" htmlFor="invitation-password">
               Password
               <input
                 id="invitation-password"
@@ -169,7 +167,7 @@ export function InvitationForm() {
                 className={inputClass}
               />
             </label>
-            <label className="flex flex-col gap-1 text-sm" htmlFor="invitation-repeat">
+            <label className="cg-label" htmlFor="invitation-repeat">
               Repeat the password
               <input
                 id="invitation-repeat"
@@ -180,7 +178,7 @@ export function InvitationForm() {
                 className={inputClass}
               />
             </label>
-            <label className="flex flex-col gap-1 text-sm" htmlFor="invitation-totp">
+            <label className="cg-label" htmlFor="invitation-totp">
               Authenticator code
               <input
                 id="invitation-totp"
@@ -192,7 +190,7 @@ export function InvitationForm() {
               />
             </label>
             {message && (
-              <p role="alert" className="text-sm text-red-700">
+              <p role="alert" className="cg-refusal">
                 {message}
               </p>
             )}
@@ -202,6 +200,6 @@ export function InvitationForm() {
           </form>
         </>
       )}
-    </main>
+    </AuthFrame>
   );
 }

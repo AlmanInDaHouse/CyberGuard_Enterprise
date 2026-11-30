@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { postJson } from "@/lib/client-post";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -58,8 +58,6 @@ function invitationText(invitation: UserItem["invitation"]): string {
   const expired = invitation.expired ? " (expired)" : "";
   return `${invitation.purpose}, until ${invitation.expires_at}${expired}`;
 }
-
-const cell = "border-b border-slate-200 px-2 py-2 align-top";
 
 /**
  * `/users`'s view (SPEC-026 §Operational §9, phase 1): a new user, and for each user the role,
@@ -143,53 +141,60 @@ export function UsersAdmin({
       {issued && (
         <section
           aria-label="New invitation"
-          className="flex flex-col gap-2 rounded-md border border-amber-400 bg-amber-50 p-4"
+          className="flex flex-col gap-3 rounded-md border border-notice/50 border-l-[3px] border-l-notice bg-notice-soft p-4"
         >
-          <p className="text-sm">
+          <p className="text-[13px] leading-relaxed">
             The invitation of {issued.email} ({issued.purpose}), valid until {issued.expiresAt}. It
             is shown once: copy it now and hand it to the user outside CyberGuard. Whoever holds it
             can take the account until it is completed.
           </p>
-          <label className="flex flex-col gap-1 text-sm" htmlFor="invitation-link">
+          <label className="cg-label" htmlFor="invitation-link">
             Invitation link
             <input
               id="invitation-link"
               readOnly
               value={issued.link}
               onFocus={(e) => e.currentTarget.select()}
-              className="rounded-md border border-slate-300 px-3 py-2 font-mono text-xs"
+              className="cg-input cg-data"
             />
           </label>
           <div>
-            <Button onClick={() => setIssued(null)}>Done</Button>
+            <Button variant="secondary" size="sm" onClick={() => setIssued(null)}>
+              Done
+            </Button>
           </div>
         </section>
       )}
 
       {message && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="cg-refusal">
           {message}
         </p>
       )}
 
-      <form className="flex flex-wrap items-end gap-3" onSubmit={onCreate}>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="new-user-email">
+      <form
+        aria-label="New user"
+        className="cg-panel flex flex-wrap items-end gap-3 p-4"
+        onSubmit={onCreate}
+      >
+        <span className="cg-section-title basis-full">New user</span>
+        <label className="cg-label" htmlFor="new-user-email">
           Email
           <input
             id="new-user-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="cg-input w-72"
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="new-user-role">
+        <label className="cg-label" htmlFor="new-user-role">
           Role
           <select
             id="new-user-role"
             value={role}
             onChange={(e) => setRole(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="cg-input min-w-[9rem]"
           >
             {ROLES.map((r) => (
               <option key={r} value={r}>
@@ -198,145 +203,170 @@ export function UsersAdmin({
             ))}
           </select>
         </label>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" size="md" disabled={pending}>
           Create user
         </Button>
       </form>
 
-      <table className="w-full text-left text-sm">
-        <thead>
-          <tr>
-            <th className={cell}>Email</th>
-            <th className={cell}>Role</th>
-            <th className={cell}>Status</th>
-            <th className={cell}>Authenticator</th>
-            <th className={cell}>Invitation</th>
-            <th className={cell}>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {page.items.map((u) => {
-            const self = u.user_id === selfId;
-            const active = u.status === "active";
-            const chosen = roles[u.user_id] ?? u.role;
-            return (
-              <tr key={u.user_id}>
-                <td className={cell}>{u.email}</td>
-                <td className={cell}>
-                  <div className="flex items-center gap-2">
-                    <select
-                      aria-label={`Role of ${u.email}`}
-                      value={chosen}
-                      onChange={(e) => setRoles({ ...roles, [u.user_id]: e.target.value })}
-                      className="rounded-md border border-slate-300 px-2 py-1"
-                    >
-                      {ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                    <Button
-                      disabled={pending || chosen === u.role}
-                      onClick={() =>
-                        mutate("role", `/api/users/${u.user_id}/role`, { role: chosen })
-                      }
-                    >
-                      Change role
-                    </Button>
-                  </div>
-                </td>
-                <td className={cell}>
-                  <div className="flex items-center gap-2">
-                    <span>{u.status}</span>
-                    {!self && (
+      <div className="cg-panel overflow-x-auto">
+        <table className="cg-table">
+          <thead>
+            <tr>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Authenticator</th>
+              <th>Invitation</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map((u) => {
+              const self = u.user_id === selfId;
+              const active = u.status === "active";
+              const chosen = roles[u.user_id] ?? u.role;
+              return (
+                <tr key={u.user_id}>
+                  <td translate="no" className="font-semibold">
+                    {u.email}
+                  </td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <select
+                        aria-label={`Role of ${u.email}`}
+                        value={chosen}
+                        onChange={(e) => setRoles({ ...roles, [u.user_id]: e.target.value })}
+                        className="cg-input cg-input-sm"
+                      >
+                        {ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
                       <Button
-                        disabled={pending}
+                        variant="secondary"
+                        size="sm"
+                        disabled={pending || chosen === u.role}
                         onClick={() =>
-                          mutate("status", `/api/users/${u.user_id}/status`, {
-                            status: active ? "disabled" : "active",
-                          })
+                          mutate("role", `/api/users/${u.user_id}/role`, { role: chosen })
                         }
                       >
-                        {active ? "Disable" : "Enable"}
+                        Change role
                       </Button>
-                    )}
-                  </div>
-                </td>
-                <td className={cell}>{u.totp_enrolled ? "confirmed" : "not confirmed"}</td>
-                <td className={cell}>{invitationText(u.invitation)}</td>
-                <td className={cell}>
-                  <div className="flex flex-wrap gap-2">
-                    {!self && active && !u.totp_enrolled && (
-                      <Button
-                        disabled={pending}
-                        onClick={() =>
-                          mutate(
-                            "invitation",
-                            `/api/users/${u.user_id}/invitation`,
-                            {},
-                            { email: u.email, purpose: "invite" },
-                          )
-                        }
-                      >
-                        New invitation
-                      </Button>
-                    )}
-                    {u.invitation && (
-                      <Button
-                        disabled={pending}
-                        onClick={() =>
-                          mutate("withdraw", `/api/users/${u.user_id}/invitation/withdraw`, {})
-                        }
-                      >
-                        Withdraw invitation
-                      </Button>
-                    )}
-                    {!self && active && confirmReset !== u.user_id && (
-                      <Button disabled={pending} onClick={() => setConfirmReset(u.user_id)}>
-                        Reset
-                      </Button>
-                    )}
-                    {!self && active && confirmReset === u.user_id && (
-                      <>
+                    </div>
+                  </td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <span className={active ? "" : "text-ink-faint"}>{u.status}</span>
+                      {!self && (
                         <Button
+                          variant="secondary"
+                          size="sm"
                           disabled={pending}
-                          className="bg-red-700"
-                          onClick={async () => {
-                            setConfirmReset(null);
-                            await mutate(
-                              "reset",
-                              `/api/users/${u.user_id}/reset`,
-                              {},
-                              { email: u.email, purpose: "reset" },
-                            );
-                          }}
+                          onClick={() =>
+                            mutate("status", `/api/users/${u.user_id}/status`, {
+                              status: active ? "disabled" : "active",
+                            })
+                          }
                         >
-                          Confirm reset
+                          {active ? "Disable" : "Enable"}
                         </Button>
-                        <Button disabled={pending} onClick={() => setConfirmReset(null)}>
-                          Cancel
+                      )}
+                    </div>
+                  </td>
+                  <td className={u.totp_enrolled ? "" : "text-ink-faint"}>
+                    {u.totp_enrolled ? "confirmed" : "not confirmed"}
+                  </td>
+                  <td className="text-ink-muted">{invitationText(u.invitation)}</td>
+                  <td>
+                    <div className="flex flex-wrap gap-2">
+                      {!self && active && !u.totp_enrolled && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() =>
+                            mutate(
+                              "invitation",
+                              `/api/users/${u.user_id}/invitation`,
+                              {},
+                              { email: u.email, purpose: "invite" },
+                            )
+                          }
+                        >
+                          New invitation
                         </Button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                      )}
+                      {u.invitation && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() =>
+                            mutate("withdraw", `/api/users/${u.user_id}/invitation/withdraw`, {})
+                          }
+                        >
+                          Withdraw invitation
+                        </Button>
+                      )}
+                      {!self && active && confirmReset !== u.user_id && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => setConfirmReset(u.user_id)}
+                        >
+                          Reset
+                        </Button>
+                      )}
+                      {!self && active && confirmReset === u.user_id && (
+                        <>
+                          <Button
+                            disabled={pending}
+                            variant="danger"
+                            size="sm"
+                            onClick={async () => {
+                              setConfirmReset(null);
+                              await mutate(
+                                "reset",
+                                `/api/users/${u.user_id}/reset`,
+                                {},
+                                { email: u.email, purpose: "reset" },
+                              );
+                            }}
+                          >
+                            Confirm reset
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={pending}
+                            onClick={() => setConfirmReset(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
 
-      <nav aria-label="Pages" className="flex gap-4 text-sm">
+      <nav aria-label="Pages" className="flex items-center justify-end gap-2">
         {cursor !== undefined && (
-          <Link href="/users" className="underline">
+          <Link href="/users" className={buttonVariants({ variant: "secondary", size: "sm" })}>
             First page
           </Link>
         )}
         {page.next_cursor !== null && (
           <Link
             href={`/users?cursor=${encodeURIComponent(page.next_cursor)}`}
-            className="underline"
+            className={buttonVariants({ variant: "secondary", size: "sm" })}
           >
             Next page
           </Link>

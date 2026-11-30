@@ -7,7 +7,7 @@ Next.js 15 (App Router) SOC dashboard, Tailwind CSS, server-rendered pages that 
 SPEC-026 §Operational §9 brings the pages in four phases; the first two are built.
 
 - `/login`, and `/invitation`, where an invited user enrolls the authenticator and chooses a password.
-- `/incidents`: the incidents, by status, a page at a time, read again every 30 seconds while open.
+- `/incidents`: the incidents with their severity (SPEC-011), by status, a page at a time, read again every 30 seconds while open.
 - `/incidents/[id]`: an incident's assignee, MITRE mapping, alerts, events and playbook executions; for an admin or an analyst, the status and assignee controls, each alert's status control, and the forensic export's and report's downloads.
 - `/alerts`: the alerts, by status, severity and agent, a page at a time, read again every 30 seconds while open; for an admin or an analyst, each alert's status control.
 - `/users`, for admins: the users, their invitations, resets, roles and statuses.
@@ -16,6 +16,17 @@ SPEC-026 §Operational §9 brings the pages in four phases; the first two are bu
 The agents' and tokens' pages (phase 3) and the audit view (phase 4) are not built. The role read from `GET /v1/auth/session` shows or hides a page's controls; the api's checks decide.
 
 Every mutation is a route handler under `app/api/` that calls the api on the server (`src/lib/auth/mutations.ts`); the export and the report are handlers that stream the api's answer (`src/lib/api/downloads.ts`).
+
+## Visual design
+
+Decided in Session 98 (`docs/handoff-session-98.md`), on Manuel's request for a SOC's interface:
+
+- **Type.** Two variable faces with a width axis, served from the dashboard's own origin, which the CSP requires: Archivo (`@fontsource-variable/archivo` 5.3.0) for the interface, its titles and labels set wide and in capitals; Martian Mono (`@fontsource-variable/martian-mono` 5.3.0), set narrow, for machine data: ids, times, scores, rule ids, process ids and paths. Both are under the SIL Open Font License 1.1, admitted by name in `.github/scripts/licences-allowed.json`; the system's faces follow in each stack.
+- **Colour.** The tokens are RGB triplets in `app/globals.css`, read by `tailwind.config.ts`: a graphite neutral, warm paper in the light theme and deep graphite in the dark, which follows the system's preference (a switch would need an inline script before the first paint, which the CSP refuses). One cool hue, the accent, marks what can be acted on; the warm ramp is reserved for the severities, OCSF 0 to 6, and no warm colour is decorative. A status is neutral with a glyph of its own, so it does not rest on colour.
+- **Density.** Tables at 13 px with capitalised headers, tabular numbers, a 3 px severity rail on each incident's and alert's row, times with the date faint over the time of day.
+- **Machine data is not translated.** Paths, rule ids, MITRE names, times, process names and emails carry `translate="no"`: a browser's page translation rewrote `C:/Program Files/…` and the rule ids in a test of the pages.
+- **Motion.** One entrance of a page's content, none under `prefers-reduced-motion`; the lists' live mark.
+- The accessible names the tests read (labels, roles, the buttons' text) are unchanged; a control's options keep the api's values, their text written for people (`False positive`).
 
 ## Configuration
 

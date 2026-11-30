@@ -40,6 +40,18 @@
       "name": "WixToolset.BootstrapperApplications.wixext",
       "licence": "MS-RL",
       "reason": "Carries the standard bootstrapper application, which the agent's setup runs on the endpoint, unmodified. Reviewed under SPEC-024 Amendment 2026-11-01, point 1, on the same terms as WixToolset.Sdk."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@fontsource-variable/archivo",
+      "licence": "OFL-1.1",
+      "reason": "Archivo, a font the dashboard serves from its own origin (its CSP admits no other), whose files its compiled styles carry into the dashboard image: SIL Open Font License 1.1, which admits bundling the font with software and its sale with it, not the font sold by itself; the image's THIRD-PARTY-NOTICES give the package's LICENSE, the copyright line and the licence's text. The font is used unmodified, so the Reserved Font Name clause does not apply."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@fontsource-variable/martian-mono",
+      "licence": "OFL-1.1",
+      "reason": "Martian Mono, a font the dashboard serves from its own origin (its CSP admits no other), whose files its compiled styles carry into the dashboard image: SIL Open Font License 1.1, which admits bundling the font with software and its sale with it, not the font sold by itself; the image's THIRD-PARTY-NOTICES give the package's LICENSE, the copyright line and the licence's text. The font is used unmodified, so the Reserved Font Name clause does not apply."
     }
   ]
 }

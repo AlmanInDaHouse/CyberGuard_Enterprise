@@ -1,8 +1,9 @@
-import { AppShell } from "@/components/app-nav";
+import { AppShell, PageHeader } from "@/components/app-nav";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { IncidentsTable } from "@/components/incidents-table";
 import { IncidentsFilter } from "@/components/list-filters";
 import { Pager } from "@/components/pager";
+import { LiveMark } from "@/components/ui/live-mark";
 import { getIncidents, listPath } from "@/lib/api/incidents";
 import { signedIn } from "@/lib/signed-in";
 import { INCIDENT_STATUSES, searchParam } from "@/lib/triage";
@@ -41,8 +42,10 @@ export default async function IncidentsPage({
   }
 
   return (
-    <AppShell user={user}>
-      <h1 className="mb-4 text-xl font-semibold">Incidents</h1>
+    <AppShell user={user} section="/incidents">
+      <PageHeader kicker="Triage" title="Incidents" actions={<LiveMark />}>
+        The org's grouped alerts, the most recently updated first.
+      </PageHeader>
       <IncidentsFilter status={status} />
       <IncidentsTable items={result.data.items} />
       <Pager

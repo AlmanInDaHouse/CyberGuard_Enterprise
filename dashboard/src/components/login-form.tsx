@@ -1,5 +1,6 @@
 "use client";
 
+import { AuthFrame } from "@/components/auth-frame";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
@@ -61,11 +62,14 @@ export function LoginForm({ signedOutNotice = false }: { signedOutNotice?: boole
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
-      <h1 className="text-xl font-semibold">CyberGuard SOC — sign in</h1>
-      {signedOutNotice && <output className="text-sm text-slate-700">{SIGNED_OUT_NOTICE}</output>}
-      <form className="flex flex-col gap-3" onSubmit={onSubmit}>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="email">
+    <AuthFrame kicker="CyberGuard SOC" title="Sign in">
+      {signedOutNotice && (
+        <output className="block rounded border border-notice/40 bg-notice-soft px-3 py-2 text-[13px]">
+          {SIGNED_OUT_NOTICE}
+        </output>
+      )}
+      <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+        <label className="cg-label" htmlFor="email">
           Email
           <input
             id="email"
@@ -73,10 +77,10 @@ export function LoginForm({ signedOutNotice = false }: { signedOutNotice?: boole
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="cg-input"
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="password">
+        <label className="cg-label" htmlFor="password">
           Password
           <input
             id="password"
@@ -84,10 +88,10 @@ export function LoginForm({ signedOutNotice = false }: { signedOutNotice?: boole
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="cg-input"
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="totp">
+        <label className="cg-label" htmlFor="totp">
           Authenticator code
           <input
             id="totp"
@@ -95,18 +99,21 @@ export function LoginForm({ signedOutNotice = false }: { signedOutNotice?: boole
             autoComplete="one-time-code"
             value={totp}
             onChange={(e) => setTotp(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="cg-input"
           />
         </label>
         {message && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="cg-refusal">
             {message}
           </p>
         )}
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className="mt-1 h-10">
           Sign in
         </Button>
       </form>
-    </main>
+      <p className="cg-quiet border-t border-line pt-4">
+        A new account starts from an invitation an admin issues.
+      </p>
+    </AuthFrame>
   );
 }

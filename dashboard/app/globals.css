@@ -1,3 +1,348 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * The dashboard's visual tokens (dashboard/README.md, *Visual design*). Colours are RGB
+ * triplets, so Tailwind's opacity modifiers apply to them (tailwind.config.ts). One cool hue,
+ * the accent, marks what can be acted on; the warm ramp is reserved for risk, the severities,
+ * and no warm colour is decorative. The dark theme follows the system's preference: the CSP
+ * admits no inline script that a theme switch would need before the first paint.
+ */
+:root {
+  color-scheme: light;
+  --canvas: 241 239 233;
+  --surface: 250 249 246;
+  --raised: 255 255 255;
+  --sunken: 232 229 221;
+  --ink: 22 24 29;
+  --ink-muted: 82 87 99;
+  --ink-faint: 124 129 141;
+  --line: 219 215 205;
+  --line-strong: 186 181 168;
+  --accent: 40 66 210;
+  --accent-hover: 30 52 176;
+  --accent-ink: 255 255 255;
+  --accent-soft: 225 230 251;
+  --danger: 178 32 36;
+  --danger-soft: 250 228 225;
+  --notice: 140 92 8;
+  --notice-soft: 250 239 210;
+  --grid: 22 24 29;
+  --grid-alpha: 0.045;
+
+  /* OCSF severity ids 0–6: unknown, informational, low, medium, high, critical, fatal. */
+  --sev-0: 128 133 145;
+  --sev-1: 108 121 140;
+  --sev-2: 160 138 62;
+  --sev-3: 202 128 18;
+  --sev-4: 214 86 20;
+  --sev-5: 200 30 44;
+  --sev-6: 136 14 72;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: 12 14 18;
+    --surface: 19 22 28;
+    --raised: 26 30 38;
+    --sunken: 8 10 13;
+    --ink: 231 229 223;
+    --ink-muted: 152 158 170;
+    --ink-faint: 108 114 127;
+    --line: 38 43 53;
+    --line-strong: 60 67 81;
+    --accent: 128 150 255;
+    --accent-hover: 156 174 255;
+    --accent-ink: 9 13 38;
+    --accent-soft: 30 38 80;
+    --danger: 255 112 104;
+    --danger-soft: 62 22 24;
+    --notice: 238 190 92;
+    --notice-soft: 52 40 14;
+    --grid: 231 229 223;
+    --grid-alpha: 0.035;
+
+    --sev-0: 138 145 156;
+    --sev-1: 147 160 174;
+    --sev-2: 205 181 106;
+    --sev-3: 240 165 51;
+    --sev-4: 255 122 61;
+    --sev-5: 255 79 92;
+    --sev-6: 232 74 136;
+  }
+}
+
+@layer base {
+  html {
+    font-family: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+    font-stretch: 100%;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: rgb(var(--canvas));
+    color: rgb(var(--ink));
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  ::selection {
+    background-color: rgb(var(--accent) / 0.25);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* The type roles. */
+  .cg-display {
+    font-stretch: 125%;
+    font-weight: 750;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    line-height: 1.05;
+  }
+
+  .cg-eyebrow {
+    font-size: 11px;
+    font-stretch: 115%;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgb(var(--ink-muted));
+  }
+
+  /* Machine data: ids, times, scores, rules, paths. */
+  .cg-data {
+    font-family: "Martian Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-stretch: 75%;
+    font-size: 0.86em;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  /* Panels. */
+  .cg-panel {
+    background-color: rgb(var(--surface));
+    border: 1px solid rgb(var(--line));
+    border-radius: 6px;
+  }
+
+  .cg-section-title {
+    @apply cg-eyebrow;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: rgb(var(--ink));
+  }
+
+  .cg-section-title::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background-color: rgb(var(--line));
+  }
+
+  /* Form fields. */
+  .cg-label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 12px;
+    font-weight: 600;
+    font-stretch: 105%;
+    letter-spacing: 0.02em;
+    color: rgb(var(--ink-muted));
+  }
+
+  .cg-input {
+    height: 2.25rem;
+    border-radius: 4px;
+    border: 1px solid rgb(var(--line-strong));
+    background-color: rgb(var(--raised));
+    padding: 0 0.7rem;
+    font-size: 14px;
+    font-weight: 450;
+    color: rgb(var(--ink));
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .cg-input:hover {
+    border-color: rgb(var(--ink-faint));
+  }
+
+  .cg-input:focus {
+    outline: none;
+    border-color: rgb(var(--accent));
+    box-shadow: 0 0 0 3px rgb(var(--accent) / 0.18);
+  }
+
+  .cg-input-sm {
+    height: 1.85rem;
+    padding: 0 0.5rem;
+    font-size: 13px;
+  }
+
+  select.cg-input {
+    appearance: none;
+    padding-right: 1.9rem;
+    background-image: linear-gradient(45deg, transparent 50%, rgb(var(--ink-muted)) 50%),
+      linear-gradient(135deg, rgb(var(--ink-muted)) 50%, transparent 50%);
+    background-position: calc(100% - 0.95rem) 52%, calc(100% - 0.65rem) 52%;
+    background-size: 0.3rem 0.3rem, 0.3rem 0.3rem;
+    background-repeat: no-repeat;
+  }
+
+  /* Messages. */
+  .cg-refusal {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    border-left: 3px solid rgb(var(--danger));
+    background-color: rgb(var(--danger-soft));
+    padding: 0.45rem 0.7rem;
+    border-radius: 0 4px 4px 0;
+    font-size: 13px;
+    color: rgb(var(--ink));
+  }
+
+  .cg-quiet {
+    font-size: 13px;
+    color: rgb(var(--ink-muted));
+  }
+
+  /* Dense tables. */
+  .cg-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    font-stretch: 94%;
+  }
+
+  .cg-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 2.1rem;
+    padding: 0 0.75rem;
+    white-space: nowrap;
+    background-color: rgb(var(--sunken));
+    border-bottom: 1px solid rgb(var(--line-strong));
+    font-size: 10.5px;
+    font-stretch: 115%;
+    font-weight: 650;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgb(var(--ink-muted));
+  }
+
+  .cg-table thead th:not(.text-right) {
+    text-align: left;
+  }
+
+  .cg-table thead th:first-child {
+    border-top-left-radius: 5px;
+  }
+
+  .cg-table thead th:last-child {
+    border-top-right-radius: 5px;
+  }
+
+  .cg-table tbody td {
+    height: 2.4rem;
+    padding: 0.35rem 0.75rem;
+    vertical-align: middle;
+    border-bottom: 1px solid rgb(var(--line));
+  }
+
+  .cg-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .cg-table tbody tr {
+    transition: background-color 90ms ease;
+  }
+
+  .cg-table tbody tr:hover {
+    background-color: rgb(var(--accent) / 0.045);
+  }
+
+  /* The severity rail: a row's first cell carries its severity's colour as a left bar. */
+  .cg-rail {
+    box-shadow: inset 3px 0 0 rgb(var(--rail, var(--line-strong)));
+  }
+
+  /* A link inside running text or a table. */
+  .cg-link {
+    color: rgb(var(--ink));
+    text-decoration: underline;
+    text-decoration-color: rgb(var(--ink-faint) / 0.6);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+    transition: color 100ms ease, text-decoration-color 100ms ease;
+  }
+
+  .cg-link:hover {
+    color: rgb(var(--accent));
+    text-decoration-color: rgb(var(--accent));
+  }
+
+  /* The backdrop of the pages without a session: a fine plotting grid. */
+  .cg-grid {
+    background-image: linear-gradient(rgb(var(--grid) / var(--grid-alpha)) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--grid) / var(--grid-alpha)) 1px, transparent 1px);
+    background-size: 28px 28px;
+    background-position: -1px -1px;
+  }
+
+  /* The one entrance: a page's content rises in, its children staggered. */
+  .cg-rise > * {
+    animation: cg-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .cg-rise > *:nth-child(2) {
+    animation-delay: 50ms;
+  }
+
+  .cg-rise > *:nth-child(3) {
+    animation-delay: 100ms;
+  }
+
+  .cg-rise > *:nth-child(4) {
+    animation-delay: 150ms;
+  }
+
+  .cg-rise > *:nth-child(n + 5) {
+    animation-delay: 200ms;
+  }
+}
+
+@keyframes cg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-rise > * {
+    animation: none;
+  }
+
+  .cg-table tbody tr,
+  .cg-input,
+  .cg-link {
+    transition: none;
+  }
+}
