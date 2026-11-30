@@ -897,4 +897,43 @@ describe("the api's code runs as cg_api", () => {
     const one = await app.inject({ method: "GET", url: `/v1/agents/${agentId}`, ...as });
     expect(one.statusCode, one.body).toBe(200);
   });
+
+  test("the token routes issue, list and withdraw, as cg_api", async () => {
+    const org = "deploy-004-tokens";
+    const admin = await insertUserDirect(fixtures, {
+      email: "tokens@deploy004.test",
+      role: "admin",
+      orgId: org,
+    });
+    await seedSession(runtime, {
+      token: "tok-deploy-004-tokens",
+      userId: admin,
+      role: "admin",
+      orgId: org,
+    });
+    const as = {
+      cookies: { cgsess: "tok-deploy-004-tokens" },
+      headers: { "x-csrf-token": "csrf-tok-deploy-004-tokens" },
+    };
+    const issued = await app.inject({
+      method: "POST",
+      url: "/v1/enrollment-tokens",
+      payload: { uses: 3, hours: 2 },
+      ...as,
+    });
+    expect(issued.statusCode, issued.body).toBe(201);
+    const tokenId = (issued.json() as { token_id: string }).token_id;
+    const listed = await app.inject({ method: "GET", url: "/v1/enrollment-tokens", ...as });
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(
+      (listed.json() as { items: { token_id: string }[] }).items.map((t) => t.token_id),
+    ).toEqual([tokenId]);
+    const withdrawn = await app.inject({
+      method: "POST",
+      url: `/v1/enrollment-tokens/${tokenId}/withdraw`,
+      payload: {},
+      ...as,
+    });
+    expect(withdrawn.statusCode, withdrawn.body).toBe(204);
+  });
 });
