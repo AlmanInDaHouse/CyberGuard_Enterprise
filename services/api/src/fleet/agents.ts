@@ -1,7 +1,9 @@
 import type { Pool } from "pg";
+import { z } from "zod";
+import { appendAudit } from "../auth/audit.js";
 import type { RequestContext } from "../auth/service.js";
-import { BadRequestError, NotFoundError } from "../errors.js";
-import { fromStore } from "../stores.js";
+import { BadRequestError, ConflictError, NotFoundError } from "../errors.js";
+import { asStore, fromStore, inTransaction } from "../stores.js";
 import {
   UUID,
   before,
@@ -15,9 +17,23 @@ import {
 
 /**
  * SPEC-026 §Data contracts §3, *Agents*: the inventory of the org's agents, an admin's and an
- * analyst's (§Operational §1). It answers §Data contracts §1's `SELECT` grant on `agents`,
- * `org_id` aside: never an agent's key or certificate, which the api's runtime role cannot read.
+ * analyst's, and an agent's revocation, an admin's (§Operational §1). The inventory answers §Data
+ * contracts §1's `SELECT` grant on `agents`, `org_id` aside: never an agent's key or certificate,
+ * which the api's runtime role cannot read. A revocation commits with its `audit_log` row
+ * (ADR-0022 Amendment 2026-11-20, §Operational §5): a failure of the row rolls it back and
+ * answers 503. It is write-once in the database, which takes its own time for it (SPEC-025).
  */
+
+/** A revocation's reason: 1 to 500 code points, as the column's CHECK counts them, and no
+ *  NUL, which Postgres's text refuses. */
+export const RevokeBody = z
+  .object({
+    reason: z.string().refine((s) => {
+      const n = [...s].length;
+      return n >= 1 && n <= 500 && !s.includes(String.fromCharCode(0));
+    }),
+  })
+  .strict();
 
 /** §1's `SELECT` grant on `agents`, `org_id` aside: what the inventory answers. */
 const AGENT_COLUMNS = `agent_id, enrolled_at, expires_at, last_seen, enrolled_by_token_id,
@@ -68,6 +84,8 @@ function agentItem(row: AgentRow): AgentItem {
 }
 
 export function createAgentsService(rawPool: Pool) {
+  const pool = asStore(rawPool);
+
   return {
     /** `GET /v1/agents`: the org's agents, `(enrolled_at, agent_id)` descending, by `state`
      *  (`active`: not revoked; `revoked`) and the enrolling `token_id`; a filter its schema
@@ -131,6 +149,42 @@ export function createAgentsService(rawPool: Pool) {
       const row = r.rows[0];
       if (!row) throw new NotFoundError();
       return agentItem(row);
+    },
+
+    /** `POST /v1/agents/:id/revoke`: 404 for an agent of no org's or another's, 409
+     *  `already_revoked`; the database takes its own time for the revocation, and the reason
+     *  is in no audit row. The agent's next heartbeat or renewal is refused by ingest
+     *  (SPEC-025 §Operational §2). */
+    async revokeAgent(
+      id: string,
+      body: z.infer<typeof RevokeBody>,
+      ctx: RequestContext,
+    ): Promise<void> {
+      const session = sessionOf(ctx);
+      await inTransaction(pool, async (db) => {
+        const r = await db.query<{ revoked: boolean }>(
+          `SELECT revoked_at IS NOT NULL AS revoked FROM ingest.agents
+            WHERE agent_id = $1 AND org_id = $2 FOR UPDATE`,
+          [id, session.org_id],
+        );
+        const row = r.rows[0];
+        if (!row) throw new NotFoundError();
+        if (row.revoked) throw new ConflictError("agent revoked", "already_revoked");
+        await db.query(
+          `UPDATE ingest.agents SET revoked_at = now(), revocation_reason = $3
+            WHERE agent_id = $1 AND org_id = $2`,
+          [id, session.org_id, body.reason],
+        );
+        await appendAudit(db, {
+          userId: session.user_id,
+          orgId: session.org_id,
+          action: "agent.revoke",
+          targetId: id,
+          outcome: "ok",
+          sourceIp: ctx.sourceIp,
+          correlationId: ctx.correlationId,
+        });
+      });
     },
   };
 }

@@ -2,15 +2,24 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { type IngestHarness, startIngestHarness } from "./helpers/ingest-harness.js";
+import { allowAudit, auditFor, refuseAudit } from "./helpers/triage.js";
 
-// dashapi_ac_008 (SPEC-026 §Data contracts §3, *Agents*) — agents, the inventory: the list and the
-// detail show §1's columns and no key or certificate; the filters by state and token hold. With
-// them, the list's pages and another org's agent. The revocation's half of the criterion lands with
-// its route.
+// dashapi_ac_008 (SPEC-026 §Data contracts §3, *Agents*; §Operational §5) — agents. The list and
+// the detail show §1's columns and no key or certificate; the filters by state and token hold.
+// A revocation with a reason answers 204, stores the database's time, and a second answers 409
+// already_revoked; `agent.revoke` is written; the agent's next heartbeat answers 403
+// agent_revoked (SPEC-025).
+//
+// With them: the reason's bounds in code points, the list's pages, another org's agent, and a
+// revocation whose audit row cannot be written (503, the agent left as it was; ADR-0022
+// Amendment 2026-11-20).
 
 const ORG = "dashapi-008";
 const ADMIN = "tok-dashapi008-admin";
 const ANALYST = "tok-dashapi008-analyst";
+/** Ingest enrolls the org `default` alone (SPEC-025 §Operational §1). */
+const DEFAULT_ADMIN = "tok-dashapi008-default-admin";
 
 /** §1's `SELECT` grant on `agents`, `org_id` aside. */
 const COLUMNS = [
@@ -40,6 +49,15 @@ let admin = "";
 
 function as(token: string) {
   return { cookies: { cgsess: token }, headers: { "x-csrf-token": `csrf-${token}` } };
+}
+
+function revoke(id: string, body: unknown, token = ADMIN) {
+  return apph.app.inject({
+    method: "POST",
+    url: `/v1/agents/${id}/revoke`,
+    payload: body as Record<string, unknown>,
+    ...as(token),
+  });
 }
 
 async function list(query: string, token = ANALYST) {
@@ -87,6 +105,14 @@ async function seedAgent(
     ],
   );
   return id;
+}
+
+async function stored(id: string) {
+  const r = await pool.query<{ revoked_at: Date | null; revocation_reason: string | null }>(
+    "SELECT revoked_at, revocation_reason FROM ingest.agents WHERE agent_id = $1",
+    [id],
+  );
+  return r.rows[0];
 }
 
 beforeAll(async () => {
@@ -247,5 +273,147 @@ describe("the inventory", () => {
       cookies: { cgsess: ANALYST },
     });
     expect(none.statusCode).toBe(404);
+  });
+});
+
+describe("a revocation", () => {
+  test("answers 204 and stores the database's time; a second answers 409 already_revoked", async () => {
+    const id = await seedAgent(ORG);
+    const before = (await pool.query<{ now: Date }>("SELECT now()")).rows[0]?.now as Date;
+    const res = await revoke(id, { reason: "laptop stolen, ticket 4411" });
+    expect(res.statusCode, res.body).toBe(204);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    const after = (await pool.query<{ now: Date }>("SELECT now()")).rows[0]?.now as Date;
+    const row = await stored(id);
+    expect(row?.revocation_reason).toBe("laptop stolen, ticket 4411");
+    expect(row?.revoked_at?.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(row?.revoked_at?.getTime()).toBeLessThanOrEqual(after.getTime());
+
+    const second = await revoke(id, { reason: "again" });
+    expect(second.statusCode, second.body).toBe(409);
+    expect(second.json()).toEqual({ error: "already_revoked" });
+    const again = await stored(id);
+    expect(again?.revocation_reason).toBe("laptop stolen, ticket 4411");
+    expect(again?.revoked_at?.getTime()).toBe(row?.revoked_at?.getTime());
+
+    const detail = await apph.app.inject({
+      method: "GET",
+      url: `/v1/agents/${id}`,
+      cookies: { cgsess: ANALYST },
+    });
+    expect(detail.json()).toMatchObject({
+      revoked_at: row?.revoked_at?.toISOString(),
+      revocation_reason: "laptop stolen, ticket 4411",
+    });
+  });
+
+  test("agent.revoke is written in the revocation's transaction, without the reason", async () => {
+    const id = await seedAgent(ORG);
+    expect((await revoke(id, { reason: "a reason no audit row holds" })).statusCode).toBe(204);
+    const audit = await auditFor(pool, id);
+    expect(audit.map(({ occurred_at: _t, ...r }) => r)).toEqual([
+      { action: "agent.revoke", user_id: admin, outcome: "ok", detail: null },
+    ]);
+    expect(JSON.stringify(audit)).not.toContain("a reason no audit row holds");
+    const same = await pool.query<{ same: boolean }>(
+      `SELECT a.revoked_at = l.occurred_at AS same FROM ingest.agents a
+         JOIN audit_log l ON l.target_id = a.agent_id::text AND l.action = 'agent.revoke'
+        WHERE a.agent_id = $1`,
+      [id],
+    );
+    expect(same.rows).toEqual([{ same: true }]);
+  });
+
+  test("a reason of 1 and of 500 code points is taken, astral ones counted once", async () => {
+    const one = await seedAgent(ORG);
+    expect((await revoke(one, { reason: "x" })).statusCode).toBe(204);
+    const astral = await seedAgent(ORG);
+    const reason = "\u{1F512}".repeat(500);
+    expect(reason.length).toBe(1000);
+    const res = await revoke(astral, { reason });
+    expect(res.statusCode, res.body).toBe(204);
+    expect((await stored(astral))?.revocation_reason).toBe(reason);
+  });
+
+  test.each([
+    [{ reason: "" }],
+    [{ reason: "x".repeat(501) }],
+    [{ reason: "\u{1F512}".repeat(501) }],
+    [{ reason: "nul\u0000byte" }],
+    [{ reason: 5 }],
+    [{}],
+    [{ reason: "x", revoked_at: "2020-01-01T00:00:00Z" }],
+  ])("%j answers 400 and leaves the agent as it was", async (body) => {
+    const id = await seedAgent(ORG);
+    const res = await revoke(id, body);
+    expect(res.statusCode, res.body).toBe(400);
+    expect(await stored(id)).toEqual({ revoked_at: null, revocation_reason: null });
+    expect(await auditFor(pool, id)).toEqual([]);
+  });
+
+  test("a revocation whose audit row cannot be written answers 503 and leaves the agent", async () => {
+    const id = await seedAgent(ORG);
+    await refuseAudit(pool, { targetId: id });
+    try {
+      const res = await revoke(id, { reason: "audit refused" });
+      expect(res.statusCode, res.body).toBe(503);
+    } finally {
+      await allowAudit(pool, { targetId: id });
+    }
+    expect(await stored(id)).toEqual({ revoked_at: null, revocation_reason: null });
+  });
+
+  test("another org's agent, or none, is not found, and nothing changes", async () => {
+    const other = await seedAgent("dashapi-008-other");
+    const res = await revoke(other, { reason: "not ours" });
+    expect(res.statusCode, res.body).toBe(404);
+    expect(await stored(other)).toEqual({ revoked_at: null, revocation_reason: null });
+    expect(await auditFor(pool, other)).toEqual([]);
+    expect((await revoke(globalThis.crypto.randomUUID(), { reason: "none" })).statusCode).toBe(404);
+  });
+});
+
+describe("through ingest", () => {
+  let ingest: IngestHarness;
+
+  beforeAll(async () => {
+    ingest = await startIngestHarness(config);
+    const user = await insertUserDirect(config, {
+      email: "admin@dashapi008-default.test",
+      role: "admin",
+      orgId: "default",
+    });
+    await seedSession(config, {
+      token: DEFAULT_ADMIN,
+      userId: user,
+      role: "admin",
+      orgId: "default",
+    });
+  });
+  afterAll(async () => {
+    await ingest?.close();
+  });
+
+  test("the revoked agent's next heartbeat answers 403 agent_revoked", async () => {
+    const issued = await apph.app.inject({
+      method: "POST",
+      url: "/v1/enrollment-tokens",
+      payload: { uses: 1 },
+      ...as(DEFAULT_ADMIN),
+    });
+    expect(issued.statusCode, issued.body).toBe(201);
+    const identity = await ingest.enroll((issued.json() as { token: string }).token);
+    const before = await ingest.heartbeat(identity);
+    expect(before.body).not.toContain("agent_revoked");
+
+    const res = await revoke(
+      identity.agentId,
+      { reason: "SC-F3-004, a stolen laptop" },
+      DEFAULT_ADMIN,
+    );
+    expect(res.statusCode, res.body).toBe(204);
+    const after = await ingest.heartbeat(identity);
+    expect(after.status, after.body).toBe(403);
+    expect(JSON.parse(after.body)).toEqual({ error: "agent_revoked" });
   });
 });

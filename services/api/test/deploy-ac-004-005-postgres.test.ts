@@ -873,7 +873,7 @@ describe("the api's code runs as cg_api", () => {
     ]);
   });
 
-  test("the agents' routes read the inventory, as cg_api", async () => {
+  test("the agents' routes read the inventory and revoke, as cg_api", async () => {
     const org = "deploy-004-fleet";
     const agentId = globalThis.crypto.randomUUID();
     await ensureAgent(fixtures, agentId, org);
@@ -888,7 +888,10 @@ describe("the api's code runs as cg_api", () => {
       role: "admin",
       orgId: org,
     });
-    const as = { cookies: { cgsess: "tok-deploy-004-fleet" } };
+    const as = {
+      cookies: { cgsess: "tok-deploy-004-fleet" },
+      headers: { "x-csrf-token": "csrf-tok-deploy-004-fleet" },
+    };
     const agents = await app.inject({ method: "GET", url: "/v1/agents", ...as });
     expect(agents.statusCode, agents.body).toBe(200);
     expect(
@@ -896,6 +899,20 @@ describe("the api's code runs as cg_api", () => {
     ).toEqual([agentId]);
     const one = await app.inject({ method: "GET", url: `/v1/agents/${agentId}`, ...as });
     expect(one.statusCode, one.body).toBe(200);
+    const revoked = await app.inject({
+      method: "POST",
+      url: `/v1/agents/${agentId}/revoke`,
+      payload: { reason: "deploy_ac_004" },
+      ...as,
+    });
+    expect(revoked.statusCode, revoked.body).toBe(204);
+    const again = await app.inject({
+      method: "POST",
+      url: `/v1/agents/${agentId}/revoke`,
+      payload: { reason: "deploy_ac_004" },
+      ...as,
+    });
+    expect(again.statusCode, again.body).toBe(409);
   });
 
   test("the token routes issue, list and withdraw, as cg_api", async () => {

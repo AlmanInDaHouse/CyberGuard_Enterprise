@@ -144,7 +144,7 @@ const SECTION_3: Route[] = [
   },
   { method: "GET", path: "/v1/triage-history", roles: ADMIN, mutation: false, expect: 200 },
   // SPEC-026 §Data contracts §3, *Enrollment tokens* and *Agents*: the tokens are an admin's;
-  // the inventory an admin's and an analyst's.
+  // the inventory an admin's and an analyst's, the revocation an admin's.
   {
     method: "POST",
     path: "/v1/enrollment-tokens",
@@ -164,6 +164,14 @@ const SECTION_3: Route[] = [
   },
   { method: "GET", path: "/v1/agents", roles: TRIAGERS, mutation: false, expect: 200 },
   { method: "GET", path: "/v1/agents/:id", roles: TRIAGERS, mutation: false, expect: 200 },
+  {
+    method: "POST",
+    path: "/v1/agents/:id/revoke",
+    roles: ADMIN,
+    mutation: true,
+    body: { reason: "dashapi_ac_001" },
+    expect: 204,
+  },
 ];
 
 const READS: Route[] = [
@@ -431,6 +439,7 @@ describe("the order of checks of the new user routes", () => {
     "/v1/incidents/:id/assignee",
     "/v1/alerts/:id/status",
     "/v1/enrollment-tokens/:id/withdraw",
+    "/v1/agents/:id/revoke",
   ]) {
     test(`${path}: a non-canonical :id is a 404 before the body, an extra field a 400`, async () => {
       const before = await snapshot();
