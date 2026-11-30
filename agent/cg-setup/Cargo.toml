@@ -106,7 +106,7 @@ rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"]
 # 2026-11-12).
 axum = "0.7"
 base64 = "0.22"
-ed25519-dalek = { version = "2.1", features = ["zeroize", "pkcs8"] }
+ed25519-dalek = { version = "3.0", features = ["zeroize", "pkcs8", "alloc"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
 serde_jcs = "0.1"
 tokio = { version = "1.42", features = ["full", "macros", "test-util"] }

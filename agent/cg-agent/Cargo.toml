@@ -97,8 +97,9 @@ uuid = { version = "1.10", features = ["v7", "serde"] }
 # Ed25519 keypair generation and signing (rustcrypto org). The
 # `zeroize` feature zeroes SigningKey material on drop. The `pkcs8`
 # feature (SPEC-003) exports the key as PKCS#8 DER so rustls can use it
-# as the TLS client-auth private key.
-ed25519-dalek = { version = "2.1", features = ["zeroize", "pkcs8"] }
+# as the TLS client-auth private key; from 3.0 its encoder needs `alloc`,
+# which 2.x's default `std` carried (RUSTSEC-2026-0620, Session 98).
+ed25519-dalek = { version = "3.0", features = ["zeroize", "pkcs8", "alloc"] }
 
 # OS entropy source for key generation (BCryptGenRandom on Windows,
 # /dev/urandom on Unix). Used directly via getrandom() rather than
