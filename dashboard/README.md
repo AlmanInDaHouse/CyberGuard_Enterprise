@@ -1,25 +1,21 @@
 # Dashboard
 
-Next.js 15 (App Router) SOC dashboard.
+Next.js 15 (App Router) SOC dashboard, Tailwind CSS, server-rendered pages that read the api (`services/api`) on the server with the session cookie alone (SPEC-009, SPEC-026).
 
-Populated by SPEC-XXX-dashboard. Until then this folder is a placeholder.
+## Pages
 
-Expected stack:
+SPEC-026 §Operational §9 brings the pages in four phases; the first two are built.
 
-- Next.js 15 (App Router, RSC).
-- Tailwind CSS.
-- shadcn/ui component primitives.
-- TanStack Query for data fetching.
-- Recharts for visualization.
+- `/login`, and `/invitation`, where an invited user enrolls the authenticator and chooses a password.
+- `/incidents`: the incidents, by status, a page at a time, read again every 30 seconds while open.
+- `/incidents/[id]`: an incident's assignee, MITRE mapping, alerts, events and playbook executions; for an admin or an analyst, the status and assignee controls, each alert's status control, and the forensic export's and report's downloads.
+- `/alerts`: the alerts, by status, severity and agent, a page at a time, read again every 30 seconds while open; for an admin or an analyst, each alert's status control.
+- `/users`, for admins: the users, their invitations, resets, roles and statuses.
+- `/account`: the password change.
 
-Expected views (per MVP scope):
+The agents' and tokens' pages (phase 3) and the audit view (phase 4) are not built. The role read from `GET /v1/auth/session` shows or hides a page's controls; the api's checks decide.
 
-- Alerts list with WebSocket updates.
-- Incident detail with grouped alerts and MITRE mapping.
-- Agents inventory and enrollment (token issuance).
-- Cases (notes, evidence, assignment).
-- Playbook executions (read-only in MVP).
-- Forensic report viewer and PDF export.
+Every mutation is a route handler under `app/api/` that calls the api on the server (`src/lib/auth/mutations.ts`); the export and the report are handlers that stream the api's answer (`src/lib/api/downloads.ts`).
 
 ## Configuration
 
