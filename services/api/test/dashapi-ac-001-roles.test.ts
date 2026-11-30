@@ -45,6 +45,9 @@ const ids: Record<Role, string> = { admin: "", analyst: "", viewer: "" };
 let target = "";
 let incident = "";
 let alert = "";
+/** A token and an agent of the org, for the `:id` of their routes. */
+let enrollmentToken = "";
+let agent = "";
 const TRIAGERS: Role[] = ["admin", "analyst"];
 
 const SECTION_3: Route[] = [
@@ -140,6 +143,9 @@ const SECTION_3: Route[] = [
     expect: 409,
   },
   { method: "GET", path: "/v1/triage-history", roles: ADMIN, mutation: false, expect: 200 },
+  // SPEC-026 §Data contracts §3, *Agents*: the inventory is an admin's and an analyst's.
+  { method: "GET", path: "/v1/agents", roles: TRIAGERS, mutation: false, expect: 200 },
+  { method: "GET", path: "/v1/agents/:id", roles: TRIAGERS, mutation: false, expect: 200 },
 ];
 
 const READS: Route[] = [
@@ -176,7 +182,11 @@ function urlOf(route: Route): string {
     ? target
     : route.path.startsWith("/v1/alerts")
       ? alert
-      : incident;
+      : route.path.startsWith("/v1/enrollment-tokens")
+        ? enrollmentToken
+        : route.path.startsWith("/v1/agents")
+          ? agent
+          : incident;
   return route.path.replace(":id", id);
 }
 
@@ -207,7 +217,11 @@ async function snapshot(): Promise<string> {
                FROM ingest.incidents WHERE org_id = $1) AS incidents,
             (SELECT string_agg(status || updated_at::text, ',' ORDER BY alert_id)
                FROM ingest.alerts WHERE org_id = $1) AS alerts,
-            (SELECT count(*) FROM ingest.triage_history WHERE org_id = $1)::text AS history`,
+            (SELECT count(*) FROM ingest.triage_history WHERE org_id = $1)::text AS history,
+            (SELECT string_agg(token_id::text || coalesce(withdrawn_at::text, '-'), ',' ORDER BY token_id)
+               FROM ingest.enrollment_tokens WHERE org_id = $1) AS tokens,
+            (SELECT string_agg(agent_id::text || coalesce(revoked_at::text, '-'), ',' ORDER BY agent_id)
+               FROM ingest.agents WHERE org_id = $1) AS agents`,
     [ORG],
   );
   return JSON.stringify(r.rows[0]);
@@ -261,6 +275,13 @@ beforeAll(async () => {
     orgId: ORG,
     alertIds: [alertId],
   });
+  agent = agentId;
+  enrollmentToken = globalThis.crypto.randomUUID();
+  await pool.query(
+    `INSERT INTO ingest.enrollment_tokens (token_id, token_sha256, org_id, scope, max_uses, expires_at)
+     VALUES ($1::uuid, digest($1::text, 'sha256'), $2, 'enroll', 2, now() + interval '1 hour')`,
+    [enrollmentToken, ORG],
+  );
 });
 afterAll(async () => {
   await apph?.close();

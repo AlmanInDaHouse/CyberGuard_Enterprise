@@ -13,6 +13,7 @@ import {
   RateLimitError,
   StoreUnavailableError,
 } from "./errors.js";
+import { registerFleetRoutes } from "./fleet/routes.js";
 import { registerReadRoutes } from "./read/routes.js";
 import type { Services } from "./services.js";
 import { fromStore } from "./stores.js";
@@ -119,5 +120,6 @@ export function buildApp(services: Services, logger: LoggerOpt = false): Fastify
   registerAuthRoutes(app, services);
   registerReadRoutes(app, services);
   registerTriageRoutes(app, services);
+  registerFleetRoutes(app, services);
   return app;
 }

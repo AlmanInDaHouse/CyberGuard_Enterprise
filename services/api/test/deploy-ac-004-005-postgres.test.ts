@@ -872,4 +872,29 @@ describe("the api's code runs as cg_api", () => {
       ["status", "cg_api"],
     ]);
   });
+
+  test("the agents' routes read the inventory, as cg_api", async () => {
+    const org = "deploy-004-fleet";
+    const agentId = globalThis.crypto.randomUUID();
+    await ensureAgent(fixtures, agentId, org);
+    const admin = await insertUserDirect(fixtures, {
+      email: "fleet@deploy004.test",
+      role: "admin",
+      orgId: org,
+    });
+    await seedSession(runtime, {
+      token: "tok-deploy-004-fleet",
+      userId: admin,
+      role: "admin",
+      orgId: org,
+    });
+    const as = { cookies: { cgsess: "tok-deploy-004-fleet" } };
+    const agents = await app.inject({ method: "GET", url: "/v1/agents", ...as });
+    expect(agents.statusCode, agents.body).toBe(200);
+    expect(
+      (agents.json() as { items: { agent_id: string }[] }).items.map((a) => a.agent_id),
+    ).toEqual([agentId]);
+    const one = await app.inject({ method: "GET", url: `/v1/agents/${agentId}`, ...as });
+    expect(one.statusCode, one.body).toBe(200);
+  });
 });
