@@ -18,11 +18,11 @@ import {
 } from "./service.js";
 
 /**
- * SPEC-026 §Data contracts §3, *Triage* and *The audit view*'s triage history. The checks run in
+ * SPEC-026 §Data contracts §3, *Triage* and *The audit view*. The checks run in
  * SPEC-008's order, as `onRequest` hooks before the body is read: the session (401), the role
  * (403, with its `access.denied` row), the CSRF token on a change (403), the `:id`, canonical or
  * 404; then the body, by its strict schema (400). The roles are §Operational §1's: a change is
- * an admin's or an analyst's, the history's read an admin's. Every route answers
+ * an admin's or an analyst's, the history's and the audit log's reads an admin's. Every route answers
  * `Cache-Control: no-store`.
  */
 export function registerTriageRoutes(
@@ -61,5 +61,11 @@ export function registerTriageRoutes(
     "/v1/triage-history",
     { config: noStore, onRequest: [requireSession, requireAdmin] },
     async (req) => triage.readTriageHistory(req.query, ctxOf(req)),
+  );
+
+  app.get(
+    "/v1/audit-log",
+    { config: noStore, onRequest: [requireSession, requireAdmin] },
+    async (req) => triage.readAuditLog(req.query, ctxOf(req)),
   );
 }

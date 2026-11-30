@@ -873,6 +873,27 @@ describe("the api's code runs as cg_api", () => {
     ]);
   });
 
+  test("the audit view reads the org's audit log and writes its audit.read, as cg_api", async () => {
+    const org = "deploy-004-audit";
+    const admin = await insertUserDirect(fixtures, {
+      email: "audit@deploy004.test",
+      role: "admin",
+      orgId: org,
+    });
+    await seedSession(runtime, {
+      token: "tok-deploy-004-audit",
+      userId: admin,
+      role: "admin",
+      orgId: org,
+    });
+    const as = { cookies: { cgsess: "tok-deploy-004-audit" } };
+    const first = await app.inject({ method: "GET", url: "/v1/audit-log", ...as });
+    expect(first.statusCode, first.body).toBe(200);
+    const items = (first.json() as { items: { action: string; user_email: string | null }[] })
+      .items;
+    expect(items[0]).toMatchObject({ action: "audit.read", user_email: "audit@deploy004.test" });
+  });
+
   test("the agents' routes read the inventory and revoke, as cg_api", async () => {
     const org = "deploy-004-fleet";
     const agentId = globalThis.crypto.randomUUID();

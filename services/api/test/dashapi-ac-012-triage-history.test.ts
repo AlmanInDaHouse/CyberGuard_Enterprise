@@ -8,7 +8,7 @@ import { allowAudit, refuseAudit } from "./helpers/triage.js";
 // history's half: `GET /v1/triage-history` pages (205 rows as 200 and 5), filters by object and
 // by time, and names the assignees' emails; each request writes `audit.read` with its filters
 // before it answers, and when that row cannot be written the answer is 503 with no rows. The
-// audit log's half lands with the audit view (phase 4).
+// audit log's half is dashapi-ac-012-audit-log.test.ts.
 
 const ORG = "dashapi-012";
 const ADMIN = "tok-dashapi012-admin";

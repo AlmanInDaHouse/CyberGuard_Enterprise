@@ -143,6 +143,7 @@ const SECTION_3: Route[] = [
     expect: 409,
   },
   { method: "GET", path: "/v1/triage-history", roles: ADMIN, mutation: false, expect: 200 },
+  { method: "GET", path: "/v1/audit-log", roles: ADMIN, mutation: false, expect: 200 },
   // SPEC-026 §Data contracts §3, *Enrollment tokens* and *Agents*: the tokens are an admin's;
   // the inventory an admin's and an analyst's, the revocation an admin's.
   {

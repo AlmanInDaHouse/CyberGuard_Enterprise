@@ -235,7 +235,68 @@ export function createTriageService(rawPool: Pool) {
     },
 
     readTriageHistory,
+    readAuditLog,
   };
+
+  /**
+   * `GET /v1/audit-log` (§Operational §8), the audit view: the filters checked first (400, no
+   * row), then the `audit.read` row written and committed, then the page read, which can include
+   * that row; if the row cannot be written, 503 and nothing read. `user_email` is read from
+   * `users` when the page is built.
+   */
+  async function readAuditLog(query: unknown, ctx: RequestContext): Promise<Page<AuditLogItem>> {
+    const session = sessionOf(ctx);
+    const q = parseAuditLogQuery(query);
+    const filters: Record<string, string> = { view: "audit_log" };
+    for (const key of ["action", "user_id", "outcome", "since", "until"] as const) {
+      const value = q[key];
+      if (value !== undefined) filters[key] = value;
+    }
+    await appendAudit(pool, {
+      userId: session.user_id,
+      orgId: session.org_id,
+      action: "audit.read",
+      outcome: "ok",
+      sourceIp: ctx.sourceIp,
+      correlationId: ctx.correlationId,
+      detail: filters,
+    });
+    const args: unknown[] = [session.org_id];
+    const where = ["l.org_id = $1"];
+    const add = (sql: (n: number) => string, value: unknown) => {
+      args.push(value);
+      where.push(sql(args.length));
+    };
+    if (q.action !== undefined) add((n) => `l.action = $${n}`, q.action);
+    if (q.user_id !== undefined) add((n) => `l.user_id = $${n}::uuid`, q.user_id);
+    if (q.outcome !== undefined) add((n) => `l.outcome = $${n}`, q.outcome);
+    if (q.since !== undefined) add((n) => `l.occurred_at >= $${n}::timestamptz`, q.since);
+    if (q.until !== undefined) add((n) => `l.occurred_at < $${n}::timestamptz`, q.until);
+    if (q.cursor !== undefined) add((n) => `l.id < $${n}::bigint`, q.cursor);
+    args.push(q.limit + 1);
+    const r = await fromStore(() =>
+      rawPool.query<AuditLogRow>(
+        `SELECT l.id::text AS id, l.occurred_at, l.user_id::text AS user_id, u.email AS user_email,
+                l.action, l.target_id, l.outcome, host(l.source_ip) AS source_ip,
+                l.correlation_id::text AS correlation_id, l.detail
+           FROM audit_log l
+           LEFT JOIN users u ON u.user_id = l.user_id AND u.org_id = l.org_id
+          WHERE ${where.join(" AND ")}
+          ORDER BY l.id DESC
+          LIMIT $${args.length}`,
+        args,
+      ),
+    );
+    const rows = r.rows.slice(0, q.limit);
+    const last = rows.at(-1);
+    return {
+      items: rows.map((row) => ({ ...row, occurred_at: row.occurred_at.toISOString() })),
+      next_cursor:
+        r.rows.length > q.limit && last
+          ? Buffer.from(JSON.stringify({ log: last.id })).toString("base64url")
+          : null,
+    };
+  }
 
   /**
    * `GET /v1/triage-history` (§Operational §8): the filters checked first (400, no row), then
@@ -320,6 +381,21 @@ interface HistoryRow {
 
 export type HistoryItem = Omit<HistoryRow, "changed_at"> & { changed_at: string };
 
+interface AuditLogRow {
+  id: string;
+  occurred_at: Date;
+  user_id: string | null;
+  user_email: string | null;
+  action: string;
+  target_id: string | null;
+  outcome: string;
+  source_ip: string | null;
+  correlation_id: string | null;
+  detail: Record<string, string> | null;
+}
+
+export type AuditLogItem = Omit<AuditLogRow, "occurred_at"> & { occurred_at: string };
+
 const MAX_LIMIT = 200;
 const DEFAULT_LIMIT = 50;
 
@@ -400,4 +476,57 @@ function decodeHistoryCursor(raw: string): string {
     throw new BadRequestError("malformed cursor");
   }
   return id;
+}
+
+/** The audit log's query (§Data contracts §3, *The audit view*): an action as the vocabulary
+ *  writes one (lower case, digits, `_` and `.`, up to 64), a user id, an outcome, a time range. */
+const AuditLogQuery = z.object({
+  action: z
+    .string()
+    .regex(/^[a-z0-9_.]{1,64}$/)
+    .optional(),
+  user_id: userId.optional(),
+  outcome: z.enum(["ok", "denied", "error"]).optional(),
+  since: isoTime.optional(),
+  until: isoTime.optional(),
+  limit: z.unknown().optional(),
+  cursor: z.string().optional(),
+});
+
+interface ParsedAuditLogQuery {
+  action?: string;
+  user_id?: string;
+  outcome?: string;
+  since?: string;
+  until?: string;
+  limit: number;
+  cursor?: string;
+}
+
+/** The audit log's query: a filter or a cursor its schema refuses is a 400 before any store is
+ *  read; `limit` reads as the other lists read it. A parameter the route does not name is
+ *  ignored. Its cursor is its own, `{ log }`: the history's is refused. */
+function parseAuditLogQuery(raw: unknown): ParsedAuditLogQuery {
+  const parsed = AuditLogQuery.safeParse(raw ?? {});
+  if (!parsed.success) throw new BadRequestError("malformed audit-log query");
+  const { limit, cursor, ...filters } = parsed.data;
+  const n = Number(limit);
+  const out: ParsedAuditLogQuery = {
+    ...filters,
+    limit: Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), MAX_LIMIT) : DEFAULT_LIMIT,
+  };
+  if (cursor !== undefined) {
+    let value: unknown;
+    try {
+      value = JSON.parse(Buffer.from(cursor, "base64url").toString());
+    } catch {
+      throw new BadRequestError("cursor does not decode");
+    }
+    const id = (value as { log?: unknown } | null)?.log;
+    if (typeof id !== "string" || !/^[0-9]{1,19}$/.test(id) || BigInt(id) > BIGINT_MAX) {
+      throw new BadRequestError("malformed cursor");
+    }
+    out.cursor = id;
+  }
+  return out;
 }
