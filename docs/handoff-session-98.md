@@ -268,6 +268,21 @@ Verdict: ALL GREEN
   readings; the commercial licence and terms; `SECURITY.md`'s contact; the isolated machines
   (M3); a penetration test; #99, #124 and #125.
 
+## After the close
+
+- Manuel ratified the Amendment 2026-11-30 (SPEC-026) on 2026-11-30: "enmienda ratificada". It
+  landed as `922a6f5`, squashed from `docs/tm-r5-route-revokes` (`5093801`): its Status names the
+  ratification, and the rest of its text is the text ratified. CI: `markdown-lint (push) ->
+  success`, `Verdict: ALL GREEN`. The branch is deleted, local and on origin. *How Session 99
+  resumes* step 2 is done; its start protocol finds `main` at this section's commit, with the
+  branch `main` alone.
+- The fonts' OFL-1.1 is in #130's entry in `docs/debts.md`, as a sixth legal reading. Read on
+  2026-11-30: both packages are production dependencies of the dashboard, so the image's
+  THIRD-PARTY-NOTICES carry their LICENSE (each font's copyright line and the licence's text). The
+  woff2 files a browser downloads carry, in their name tables, the copyright line (name ID 0) and
+  the licence's URL (name ID 14), but not the licence's text (name ID 13). The reading itself
+  stays Manuel's.
+
 ## How Session 99 resumes
 
 1. Run the start protocol:
