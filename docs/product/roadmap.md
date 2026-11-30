@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-95.md](../handoff-session-95.md)).
+([handoff-session-96.md](../handoff-session-96.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -650,7 +650,11 @@ recommended option:
    2.5.9 for RUSTSEC-2026-0592 (`cb073b4`). S95: ingest's migration `0011`
    and the detection change landed (`13c69e6`, `ec581c0`) under the elevated
    gate, after the harness's ETW stop (`f715eab`, #174); the triage routes
-   and phase 2's pages are next (`docs/handoff-session-95.md`).
+   and phase 2's pages are next (`docs/handoff-session-95.md`). S96: the
+   api's triage routes and the triage history's read landed (`51704a8`,
+   `30a8e23`), with R5's threat-model amendment (`445c0a1`) and #176's
+   runbook restatement (`baa9c74`, `0354a04`); phase 2's pages are next
+   (`docs/handoff-session-96.md`).
 5. **The custody verb for the setup's hosts** (`show`, `in-place`,
    `aside`, and `legacy` if its restatement keeps it; #166), its contract restated first (SPEC-024 Amendment
    2026-11-20, point 6).
