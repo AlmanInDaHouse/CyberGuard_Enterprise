@@ -36,6 +36,12 @@ pub const ANCHOR: &str = "server-ca.pem";
 pub const CERT: &str = "cert.pem";
 pub const KEY: &str = "key.dat";
 pub const IDENTITY: &str = "identity.json";
+/// A renewal's next set beside the current one in `identity\` (SPEC-024
+/// Amendment 2026-11-30, item 1): each current name with this suffix.
+pub const NEXT_SUFFIX: &str = ".next";
+pub const CERT_NEXT: &str = "cert.pem.next";
+pub const KEY_NEXT: &str = "key.dat.next";
+pub const IDENTITY_NEXT: &str = "identity.json.next";
 /// FR-014's leftover: never read or adopted, restricted as a copy.
 pub const TEMPORARY: &str = "agent.toml.hygiene-tmp";
 /// The migration's record, in the staging directory and, after the commit,
@@ -60,6 +66,12 @@ pub fn migration_layout() -> String {
 /// The identity files: in a console installation's data root, which they
 /// make one, and in the service's identity directory.
 pub const IDENTITY_FILES: [&str; 3] = [CERT, KEY, IDENTITY];
+/// A renewal's next set, in its withdrawal's order, `identity.json.next` first
+/// (the Amendment 2026-11-30, item 4).
+pub const NEXT_FILES: [&str; 3] = [IDENTITY_NEXT, CERT_NEXT, KEY_NEXT];
+/// What the purge removes in the service's identity directory, in its order:
+/// the next set first (the Amendment 2026-11-30, item 7).
+pub const IDENTITY_SETS: [&str; 6] = [IDENTITY_NEXT, CERT_NEXT, KEY_NEXT, CERT, KEY, IDENTITY];
 /// What a console installation's data root must hold.
 pub const REQUIRED: [&str; 5] = [CONFIG, ANCHOR, CERT, KEY, IDENTITY];
 /// What a console installation's data root may hold, and so the legacy
@@ -84,7 +96,7 @@ pub const LOGS: [&str; 7] = [
 ];
 
 /// Every name above, once.
-pub const ALL: [&str; 26] = [
+pub const ALL: [&str; 29] = [
     PRODUCT_ROOT,
     DATA_ROOT,
     STAGING,
@@ -98,6 +110,9 @@ pub const ALL: [&str; 26] = [
     CERT,
     KEY,
     IDENTITY,
+    CERT_NEXT,
+    KEY_NEXT,
+    IDENTITY_NEXT,
     TEMPORARY,
     RECORD,
     RECORD_TEMPORARY,

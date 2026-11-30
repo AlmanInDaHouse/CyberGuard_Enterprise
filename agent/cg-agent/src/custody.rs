@@ -45,13 +45,14 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, DeleteFileW, FileCaseSensitiveInfo, FileDispositionInfo,
     FileDispositionInfoEx, GetFileInformationByHandle, GetFileInformationByHandleEx,
     GetFinalPathNameByHandleW, MoveFileExW, SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-    CREATE_NEW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
-    FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING,
-    MOVEFILE_WRITE_THROUGH, OPEN_EXISTING, READ_CONTROL, SECURITY_IDENTIFICATION,
-    SECURITY_SQOS_PRESENT, VOLUME_NAME_NT, WRITE_DAC, WRITE_OWNER,
+    CREATE_NEW, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_FLAG_DELETE,
+    FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+    FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, OPEN_EXISTING,
+    READ_CONTROL, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, VOLUME_NAME_NT, WRITE_DAC,
+    WRITE_OWNER,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::SystemInformation::{
@@ -786,6 +787,63 @@ pub fn replace_keeping_security(
         unsafe { DeleteFileW(temporary_name.as_ptr()) };
     }
     moved
+}
+
+/// Rename the file `from` onto `to`, replacing it, written through (SPEC-024
+/// Amendment 2026-11-30, item 3): `from` is opened without following a
+/// reparse point and checked against `policy` first. A renamed file keeps the
+/// security descriptor it was created with.
+pub fn replace_checked(from: &Path, to: &Path, policy: &Policy) -> Result<(), String> {
+    let handle = open_existing(
+        from,
+        READ_CONTROL | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        OPEN_WAIT,
+    )?
+    .ok_or_else(|| format!("{} does not exist", from.display()))?;
+    check_shape(&handle, from, Kind::File)?;
+    check_security(&handle, from, policy)?;
+    drop(handle);
+    let (source, target) = (wide(from), wide(to));
+    let (owned, other) = (from.to_path_buf(), to.to_path_buf());
+    bounded(OPEN_WAIT, from, move || {
+        // SAFETY: both names live for the call.
+        if unsafe {
+            MoveFileExW(
+                source.as_ptr(),
+                target.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        } == 0
+        {
+            return Err(format!(
+                "replace {} with {}: Win32 error {}",
+                other.display(),
+                owned.display(),
+                last_error()
+            ));
+        }
+        Ok(())
+    })
+}
+
+/// Delete the file `path`, opened without following a reparse point, checked
+/// against `policy` and deleted through that handle (SPEC-024 Amendment
+/// 2026-11-30, item 4). `Ok(false)` when nothing is there.
+pub fn delete_checked(path: &Path, policy: &Policy) -> Result<bool, String> {
+    let Some(handle) = open_existing(
+        path,
+        DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        OPEN_WAIT,
+    )?
+    else {
+        return Ok(false);
+    };
+    check_shape(&handle, path, Kind::File)?;
+    check_security(&handle, path, policy)?;
+    delete_through(handle, path, OPEN_WAIT)?;
+    Ok(true)
 }
 
 /// The owner and DACL of an open object as the file system stores them, a

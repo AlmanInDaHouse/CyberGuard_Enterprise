@@ -56,7 +56,8 @@ const CONFIGURATION: [&str; 3] = names::CONFIGURATION;
 /// The legacy directory's names (the Amendment 2026-11-05, item 2.2), its
 /// `agent.toml` first.
 const LEGACY: [&str; 6] = names::CONSOLE_DATA_ROOT;
-const IDENTITY: [&str; 3] = names::IDENTITY_FILES;
+/// `identity`'s names, a renewal's next set first (SPEC-024 Amendment 2026-11-30, item 7).
+const IDENTITY: [&str; 6] = names::IDENTITY_SETS;
 /// The data root's other names.
 const REST: [&str; 5] = names::REST;
 const LOGS: [&str; 7] = names::LOGS;

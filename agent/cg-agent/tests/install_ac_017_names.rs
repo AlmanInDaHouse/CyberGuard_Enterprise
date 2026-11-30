@@ -11,8 +11,9 @@
 use cg_agent::service::names::{
     self, product_name, product_name_str, same, same_str, ANCHOR, ATTEMPT, CERT, CONFIG,
     CONFIGURATION, CONSOLE_DATA_ROOT, DATA_ROOT, EXECUTABLE, IDENTITY, IDENTITY_DIRECTORY,
-    IDENTITY_FILES, KEY, LEGACY, LOGS, LOGS_DIRECTORY, PRODUCT_ROOT, RECORD, RECORD_TEMPORARY,
-    REQUIRED, REST, SERVICE_DIRECTORY, STAGED_ANCHOR, STAGED_CONFIG, STAGING, TEMPORARY,
+    IDENTITY_FILES, IDENTITY_SETS, KEY, LEGACY, LOGS, LOGS_DIRECTORY, NEXT_FILES, NEXT_SUFFIX,
+    PRODUCT_ROOT, RECORD, RECORD_TEMPORARY, REQUIRED, REST, SERVICE_DIRECTORY, STAGED_ANCHOR,
+    STAGED_CONFIG, STAGING, TEMPORARY,
 };
 use cg_agent::service::rotation::{archive_name, ACTIVE, ARCHIVES, ROTATING};
 
@@ -46,6 +47,29 @@ fn install_ac_017_names_lists_are_the_services() {
         ]
     );
     assert_eq!(IDENTITY_FILES, ["cert.pem", "key.dat", "identity.json"]);
+    // A renewal's next set (the Amendment 2026-11-30, item 1) and purge.rs's
+    // IDENTITY, in its order: the next set first, `identity.json.next` first
+    // (item 7).
+    assert_eq!(
+        NEXT_FILES,
+        ["identity.json.next", "cert.pem.next", "key.dat.next"]
+    );
+    assert_eq!(
+        IDENTITY_SETS,
+        [
+            "identity.json.next",
+            "cert.pem.next",
+            "key.dat.next",
+            "cert.pem",
+            "key.dat",
+            "identity.json"
+        ]
+    );
+    assert_eq!(
+        NEXT_FILES,
+        [IDENTITY, CERT, KEY].map(|name| format!("{name}{NEXT_SUFFIX}")),
+        "a next name is its current name with the suffix"
+    );
     assert_eq!(
         [CONFIG, ANCHOR, CERT, KEY, IDENTITY],
         REQUIRED,
@@ -208,6 +232,8 @@ fn install_ac_017_names_all_is_complete() {
     for list in [
         &REQUIRED[..],
         &IDENTITY_FILES[..],
+        &NEXT_FILES[..],
+        &IDENTITY_SETS[..],
         &CONSOLE_DATA_ROOT[..],
         &CONFIGURATION[..],
         &REST[..],

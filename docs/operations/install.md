@@ -727,7 +727,7 @@ The service's purge start takes the instance lock, checks `C:\ProgramData\CyberG
 It works only in `C:\ProgramData\CyberGuard` and, in it, `agent`, `agent\identity`, `agent\logs` and `agent.legacy`, each when it is a directory, not a reparse point, owned by SYSTEM or Administrators and open to them alone, `agent.legacy` owned by SYSTEM with a protected DACL. It removes these names, compared without regard to the case of ASCII letters, and no others:
 
 - in `agent`: `agent.toml.setup`, `agent.toml`, `agent.toml.hygiene-tmp`, `server-ca.pem`, `server-ca.pem.setup`, `setup-attempt.json`, `migration.json` and `migration.json.rewrite-tmp`;
-- in `agent\identity`: `cert.pem`, `key.dat` and `identity.json`;
+- in `agent\identity`: `identity.json.next`, `cert.pem.next` and `key.dat.next`, a certificate renewal's files, first, then `cert.pem`, `key.dat` and `identity.json`;
 - in `agent\logs`: `agent.jsonl`, `agent.1.jsonl` to `agent.5.jsonl` and `agent.rotating.jsonl`;
 - in `agent.legacy`, a console installation's legacy directory, which no release of the setup writes and which on an endpoint only an administrator, SYSTEM or an object moved in makes: `agent.toml`, `server-ca.pem`, `cert.pem`, `key.dat`, `identity.json` and `agent.toml.hygiene-tmp`;
 - then the five directories, each once it is empty.

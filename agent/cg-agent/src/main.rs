@@ -100,7 +100,12 @@ async fn console(cli: Cli) -> ExitCode {
             outcome => return report_lock_outcome(&outcome),
         }
 
-        let id = match identity::ensure_identity(&cfg, &cli.config).await {
+        // SPEC-024 Amendment 2026-11-30, item 6: a console that goes on
+        // without the lock deletes no renewal's file at its identity step; a
+        // platform without capture takes no lock, and its one process is the
+        // writer.
+        let may_delete = holds_lock || !cfg!(windows);
+        let id = match identity::ensure_identity_with(&cfg, &cli.config, may_delete).await {
             Ok(id) => id,
             Err(e) => {
                 eprintln!("{}", e.stderr_line());

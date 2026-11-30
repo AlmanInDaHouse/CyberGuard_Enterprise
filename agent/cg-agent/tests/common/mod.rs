@@ -425,6 +425,27 @@ fn make_server_cert(ca: &rcgen::Certificate, ca_key: &KeyPair) -> (rcgen::Certif
     (cert, key)
 }
 
+/// A renewal's pair (SPEC-025): a new Ed25519 key and a certificate for it,
+/// `CN=agent_id`, signed by the same test CA.
+pub struct RenewedPair {
+    pub seed: [u8; 32],
+    pub pubkey: [u8; 32],
+    pub cert_pem: String,
+}
+
+impl TlsTestPki {
+    /// A new key for this agent and the CA's certificate for it.
+    pub fn renewed_pair(&self) -> RenewedPair {
+        let keypair = cg_agent::crypto::AgentKeypair::generate().expect("a new key");
+        let pubkey = keypair.public_key_bytes();
+        RenewedPair {
+            seed: *keypair.secret_seed(),
+            pubkey,
+            cert_pem: self.issuer.client_cert_pem(&self.agent_id, pubkey),
+        }
+    }
+}
+
 /// Generate a fresh test PKI bound to `agent_id`.
 pub fn generate_test_pki(agent_id: &str) -> TlsTestPki {
     let (ca, ca_key) = make_ca("CyberGuard Test CA");

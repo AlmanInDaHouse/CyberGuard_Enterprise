@@ -51,7 +51,18 @@ const LEGACY_NAMES: [&str; 6] = [
     "identity.json",
     "agent.toml.hygiene-tmp",
 ];
-const IDENTITY_NAMES: [&str; 3] = ["cert.pem", "key.dat", "identity.json"];
+/// `identity\`'s names in point 6's order: a renewal's next set first,
+/// `identity.json.next` first (SPEC-024 Amendment 2026-11-30, item 7).
+const IDENTITY_NAMES: [&str; 6] = [
+    "identity.json.next",
+    "cert.pem.next",
+    "key.dat.next",
+    "cert.pem",
+    "key.dat",
+    "identity.json",
+];
+/// The current set, which an enrolled host holds.
+const CURRENT_IDENTITY: [&str; 3] = ["cert.pem", "key.dat", "identity.json"];
 const REST: [&str; 5] = [
     "server-ca.pem",
     "server-ca.pem.setup",
@@ -140,7 +151,7 @@ fn add_identity(console: &Console) {
         &custody.identity,
     )
     .expect("identity\\");
-    for name in IDENTITY_NAMES {
+    for name in CURRENT_IDENTITY {
         custody::create_new_file(
             &console.paths.identity_dir.join(name),
             &custody.identity_file_sddl,
@@ -162,6 +173,15 @@ fn enrolled() -> Console {
 /// file the setup, the migration and the log write.
 fn full() -> Console {
     let console = enrolled();
+    // A renewal's next set beside the current one (the Amendment 2026-11-30).
+    for name in &IDENTITY_NAMES[..3] {
+        custody::create_new_file(
+            &console.paths.identity_dir.join(name),
+            &console.custody.identity_file_sddl,
+            b"identity",
+        )
+        .expect("a next file");
+    }
     let root = &console.paths.data_root;
     console.plant_record(root, Choice::Keep);
     for name in FIRST.iter().chain(REST.iter()) {
@@ -286,7 +306,7 @@ fn assert_goes_on(console: &Console, had: &Had, what: &str) {
     let paths = &console.paths;
     if present(&paths.config) && had_identity {
         assert!(present(&paths.identity_dir), "{what}: identity\\ is gone");
-        for name in IDENTITY_NAMES {
+        for name in CURRENT_IDENTITY {
             assert!(
                 present(&paths.identity_dir.join(name)),
                 "{what}: {name} is gone while agent.toml is there"

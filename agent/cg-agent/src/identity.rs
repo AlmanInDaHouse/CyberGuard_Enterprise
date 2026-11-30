@@ -8,6 +8,8 @@ use crate::secure_storage::default_store;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+pub mod sets;
+
 /// The on-disk `identity.json` (SPEC-002 §Data contracts).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PersistedIdentity {
@@ -41,6 +43,17 @@ pub async fn ensure_identity(
     config: &AgentConfig,
     config_path: &Path,
 ) -> Result<Identity, EnrollmentError> {
+    ensure_identity_with(config, config_path, true).await
+}
+
+/// [`ensure_identity`]; `may_delete` says whether the start may delete a
+/// renewal's stopped write (SPEC-024 Amendment 2026-11-30, item 6): not
+/// for a console that goes on without the instance lock.
+pub async fn ensure_identity_with(
+    config: &AgentConfig,
+    config_path: &Path,
+    may_delete: bool,
+) -> Result<Identity, EnrollmentError> {
     // A SPEC-002 startup requires the `[enrollment]` table to exist.
     let enr = config
         .enrollment
@@ -53,7 +66,12 @@ pub async fn ensure_identity(
         if enr.token.as_deref().is_some_and(|t| !t.is_empty()) {
             tracing::warn!("stale enrollment token present in config, ignoring");
         }
-        let identity = load_identity(config)?;
+        // SPEC-024 Amendment 2026-11-30, items 5 and 8: the current set, or a
+        // renewal's assembled set, with FR-008's check alone.
+        let identity = sets::IdentitySets::console(config)
+            .ok_or(EnrollmentError::MissingToken)?
+            .read(may_delete)?
+            .identity;
         tracing::info!(
             agent_id = %identity.agent_id,
             "identity loaded from disk"
@@ -136,22 +154,35 @@ pub fn load_identity(config: &AgentConfig) -> Result<Identity, EnrollmentError> 
         .enrollment
         .as_ref()
         .ok_or(EnrollmentError::MissingToken)?;
+    load_set(
+        Path::new(&enr.cert_path),
+        Path::new(&enr.key_path),
+        Path::new(&enr.identity_path),
+    )
+}
 
-    let client_certificate_pem = std::fs::read_to_string(&enr.cert_path)
+/// [`load_identity`] of one set's three files, the current set's or the
+/// assembled set of a renewal (SPEC-024 Amendment 2026-11-30, item 5).
+pub fn load_set(
+    cert_path: &Path,
+    key_path: &Path,
+    identity_path: &Path,
+) -> Result<Identity, EnrollmentError> {
+    let client_certificate_pem = std::fs::read_to_string(cert_path)
         .map_err(|e| EnrollmentError::Persistence(format!("cannot read cert.pem: {e}")))?;
 
-    if !Path::new(&enr.identity_path).exists() {
+    if !identity_path.exists() {
         return Err(EnrollmentError::Persistence(
             "identity.json missing".to_string(),
         ));
     }
-    let identity_raw = std::fs::read_to_string(&enr.identity_path)
+    let identity_raw = std::fs::read_to_string(identity_path)
         .map_err(|e| EnrollmentError::Persistence(format!("cannot read identity.json: {e}")))?;
     let persisted: PersistedIdentity = serde_json::from_str(&identity_raw)
         .map_err(|e| EnrollmentError::Persistence(format!("identity.json corrupted: {e}")))?;
 
     // Decrypt key.dat into a zeroized buffer, then rebuild the keypair.
-    let sealed = std::fs::read(&enr.key_path)
+    let sealed = std::fs::read(key_path)
         .map_err(|e| EnrollmentError::Persistence(format!("cannot read key.dat: {e}")))?;
     let secret =
         zeroize::Zeroizing::new(default_store().unseal(&sealed).map_err(|e| {
@@ -469,7 +500,7 @@ fn harden(path: &Path) -> Result<(), EnrollmentError> {
 /// keeps the functions above.
 #[cfg(windows)]
 pub mod installed {
-    use super::{check_consistency, is_enrolled, load_identity, without_token, Identity};
+    use super::{check_consistency, is_enrolled, without_token, Identity};
     use super::{Path, PersistedIdentity};
     use crate::config::AgentConfig;
     use crate::crypto::{pubkey_fingerprint, AgentKeypair};
@@ -549,6 +580,12 @@ pub mod installed {
                 missing.push(name);
             }
         }
+        // The Amendment 2026-11-30, item 5: a renewal's next files that exist
+        // pass the same check, before any of them is read.
+        for file in [&enr.cert_path, &enr.key_path, &enr.identity_path] {
+            let next = super::sets::next_path(Path::new(file));
+            custody::check_if_exists(&next, Kind::File, &custody.policy).map_err(persistence)?;
+        }
         if missing.is_empty() {
             return Ok(());
         }
@@ -575,7 +612,12 @@ pub mod installed {
             if enr.token.as_deref().is_some_and(|t| !t.is_empty()) {
                 tracing::warn!("stale enrollment token present in config, ignoring");
             }
-            let identity = load(config)?;
+            // The Amendment 2026-11-30, item 5: the current set, or a renewal's
+            // assembled set; the service holds the instance lock.
+            let identity = super::sets::IdentitySets::installed(config, custody)
+                .ok_or(EnrollmentError::MissingToken)?
+                .read(true)?
+                .identity;
             tracing::info!(agent_id = %identity.agent_id, "identity loaded from disk");
             return Ok(identity);
         }
@@ -612,7 +654,21 @@ pub mod installed {
 
     /// FR-008's load, then item 5's consistency. Code 5, naming the repair.
     pub fn load(config: &AgentConfig) -> Result<Identity, EnrollmentError> {
-        let identity = load_identity(config).map_err(|e| match e {
+        let enr = config
+            .enrollment
+            .as_ref()
+            .ok_or(EnrollmentError::MissingToken)?;
+        load_set(
+            Path::new(&enr.cert_path),
+            Path::new(&enr.key_path),
+            Path::new(&enr.identity_path),
+        )
+    }
+
+    /// [`load`] of one set's three files, the current set's or the assembled
+    /// set of a renewal (the Amendment 2026-11-30, item 5).
+    pub fn load_set(cert: &Path, key: &Path, identity: &Path) -> Result<Identity, EnrollmentError> {
+        let identity = super::load_set(cert, key, identity).map_err(|e| match e {
             EnrollmentError::Persistence(reason) => persistence(format!("{reason}; {REPAIR}")),
             other => other,
         })?;
