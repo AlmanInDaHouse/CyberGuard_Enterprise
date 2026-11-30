@@ -117,6 +117,11 @@ export function TokensAdmin({
             maxUses: answered.max_uses,
             expiresAt: answered.expires_at,
           });
+        } else {
+          // Issued, but not shown: the token cannot be read again, so the admin is told.
+          setMessage(
+            "A token was issued but its answer could not be read: withdraw the newest token and issue another",
+          );
         }
       }
       router.refresh();

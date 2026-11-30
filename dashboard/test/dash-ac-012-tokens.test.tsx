@@ -231,6 +231,17 @@ describe("/tokens — the controls", () => {
     expect(router.refresh).toHaveBeenCalledTimes(reload ? 1 : 0);
   });
 
+  test("an issue whose answer cannot be read says so, and shows no token", async () => {
+    admin();
+    answer(201, { token_id: NEW_ID, max_uses: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Issue token" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A token was issued but its answer could not be read",
+    );
+    expect(screen.queryByLabelText("Enrollment token")).toBeNull();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
   test("an issue's refusal says why, and shows no token", async () => {
     admin();
     answer(403, { error: "forbidden" });
