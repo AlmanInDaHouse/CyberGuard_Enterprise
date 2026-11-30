@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-99.md](../handoff-session-99.md)).
+([handoff-session-100.md](../handoff-session-100.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -669,7 +669,11 @@ recommended option:
    route (`e1c2307`), `/agents` and `/tokens` (`39f2a93` to `b7c1a35`, #179
    closed), the audit log's route and `/audit` (`8b6b5cc`, `59beba3`); F4's
    agent renewal, after its SPEC-024 amendment, is next
-   (`docs/handoff-session-99.md`).
+   (`docs/handoff-session-99.md`). S100: F4 is built: SPEC-024's Amendment
+   2026-11-30 (`20dd174`), the identity's next set (`1443171`) and the
+   agent's renewal (`d027811`) under the elevated gate, R5 closed, debts
+   #88 and #119 closed, #180 opened; SPEC-026's runbooks branch, then step
+   5, are next (`docs/handoff-session-100.md`).
 5. **The custody verb for the setup's hosts** (`show`, `in-place`,
    `aside`, and `legacy` if its restatement keeps it; #166), its contract restated first (SPEC-024 Amendment
    2026-11-20, point 6).
