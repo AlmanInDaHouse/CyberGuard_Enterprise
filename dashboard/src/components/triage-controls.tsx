@@ -5,7 +5,7 @@ import type { AssignableUser } from "@/lib/api/types";
 import { postJson } from "@/lib/client-post";
 import { type TriageKind, alertTargets, incidentTargets, triageRefusal } from "@/lib/triage";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 // SPEC-026 §Operational §9, phase 2: the triage controls of an incident's page and of the alerts'
 // page, each posting to the dashboard's handler (dash_ac_009) the change and the `revision` the
@@ -112,6 +112,9 @@ export function AssigneeControl({
   const { pending, message, run } = useTriage("incident");
   const current = assignedTo ?? "";
   const [chosen, setChosen] = useState<string>(current);
+  // A reload that brings another assignee or revision makes it the choice again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the revision is the reload's mark.
+  useEffect(() => setChosen(current), [current, revision]);
   const listed = assignedTo === null || users.some((u) => u.user_id === assignedTo);
   return (
     <div className="flex flex-col gap-1">

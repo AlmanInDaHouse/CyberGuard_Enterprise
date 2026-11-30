@@ -43,6 +43,10 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
   const result = await getAlerts(client, cookieHeader, { ...filters, cursor });
   if (!result.ok) {
     if (result.reason === "bad_request") {
+      // The unfiltered first page has nowhere further back to go: its refusal is an error.
+      if (cursor === undefined && Object.values(filters).every((v) => v === undefined)) {
+        throw new Error("read-API GET /v1/alerts: 400");
+      }
       redirect(cursor === undefined ? "/alerts" : listPath("/alerts", filters));
     }
     redirect("/login");

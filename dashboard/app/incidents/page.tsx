@@ -31,6 +31,10 @@ export default async function IncidentsPage({
   const result = await getIncidents(client, cookieHeader, { status, cursor });
   if (!result.ok) {
     if (result.reason === "bad_request") {
+      // The unfiltered first page has nowhere further back to go: its refusal is an error.
+      if (cursor === undefined && status === undefined) {
+        throw new Error("read-API GET /v1/incidents: 400");
+      }
       redirect(cursor === undefined ? "/incidents" : listPath("/incidents", { status }));
     }
     redirect("/login");

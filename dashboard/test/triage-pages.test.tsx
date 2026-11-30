@@ -253,6 +253,16 @@ describe("/incidents", () => {
     ).rejects.toThrow("redirect /incidents?status=open");
   });
 
+  test("a refusal of the unfiltered first page is an error, not a redirect to itself", async () => {
+    answerByPath(fetchMock, {
+      "/v1/auth/session": [200, session("viewer")],
+      "/v1/incidents": [400, { error: "bad_request" }],
+    });
+    await expect(IncidentsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
+      "read-API GET /v1/incidents: 400",
+    );
+  });
+
   test("refreshes every 30 seconds while it is open", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     answerByPath(fetchMock, {
@@ -489,6 +499,22 @@ describe("the assignee control", () => {
     expect(lastPost().body).toEqual({ user_id: null, revision: REVISION });
   });
 
+  test("follows the assignee a reload brings", () => {
+    const { rerender } = picker(null);
+    fireEvent.change(screen.getByLabelText("Assignee"), { target: { value: BEA } });
+    rerender(
+      <AssigneeControl
+        incidentId={ID}
+        assignedTo={ANA}
+        assigneeEmail="ana@triage.test"
+        revision="1780000000000009"
+        users={ASSIGNABLE.items}
+      />,
+    );
+    expect(screen.getByLabelText("Assignee")).toHaveValue(ANA);
+    expect(screen.getByRole("button", { name: "Assign" })).toBeDisabled();
+  });
+
   test("keeps an assignee the list no longer holds as the current choice", () => {
     render(
       <AssigneeControl
@@ -664,6 +690,16 @@ describe("/alerts", () => {
     });
     await expect(AlertsPage({ searchParams: Promise.resolve({ status: "new" }) })).rejects.toThrow(
       /^redirect \/alerts$/,
+    );
+  });
+
+  test("a refusal of the unfiltered first page is an error, not a redirect to itself", async () => {
+    answerByPath(fetchMock, {
+      "/v1/auth/session": [200, session("viewer")],
+      "/v1/alerts": [400, { error: "bad_request" }],
+    });
+    await expect(AlertsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
+      "read-API GET /v1/alerts: 400",
     );
   });
 
