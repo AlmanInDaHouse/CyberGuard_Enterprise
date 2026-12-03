@@ -59,11 +59,11 @@ The report is a PDF of the incident. Its *Integrity* section prints `chain_root`
 
 - The api serves the export at `GET /v1/incidents/<incident-id>/forensic-export` and the report at `GET /v1/incidents/<incident-id>/report`, to a session of a user whose role is `admin` or `analyst`. A request with no valid session answers `401`, and a `viewer` is refused with `403`. A malformed incident id, an incident that does not exist and one that belongs to another org each answer `404`.
 - Before it sends either document, the api writes a row in its `audit_log`, with the action `forensic.export` or `forensic.report`, the incident, the number of events signed and the chain head, and, for a report, the PDF's SHA-256. When the row cannot be written, the api answers `503` and sends no document.
-- The api publishes no port, and a browser reaches only what the dashboard serves (ADR-0022 §2). The dashboard has no page for the export or the report yet: the dashboard SPEC of roadmap §F (F3) adds them, and the first release waits for it (SPEC-023 §Scope, §Operational §12). This section names those pages once that SPEC has landed.
+- The api publishes no port, and a browser reaches only what the dashboard serves (ADR-0022 §2). An admin or an analyst signs in to the dashboard, opens the incident, and under **Downloads** chooses **Forensic export (JSON)** or **Forensic report (PDF)**: the dashboard passes on the api's answer, refusals included. A viewer's page of the incident shows no download. The auditor receives the saved export and keeps it as *The export's file* says.
 
 ### The server's record of an export
 
-The `audit_log` row is the server's own record. No route serves it, and the api's runtime role can append to `audit_log` but cannot read it. The host operator can read export rows using the api's existing schema-owner role. The command reads that role's password from the Postgres container's environment, without putting its value in the command line:
+The `audit_log` row is the server's own record. An admin reads it on the dashboard's audit page (*The audit view*); the api's runtime role reads and appends to `audit_log` for that view, and can neither change nor delete a row. The host operator can read export rows without the api, using the api's existing schema-owner role. The command reads that role's password from the Postgres container's environment, without putting its value in the command line:
 
 <!-- forensic: audit -->
 
@@ -74,6 +74,18 @@ SQL
 ```
 
 `target_id` is the incident, `detail` holds the number of events signed (`events`) and the chain head (`chain_root`), and `occurred_at` is the time the database wrote the row. A report's rows have the action `forensic.report`, and their `detail` also holds the PDF's SHA-256 (`report_sha256`). The row is written by the server whose exports it records, so it vouches for an export no more than the server does (*What it does not prove*).
+
+### The audit view
+
+The dashboard's audit page, **Audit** in its navigation, is shown to an admin alone: for an analyst or a viewer the page is not found, and the api refuses them the log with `403` and an `access.denied` row. It has two views, **Audit log** and **Triage history**, each newest first, 50 rows to a page, **Next page** for the older ones.
+
+The **Audit log** view filters by **Action**, an action's exact name such as `forensic.export`; **User id**, the acting user's id; **Outcome**, `ok`, `denied` or `error`; and **Since** and **Until**, times in ISO 8601 with their offset, such as `2026-11-30T00:00:00Z`, **Since** included and **Until** excluded. Each row shows its time, the acting user's email, its action, its target, its outcome, the client's address and its detail. The email is the user's present one, which the row does not store. A `forensic.export` row names the incident in its target, and gives in its detail the number of events signed (`events`) and the chain head (`chain_root`); a `forensic.report` row also gives the PDF's SHA-256 (`report_sha256`). The auditor compares an export's chain head and number of events with its row, and a report file's SHA-256 with its row's `report_sha256`: when they agree, the server says that it sent that document of that incident to that user, from that address, at that time. A viewer's refused download is an `access.denied` row naming the route.
+
+The **Triage history** view filters by **Object**, an incident or an alert, **Object id**, **Since** and **Until**. Each row is a change of an incident's status or assignee or of an alert's status, which the database writes on each change, naming the Postgres role that made it, not the person; the audit log's `incident.status.change`, `incident.assign` and `alert.status.change` rows of the same time name the user and the address.
+
+Each page read writes an `audit.read` row first, with the view and the filters given, so a page can show its own read. When that row cannot be written, the page says that the audit view is unavailable and shows no row.
+
+The log has no hash chain, no signature and no copy outside the server. The api's runtime role cannot change or delete a row, but the api's schema-owner role, the Postgres superuser and whoever holds the host can, and the view then shows what the table holds. It shows neither a row's id nor its request id. Nothing in the product deletes a row ([data-protection.md](data-protection.md#retention)). The view complements the verifier and does not replace it: the verifier reads neither the log nor the view, and nothing in them changes its answer.
 
 ## Running the verifier
 

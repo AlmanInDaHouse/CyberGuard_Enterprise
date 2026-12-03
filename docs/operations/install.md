@@ -27,8 +27,9 @@ gpg --version
 gh --version
 ```
 
-The release has not shipped yet: F2's installer, F3's pages and F4's renewal,
-then the owner's release approval, still gate the first public installation.
+The release has not shipped yet: the custody command for the setup's hosts,
+the release's preparation and its validation on isolated machines, then the
+owner's release approval, still gate the first public installation.
 These instructions are tested with locally built images; the first release must
 also pass the published-asset verification and timed installation of SPEC-023.
 Local developer tests may use a nested Docker daemon with a different Engine
@@ -281,6 +282,8 @@ The command refuses `--password` (exit status 2): the password is read from stan
 
 Sign in at `https://<dashboard hostname>/login`, adding `:<CG_HTTPS_PORT>` when it is not 443, with the address, the password and a current code. The proxy redirects a request on `CG_HTTP_PORT` to HTTPS. Over HTTPS it answers a request whose `Host` names another host with `421 Misdirected Request`, and forwards it nowhere: reach the dashboard by `CG_DASHBOARD_HOSTNAME`.
 
+This admin invites each later user from the dashboard ([Later users](#later-users)); the host's command is the org's way back when no admin can sign in.
+
 ## Enroll the first agent
 
 ### On the server: the trust anchor and a token
@@ -302,7 +305,11 @@ Issue the token last, once the endpoint is ready for it ([Install with a bootstr
 docker compose exec -T ingest node dist/cli/issue-token.js
 ```
 
-It prints the token on standard output, and on standard error `cg-ingest: token <id> issued for org 'default', expires <time>`, where `<id>` is the token's identifier. The token is single-use and valid for 15 minutes, within which the agent must enroll with it. It is a secret on your terminal: carry it to the endpoint by a channel you trust. The server keeps its SHA-256 alone, under its identifier, so the token cannot be read back: record the identifier, with the endpoint it is for, in the installation's change record, since the agent's row on the server names the token that enrolled it ([agent-identity.md](agent-identity.md#what-the-server-holds-of-an-agent)). A token that has expired or been used is refused at the agent's enrollment, whose service then stops with code 3, and the setup exits 42: issue another. Once ten enrollments from one address have been refused for their tokens within 15 minutes, ingest refuses every enrollment from that address for 15 minutes, a valid token's included, whose use it keeps; behind an address translation, or where Docker hides the clients' addresses behind one ([Check the clients' addresses](#check-the-clients-addresses)), that is every endpoint behind it. The service stops with code 3 then too, its message naming status 429: run the setup again once the 15 minutes have passed, with a new token if this one has expired.
+It prints the token on standard output, and on standard error `cg-ingest: token <id> issued for org 'default', expires <time>`, where `<id>` is the token's identifier. A token this command issues is for one use and valid for 15 minutes, within which the agent must enroll with it, and the command writes no row in the audit log. It is a secret on your terminal: carry it to the endpoint by a channel you trust. The server keeps its SHA-256 alone, under its identifier, so the token cannot be read back: record the identifier, with the endpoint it is for, in the installation's change record, since the agent's row on the server names the token that enrolled it ([agent-identity.md](agent-identity.md#what-the-server-holds-of-an-agent)).
+
+Once an admin can sign in, an admin may issue the token instead on the dashboard's tokens page, **Tokens** in its navigation, which only an admin is shown. Under **New token**, choose **One use, for 15 minutes**, or **Several uses** with 2 to 1000 uses for 1 to 168 hours, then **Issue token**. The page shows the token once, with its uses and its end, and does not show it again: copy it then, and carry it to the endpoint as above. The page's list gives each token's identifier, its state (active, used up, expired or withdrawn), its uses and its times, never the token: record the identifier from the list, as above. A token for several uses enrolls one agent at each use, on whichever endpoint its holder runs the setup, until its uses are spent or it expires: give it only to whoever runs the setups, and once they are done choose **Withdraw** on its row, after which every enrollment with it is refused. Each issue and each withdrawal on the page writes a row in the audit log, `token.issue` or `token.withdraw`, naming the admin and the token's identifier, and for an issue its uses and its end; reading the list writes none.
+
+A token that has expired, been used up or been withdrawn is refused at the agent's enrollment, whose service then stops with code 3, and the setup exits 42: issue another. Once ten enrollments from one address have been refused for their tokens within 15 minutes, ingest refuses every enrollment from that address for 15 minutes, a valid token's included, whose use it keeps; behind an address translation, or where Docker hides the clients' addresses behind one ([Check the clients' addresses](#check-the-clients-addresses)), that is every endpoint behind it. The service stops with code 3 then too, its message naming status 429: run the setup again once the 15 minutes have passed, with a new token if this one has expired.
 
 ### On the endpoint: install and run the agent
 
@@ -362,7 +369,7 @@ The setup checks the certificates in `server-ca.pem` against a list of fingerpri
 
 #### Install with a bootstrap file
 
-The token is valid for 15 minutes from its issue, and the agent must enroll with it within them: issue it on the server now. In the same PowerShell, with `<agent server name>` replaced by a name of `CG_AGENT_SERVER_NAMES` and `<fingerprint>` by the recorded `sha256:` line, this reads the token without echo and writes `bootstrap.toml`, created new with owner Administrators and a protected DACL for SYSTEM and Administrators before the token is written into it:
+A token for one use is valid for 15 minutes from its issue, and the agent must enroll with it within them: issue it on the server now. A token for several uses from the dashboard's tokens page lasts the hours chosen at its issue. In the same PowerShell, with `<agent server name>` replaced by a name of `CG_AGENT_SERVER_NAMES` and `<fingerprint>` by the recorded `sha256:` line, this reads the token without echo and writes `bootstrap.toml`, created new with owner Administrators and a protected DACL for SYSTEM and Administrators before the token is written into it:
 
 <!-- deploy_ac_021: endpoint-bootstrap -->
 
@@ -394,7 +401,7 @@ Remove-Variable bootstrap, bytes, token
 - `server.url` is enrollment's URL: `https://`, a name of `CG_AGENT_SERVER_NAMES`, and `CG_ENROLL_PORT` (8444 by default; change it in the URL when `.env` sets another).
 - `server.heartbeat_url` is the heartbeats' URL: the same name and `CG_HEARTBEAT_PORT` (8443 by default), `https://`.
 - `server.trust_anchor_path` is the anchor's path in the directory. The setup reads it once, and copies the certificates it checked into the agent's own directory.
-- `enrollment.token` is the token `issue-token.js` printed, typed or pasted at the `Enrollment token` prompt, which does not echo it. It reaches neither a command line nor PowerShell's history. A pasted token passes through the clipboard of the session, its clipboard history and any clipboard synchronisation it has. Elevate in your own session: on a standard user's desktop, an elevated PowerShell's clipboard and the desktop's other processes are that user's.
+- `enrollment.token` is the token `issue-token.js` printed or the dashboard's tokens page showed, typed or pasted at the `Enrollment token` prompt, which does not echo it. It reaches neither a command line nor PowerShell's history. A pasted token passes through the clipboard of the session, its clipboard history and any clipboard synchronisation it has. Elevate in your own session: on a standard user's desktop, an elevated PowerShell's clipboard and the desktop's other processes are that user's.
 - `setup.trust_anchor_sha256` is the list of fingerprints, `["sha256:...", "sha256:..."]` for more than one.
 - The file admits these five keys and no other. The setup supplies the agent's placeholder ID, the endpoint's host name and the agent's fixed paths, and every other setting keeps its default ([configuration](configuration.md)).
 
@@ -787,8 +794,58 @@ Entry 1002 reads `cg-agent: the service stopped with code <code>:` followed by t
 
 ## Later users
 
-Until F3 supplies the user pages, the server operator uses the same CLI, with
-`<role>` set to `admin`, `analyst` or `viewer`:
+An admin creates each later user on the dashboard's users page, **Users** in
+its navigation, which only an admin is shown:
+
+1. Under **New user**, give the user's email address and choose the role,
+   `admin`, `analyst` or `viewer`, then **Create user**. An address the org
+   already has is refused.
+2. The page shows the invitation's link once: the dashboard's address, then
+   `/invitation#` and the invitation's token. It is valid for 72 hours. Copy it
+   and hand it to the user outside CyberGuard, by a private channel, keeping it
+   out of tickets and shared chats: CyberGuard sends no email, and whoever holds
+   the link before the user completes it can take the account. The server keeps
+   the token's SHA-256 alone.
+3. The user opens the link, scans its QR code with an authenticator app or
+   types its text into one, gives a password of 12 to 128 characters with a
+   letter and a digit, twice, and the authenticator's current code, and chooses
+   **Complete the invitation**. The page answers that the account is ready, and
+   the user signs in at `/login`.
+
+Opening the link again shows a new authenticator code, which replaces the
+first. A link that has expired, been completed or been withdrawn, or whose user
+is disabled, is refused: the admin chooses **New invitation** on the user's
+row, which withdraws the open one and shows a new link, or **Withdraw
+invitation** to withdraw it alone. After five failed attempts on one invitation,
+it is refused until 15 minutes have passed since the last. The list shows each user's role, status,
+whether the authenticator is confirmed, and the open invitation with its kind
+and its end.
+
+On the same page an admin changes a user's role (**Change role**), disables or
+enables a user (**Disable**, **Enable**), and resets a user who lost the
+password or the authenticator: **Reset**, then **Confirm reset**, clears both
+and shows a reset invitation's link, which the user completes as above. A reset,
+a change of role and a disable end the user's sessions; a disable also withdraws
+the open invitation. The page offers an admin no reset, disable or new
+invitation on their own account, and refuses a change that would leave the org without an active admin
+who holds a password and a confirmed authenticator. A user changes their own
+password on **Account**, which ends their sessions; to replace a lost
+authenticator, an admin resets them.
+
+These actions write rows in the audit log naming the admin: `user.create` with
+the role, `invitation.issue` with the invitation's kind and end,
+`invitation.withdraw`, `user.reset`, and `role.change`, `user.disable` or
+`user.enable` with the old and new value. The invitation's own steps write
+`invitation.totp`, one for each code shown, and `invitation.complete`, naming
+the invited user. No row holds a link, a password or a code. An admin reads them
+on the dashboard's audit page
+([forensic-verification.md](forensic-verification.md#the-audit-view)).
+
+The host's command creates a user too, with `<role>` set to `admin`, `analyst`
+or `viewer`. It is the org's way back when no admin can sign in: when the last
+admin has lost the password or the authenticator, it creates an admin under
+another address, who then resets the first, since an admin cannot reset their
+own account.
 
 <!-- deploy_ac_021: later-user -->
 
@@ -799,13 +856,17 @@ docker compose exec api node dist/cli/create-user.js --email <email> --role <rol
 It asks for the password twice and confirms TOTP as above. Creation writes
 `user.create` with no acting principal and the role in its detail; confirmation
 writes `user.totp.enroll`. Record who performed the host operation in the
-installation's change record. The host operator temporarily handles the user's
-password and provisioning secret; arrange a private handover to that user and
-keep neither in tickets, shell history or terminal recordings. F3's invitation
-flow is still pending (debt #98). This host-administrator procedure does not
-publish the api or change its authenticated user-management routes.
+installation's change record. When the host operator creates the account for
+someone else, they handle that user's password and provisioning secret; arrange
+a private handover to that user and keep neither in tickets, shell history or
+terminal recordings. This host-administrator procedure does not publish the api
+or change its authenticated user-management routes.
 
 ### Recover an interrupted confirmation
+
+This applies to a user the host's command created. A user invited from the
+dashboard confirms the authenticator on the invitation's page, and one whose
+invitation expired or was lost is given a new one (**New invitation**).
 
 Keep the authenticator provisioned from the URI and the user id the creation
 command printed. Do not create the account again. Run this inside the api
@@ -834,8 +895,10 @@ try {
 input; the code is echoed on this terminal, so do not record it. A refused or
 rate-limited request exits non-zero. A code just consumed by confirmation cannot
 be reused for login; wait for the authenticator's next code. If the provisioning
-secret was lost, this procedure cannot recover it: a privileged operator must
-use the authenticated TOTP-reset route of SPEC-008 before provisioning again.
+secret was lost, this procedure cannot recover it: another admin resets the
+user on the users page (**Reset**), which replaces the password and the
+authenticator through an invitation; when the user is the only admin, create
+another admin with the host's command first, as above.
 
 ## Service logs
 
