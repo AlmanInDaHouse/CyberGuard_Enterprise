@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-100.md](../handoff-session-100.md)).
+([handoff-session-101.md](../handoff-session-101.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -673,10 +673,16 @@ recommended option:
    2026-11-30 (`20dd174`), the identity's next set (`1443171`) and the
    agent's renewal (`d027811`) under the elevated gate, R5 closed, the
    debts #88 and #119 closed and #180 opened; SPEC-026's runbooks branch,
-   then step 5, are next (`docs/handoff-session-100.md`).
-5. **The custody verb for the setup's hosts** (`show`, `in-place`,
-   `aside`, and `legacy` if its restatement keeps it; #166), its contract restated first (SPEC-024 Amendment
-   2026-11-20, point 6).
+   then step 5, are next (`docs/handoff-session-100.md`). S101:
+   SPEC-026's runbooks landed (`7afc173`, `45020e1`, `f874f44`), and
+   step 5's contract, SPEC-024's Amendment 2026-12-03 (`1edb56a`), on
+   Manuel's choices and approval; the verb's code is next
+   (`docs/handoff-session-101.md`).
+5. **The custody verb for the setup's hosts** (`show`, `in-place` and
+   `aside`, `legacy` folded into `in-place`; #166 and #171), its contract
+   restated by SPEC-024's Amendment 2026-12-03: its code, then its
+   runbook with the release's asset and the threat model's entries,
+   which close #166 and R17.
 6. **Release preparation:** #162 and #113, #42's connection reuse (moved
    here from F4 by Manuel on 2026-11-20), the pre-release sweeps, a sizing
    note from #25, #35 and #61, the agent's SBOM, and signing if bought.
