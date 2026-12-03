@@ -21,7 +21,7 @@ use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, INVALID_HANDLE_VALUE}
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_APPEND_DATA, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_READ, OPEN_ALWAYS, READ_CONTROL,
+    FILE_SHARE_READ, OPEN_ALWAYS, READ_CONTROL, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 
 use super::names::{DATA_ROOT, LOGS_DIRECTORY, PRODUCT_ROOT};
@@ -68,7 +68,10 @@ fn open_log_file(path: &Path) -> Result<(File, u64), String> {
             FILE_SHARE_READ,
             &attributes,
             OPEN_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_ATTRIBUTE_NORMAL
+                | FILE_FLAG_OPEN_REPARSE_POINT
+                | SECURITY_SQOS_PRESENT
+                | SECURITY_IDENTIFICATION,
             std::ptr::null_mut(),
         )
     };

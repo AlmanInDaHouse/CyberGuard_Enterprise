@@ -4,9 +4,11 @@
 //! caller opens from a drive's root, or checks the final path), and every
 //! other object by one name relative to a handle on its parent; the object
 //! itself never followed when it is a reparse point, and never opened with
-//! backup intent; each act
-//! made through the handle of the one object it acts on; each call cancelled
-//! after `WAIT`, as the Amendment 2026-11-05's are.
+//! backup intent, and always with an identification-level quality of
+//! service, so that a named pipe reached through a junction learns who opened
+//! it and cannot act as that account (the Amendment 2026-12-03, C; debt
+//! #171); each act made through the handle of the one object it acts on; each
+//! call cancelled after `WAIT`, as the Amendment 2026-11-05's are.
 //!
 //! An act on an entry asks `DELETE` and `FILE_READ_ATTRIBUTES` alone
 //! (`ACT`), which the parent's `FILE_DELETE_CHILD` and `FILE_LIST_DIRECTORY`
@@ -28,9 +30,9 @@
 //! `WAIT` is cancelled; one the cancellation cannot reach is left to its
 //! thread, which keeps the object open, and the caller cannot tell whether it
 //! acted (`Failure::Unfinished`). Nothing here
-//! enables a privilege or writes a security descriptor anywhere but through
-//! the handle of the one object it is for; which object that may be, and
-//! which owner, is the caller's to check.
+//! enables a privilege, writes an owner but in a directory's creation, or
+//! writes a DACL anywhere but through the handle of the one object it is for;
+//! which object that may be is the caller's to check.
 
 use std::fmt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
@@ -63,8 +65,9 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::{
     GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
-    SetKernelObjectSecurity, ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
-    PROTECTED_DACL_SECURITY_INFORMATION, PSID, SE_DACL_PROTECTED,
+    SecurityIdentification, SetKernelObjectSecurity, ACL, DACL_SECURITY_INFORMATION,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSID, SECURITY_QUALITY_OF_SERVICE,
+    SECURITY_STATIC_TRACKING, SE_DACL_PROTECTED,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_ATTRIBUTE_DIRECTORY,
@@ -319,6 +322,15 @@ fn create(
             Some(sddl) => Some(checked_descriptor(sddl)?.0),
             None => None,
         };
+        // An object reached through a junction may be a named pipe: its
+        // server learns who opened it and cannot act as that account
+        // (SPEC-024 Amendment 2026-12-03, C; debt #171).
+        let quality = SECURITY_QUALITY_OF_SERVICE {
+            Length: std::mem::size_of::<SECURITY_QUALITY_OF_SERVICE>() as u32,
+            ImpersonationLevel: SecurityIdentification,
+            ContextTrackingMode: SECURITY_STATIC_TRACKING,
+            EffectiveOnly: 0,
+        };
         let attributes = OBJECT_ATTRIBUTES {
             Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
             RootDirectory: root.as_ref().map_or(std::ptr::null_mut(), Object::raw),
@@ -330,7 +342,7 @@ fn create(
             SecurityDescriptor: descriptor.as_ref().map_or(std::ptr::null(), |descriptor| {
                 descriptor.as_ptr().cast_const()
             }),
-            SecurityQualityOfService: std::ptr::null(),
+            SecurityQualityOfService: std::ptr::from_ref(&quality).cast(),
         };
         let synchronous = access & SYNCHRONIZE != 0;
         let synchronous_option = if synchronous {
@@ -813,36 +825,22 @@ pub fn dispose(object: &Object) -> Result<(), Failure> {
     })
 }
 
-/// Write the security `sddl` gives through the object's handle: its DACL,
-/// protected, which it must hold, and its owner when it names one. No other
-/// object receives it.
-pub fn set_security(object: &Object, sddl: &str) -> Result<(), Failure> {
+/// Write the DACL `sddl` gives through the object's handle, protected, which
+/// it must hold, and nothing else of its security: a text that names an
+/// owner is refused, since the verb writes no owner of an object it did not
+/// create (SPEC-024 Amendment 2026-12-03, C). No other object receives it.
+pub fn set_dacl(object: &Object, sddl: &str) -> Result<(), Failure> {
     let (object, sddl) = (object.clone(), sddl.to_string());
     within(move || {
         let (descriptor, has_owner) = checked_descriptor(&sddl)?;
-        let mut information = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
         if has_owner {
-            information |= OWNER_SECURITY_INFORMATION;
+            return Err(Failure::Win32(1336));
         }
-        // SAFETY: an open handle and a live descriptor.
-        if unsafe { SetKernelObjectSecurity(object.raw(), information, descriptor.as_ptr()) } == 0 {
-            return Err(Failure::Win32(custody::last_error()));
-        }
-        Ok(())
-    })
-}
-
-/// Write the object's owner alone, the SID `sid` gives in its text form,
-/// through its handle.
-pub fn set_owner(object: &Object, sid: &str) -> Result<(), Failure> {
-    let (object, sddl) = (object.clone(), format!("O:{sid}"));
-    within(move || {
-        let descriptor = Descriptor::from_sddl(&sddl).map_err(|_| Failure::Win32(1337))?;
         // SAFETY: an open handle and a live descriptor.
         if unsafe {
             SetKernelObjectSecurity(
                 object.raw(),
-                OWNER_SECURITY_INFORMATION,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
                 descriptor.as_ptr(),
             )
         } == 0

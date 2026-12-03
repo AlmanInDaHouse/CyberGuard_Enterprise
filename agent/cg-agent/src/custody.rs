@@ -10,7 +10,14 @@
 //! (`security_of`). What this module creates gets its final security when
 //! it is created, never after a write: a directory by `CreateDirectoryW`
 //! and a file by `CreateFileW` with `CREATE_NEW`, each with a security
-//! descriptor built from SDDL.
+//! descriptor built from SDDL. Every `CreateFileW` asks for an impersonation
+//! level of identification, so that a named pipe that a path's earlier
+//! components reach through a junction learns who opened it and cannot act
+//! as that account (SPEC-024 Amendment 2026-12-03, C; debt #171). The
+//! deletions, renames and directory creations by path, whose Win32 calls
+//! take no quality of service, can reach such a server too, but write
+//! nothing to it, and Windows lets no server impersonate a client before it
+//! has read from it; a listing does not reach it.
 //!
 //! `%ProgramData%` comes from the OS (`SHGetKnownFolderPath`), not from an
 //! environment variable.
@@ -469,7 +476,10 @@ fn open_raw(path: &Path, access: u32, share: u32) -> Result<Option<Handle>, u32>
             share,
             std::ptr::null(),
             OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_FLAG_BACKUP_SEMANTICS
+                | FILE_FLAG_OPEN_REPARSE_POINT
+                | SECURITY_SQOS_PRESENT
+                | SECURITY_IDENTIFICATION,
             std::ptr::null_mut(),
         )
     };
@@ -694,7 +704,10 @@ pub fn create_new_file(path: &Path, sddl: &str, contents: &[u8]) -> Result<(), S
             &attributes,
             CREATE_NEW,
             // An existing link of that name is refused, not followed.
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_ATTRIBUTE_NORMAL
+                | FILE_FLAG_OPEN_REPARSE_POINT
+                | SECURITY_SQOS_PRESENT
+                | SECURITY_IDENTIFICATION,
             std::ptr::null_mut(),
         )
     };
@@ -754,7 +767,10 @@ pub fn replace_keeping_security(
             &attributes,
             CREATE_NEW,
             // An existing link of that name is refused, not followed.
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_ATTRIBUTE_NORMAL
+                | FILE_FLAG_OPEN_REPARSE_POINT
+                | SECURITY_SQOS_PRESENT
+                | SECURITY_IDENTIFICATION,
             std::ptr::null_mut(),
         )
     };

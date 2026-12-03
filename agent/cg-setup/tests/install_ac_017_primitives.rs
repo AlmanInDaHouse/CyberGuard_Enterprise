@@ -415,7 +415,7 @@ fn install_ac_017_prim_01_junction_is_the_link() {
         0,
     )
     .expect("open the link's security");
-    nt::set_security(&security, NOBODY).expect("close the link");
+    nt::set_dacl(&security, NOBODY).expect("close the link");
     assert_eq!(
         dacl_text(&stored_through(&security)),
         NOBODY,
@@ -622,7 +622,7 @@ fn install_ac_017_prim_05_close_by_handle() {
         FILE_DIRECTORY_FILE,
     )
     .expect("open the directory");
-    nt::set_security(&object, &closed).expect("close");
+    nt::set_dacl(&object, &closed).expect("close");
     drop(object);
     assert!(protected(&stored(&dir)), "the directory is closed");
     assert_eq!(
@@ -891,12 +891,13 @@ fn install_ac_017_prim_nt_name() {
     }
 }
 
-/// The owner and the DACL written through the object's handle: `set_owner`
-/// writes the owner alone, `set_security` the protected DACL and the owner
-/// its text names, and refuses a text with no DACL, which would admit
-/// everyone.
+/// The DACL alone written through the object's handle (SPEC-024 Amendment
+/// 2026-12-03, C: the verb writes no owner of an object it did not create):
+/// `set_dacl` writes the protected DACL its text gives and leaves the owner
+/// as it was, and refuses a text that names an owner, or has no DACL, which
+/// would admit everyone, or one that is not protected.
 #[test]
-fn install_ac_017_prim_owner_and_security() {
+fn install_ac_017_prim_dacl_alone() {
     let root = Root::new();
     file(root.path(), &units("s"), b"s");
     let held = root.hold();
@@ -909,30 +910,134 @@ fn install_ac_017_prim_owner_and_security() {
     )
     .expect("open for its security");
     let before = stored(&root.join("s"));
-    nt::set_owner(&object, &me()).expect("set the owner");
-    let after = stored(&root.join("s"));
-    assert_eq!(owner_of(&after), fixtures::user(), "the owner written");
-    assert_eq!(dacl_text(&after), dacl_text(&before), "the DACL kept");
 
     let closed = format!("D:P(A;;FA;;;{})", me());
-    nt::set_security(&object, &format!("O:{}{closed}", me())).expect("set the security");
+    nt::set_dacl(&object, &closed).expect("set the DACL");
     let written = stored(&root.join("s"));
-    assert_eq!(owner_of(&written), fixtures::user());
+    assert_eq!(owner_of(&written), owner_of(&before), "the owner kept");
     assert_eq!(dacl_text(&written), expected_dacl(&closed));
     for refused in [
         format!("O:{}", me()),
+        format!("O:{}{closed}", me()),
+        format!("O:BA{closed}"),
         String::new(),
         "D:NO_ACCESS_CONTROL".to_string(),
         "D:PNO_ACCESS_CONTROL".to_string(),
         format!("D:(A;;FA;;;{})", me()),
     ] {
         assert_eq!(
-            nt::set_security(&object, &refused),
+            nt::set_dacl(&object, &refused),
             Err(Failure::Win32(1336)),
             "{refused:?}"
         );
     }
     assert_eq!(stored(&root.join("s")), written, "nothing written");
+}
+
+// windows-sys binds it under a feature the crate does not enable.
+#[link(name = "advapi32")]
+extern "system" {
+    fn ImpersonateNamedPipeClient(pipe: windows_sys::Win32::Foundation::HANDLE) -> i32;
+}
+
+/// Every open of the verb passes an identification-level quality of service
+/// (SPEC-024 Amendment 2026-12-03, C; debt #171): a pipe of the test's own,
+/// opened by `nt::open_path`, whose server, once it has read a byte the open
+/// wrote, which Windows requires before it lets a server impersonate, reads
+/// the client at identification level.
+#[test]
+fn install_ac_017_prim_identification() {
+    use std::os::windows::io::AsRawHandle;
+    use tokio::io::AsyncReadExt;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, RevertToSelf, SecurityIdentification, TokenImpersonationLevel,
+        SECURITY_IMPERSONATION_LEVEL, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{FILE_WRITE_DATA, SYNCHRONIZE};
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let _context = runtime.enter();
+    let pipe = format!("cg-setup-identification-{}", std::process::id());
+    let mut server = tokio::net::windows::named_pipe::ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(format!(r"\\.\pipe\{pipe}"))
+        .expect("create the pipe");
+    let name = units(&format!(r"\Device\NamedPipe\{pipe}"));
+    let client = std::thread::spawn(move || {
+        let object = nt::open_path(
+            &name,
+            FILE_READ_ATTRIBUTES | FILE_WRITE_DATA | SYNCHRONIZE,
+            SHARE_ALL,
+            0,
+        )
+        .expect("the open");
+        let mut written = 0u32;
+        // SAFETY: a handle opened for synchronous I/O and a byte.
+        let wrote = unsafe {
+            WriteFile(
+                object.handle().as_raw_handle() as HANDLE,
+                b"x".as_ptr(),
+                1,
+                &mut written,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(wrote, 0, "write a byte");
+        object
+    });
+    runtime
+        .block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                server.connect().await?;
+                let mut byte = [0u8; 1];
+                server.read_exact(&mut byte).await.map(|_| ())
+            })
+            .await
+        })
+        .expect("the verb's open reaches the pipe")
+        .expect("connect and read");
+
+    let raw = server.as_raw_handle() as HANDLE;
+    // SAFETY: a connected server end of a pipe, from which a byte was read.
+    if unsafe { ImpersonateNamedPipeClient(raw) } == 0 {
+        // SAFETY: no call between.
+        panic!("impersonate the client: Win32 error {}", unsafe {
+            GetLastError()
+        });
+    }
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: the current thread's pseudo-handle; opened as the process, which
+    // an identification-level token requires.
+    let opened = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) } != 0;
+    let mut level: SECURITY_IMPERSONATION_LEVEL = -1;
+    let mut length = 0u32;
+    let read = opened
+        // SAFETY: an open token and an out-value of the size passed.
+        && unsafe {
+            GetTokenInformation(
+                token,
+                TokenImpersonationLevel,
+                std::ptr::from_mut(&mut level).cast(),
+                std::mem::size_of::<SECURITY_IMPERSONATION_LEVEL>() as u32,
+                &mut length,
+            )
+        } != 0;
+    // SAFETY: ends this thread's impersonation; the token, when opened, is
+    // closed once.
+    unsafe {
+        RevertToSelf();
+        if opened {
+            CloseHandle(token);
+        }
+    }
+    let _object = client.join().expect("the open's thread");
+    assert!(read, "the client's token is read");
+    assert_eq!(level, SecurityIdentification, "identification, not more");
 }
 
 /// The deletion is POSIX-style: the name goes when the act's handle closes,
@@ -1049,10 +1154,12 @@ fn install_ac_017_prim_oplock() {
     );
 }
 
-/// The verb's source (SPEC-024 Amendment 2026-11-19, points 2 and 3): no
-/// call that adjusts the token, writes security by name or acts on a path; no
-/// backup intent; every open without following a reparse point; security
-/// written only through an object's handle, in two functions.
+/// The verb's source (SPEC-024 Amendment 2026-11-19, points 2 and 3, as its
+/// Amendment 2026-12-03, C, leaves them): no call that adjusts the token,
+/// writes security by name or acts on a path; no backup intent; every open
+/// without following a reparse point and with an identification-level
+/// quality of service; a DACL written only through an object's handle, in
+/// one function, and no owner written but at a creation.
 #[test]
 fn install_ac_017_static_01() {
     let sources = [
@@ -1086,6 +1193,9 @@ fn install_ac_017_static_01() {
         "ReOpenFile",
         "FILE_OPEN_BY_FILE_ID",
         "FILE_DELETE_ON_CLOSE",
+        "OWNER_SECURITY_INFORMATION",
+        "SetSecurityDescriptorOwner",
+        "set_owner",
     ];
     let mut found = Vec::new();
     let mut opens = 0;
@@ -1114,14 +1224,25 @@ fn install_ac_017_static_01() {
         }),
         "that call never follows a reparse point"
     );
-    assert_eq!(writes, 2, "set_security and set_owner");
-    let set_security = nt
-        .split("pub fn set_security")
+    let create = nt
+        .split("fn create(")
         .nth(1)
-        .expect("set_security");
-    let set_owner = nt.split("pub fn set_owner").nth(1).expect("set_owner");
-    assert!(set_security.contains("SetKernelObjectSecurity("));
-    assert!(set_owner.contains("SetKernelObjectSecurity("));
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("create");
+    assert!(
+        create
+            .lines()
+            .any(|line| line.trim()
+                == "SecurityQualityOfService: std::ptr::from_ref(&quality).cast(),"),
+        "that call passes its quality of service"
+    );
+    assert!(
+        create.contains("ImpersonationLevel: SecurityIdentification,"),
+        "at identification"
+    );
+    assert_eq!(writes, 1, "set_dacl");
+    let set_dacl = nt.split("pub fn set_dacl").nth(1).expect("set_dacl");
+    assert!(set_dacl.contains("SetKernelObjectSecurity("));
 }
 
 /// A directory is created only with a protected DACL that is present and not
