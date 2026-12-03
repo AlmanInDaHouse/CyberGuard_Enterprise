@@ -155,7 +155,9 @@ test("SPEC-024: the setup's result lists every code cg-setup exits with, and Bur
   const rows = codeRows(text, "#### The setup's result");
   const codes = [...readFileSync(join(REPO, "agent/cg-setup/src/codes.rs"), "utf8").matchAll(/^pub const ([A-Z_]+): u8 = (\d+);/gm)];
   assert.ok(codes.length >= 21 && codes.some(([, name]) => name === "PURGE_INCOMPLETE"), "cg-setup's codes are read");
-  for (const [, name, code] of codes) {
+  // The custody verb's 48 and 49 are cg-setup's alone, which the setup never exits with
+  // (SPEC-024 Amendment 2026-11-19, *Effect*): its runbook gives them.
+  for (const [, name, code] of codes.filter(([, name]) => !name.startsWith("CUSTODY_"))) {
     assert.equal(rows.get(code), `0x${Number(code).toString(16)}`, `${name} (${code})`);
   }
   // Burn's and Windows Installer's (the Amendments 2026-11-12 (second) and (third)).

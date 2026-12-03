@@ -1165,8 +1165,24 @@ fn install_ac_017_static_01() {
     let sources = [
         ("custody/mod.rs", include_str!("../src/custody/mod.rs")),
         ("custody/nt.rs", include_str!("../src/custody/nt.rs")),
+        (
+            "custody/escape.rs",
+            include_str!("../src/custody/escape.rs"),
+        ),
+        ("custody/model.rs", include_str!("../src/custody/model.rs")),
+        ("custody/read.rs", include_str!("../src/custody/read.rs")),
+        (
+            "custody/security.rs",
+            include_str!("../src/custody/security.rs"),
+        ),
+        ("custody/show.rs", include_str!("../src/custody/show.rs")),
+        ("custody/trust.rs", include_str!("../src/custody/trust.rs")),
     ];
     let forbidden = [
+        // Every object is opened through `nt.rs`'s one NtCreateFile.
+        "std::fs::",
+        "File::open",
+        "OpenOptions",
         "AdjustTokenPrivileges",
         "SetNamedSecurityInfo",
         "SetSecurityInfo",
@@ -1206,7 +1222,10 @@ fn install_ac_017_static_01() {
                 continue;
             }
             for call in forbidden {
-                if line.contains(call) {
+                // `security.rs` reads the owner through GetKernelObjectSecurity
+                // and writes nothing: the one write is `nt.rs`'s set_dacl.
+                let read = file == "custody/security.rs" && call == "OWNER_SECURITY_INFORMATION";
+                if line.contains(call) && !read {
                     found.push(format!("{file}:{} {call}", index + 1));
                 }
             }

@@ -54,6 +54,13 @@ pub const PURGE_REFUSED: u8 = 46;
 /// The purge may have removed some of the data, or its outcome is unread.
 pub const PURGE_INCOMPLETE: u8 = 47;
 
+// The custody verb, `cg-setup`'s alone, which the setup never exits with
+// (SPEC-024 Amendment 2026-11-19, point 10).
+/// Refused, nothing changed.
+pub const CUSTODY_REFUSED: u8 = 48;
+/// Something changed and the verb stopped, its lines naming what it made.
+pub const CUSTODY_STOPPED: u8 = 49;
+
 /// A refusal: the exit code and the line the setup writes. No line carries
 /// the token or quotes a line of an input file.
 #[derive(Debug, Clone, PartialEq, Eq)]

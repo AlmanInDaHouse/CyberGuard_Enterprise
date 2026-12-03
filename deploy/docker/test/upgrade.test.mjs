@@ -116,10 +116,11 @@ test("SPEC-024: the upgrade's result lists every code an upgrade ends with, as i
   const rows = [...table.matchAll(/^\| ([-\d][^|]*?) \|/gm)].map((m) => m[1]);
   const listed = rows.flatMap(codes);
   assert.equal(new Set(listed).size, listed.length, "each code once");
-  // cg-setup's codes but the purge's, which only an uninstallation ends with, and Burn's.
+  // cg-setup's codes but the purge's, which only an uninstallation ends with, and the custody
+  // verb's, which the setup never exits with (SPEC-024 Amendment 2026-11-19, *Effect*); and Burn's.
   const setup = [...readFileSync(join(REPO, "agent/cg-setup/src/codes.rs"), "utf8").matchAll(/^pub const ([A-Z_]+): u8 = (\d+);/gm)];
   assert.ok(setup.some(([, name]) => name === "DOWNGRADE") && setup.some(([, name]) => name === "ALREADY_CONFIGURED"), "cg-setup's codes are read");
-  const expected = [...setup.filter(([, name]) => !name.startsWith("PURGE_")).map(([, , code]) => code), "0", "3010", "3017", "1602", "1638", "1603", "-2146889721"];
+  const expected = [...setup.filter(([, name]) => !name.startsWith("PURGE_") && !name.startsWith("CUSTODY_")).map(([, , code]) => code), "0", "3010", "3017", "1602", "1638", "1603", "-2146889721"];
   assert.deepEqual([...listed].sort(), [...new Set(expected)].sort());
   // Each is a code of install.md's table, which gives its hexadecimal value and cause.
   const installed = section(install, "#### The setup's result");

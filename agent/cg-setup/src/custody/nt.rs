@@ -44,12 +44,13 @@ use std::time::Duration;
 use cg_agent::custody::{self, Descriptor, Handle};
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
-    FileAttributeTagInformation, FileDispositionInformationEx, FileFsAttributeInformation,
-    FileFsVolumeInformation, FileHardLinkInformation, FileIdBothDirectoryInformation,
-    FileInternalInformation, FileRenameInformation, FileStandardInformation, NtCreateFile,
-    NtQueryDirectoryFile, NtQueryInformationFile, NtQueryVolumeInformationFile,
-    NtSetInformationFile, FILE_COMPLETE_IF_OPLOCKED, FILE_CREATE, FILE_DIRECTORY_FILE,
-    FILE_DISPOSITION_DELETE, FILE_DISPOSITION_INFORMATION_EX, FILE_DISPOSITION_POSIX_SEMANTICS,
+    FileAttributeTagInformation, FileCaseSensitiveInformation, FileDispositionInformationEx,
+    FileFsAttributeInformation, FileFsVolumeInformation, FileHardLinkInformation,
+    FileIdBothDirectoryInformation, FileInternalInformation, FileRenameInformation,
+    FileStandardInformation, NtCreateFile, NtQueryDirectoryFile, NtQueryInformationFile,
+    NtQueryVolumeInformationFile, NtSetInformationFile, FILE_CASE_SENSITIVE_INFORMATION,
+    FILE_COMPLETE_IF_OPLOCKED, FILE_CREATE, FILE_DIRECTORY_FILE, FILE_DISPOSITION_DELETE,
+    FILE_DISPOSITION_INFORMATION_EX, FILE_DISPOSITION_POSIX_SEMANTICS,
     FILE_FS_ATTRIBUTE_INFORMATION, FILE_ID_BOTH_DIR_INFORMATION, FILE_INTERNAL_INFORMATION,
     FILE_LINKS_INFORMATION, FILE_LINK_ENTRY_INFORMATION, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
     FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_STANDARD_INFORMATION,
@@ -610,6 +611,17 @@ pub fn info(object: &Object) -> Result<Info, Failure> {
             attributes: tag.FileAttributes,
             reparse_tag: tag.ReparseTag,
         })
+    })
+}
+
+/// Whether the directory's case-sensitive lookup is on, through a handle
+/// with `FILE_READ_ATTRIBUTES`.
+pub fn case_sensitive(object: &Object) -> Result<bool, Failure> {
+    let object = object.clone();
+    within(move || {
+        let value: FILE_CASE_SENSITIVE_INFORMATION = query(&object, FileCaseSensitiveInformation)?;
+        // FILE_CS_FLAG_CASE_SENSITIVE_DIR.
+        Ok(value.Flags & 1 != 0)
     })
 }
 

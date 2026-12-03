@@ -47,13 +47,18 @@ fn run(arguments: &[std::ffi::OsString]) -> Result<(), Refusal> {
     if matches!(command, Command::Purge { confirmed: false }) {
         return Ok(());
     }
+    // The custody verb reads the host for itself (SPEC-024 Amendment
+    // 2026-11-19, points 2 and 3).
+    if let Command::Custody(request) = &command {
+        return cg_setup::custody::run(request);
+    }
     let machine = Machine::system()?;
     match command {
         Command::Preflight(request) => verbs::preflight(&machine, &request),
         Command::Configure(request) => verbs::configure(&machine, &request),
         Command::Reverse => verbs::reverse(&machine),
         Command::Purge { .. } => verbs::purge(&machine, PURGE_WITHIN),
-        Command::Version => Ok(()),
+        Command::Custody(_) | Command::Version => Ok(()),
     }
 }
 

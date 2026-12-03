@@ -7,8 +7,11 @@
 //! configure and reverse do not. `purge` takes `--confirm=`, empty or `yes`
 //! (the Amendment 2026-11-15, point 3), and `--action=`, the setup's
 //! `WixBundleAction`, of digits, with which `yes` confirms only Burn's
-//! uninstallation (the Amendment 2026-11-16, item 2). Any other command line
-//! is 40.
+//! uninstallation (the Amendment 2026-11-16, item 2). `custody` is the
+//! operator's (the Amendment 2026-11-19, point 1, and the Amendment
+//! 2026-12-03, A): `--mode=`, `in-place` or `aside`, and `--plan=`, 32
+//! lowercase hexadecimal digits, only with a mode; `legacy` and `executable`
+//! are no modes. Any other command line is 40.
 //!
 //! A refusal names the verb and an option's name, never a value: a value is
 //! a bundle variable, which carries no secret, but a misplaced one could.
@@ -16,6 +19,7 @@
 use std::ffi::OsString;
 
 use crate::codes::{Refusal, OWN_STATE};
+use crate::custody::{Mode, Plan, Request as CustodyRequest};
 use crate::preflight::Request;
 
 /// What the command line asks.
@@ -33,6 +37,9 @@ pub enum Command {
     /// 2026-11-15, point 3, and Amendment 2026-11-16, item 2): whether
     /// `--confirm=yes` was given with no action, or with Burn's uninstallation.
     Purge { confirmed: bool },
+    /// `cg-setup custody [--mode=] [--plan=]` (SPEC-024 Amendment 2026-11-19,
+    /// point 1, and Amendment 2026-12-03, A): the operator's, not Burn's.
+    Custody(CustodyRequest),
 }
 
 const BOOTSTRAP: &str = "--bootstrap";
@@ -41,6 +48,8 @@ const TRUST_ANCHORS: &str = "--trust-anchors";
 const UI: &str = "--ui";
 const CONFIRM: &str = "--confirm";
 const ACTION: &str = "--action";
+const MODE: &str = "--mode";
+const PLAN: &str = "--plan";
 
 /// Burn's uninstallation, as `v7.0.1` numbers `WixBundleAction` (read on
 /// probe #139: 4 on an uninstallation, 6 on an installation, 8 on a repair).
@@ -111,8 +120,28 @@ pub fn parse(arguments: &[OsString]) -> Result<Command, Refusal> {
                 trust_anchors,
             )))
         }
+        "custody" => {
+            let [mode, plan] = take(verb, options, [MODE, PLAN])?;
+            let mode = match mode.filter(|value| !value.is_empty()) {
+                None => None,
+                Some("in-place") => Some(Mode::InPlace),
+                Some("aside") => Some(Mode::Aside),
+                Some(_) => return Err(refused("--mode= is neither in-place nor aside")),
+            };
+            let plan = match plan.filter(|value| !value.is_empty()) {
+                None => None,
+                Some(_) if mode.is_none() => {
+                    return Err(refused("--plan= is given without --mode="))
+                }
+                Some(value) => Some(
+                    Plan::parse(value)
+                        .ok_or_else(|| refused("--plan= is not 32 lowercase hexadecimal digits"))?,
+                ),
+            };
+            Ok(Command::Custody(CustodyRequest { mode, plan }))
+        }
         _ => Err(refused(
-            "the first argument is not preflight, configure, reverse, purge or --version",
+            "the first argument is not preflight, configure, reverse, purge, custody or --version",
         )),
     }
 }
