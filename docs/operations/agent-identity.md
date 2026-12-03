@@ -7,7 +7,7 @@ This document is for the operator of the server. It covers what the server holds
 An enrollment ([install.md](install.md#enroll-the-first-agent)) gives the endpoint a new agent: an id the server assigns, a key the endpoint generates and keeps, and a certificate that ingest's CA signs for that key, which lasts 90 days, or less when the CA ends sooner. Ingest keeps the agent's row in Postgres:
 
 - its id, its org, its public key, its certificate and the certificate's end;
-- the token that enrolled it, by the identifier `issue-token` printed ([install.md](install.md#on-the-server-the-trust-anchor-and-a-token));
+- the token that enrolled it, by the identifier `issue-token` printed or the dashboard's tokens page lists ([install.md](install.md#on-the-server-the-trust-anchor-and-a-token));
 - the host name, platform and agent version the endpoint last sent, which the endpoint chooses ([data-protection.md](data-protection.md#postgres));
 - a pending certificate: one ingest issued at a renewal and the agent has not yet used;
 - its revocation, with its time and reason, once it is revoked;
