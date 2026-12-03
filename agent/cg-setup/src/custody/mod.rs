@@ -1,9 +1,14 @@
 //! `cg-setup custody` (SPEC-024 Amendment 2026-11-19): the verb that repairs
-//! the agent's directories by handle. `nt` holds its primitives.
+//! the agent's directories by handle. `nt` holds its primitives, `show` and
+//! `dry_run` what it reads and prints, `plan` the digest a dry run prints.
 
+pub mod dry_run;
 pub mod escape;
+pub mod installed;
 pub mod model;
 pub mod nt;
+pub mod output;
+pub mod plan;
 pub mod read;
 pub mod security;
 pub mod show;
@@ -13,21 +18,27 @@ use std::fmt;
 
 use crate::codes::{Refusal, CUSTODY_REFUSED};
 
-/// Run the verb on this host (the Amendment 2026-12-03, A): show prints its
-/// lines. A mode's dry run and act are refused (48) until their code lands.
+/// Run the verb on this host (the Amendment 2026-12-03, A): show, or a
+/// mode's dry run, its lines written through a checked writer. Acting on a
+/// plan is refused (48) until its code lands.
 pub fn run(request: &Request) -> Result<(), Refusal> {
-    if request.mode.is_some() {
+    if request.plan.is_some() {
         return Err(Refusal::new(
             CUSTODY_REFUSED,
-            "custody: --mode= is not available in this build; run cg-setup custody alone",
+            "custody: --plan= is not available in this build; run --mode= alone, the dry run",
         ));
     }
     let host = trust::host()?;
     let privileges = trust::privileges()?;
-    for line in show::show(&host, &privileges)? {
-        println!("{line}");
-    }
-    Ok(())
+    trust::check_privileges(&privileges)?;
+    let lines = match request.mode {
+        None => show::show(&host, &privileges)?,
+        Some(mode) => {
+            let service = dry_run::product_service(&host)?;
+            dry_run::dry_run(&host, &privileges, mode, service)?
+        }
+    };
+    output::write_lines(&mut std::io::stdout().lock(), &lines)
 }
 
 /// A mode of the verb (the Amendment 2026-12-03, A).
@@ -35,6 +46,16 @@ pub fn run(request: &Request) -> Result<(), Refusal> {
 pub enum Mode {
     InPlace,
     Aside,
+}
+
+impl Mode {
+    /// As the command line names it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::InPlace => "in-place",
+            Mode::Aside => "aside",
+        }
+    }
 }
 
 /// A plan, the first 128 bits of a SHA-256 (point 5).

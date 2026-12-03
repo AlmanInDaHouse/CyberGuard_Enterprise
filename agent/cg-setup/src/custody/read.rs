@@ -29,6 +29,8 @@ use crate::codes::{Refusal, CUSTODY_REFUSED};
 
 /// `%ProgramData%`'s name on the drive (the Amendment 2026-11-19).
 pub const PROGRAM_DATA: &str = "ProgramData";
+/// `%ProgramFiles%`'s name on the drive.
+pub const PROGRAM_FILES: &str = "Program Files";
 
 /// The host the verb reads: the drive's root, the inputs' directory and the
 /// running executable's name in it, and the accounts it trusts. A test gives
@@ -51,6 +53,11 @@ impl Host {
     /// `<P>`.
     pub fn product_root(&self) -> PathBuf {
         self.program_data().join(PRODUCT_ROOT)
+    }
+
+    /// `drive_root\Program Files`.
+    pub fn program_files(&self) -> PathBuf {
+        self.drive_root.join(PROGRAM_FILES)
     }
 }
 
@@ -133,6 +140,7 @@ fn directory(
     name: &[u16],
     path: &[u16],
     data_root: bool,
+    names: bool,
 ) -> Result<Option<Read>, Refusal> {
     let not_found = |failure: &Failure| {
         matches!(
@@ -184,12 +192,18 @@ fn directory(
     match nt::hold(parent, name) {
         Ok(hold) => {
             same_object(&hold, info.id, path)?;
+            // Its owner and DACL as stored, read again through the hold that
+            // binds them for the plan (point 5).
+            let (owner, dacl) = security::of(&hold)
+                .map_err(|error| refuse(path, format!("cannot be read: Win32 error {error}")))?;
+            read.directory.owner = owner;
+            read.directory.dacl = Some(dacl);
             read.directory.case_sensitive =
                 nt::case_sensitive(&hold).map_err(|failure| failed(path, failure))?;
             let listing = nt::list(&hold).map_err(|failure| failed(path, failure))?;
             let mut entries = Vec::with_capacity(listing.len());
             for listed in listing {
-                entries.push(entry(&hold, listed, path, data_root)?);
+                entries.push(entry(&hold, listed, path, data_root, names)?);
             }
             read.directory.entries = Some(entries);
             read.hold = Some(hold);
@@ -206,6 +220,7 @@ fn entry(
     listed: nt::Entry,
     parent: &[u16],
     data_root: bool,
+    names: bool,
 ) -> Result<Entry, Refusal> {
     let path = child_units(parent, &listed.name);
     let (object, owner, dacl) = match open(
@@ -248,7 +263,7 @@ fn entry(
         read.attributes = info.attributes;
         read.reparse_tag = info.reparse_tag;
         read.links = Some(info.links);
-        if read.is_regular_file() {
+        if names && read.is_regular_file() {
             let links = nt::names(&object).map_err(|failure| failed(&path, failure))?;
             read.names = Some(
                 links
@@ -266,8 +281,10 @@ fn entry(
 
 /// Read the host: hold the drive's root and `ProgramData`, then read `<P>`
 /// and, where `<P>` lists an `agent` that is a plain directory, its data
-/// root. The holds stay with the caller.
-pub fn host(host: &Host) -> Result<(Held, Tree), Refusal> {
+/// root, each regular file's names where `names` asks for them (`aside`'s
+/// plan reads none, the Amendment 2026-12-03, E). The holds stay with the
+/// caller.
+pub fn host(host: &Host, names: bool) -> Result<(Held, Tree), Refusal> {
     let drive_path = path_units(&host.drive_root);
     let drive_name = nt::nt_name(&host.drive_root)
         .ok_or_else(|| refuse(&drive_path, "is not a local drive's path"))?;
@@ -290,7 +307,14 @@ pub fn host(host: &Host) -> Result<(Held, Tree), Refusal> {
         product_root: None,
         data_root: None,
     };
-    let Some(product) = directory(&held.program_data, &product_name, &product_path, false)? else {
+    let Some(product) = directory(
+        &held.program_data,
+        &product_name,
+        &product_path,
+        false,
+        names,
+    )?
+    else {
         return Ok((
             held,
             Tree {
@@ -310,7 +334,7 @@ pub fn host(host: &Host) -> Result<(Held, Tree), Refusal> {
         if let [agent] = agents.as_slice() {
             if agent.is_plain_directory() {
                 let path = child_units(&product_path, &agent.name);
-                if let Some(read) = directory(hold, &agent.name, &path, true)? {
+                if let Some(read) = directory(hold, &agent.name, &path, true, names)? {
                     if read.directory.id != agent.id {
                         return Err(refuse(&path, "changed while it was read"));
                     }

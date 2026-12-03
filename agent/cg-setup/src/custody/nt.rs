@@ -48,9 +48,9 @@ use windows_sys::Wdk::Storage::FileSystem::{
     FileFsAttributeInformation, FileFsVolumeInformation, FileHardLinkInformation,
     FileIdBothDirectoryInformation, FileInternalInformation, FileRenameInformation,
     FileStandardInformation, NtCreateFile, NtQueryDirectoryFile, NtQueryInformationFile,
-    NtQueryVolumeInformationFile, NtSetInformationFile, FILE_CASE_SENSITIVE_INFORMATION,
-    FILE_COMPLETE_IF_OPLOCKED, FILE_CREATE, FILE_DIRECTORY_FILE, FILE_DISPOSITION_DELETE,
-    FILE_DISPOSITION_INFORMATION_EX, FILE_DISPOSITION_POSIX_SEMANTICS,
+    NtQueryVolumeInformationFile, NtReadFile, NtSetInformationFile,
+    FILE_CASE_SENSITIVE_INFORMATION, FILE_COMPLETE_IF_OPLOCKED, FILE_CREATE, FILE_DIRECTORY_FILE,
+    FILE_DISPOSITION_DELETE, FILE_DISPOSITION_INFORMATION_EX, FILE_DISPOSITION_POSIX_SEMANTICS,
     FILE_FS_ATTRIBUTE_INFORMATION, FILE_ID_BOTH_DIR_INFORMATION, FILE_INTERNAL_INFORMATION,
     FILE_LINKS_INFORMATION, FILE_LINK_ENTRY_INFORMATION, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
     FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_STANDARD_INFORMATION,
@@ -762,6 +762,52 @@ pub fn names(object: &Object) -> Result<Vec<Link>, Failure> {
             }
             return Ok(links);
         }
+    })
+}
+
+/// `STATUS_END_OF_FILE`: a read at or past the file's end.
+const STATUS_END_OF_FILE: NTSTATUS = 0xC000_0011_u32 as NTSTATUS;
+
+/// Read up to `length` bytes of the file at `offset`, through a handle
+/// opened with `FILE_READ_DATA` and `SYNCHRONIZE`; fewer at its end.
+pub fn read_at(object: &Object, offset: u64, length: usize) -> Result<Vec<u8>, Failure> {
+    if !object.0.synchronous {
+        return Err(Failure::Status(STATUS_INVALID_PARAMETER));
+    }
+    let object = object.clone();
+    let offset = i64::try_from(offset).map_err(|_| Failure::Status(STATUS_INVALID_PARAMETER))?;
+    let length = u32::try_from(length).map_err(|_| Failure::Status(STATUS_INVALID_PARAMETER))?;
+    within(move || {
+        let mut buffer = vec![0u8; length as usize];
+        // SAFETY: an all-zero IO_STATUS_BLOCK is a valid out-value; on the
+        // heap, as the buffer, for `pending`.
+        let mut io: Box<IO_STATUS_BLOCK> = Box::new(unsafe { std::mem::zeroed() });
+        // SAFETY: a synchronous handle, a buffer of the length passed and an
+        // offset that lives for the call.
+        let status = unsafe {
+            NtReadFile(
+                object.raw(),
+                std::ptr::null_mut(),
+                None,
+                std::ptr::null(),
+                &mut *io,
+                buffer.as_mut_ptr().cast(),
+                length,
+                &offset,
+                std::ptr::null(),
+            )
+        };
+        if status == STATUS_PENDING {
+            return Err(pending((buffer, io)));
+        }
+        if status == STATUS_END_OF_FILE {
+            return Ok(Vec::new());
+        }
+        if status < 0 {
+            return Err(Failure::Status(status));
+        }
+        buffer.truncate(io.Information.min(length as usize));
+        Ok(buffer)
     })
 }
 

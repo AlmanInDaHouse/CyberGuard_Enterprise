@@ -330,17 +330,3 @@ fn install_ac_017_show_known_folders() {
     assert_eq!(refusal.code, codes::CUSTODY_REFUSED);
     assert!(refusal.line.contains("known folder"), "{}", refusal.line);
 }
-
-/// A mode is refused (48) in this build, before the host is read.
-#[test]
-fn install_ac_017_show_a_mode_is_refused_in_this_build() {
-    use cg_setup::custody::{run, Mode, Request};
-    for mode in [Mode::InPlace, Mode::Aside] {
-        let refusal = run(&Request {
-            mode: Some(mode),
-            plan: None,
-        })
-        .expect_err("refused");
-        assert_eq!(refusal.code, codes::CUSTODY_REFUSED, "{}", refusal.line);
-    }
-}

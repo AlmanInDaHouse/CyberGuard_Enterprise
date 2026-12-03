@@ -232,8 +232,32 @@ pub fn check_product_service(
     config: &std::path::Path,
     route: Route,
 ) -> Result<Product, Refusal> {
+    let Some(state) = product_state(scm, name, binary, config)? else {
+        return Ok(Product::Absent);
+    };
+    let running = state != SERVICE_STOPPED;
+    if route == Route::Migration && running {
+        return Err(conflicting(
+            name,
+            format!("is in state {state}, not STOPPED, and the migration route needs it stopped"),
+        ));
+    }
+    Ok(Product::Present { running })
+}
+
+/// The state of the service `name` (`SERVICE_STOPPED` and the others),
+/// `None` when it does not exist: item 3's reading, which the custody verb
+/// shares (SPEC-024 Amendment 2026-12-03, B). A service whose configuration
+/// cannot be read, or is not the product's, is 26; a status that cannot be
+/// read is 40.
+pub fn product_state(
+    scm: &Manager,
+    name: &str,
+    binary: &std::path::Path,
+    config: &std::path::Path,
+) -> Result<Option<u32>, Refusal> {
     let service = match scm.service(name, SERVICE_QUERY_CONFIG) {
-        Ok(None) => return Ok(Product::Absent),
+        Ok(None) => return Ok(None),
         Ok(Some(service)) => service,
         Err(error) => {
             return Err(conflicting(
@@ -260,19 +284,11 @@ pub fn check_product_service(
         )
     };
     // A service deleted since its configuration was read is no service.
-    let state = match scm.service(name, SERVICE_QUERY_STATUS) {
-        Ok(None) => return Ok(Product::Absent),
-        Ok(Some(service)) => service.status().map_err(unreadable)?.dwCurrentState,
-        Err(error) => return Err(unreadable(error)),
-    };
-    let running = state != SERVICE_STOPPED;
-    if route == Route::Migration && running {
-        return Err(conflicting(
-            name,
-            format!("is in state {state}, not STOPPED, and the migration route needs it stopped"),
-        ));
+    match scm.service(name, SERVICE_QUERY_STATUS) {
+        Ok(None) => Ok(None),
+        Ok(Some(service)) => Ok(Some(service.status().map_err(unreadable)?.dwCurrentState)),
+        Err(error) => Err(unreadable(error)),
     }
-    Ok(Product::Present { running })
 }
 
 fn not_stopped(name: &str, reason: impl std::fmt::Display) -> Refusal {
