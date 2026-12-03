@@ -4569,6 +4569,408 @@ redacta así (Recomendado)"), and no threat-model line for the second key at res
 (Recomendado)"). Claude Code wrote the text under that approval, after its review. Status stays
 **Accepted**.
 
+## Amendment 2026-12-03: the custody verb restated for the setup's hosts
+
+**What surfaced it.** The Amendment 2026-11-20, point 6, leaves the Amendment 2026-11-19's verb, but
+for `executable`, and the Amendment 2026-11-19 (second) standing for the states they name on a host
+the setup installed, until an amendment restates the verb for such a host, with `show`, `in-place`
+and `aside`, and `legacy` if it keeps it, before the verb's next code; that amendment settles which
+branches remain for a console installation, a staging or legacy directory taken for the agent's,
+`migration.json`, item 2.2's repairs, item 6's route and `legacy`, and settles again Manuel's choices
+of 2026-11-19 on the restriction, hashes and move of item 6's files and on the legacy directory's
+move after a purge. The roadmap orders it as step 5, after F3 and F4, which have landed, and before
+the validation on the machines that simulate a client's; debt #166 waits on it. Since those texts,
+the identity's next set (the Amendment 2026-11-30) has joined `identity\`, SPEC-026 has given an
+admin the revocation of an agent, and debt #171 found that `cg-agent`'s custody module opens paths
+with no security quality of service. Session 101 read the texts against the code: no step of the
+verb is built but its handle primitives (`agent/cg-setup/src/custody/nt.rs`), and `cg-setup` never
+takes the instance lock. On a setup's host no product route makes the subject of a branch for a
+console installation, a staging or legacy directory of the agent's, `migration.json`, item 2.2 or
+item 6: a console installation is a development layout (the Amendment 2026-11-20, point 1), and
+those names on an endpoint are another account's or an administrator's. Its review found too that
+the Amendment 2026-11-18, point 4's repair of a file with another link, which gives the file a
+protected DACL, would give the service's protection to a file of SYSTEM's that another account
+moved in and can write, which the service would then accept as its own.
+
+**Amendment.** Below, *point N* is the Amendment 2026-11-19's, *§N* the Amendment 2026-11-19
+(second)'s, *item N* the Amendment 2026-11-05's, and *A* to *J* are this amendment's paragraphs. The
+definitions of those amendments stand: `<P>`, the data root, the staging and the legacy directory, a
+console installation (a data root that holds `cert.pem`, `key.dat` or `identity.json`), *closed*,
+*held*, a *SYSTEM mark*, an entry *owned so* by an account (a regular file), and what
+Administrators *cannot read*; and so do their statements of what was read on Windows (the
+Amendment 2026-11-19's *What surfaced it*). A *setup's host* is an endpoint whose agent the setup
+installed, or on which the setup refused to install it; the verb reads every host as one. A
+directory is *in reach* when it is a directory, not a reparse point, whose owner Administrators can
+read and is SYSTEM or Administrators, which Administrators can list, and whose DACL their token can
+write. An entry is *twice* when its name and another's in the same directory are equal but for
+the case of ASCII letters, whatever that directory's case-sensitive lookup and whether or not
+either is a product name: point 4's "two entries with one product name are *twice*" reads so, so
+that no pair of names keeps `in-place` from turning case-sensitive lookup off. The
+Amendment 2026-11-20, point 4, keeps in force the text of a superseded item that these points cite,
+item 2.2's refusal of `agent.toml.hygiene-tmp` among it.
+
+- **A. The verb.** Point 1 reads with `<mode>` one of `in-place` and `aside`: `cg-setup custody`
+  reads and changes nothing (*show*); `--mode=<mode>` reads what that mode would act on, changes
+  nothing and prints its plan (*dry run*); the same with `--plan=<plan>` acts. `legacy` and
+  `executable` are no modes: a command line that names either is 40, as any other the verb does not
+  admit. The rest of point 1 stands: each option at most once, an empty value counting as not given;
+  the platform and the elevation as the other verbs check them (20, 21); no name, path or SID an
+  input; no step of the setup's chain running it; and the runbook running every mode after a
+  restart, from the session of an administrator other than any account that owned, or could
+  change, what it acts on.
+- **B. What it trusts.** Point 2 stands, with these readings. It lists no directory of
+  `%ProgramFiles%`: point 2's "`%ProgramFiles%\CyberGuard`" among the directories it lists is
+  withdrawn. `in-place` and `aside` hold the per-host instance lock (install_ac_009) for the whole
+  run, and refuse (48) before any act when another process holds it or the verb cannot take it;
+  `show` and a dry run take no lock, and a dry run prints the product service's state. The product
+  service is *stopped* when the service control manager reports it `STOPPED` once the verb holds the
+  lock, and *absent* when no service of the product's name exists; a service of that name that is not
+  the product's is refused (48), as preflight refuses it (26). `in-place` and `aside` act only with
+  the product service stopped or absent, and refuse (48) before any act otherwise; the verb never
+  starts, stops or changes the service. While the verb holds the lock, a start of the service reads
+  the configuration and the directories, which changes nothing, and exits before its file log and
+  its identity step (10, or 1 when it cannot take the lock;
+  `agent/cg-agent/src/service/windows.rs:373`). `in-place` refuses (29) an installed agent newer
+  than the verb, before any act, and refuses (48) a `%ProgramFiles%\CyberGuard` or `Agent` that is a
+  reparse point, whose version it then cannot read; `aside`, which acts on no file of the agent's,
+  reads no version. A `<P>` that does not exist is no mode's: `show` says so, and `in-place` and
+  `aside` refuse it (48).
+- **C. How it opens and acts.** Point 3 stands, with these changes.
+  - Every open by path of `cg-agent`'s custody module (`agent/cg-agent/src/custody.rs`) and of the
+    service's file log (`agent/cg-agent/src/service/log_file.rs`) that does not already do so asks
+    for an impersonation level of identification (`SECURITY_SQOS_PRESENT` with
+    `SECURITY_IDENTIFICATION`), so that a path whose earlier components pass through a junction an
+    ordinary user planted cannot reach a named pipe's server at SYSTEM's level (debt #171). Every
+    open the verb makes passes an identification-level quality of service in its object attributes:
+    for its open of the inputs' directory by path, whose final path it checks only after the open,
+    that is the defence against such a junction; for its opens relative to a held handle, which
+    follow no reparse point, it is defence in depth. Its primitives that write an owner are removed.
+  - The verb writes no owner of an object it did not create, and no DACL but that of `<P>` and of the
+    data root when it closes them (F), through a handle on that object whose file ID is the one it
+    holds: point 3's "gives an owner only where SYSTEM or Administrators do not own the object:
+    Administrators", point 6's two replacements of an owner, and the Amendment 2026-11-18, point 4's
+    owner Administrators and protected DACL for a file with another link are withdrawn, as is point
+    3's rule for changing a file's owner or DACL, which has no subject. The objects it creates, its
+    new directory in the inputs' directory (point 2) and `<P>` after `aside` (G), are created with
+    their owner and DACL given at creation. It turns case-sensitive lookup off on the directories it
+    closes (F).
+  - It deletes no console executable, and reads the service's `Agent\cg-agent.exe` below
+    `%ProgramFiles%\CyberGuard`, through `Agent`, for its presence and version alone, in `in-place`
+    (29).
+- **D. What it tells apart.** Point 4 and §1 read as they stand, but for these changes.
+  - **A staging or legacy directory is foreign.** Point 4's "the staging and the legacy directory are
+    the agent's only when they count", its "whatever the next sentence reads" and its last sentence,
+    §1's fourth reading, and §1's fifth reading's "or `<P>` a legacy directory the previous reading
+    takes for the agent's" are withdrawn: on a setup's host every `agent.migrating` and
+    `agent.legacy` is foreign, whatever its owner, its DACL or what it holds. The verb never reads
+    item 4's count.
+  - **`migration.json` and `migration.json.rewrite-tmp` are foreign**, whatever their owner, since no
+    start of the service and no step of the setup writes them (the Amendment 2026-11-20, point 2);
+    §1's sixth reading keeps `agent.toml.setup`, `server-ca.pem.setup`, `setup-attempt.json` and
+    `agent.toml.hygiene-tmp`. The purge's own reading of these names is unchanged.
+  - **An `agent.toml` or `server-ca.pem` another account owns is foreign.** An entry of the data root
+    so named, of any kind, whose owner Administrators cannot read or is an account other than SYSTEM
+    and Administrators is foreign; point 6's "gives each file of the agent's that another account
+    owns, with one name, owner Administrators" has no subject. §1's first reading's `agent.toml` "of
+    any kind and link count" reads: a regular file, of any link count; an `agent.toml` of another
+    kind is no SYSTEM mark, and is foreign.
+  - **A console installation's file another account owns is foreign.** An entry of the data root
+    named `cert.pem`, `key.dat` or `identity.json` that is not owned so by SYSTEM or Administrators is
+    foreign, beside §1's third reading; a data root is a console installation's only by such an
+    entry that is. So a name an ordinary user plants in a data root an administrator opened is
+    moved by `in-place`, and does not send the host's `<P>` to `aside`.
+  - **What is twice.** An entry twice is read before any other reading of the entries that share
+    its name, whatever their owners.
+- **E. The plan.** Point 5 and §4 stand, with these readings. A dry run of `in-place` or `aside`
+  prints a line for each identity its act would move, an `identity` directory or a console
+  installation's `cert.pem`, `key.dat` or `identity.json`, naming it as the service's where §1
+  takes it for the service's, and a line for each directory it would move that may hold one: a
+  staging or legacy directory, and a `<P>` or data root that Administrators cannot list; so the
+  administrator reads that the host will enroll anew, and
+  which agent to revoke (H), before typing the plan. `aside`'s plan binds `<P>`'s file ID, kind,
+  owner and DACL as stored and, where Administrators can list them, the entries of `<P>` and of its
+  data root as point 5 prints a listed entry, with the owner and DACL §1's readings need; it reads
+  no file's contents and no file's other names. Where `in-place` must first close a directory,
+  its first dry run plans that close alone, as point 5 says, and its next dry run, with both
+  closed, plans the rest and prints the lines above and each not-repaired line of F. §4's
+  "the verb's only act on such an `identity` is a move of `<P>` whole" holds for an `identity` §1
+  takes for the service's; one §1 makes foreign `in-place` moves (F).
+- **F. `in-place`.** For a `<P>` in reach, in which no entry is twice, whose entry named `agent`, if
+  there is one, is a data root in reach that is not a console installation's and in which no entry
+  is twice: the setup's 27 and the service's 13 for
+  directories an administrator opened, the setup's 28 or 27, the service's 5 and the purge's 28 and
+  46 that a staging or legacy directory gives, a name another account put there, and what a purge left (`cg-setup
+  purge`'s 47). It refuses (48) before any act any other `<P>`, which is `aside`'s (G). It closes
+  `<P>`, then the data root, each not closed, writing its DACL alone,
+  `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`, the DACL the service gives each
+  (`agent/cg-agent/src/service/log_file.rs:31`), and turns case-sensitive lookup off on each. Then,
+  with both closed and held, it moves each foreign entry of `<P>` and of the data root, a staging or
+  legacy directory and an `identity` or `logs` that §1 does not take for the service's included
+  (§3), but not another name of a file of the agent's; then, for each file of the agent's with
+  another link, it deletes the names that are not the product's where every one of them lies in
+  `<P>` or the data root, writing nothing of the file's security, and prints as not repaired a file
+  one of whose names lies elsewhere or that two product names share, but for the temporary below,
+  which §1's sixth reading deletes whatever its other names; and it deletes an
+  `agent.toml.hygiene-tmp` that item 2.2 refuses for its links alone, or moves it when the deletion
+  fails. It deletes no name of the agent's files but their other names and that temporary. What an
+  administrator's token cannot change it prints as not repaired, and so it prints each file of the
+  agent's that stays, the setup's staged files among them, and that the service's own check would
+  refuse, for its owner, its DACL or its links (the Amendment 2026-11-04, item 3, and the
+  adoption's check of the staged files, the Amendment 2026-11-09, item 6). "Repaired" means the two directories closed and what is
+  not the agent's moved out of them: a file of the agent's that stays keeps its own owner and DACL,
+  which the service checks at its start (codes 2 and 6) and the setup and the purge read, so that a
+  file the verb could not vouch for leaves the host refused, never accepted. A run whose acts are
+  all made ends 0 whatever it printed as not repaired: the runbook reads those lines in the dry run
+  and, where there is one, stops there and purges, or installs the endpoint anew.
+- **G. `aside`.** For every existing `<P>` that `in-place` refuses: a `<P>` that is a link or a file,
+  or not in reach; one whose entry named `agent` is a file, a reparse point, or a directory not in
+  reach, or is a console installation's data root; and one in which, or in whose data root, an
+  entry is twice. These are the setup's 27 and 28, the service's 13 and the purge's 27, 28 and 46
+  they give, a `<P>` an ordinary user created first, or re-created after a purge that exited 0,
+  among them. It refuses (48) before any act a `<P>` that `in-place` takes. It moves `<P>`, whole and
+  unopened beyond its handle, as `CyberGuard` into its new directory, closing nothing, restricting
+  nothing and reading no file it holds, whatever its data root holds, a service's `identity\`
+  included; a name of a file outside `<P>` stays where it is. Then, under the same lock, it creates
+  `<P>` new, owned by Administrators with the DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` given at
+  its creation, as the setup creates it (`agent/cg-setup/src/staging.rs:78`), failing when the name
+  exists: an account that puts an object at that name between the move and that creation makes the
+  run 49, and `aside` is run again. Point 7's first two sentences, its closing of `<P>` and the data
+  root, its restriction of a console installation's files, its printed sizes and SHA-256, and its
+  refusals; and §2's statements of the
+  routes and refusals of `aside`, and its reading of a console installation's token into the verb's
+  memory, are withdrawn: G gives `aside`'s states, and a `<P>` that holds the agent's data is
+  `in-place`'s or, where `in-place` refuses it, moved whole.
+- **H. What it keeps, and the old agent.** What `in-place` and `aside` move stays in the inputs'
+  directory, as point 2 says, with no removal given (Manuel's choice of 2026-11-19, which stands),
+  each object with its own owner and DACL: an account that owns a moved object keeps its owner's
+  rights over it there, and can change its DACL, open it by its file ID, and delete or rename what a
+  moved directory it owns holds. A service's `identity\` the verb moves, by `in-place` after a purge
+  (§3) or with `<P>` by `aside`, may hold the next set beside the current one (the Amendment
+  2026-11-30): up to two machine-sealed keys and their certificates, unread, with the DACL that
+  admits SYSTEM alone, which any account on the machine can unseal once it can read them. §3's "its
+  certificate stays valid on its server until it expires or an operator deletes its row (R5)", the
+  Amendment 2026-11-15, point 8's old agent that stays on the server, and the Amendment 2026-11-18,
+  point 5's "the old agent stays on the server, which has no command that removes it" read: the
+  server accepts that agent until an admin revokes it (SPEC-026, `POST /v1/agents/:id/revoke`), its
+  certificate renewing itself before each end for whoever holds its key (the threat model's R5). The
+  runbook has an admin revoke on the dashboard's agents page the agent of that host enrolled before
+  the repair, where the dry run named an identity the act would move (E) and the server lists such
+  an agent, and the host is then set up anew with a new token: on a host whose service stays
+  installed, the setup stages the new configuration and the service enrolls a new agent. A moved
+  `agent.toml` may hold an enrollment token, which its enrollment consumed; one not yet used stays
+  readable to the accounts the file's DACL admits until it expires or an admin withdraws it on the
+  tokens page.
+- **I. What has no subject, and what stands.** On a setup's host: point 6's "or a console
+  installation", its "when it is absent, a console installation" with §2's reading of it, and its
+  "with item 6's route for a console installation"; point 6's "item 2.2's repairs", which read: the
+  repairs F gives; the Amendment 2026-11-18, point 4's last sentence, item 6's route for a console
+  installation; point 8 (`legacy`) and point 9 (`executable`); point 12's readings of items 2.2 and 6,
+  its "The service's repair lines keep their words", which are the migration's, a route no start
+  reaches (the Amendment 2026-11-20, point 2), its "`legacy` for the legacy directory" and its
+  "once the setup is uninstalled", which read: the purge's leftovers in `<P>` and the data root, the
+  legacy directory among them, are `in-place`'s (F), and the `<P>` an ordinary user created first
+  is `aside`'s (G), with the product service stopped or absent; §2's routes for a console
+  installation whose agent never enrolled; and §3's "In a console installation's data root that
+  holds a SYSTEM mark, … as before this amendment." Point 10's codes and output, point 11's release
+  asset, §1 but for D, and §3 but for H stand, §3's order included: the runbook runs `in-place` on a
+  purge's leftover only after the purge, run again, has ended with it left; where the purge ended at
+  its legacy step, `in-place` moves the legacy directory and, the configuration being gone, the
+  `identity` beside it too, §3's "after which `legacy` moves the legacy directory (point 8)", "as
+  point 8 says" and "a legacy directory the verb takes for the agent's" reading so. The service keeps
+  item 4's count for its code 5; the verb moves a staging or legacy directory whatever its count.
+  §2's residual stands, the verb not telling from the product's an object
+  SYSTEM or Administrators owns that another account moved or linked in, or an administrator made,
+  with these effects on a setup's host: where §1 takes such an object for the agent's, `in-place`
+  keeps it in place and the purge removes it; and a regular file with one link that SYSTEM owns,
+  named `cert.pem`, `key.dat` or `identity.json` and moved into a data root an administrator opened,
+  makes that data root a console installation's, which `aside` moves whole with the service's
+  `identity\`, the host then enrolling anew (H), as its dry run prints (E); its third effect, a
+  console installation's identity files made foreign beside a SYSTEM mark and a `logs` of SYSTEM's,
+  stands as §1's third reading gives it, the migration it ended having no subject. The Amendment 2026-11-20,
+  point 6's interim, the runbook giving no repair, stands until the code of A to G and the runbook
+  of J land.
+- **J. The runbook.** The installation runbook gives the verb, for each state above, in place of its
+  "no repair": it creates the inputs' directory new, owned by Administrators, with its security
+  given at its creation and failing when the name exists; verifies the release's
+  `cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe` as it verifies the setup and copies it there; and,
+  after a restart, from another administrator's session, stops the product service where it is
+  installed and runs `show`, the mode's dry run, and the mode with the plan it printed, then the
+  setup or the purge again; with an installed agent newer than the verb (29), it uses that version's
+  release. Where `in-place` first closes a directory, it runs the dry run again after that act and
+  reads the second one. Before `aside`, the other sessions of the host are signed out, and the
+  inputs' directory's volume is checked for room. Where a dry run prints a
+  line not repaired, it stops and purges, or installs the endpoint anew; where it names an identity
+  the act would move, it has the admin revoke that agent after the act (H). Each of its blocks that repairs the agent's directories is a `cg-setup custody` command
+  (the Amendment 2026-11-20, point 2, keeps that assertion of the Amendment 2026-11-18's *Tests*). It
+  keeps "do not remove that directory, or anything it holds, by hand", and names the inputs'
+  directory in the change record with what the verb moved.
+
+**Tests.** install_ac_017 reads against points 1 to 7 and 10 to 12 as A to J leave them, points 8 and 9
+withdrawn. In the local gate and `rust-ci`, as the Amendment 2026-11-19's and the Amendment
+2026-11-19 (second)'s *Tests* put them, without their fixtures of a console installation's
+restriction and hashes, of the migration's checks, of the `legacy` and `executable` modes, of a
+staging or legacy directory or a `migration.json` taken for the agent's, of a console installation
+whose agent never enrolled, and of a file's owner or DACL written, and with: `legacy` and `executable`
+refused (40); a staging and a legacy directory, each closed to the current user and each counting
+under its stand-in for SYSTEM, moved by `in-place`; a `migration.json` owned by the stand-in moved as
+foreign; an `agent.toml` owned by a second account the test names, moved as foreign; a `<P>` and a
+data root that second account owns, each refused (48) by `in-place` and moved whole by `aside`; a
+`<P>` with an entry twice, in a directory whose case-sensitive lookup is on, and a console
+installation's data root, its files owned by the stand-in, refused (48) by `in-place` and moved
+whole by `aside`, its files unread and unchanged; a `cert.pem` the second account owns moved by
+`in-place` as foreign; a `<P>` that does not exist refused (48) by both modes; `<P>` created by `aside` with its owner and
+DACL, and the run 49 when the name is taken before that creation; a `<P>` that `in-place` takes
+refused (48) by `aside`; the lock held, the product service running and a service of the product's
+name that is not the product's, each refused (48); `show` and a dry run taking no lock; an installed
+agent newer than the verb refused (29) by `in-place`; a file of the agent's with another link, its
+other names deleted and its owner and DACL unchanged; a file two product names share, one with a
+name outside, and an `agent.toml` with an unprotected DACL, each printed as not repaired by the dry
+run; an `identity\` holding the next set beside the current set,
+moved unopened by `in-place` from a purge's leftover, and the dry run's line naming it; no owner, and
+no DACL but `<P>`'s and the data root's, written to an existing object by any mode, read from each
+object after each act; and a static reading that every `CreateFileW` of `cg-agent`'s custody module
+and of the service's file log asks for an identification-level quality of service and every `NtCreateFile` of the verb passes one.
+In `package-ci`'s `host` job, under `cg-setup`'s `host-tests` feature, with the test's standard local
+account, these fixtures alone: that account's planted `<P>`, preflight's 27, `aside`, then preflight
+past 27 with `<P>` Administrators'; a `<P>` of Administrators' that the runner's Administrator opened
+to that account, preflight's 27, `in-place`, then preflight past 27; a plan refused after that
+account changed what it controls; another process holding `<P>` for deletion; the verb run from a
+directory that account can change; a legacy directory moved by `in-place`; and the token's
+privileges. In its `bundle` job: a first installation refused with 27, the release build's
+`cg-setup.exe` run from the inputs' directory with `aside`, then the setup's 0; and, with the product
+installed and its service stopped, a `<P>` that account re-created after a purge that exited 0, the
+service's 13, `aside`, then the setup's 0. Each `package-ci` test is seen red first on a probe pull
+request (CLAUDE.md, *Compensating controls* §1). The release's dry run checks point 11.
+
+**The threat model's entries.** The threat model is amended with this text, by the change that lands
+the runbook of J, as its Amendment 2026-12-03 (SPEC-024); until then its R17 entry and its
+statements that the runbook gives no repair stand:
+
+- **§1 Agent, Elevation of Privilege**, add to the entry on the installer's code: *the custody verb.*
+  An elevated administrator repairs the product's directories on a setup's host with `cg-setup
+  custody` (SPEC-024 Amendments 2026-11-19 and 2026-12-03), the setup's own executable, published as
+  a release asset of its own and run from the inputs' directory, which the runbook creates closed
+  before it copies the executable into it and which the verb checks and holds; it enables no
+  privilege, refuses a token with the backup, restore, take-ownership or security privilege
+  enabled, holds the instance lock, and acts only with the product service stopped or absent. It
+  takes `%ProgramData%` and `%ProgramFiles%` on the drive the kernel's Windows directory names,
+  opens `%ProgramData%\CyberGuard` one name at a time from that drive's root, refusing a reparse
+  point above it, and opens every object without following a reparse point, below
+  `%ProgramData%\CyberGuard` only by one name it listed, relative to a handle it holds on the
+  parent, sharing no deletion. It writes no owner of an object it did not create, and no DACL but
+  that of `%ProgramData%\CyberGuard` and its data root, through each one's handle, so that no child
+  and no hard link's target is rewritten, and no file of the agent's is given a security it did not
+  have; moves what is not the agent's, and with `aside` the whole of `%ProgramData%\CyberGuard`, into
+  a directory it creates in the inputs' directory, writing nothing of its security; creates `%ProgramData%\CyberGuard` new, with its security given
+  at creation, after `aside` moved it, failing when the name exists; deletes only the other names of
+  the agent's files and a refused temporary, nothing recursively; and never opens beyond its owner,
+  deletes, or moves but with `%ProgramData%\CyberGuard` whole, an `identity\` or `logs\` it takes for
+  the service's. The operator types a mode and the 128-bit plan the verb printed, never a name, a
+  path or a SID, and every name, path and DACL it prints is escaped to printable ASCII; the dry run
+  names each identity the act would move and each data root it would move unlisted. `cg-agent`'s custody module opens paths with an
+  identification-level quality of service (debt #171).
+- **§1 Agent, Information Disclosure**, add: *what the custody verb keeps.* What `in-place` and
+  `aside` move stays in the inputs' directory, unread, with its own owner and DACL: foreign entries,
+  a staging or legacy directory with whatever it holds, a refused temporary, a
+  `%ProgramData%\CyberGuard` an ordinary user created first with whatever its data root holds, and a
+  service's `identity\` that a purge left or that `aside` moved, which may hold the current and the
+  next set: up to two machine-sealed keys, which any account on the machine can unseal once it can
+  read them. The accounts the moved objects' DACLs admit, and their owners, who can change those
+  DACLs, can open them by path or file ID, and the owner of a moved directory can delete or rename
+  what it holds. None of it is erased, and the runbook gives no removal of it: a recursive removal
+  would follow the links it holds, and a security an administrator's tool writes to it would reach
+  a hard link's target. A key kept there renews its certificate for whoever unseals it until its
+  agent is revoked: the runbook has an admin revoke the agent whose identity the verb moved before
+  the host is set up anew, so that the server refuses that key (R5, SPEC-026). A moved `agent.toml`
+  may hold an enrollment token not yet used, readable to the accounts its DACL admits until it
+  expires or an admin withdraws it. The verb prints the owners' SIDs on the administrator's console
+  and writes them nowhere.
+- **R17, the Amendment 2026-11-20 (SPEC-024)'s correction read.** Its "the installation runbook
+  gives no repair of it … its repair is SPEC-024's custody verb, restated for the setup's hosts
+  before it is built" reads: the installation runbook repairs it with `cg-setup custody`: `aside`
+  moves a `%ProgramData%\CyberGuard` an ordinary user created first, or re-created after a purge
+  that exited 0, whole into the inputs' directory, with the product service stopped or absent, and
+  creates it again closed in the same run; `in-place` closes one an administrator opened and moves
+  what another account put in it. **R17 is closed**, its destination, debt #166, met; its residual
+  is accepted: an ordinary user can keep the setup or the service from running until an
+  administrator runs the verb, and for as long as a process of that user keeps a file open beneath
+  `%ProgramData%\CyberGuard`, or puts an object at its name, a moved tree of their own included,
+  before `aside` creates it again, each run then adding what it moved to the inputs' directory and
+  using the volume's space, with no bound the verb sets. Each fails closed. The runbook's restart and its signing out of the host's other sessions end
+  such processes that a sign-in started; one that starts without a sign-in, or at that user's next
+  sign-in, is the endpoint administrator's to remove, as with any account that misuses the host.
+- **Threats explicitly accepted in MVP**, add:
+  - **Handles opened before the repair.** A handle another account opened before the verb closed a
+    directory keeps the access it was granted, on that directory or on a file of the agent's it
+    leaves in place, and a file transaction opened before can commit after; a name such a holder
+    adds to a file after the verb read its names the verb does not see. The verb's hold refuses a
+    handle open for deletion, its plan refuses a change between its dry run and its act, the
+    service's own check of each file it reads refuses a file that is not its own, and the restart
+    and another administrator's session, which the runbook requires and the verb cannot check, bound
+    the rest.
+  - **The inputs' directory.** The verb trusts it for its own image and for what it moves; it
+    refuses one another account can write, and the runbook creates it new, failing when the name
+    exists, with its security given at creation, so that no account holds a handle opened on it
+    before. A directory an ordinary user creates first at that name makes the runbook stop.
+  - **The raw `cg-setup` asset.** It is not Authenticode-signed (ADR-0022, Open question 1), as the
+    setup is not; `SHA256SUMS`, its attestation and its byte-identity with the `cg-setup.exe` the
+    setup carries are its checks.
+  - **What the runbook does not repair.** An administrator's tool that replaced the configuration,
+    giving it another owner, or made its DACL inherit, makes `in-place` take an enrolled
+    `identity\` for foreign: its plan prints it so, and the runbook stops there and purges (SPEC-024
+    Amendment 2026-11-19 (second), §3). A `%ProgramData%\CyberGuard` or data root an administrator
+    gave to another account, or that an administrator's own account owns on a host whose policy
+    makes the creator the owner, beside the service's `identity\`, is `aside`'s, which moves the
+    identity with it, and the host enrolls anew; so does a data root into which another account
+    moved a file of SYSTEM's named as a console installation's. In a data root an administrator
+    opened, an `identity` another account put there closed to Administrators, after moving the
+    service's away, is taken for the service's and left, which the service and the purge then
+    refuse; that host is installed anew. A name left in `identity\` or `logs\` that the verb takes for
+    the service's keeps the purge's refusal; a next file of another security keeps the service's
+    code 5 and is the purge's; a file another account keeps open beneath what the verb moves keeps
+    it in place; a file of the agent's with a name outside `%ProgramData%\CyberGuard`, or in a
+    directory the verb moves, a file two product names share, and a file of the agent's the service
+    would refuse are printed as not repaired, and the runbook purges or installs the endpoint anew;
+    and a reparse point above `%ProgramData%\CyberGuard` is refused. Each leaves the setup, the purge or the service refusing
+    the endpoint, failing closed.
+  - Manuel's ratification of SPEC-024's Amendment 2026-12-03 is their acceptance.
+- The accepted threat *An object moved in by another account* reads with this verb as SPEC-024's
+  Amendment 2026-12-03, I, gives its effects.
+
+**Effect.** The Amendment 2026-11-20, point 6's restatement is this text: from its landing the verb's
+contract is A to J, and until the verb's code and the runbook of J land, the runbook gives no repair
+(I). Points 1 to 3 and 6 to 9,
+point 12's clauses I names, the Amendment 2026-11-18, point 4's owner, DACL and last sentence, §1's
+fourth reading and the parts of its first, third, fifth and sixth that D names, §2's routes, refusals and reading of the
+token, and the parts of §3 and §4 that E, H and I name read as A to J say; point 4 stands as D reads
+it, point 5 and §4 as E adds to them; points 10 and 11 stand; both amendments' *Tests* stand without
+the fixtures the *Tests* above withdraw, and their `package-ci` fixtures are the ones above. No ADR
+changes, and no privilege, environment variable, setting, crate or exit code is added: the verb's
+codes stay 48 and 49, `cg-setup`'s alone, and `cg-setup` takes `sha2` at `cg-agent`'s requirement for
+the plan, a crate already in the workspace, by a line of its manifest. Debt #171 closes with the code
+of C. Debt #166 closes with the runbook of J, and the threat model's R17 with it. The roadmap's step 5
+lands the verb whole before step 7: `show`, then `aside`, then `in-place`, each change green and each
+`package-ci` test seen red on a probe pull request first, then the runbook with the release's asset
+and the threat model's entries. The verb, its modes, its readings and the moves that keep what they
+move are on Manuel's list (the Amendment 2026-11-19's *Effect*). He chose on 2026-12-03, in chat,
+each in the recommended option, settling again his choices of 2026-11-19 that the Amendment
+2026-11-20 reopened: `legacy` folded into `in-place`, a staging or legacy directory on a setup's host
+always foreign ("Plegar en in-place (Recomendado)"); the console installation's branches withdrawn,
+its restriction and hashes among them, `aside` moving such a `<P>` whole ("Quitarlas; aside lo mueve
+(Recomendado)"); `in-place` refusing a foreign owner, with no owner replacement, and `aside` acting
+with the service stopped ("Estrechar y relajar (Recomendado)"); and the whole verb built in step 5
+("Verbo entero en el paso 5 (Recomendado)"). Within them, Claude Code proposes, for his approval with
+this text: `migration.json` foreign; a console installation's file another account owns foreign; an
+entry twice read whatever the case-sensitive lookup, and `aside`'s; no file's security written, the
+hard-link repair deleting names alone; `aside` creating `<P>` again closed; the identification-level
+opens, the file log's among them; the dry run's lines for an identity it would move and for a file
+the service would refuse; the revocation of the moved agent in the runbook; `sha2` as a direct
+dependency of `cg-setup`, a cryptography crate already in the workspace, as the Amendment
+2026-11-19's *Effect*, which he approved, already said; and R17 closed with its residual accepted.
+Manuel approved this text, at `babc3ed`, on 2026-12-03, in chat: "Sí, apruebo babc3ed con R17
+cerrado con residual", which covers those proposals and the threat model's entries above, R17
+closed with its residual accepted among them. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
