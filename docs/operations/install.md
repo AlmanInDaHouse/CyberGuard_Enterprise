@@ -815,8 +815,9 @@ its navigation, which only an admin is shown:
 Opening the link again shows a new authenticator code, which replaces the
 first. A link that has expired or been withdrawn is refused: the admin chooses
 **New invitation** on the user's row, which withdraws the open one and shows a
-new link, or **Withdraw invitation** to withdraw it alone. A link whose user is
-disabled is refused too: the admin enables the user first. A completed link is
+new link, or **Withdraw invitation** to withdraw it alone. A disable withdraws
+the user's open invitation, so its link is refused: the admin enables the user,
+then chooses **New invitation**. A completed link is
 refused, and not issued again: the user has an account, whose credentials a
 reset replaces. After five failed attempts on one invitation, it is refused
 until 15 minutes have passed since the last; the failures also count against
