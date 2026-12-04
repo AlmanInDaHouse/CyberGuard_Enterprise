@@ -187,8 +187,9 @@ const OPENED: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;
 /// A legacy directory's DACL, as the migration restricts it: SYSTEM alone.
 const SYSTEM_ALONE: &str = "D:P(A;OICI;FA;;;SY)";
 
-/// Write `sddl`'s DACL to `path` as the runner's Administrator.
-fn set_dacl(path: &Path, sddl: &str) {
+/// Write `sddl`'s DACL to `path` as the runner's Administrator: whether it
+/// was written.
+fn try_set_dacl(path: &Path, sddl: &str) -> bool {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -200,23 +201,26 @@ fn set_dacl(path: &Path, sddl: &str) {
     let name = super::wide(path.as_os_str());
     let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
     // SAFETY: NUL-terminated texts; the descriptor is freed below.
-    let written = unsafe {
-        assert_ne!(
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                text.as_ptr(),
-                SDDL_REVISION_1,
-                &mut descriptor,
-                std::ptr::null_mut(),
-            ),
-            0,
-            "{sddl}"
-        );
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            return false;
+        }
         let written = SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, descriptor) != 0;
         LocalFree(descriptor.cast());
         written
-    };
+    }
+}
+
+/// Write `sddl`'s DACL to `path` as the runner's Administrator.
+fn set_dacl(path: &Path, sddl: &str) {
     assert!(
-        written,
+        try_set_dacl(path, sddl),
         "set the DACL of {}: Win32 error {}",
         path.display(),
         // SAFETY: no call between.
@@ -311,6 +315,20 @@ fn package_setup_host_custody_in_place_closes_an_opened_product_root() {
     assert_eq!(run.code, 0, "reverse: {run:?}");
 }
 
+/// The legacy directory, where it is, opened to Administrators again on
+/// drop, so that `Inputs` and `Host` can remove it.
+struct Reopened([PathBuf; 2]);
+
+impl Drop for Reopened {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            if exists(path) && !try_set_dacl(path, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") {
+                eprintln!("reopen {}", path.display());
+            }
+        }
+    }
+}
+
 /// A legacy directory closed to Administrators in a closed `<P>` is
 /// preflight's 28; `in-place` moves it whole, its security unchanged, naming
 /// it as a directory that may hold an identity; preflight then goes past 28.
@@ -318,8 +336,13 @@ fn package_setup_host_custody_in_place_closes_an_opened_product_root() {
 fn package_setup_host_custody_in_place_moves_a_legacy_directory() {
     let host = Host::take();
     let token = token_without_privileges();
-    cg_agent::custody::create_new_directory(&host.paths.product_root, CLOSED).expect("<P>");
+    let inputs = Inputs::new(CLOSED);
     let legacy = host.paths.product_root.join("agent.legacy");
+    let moved = inputs.directory.join("custody-1").join("1");
+    // Dropped before `inputs` and `host`, so that each can remove what it
+    // holds on every exit path.
+    let _reopened = Reopened([legacy.clone(), moved.clone()]);
+    cg_agent::custody::create_new_directory(&host.paths.product_root, CLOSED).expect("<P>");
     cg_agent::custody::create_new_directory(&legacy, CLOSED).expect("agent.legacy");
     cg_agent::custody::create_new_file(
         &legacy.join("key.dat"),
@@ -331,7 +354,6 @@ fn package_setup_host_custody_in_place_moves_a_legacy_directory() {
     let run = preflight(&token);
     assert_eq!(run.code, 28, "preflight reads a migration: {run:?}");
 
-    let inputs = Inputs::new(CLOSED);
     let dry = custody(&token, &inputs, &["--mode=in-place"]);
     assert_eq!(dry.code, 0, "the dry run: {dry:?}");
     for start in ["may-hold-identity product-root ", "act move product-root "] {
@@ -352,7 +374,6 @@ fn package_setup_host_custody_in_place_moves_a_legacy_directory() {
         lines[1].starts_with("made move product-root ") && lines[1].contains("name=[agent.legacy]"),
         "{acted:?}"
     );
-    let moved = inputs.directory.join("custody-1").join("1");
     assert!(!exists(&legacy), "moved out");
     let sddl = owner_and_dacl(&moved);
     assert!(
