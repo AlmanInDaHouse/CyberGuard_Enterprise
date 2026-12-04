@@ -13,9 +13,9 @@ What a session does at its start and at its close. It used to arrive in each pro
 ### At the start
 
 1. Read this file and the latest handoff (the highest-numbered `docs/handoff-session-*.md`) in full. Its *How Session N resumes* is the work order, inside the roadmap.
-2. `git fetch --prune --tags`; `git rev-parse main origin/main` prints the same SHA twice; `git status --porcelain` prints nothing; `git stash list` is empty or each entry is explained by the handoff.
+2. `git fetch --prune --tags`; where `main` only lags `origin/main` (a parallel line pushed, *A parallel line*), `git merge --ff-only origin/main` first; then `git rev-parse main origin/main` prints the same SHA twice; `git status --porcelain` prints nothing; `git stash list` is empty or each entry is explained by the handoff.
 3. Branches and PRs: `git branch -a`, and the open PRs (`GET /repos/AlmanInDaHouse/CyberGuard_Enterprise/pulls?state=open`, REST as in *CI monitoring*). Each one is named by the handoff.
-4. CI of `main`'s tip: every run for the full SHA is terminal and green (*CI monitoring*).
+4. CI of `main`'s tip: the verdict tool's push form for the tip reads `ALL GREEN`, with no scheduled or dispatched run of that SHA red (*CI monitoring*). Its `--before` is the one the previous session's ledger recorded, or the tool's own reading of the push event. Before the tool is on `main`, the REST bootstrap of *CI monitoring* reads every run of the tip.
 5. Catalogs (`docs/adr/README.md`, `docs/specs/README.md`), the *Known CI debt* table and the open count of [docs/debts.md](docs/debts.md) match the handoff's counts.
 6. Where the repo and the handoff disagree, the repo wins: diagnose it and report it before starting the work.
 
@@ -29,9 +29,22 @@ What a session does at its start and at its close. It used to arrive in each pro
 
 The handoff is the session's own until the next session starts: later commits of the same session may complete it. From then on it is a record (Class H) and is not edited.
 
+### A parallel line
+
+A line of work that Manuel runs beside the numbered sessions, in its own worktrees and branches, keeps its own series of records. The first is the CI line, his D1 of 2026-12-04, and its series is `docs/handoff-ci-line-<N>.md`. The series sits outside the numbered sessions' `docs/handoff-session-*.md` glob, so *At the start* step 1 still finds their work order.
+
+- **The record.** It holds what *At the close* step 1 lists, with *How the line resumes* in place of *How Session N+1 resumes*. Like a handoff, it is the line's own until its next turn starts, and a record (Class H) after that.
+- **The ledger.** The line's CI ledger is `C:\tmp\ci-line-<N>-ci-ledger.md`.
+- **At the start of either series.** A session also reads the latest record of the other series. A branch, worktree, PR or debt that record names counts as named for steps 3 and 5.
+- **Pointers.** `README.md` and the roadmap point at the numbered series alone. The line updates the roadmap's status only for a phase it moved.
+- **Pushes to `main`.** Each series messages the other before it pushes to `main`, and reads `main`'s SHA again before each landing.
+- **Separate working trees.** The line never commits in the repository's main directory, where the numbered sessions work.
+  - It commits on a detached HEAD in a worktree of its own and pushes with `git push origin <sha>:main`.
+  - The main directory's local `main` then lags `origin/main` until its session fast-forwards it, at *At the start* step 2.
+
 ### Environment facts
 
-- The Bash tool is Git Bash (MSYS) on Windows 11. `gh` is not installed: CI runs are read with the REST fallback of *CI monitoring*, and PRs are opened, listed and closed with the same token and API (`/pulls`). Query runs by the full SHA (`git rev-parse <ref>`); a short SHA matches nothing.
+- The Bash tool is Git Bash (MSYS) on Windows 11. `gh` is not installed: CI runs are read with the verdict tool of *CI monitoring* (SPEC-027), or its REST bootstrap until the tool lands, and PRs are opened, listed and closed with the same token and API (`/pulls`). Query runs by the full SHA (`git rev-parse <ref>`); a short SHA matches nothing.
 - The gate scripts run as *Local pre-commit gate* writes them (`pnpm run typecheck`, `pnpm run lint`, `pnpm run build`, `pnpm test`, plus the entrypoint check, a `node -e` step, for `services/ingest` and `services/api`), in each workspace a change touches: `services/ingest`, `services/api` and `dashboard` have the same four scripts. A tool called directly runs as `./node_modules/.bin/<tool>` from the package directory, not through `pnpm exec`: earlier sessions saw `pnpm exec` hang in this shell (not reproduced on 2026-10-10 with `pnpm exec tsc --version`).
 - On Claude Code's unelevated terminal the `services/ingest` suite has four capture marquees that launch `cg-agent` — the SPEC-005 marquee, `detect_ac_001`, `net_ac_010` and `auth_ac_013` — and fail with the agent's exit code 9, and `ac-001-marquee` skips. On this host, whose unelevated token holds `SeSystemProfilePrivilege` (since S53, `docs/handoff-session-53.md`), they fail instead with exit code 1 before enrolling (`classify_token` ranks the token `ControlsEtw`): `detect_ac_001` names the code, the other three fail reading the `identity.json` the agent never wrote (S54: 4 failed, 498 passed, 3 skipped). That is the expected unelevated result, and the elevated gate covers those five; the local gate is green when nothing else fails.
 - Markdown lint locally: `./node_modules/.bin/markdownlint-cli2 <files>` from the repository root, the root workspace's devDependency, at the version of CI's `markdownlint-cli2-action@v24` engine (markdownlint-cli2 0.23.2), three of whose pinned children the root workspace overrides (`docs/security/dependency-review.md`); after `pnpm install`. In a tree without `node_modules`, `npx markdownlint-cli2@0.23.2 <files>` runs the engine CI's action bundles.
@@ -44,23 +57,50 @@ The handoff is the session's own until the next session starts: later commits of
 
 ## CI monitoring (mandatory after every push)
 
-After every `git push` to any branch, the agent MUST verify the status of the GitHub Actions workflows triggered by the pushed SHA. The session is NOT closed, the task is NOT declared complete, and no follow-on work begins until every workflow for that SHA has reached a terminal state and the overall verdict is `ALL GREEN` — or until a red workflow has been explicitly downgraded to *Known CI debt* in chat by Manuel.
+After every `git push` to any branch, the agent MUST verify the status of the GitHub Actions workflows the pushed SHA must run. The session is NOT closed, the task is NOT declared complete, and no work that depends on that SHA begins until the verdict for it is `ALL GREEN` — or until a red workflow has been explicitly downgraded to *Known CI debt* in chat by Manuel. Work that does not depend on it may go on meanwhile (*Work while CI runs*).
 
-**Terminal states:** `success`, `failure`, `cancelled`, `timed_out`, `skipped`.
-
-### Mechanism — primary (when `gh` CLI is available)
+### Mechanism — the verdict tool (SPEC-027)
 
 ```sh
-gh run list --commit <SHA> --json name,status,conclusion,databaseId
-# For any run still in_progress or queued:
-gh run view <id> --json status,conclusion
+git fetch -q origin main && git show origin/main:.github/ci/ci-verdict.mjs > C:/tmp/ci-verdict-main.mjs
+node C:/tmp/ci-verdict-main.mjs push --sha <full SHA> --before <main's previous tip, full SHA>
+node C:/tmp/ci-verdict-main.mjs pr --number <n>
 ```
 
-Poll any non-terminal run at approximately 10-second intervals. Hard timeout per workflow: 10 minutes. If a run exceeds the timeout, surface the run URL to Manuel and ask how to proceed — do not silently continue.
+The tool runs from the repository's root, whose `origin/main` it reads. A push to `main` takes the `push` form; a push to a branch with a pull request open takes the `pr` form, for that pull request.
 
-### Mechanism — fallback (when `gh` is not available in the agent environment)
+The tool is always `main`'s copy; it refuses to run as another (exit 3). It derives the workflows a change must run from their triggers and path filters, reads every run and job of the candidate for that event (for a push, also the scheduled and dispatched runs of that SHA, which can only block), and checks in each job's log the commit it checked out. It reports each workflow as one of these states (SPEC-027 §Data contracts §2 to §4):
 
-Use the GitHub REST API directly, with a bearer token retrieved from the local git credential helper:
+- `PASS`, `PENDING`, `FAIL`, `CANCELLED` or `TIMED_OUT`;
+- `NOT_APPLICABLE`, with the event, or with the changed files and the filters none of them meets;
+- `MISSING`: expected, a workflow the tool cannot rule out included, and no run once every run of the candidate has completed and 2 minutes have passed since its first run was created (before then, or while the candidate has no run at all, `PENDING`);
+- `UNDETERMINED`: a run exists, but the tool cannot derive the jobs it must hold;
+- `STALE`: a pull request's run whose base is no longer `main`'s tip, unless the head's parent has that tip's tree (the next commit of a series once the one before it has landed: its landing lands the tree tested, *Integration path* §3);
+- `MERGE_DIFFERS`: the tree tested is not the head's;
+- `UNVERIFIED`: a log does not name the expected commit;
+- `UNEXPECTED`: a run of a workflow the tool found not applicable;
+- `RERUN`: a pass after a failed attempt or a failed earlier run of the same workflow and candidate.
+
+Only `ALL GREEN` (exit 0) lets a change land or a task be declared complete, but for a red workflow Manuel has accepted as *Known CI debt* (*Hard rule on failures*, and *Compensating controls* §1's red phase): the verdict stays `FAILURES`, never green, and the report names the debt's row. `ALL GREEN` does so only for the candidate and the event it names: a pull request's verdict never stands for the push to `main`, nor the reverse.
+
+Poll every 15 s for the first 2 minutes, then every 60 s, and report a job that concludes red in the turn it concludes. Each workflow has a budget:
+
+| Workflow | Budget |
+|---|---|
+| markdown-lint, schema-validation, infra-ci, ci-tools | 5 min |
+| dependency-audit | 10 min |
+| ts-ci | 15 min |
+| deploy-ci | 20 min |
+| rust-ci | 45 min |
+| package-ci | 90 min |
+
+The tool reads this table from `main`'s CLAUDE.md at each call; an expected workflow without a row takes the table's largest budget, and the report says so; a table the tool cannot read is a tool error.
+
+If a workflow is still pending past its budget, surface the run URL to Manuel and ask how to proceed — do not silently continue. Once the tool is on `main`, a tool error (exit 3) is a stop condition: report it, and never read the CI by hand as green in its place.
+
+### Mechanism — before the tool (bootstrap)
+
+Until SPEC-027's tool is on `main`, and for the pull request that first adds it, use the GitHub REST API directly, with the budgets above, a bearer token retrieved from the local git credential helper, and every job of every run read by hand (`gh` is not installed):
 
 ```sh
 TOKEN=$(echo -e "protocol=https\nhost=github.com\n" | git credential fill \
@@ -70,29 +110,44 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+jso
 unset TOKEN
 ```
 
-Same poll cadence (≈10 s) and hard timeout (10 min per workflow). Never log the token value.
+Same poll cadence and budgets as the tool's. Never log the token value.
 
 ### Report format after every push
 
 ```text
-SHA <short-sha>
-  <workflow-name-1> → <conclusion>     [run URL if failure]
-  <workflow-name-2> → <conclusion>     [run URL if failure]
-Verdict: ALL GREEN | FAILURES | IN PROGRESS
+SHA <short-sha> (<event>; head <sha>, base <sha>, merge <sha>, tree <sha>; verifier <blob>)
+  <workflow-name-1> → <state>     [run URL, and the reason unless PASS]
+  <workflow-name-2> → <state>     [run URL, and the reason unless PASS]
+Verdict: ALL GREEN | FAILURES | IN PROGRESS | TOOL ERROR
 ```
 
-`IN PROGRESS` is acceptable only as an interim status during the poll loop. The final report after the poll must read either `ALL GREEN` or `FAILURES`.
+A push to a branch with no pull request open runs no workflow, and the report says so (*Integration path* §4).
+
+`IN PROGRESS` is acceptable only as an interim status during the poll loop. The final report after the poll must read either `ALL GREEN` or `FAILURES`, unless the poll stopped: a workflow past its budget leaves the report `IN PROGRESS` for Manuel to decide, and a tool error makes it `TOOL ERROR`, a stop (both above). Neither is ever read as green.
 
 ### Hard rule on failures
 
-If any workflow ends in `failure`, `cancelled`, or `timed_out`, the agent does NOT close the session, declare the task complete, or proceed to the next task until either:
+If the verdict is `FAILURES` (any workflow in a state other than `PASS`, `NOT_APPLICABLE` or `PENDING`), the agent does NOT close the session, declare the task complete, or proceed to the next task that depends on it until either:
 
 1. The failure is diagnosed, fixed, and re-pushed until that workflow reports `success`, **or**
 2. Manuel explicitly accepts the failure as known debt in chat, in which case the agent records it in the *Known CI debt* table below.
 
 There is no third option. Assuming the failure is unrelated to the current change and ignoring it is not permitted.
 
-`skipped` workflows (workflow not triggered by the path filters of the pushed commit) are reported as `skipped` and count toward `ALL GREEN`.
+A workflow that the pushed commit's path filters leave out counts toward `ALL GREEN` only as `NOT_APPLICABLE`, with the evidence the tool prints. A workflow the tool cannot rule out is expected, and with no run it is `MISSING`, which is red.
+
+### Work while CI runs
+
+While a SHA's CI runs, Claude Code may do work that does not depend on its result:
+
+- reading and auditing;
+- fresh-context reviews;
+- drafting a SPEC, an amendment or a handoff;
+- work on another branch or worktree cut from `main`.
+
+It does not land, declare a task complete, close the session, or push a commit whose ancestor is a SHA still pending; a series of commits that each need CI keeps *One commit per push*, below. Landing on `main` stays one commit at a time: the next landing waits for `main`'s `ALL GREEN` on the previous one (*Integration path* §3; Manuel's D4, 2026-12-04).
+
+Each pushed SHA is recorded in the session's CI ledger, `C:\tmp\s<N>-ci-ledger.md`, until its verdict is final: SHA, branch, event, for a push to `main` its `--before` (`main`'s tip before the push), the tool's verdict and each red state's run URL. The handoff lists the ledger's final state, and a verdict is reported in the turn it arrives.
 
 ### Harness-first red phases and debt co-locality
 
@@ -118,6 +173,7 @@ Before any `git push`, the agent runs the per-workspace gate locally and confirm
   - `services/ingest/` and `services/api/`: `pnpm run typecheck` (`tsc -p tsconfig.json --noEmit`), `pnpm run lint` (`biome check .`), `pnpm run build` (`tsc -p tsconfig.build.json`), the entrypoint check, then `pnpm test` (`vitest run`). The entrypoint check is the job's `node -e` step, run from the package directory: every file that `scripts.start` and `bin` name exists after the build (S28, a `dist` layout that `tsc` emitted and `start` never resolved). The ingest job builds the agent (`cargo build -p cg-agent`, a debug build) before its tests, which launch it; locally the tests prefer `target/release/`, which *Pre-compiled-binary tests* below keeps fresh.
   - `dashboard/`: `pnpm run build` (`next build`) first, because it generates the types that `tsc` reads, then `pnpm run typecheck`, `pnpm run lint` and `pnpm test`.
 - **The bundle and runbooks (gates `deploy-ci`, which runs on a pull request touching the paths its filter names, among them `deploy/` outside `deploy/windows/`, `docs/operations/`, `agent/`, `services/`, `dashboard/` and the lockfiles, weekly on `main` and on demand, never on a push):** from the repository root, `pnpm install --frozen-lockfile --ignore-scripts` and `node .github/scripts/check-licences.mjs`, then `node --test --test-concurrency=1 $(ls deploy/docker/test/*.test.mjs | grep -v images.test.mjs)`, every file but `images.test.mjs`, which needs the images built and a Docker engine; `compose.test.mjs` and `operations.test.mjs` need the `docker` CLI with Compose, not a running engine. The tests that need the stack (`CG_TEST_STACK=1` as POSIX root, in `stack.test.mjs` and in the runbook tests), POSIX root (`setup.test.mjs`), an agent build (`CG_TEST_AGENT`) or a release dry run (`CG_TEST_RELEASE_DIR`) skip and run in `deploy-ci` (S80, on this host with Docker Desktop down: 61 tests, 57 passed, 4 skipped; the licence check `licences admitted: 431 packages`). The install skips the packages' build scripts: the TypeScript bullet's `pnpm install --frozen-lockfile` runs again before its gate. Like `dependency-audit`'s, the weekly run carries `main`'s tip SHA, so a break a change to `main` made outside its filter shows there.
+- **CI tools (gates `ci-tools`), once SPEC-027's tool is on `main`:** when a change touches `.github/ci/` or a workflow, `node --test .github/ci/test/ci-verdict.test.mjs` from the repository root (SPEC-027).
 - **CGES schemas / examples (gates `schema-validation`):** `task validate-schemas` when any schema or example under `schemas/cges/` changes.
 - **Dev compose (gates `infra-ci`):** when `infra/dev/` or a test backend (`services/*/test/helpers/backends.ts`) changes, `node --test infra/dev/check-compose.test.mjs`, then the render and the check that `infra/dev/README.md` gives, with the render written outside the repository.
 - **Dependencies (gates `dependency-audit`):** when a change touches a lockfile or a `package.json`, `pnpm audit --prod --audit-level=high` and `pnpm audit --audit-level=critical` from the repository root; when it touches `Cargo.lock` or a Cargo manifest, `cargo audit` from the repository root, with cargo-audit at the version the workflow installs.

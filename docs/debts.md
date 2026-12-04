@@ -28,9 +28,10 @@ close, the debts it opens and closes and the destinations it changes, each
 *Entry* that amendment, and *Open* the number the landing states; at its
 close the session adds its handoff to those entries and states the number.
 
-**Open: 51** at Session 103's close, the count `docs/handoff-session-103.md` states (Session
-103 landed the custody verb's dry run and `aside`'s act; it opened #182, closed none and changed
-no destination; #181 is reserved for the CI line's owner-review branch).
+**Open: 52** since SPEC-027's landing, which recorded #181 (Manuel's D8, 2026-12-04); 51 at
+Session 103's close, the count `docs/handoff-session-103.md` states (Session 103 landed the
+custody verb's dry run and `aside`'s act; it opened #182, closed none and changed no
+destination).
 
 "Sweep" in a destination is the debt sweep of the latest handoff's *How
 Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-session-88-resumes`);
@@ -90,6 +91,7 @@ Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-sessi
 | 172 | deploy-ci's `freePort()` (`deploy/docker/test/lib.mjs:102`) frees a port and returns it, and Compose binds it seconds later: another process can take it between, which failed `upgrade.test.mjs` once (`Bind for 127.0.0.1:40817 failed: port is already allocated`, run 44981409285, green on its re-run) | `handoff-session-91.md#debts` | A port the stack binds itself (`0`, read back from Compose) or a retry of `compose up` on that error, when the bundle's tests next change or it recurs |
 | 173 | The product cannot replace ingest's CA: ingest generates it at its first start, a restore brings back the backed-up one, and no command replaces it, so a compromise of its key is recovered only by a new installation with every endpoint enrolled anew and the history left in the old one | `handoff-session-92.md#debts`; `docs/operations/agent-identity.md#the-compromise-of-ingests-ca` | With #99's ADR separating the CA, for Manuel's "sí" |
 | 180 | A swap stuck while the agent runs (a promotion's rename that keeps failing, or a new pair the server keeps refusing with `403 agent_superseded`) renews nothing until a restart, so the certificate can run to its end (exit 7); and a chunked answer to a renewal is discarded | `handoff-session-100.md#debts` | Roadmap step 7 (the isolated machines), or the pre-release sweep |
+| 181 | `main` has no branch protection and no branch ruleset: the CI gate before `main` is CLAUDE.md's procedure alone (only the tag ruleset 25923038 exists) | `specs/SPEC-027-ci-evidence-verdict.md#open-questions` (Manuel's D8, 2026-12-04) | Roadmap step 6, before the first release: a protection that fails closed and works with the workflows' path filters, its design SPEC-027's Open question 1 |
 | 182 | The custody verb's reading of the product service (`agent/cg-setup/src/custody/dry_run.rs`, `product_service`: a service of the product's name that is not the product's, or whose configuration or state cannot be read, refused 48) has no test against a real service control manager; the dry run's and `aside`'s tests inject the state | `handoff-session-103.md#debts` | Roadmap step 5, the runbook of J's cut: its bundle-job tests run the verb with the product installed and its service stopped, and an `scm-tests` test a service of that name that is not the product's |
 
 ## Closed

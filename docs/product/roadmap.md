@@ -690,7 +690,10 @@ recommended option:
    seen red on probe PR #183, and #182 opened; `in-place`'s act, then
    the runbook with the bundle job's custody tests, are next
    (`docs/handoff-session-103.md`).
-6. **Release preparation:** #162 and #113, #42's connection reuse (moved
+6. **Release preparation:** the protection of `main` with required checks,
+   failing closed and compatible with the workflows' path filters (#181,
+   SPEC-027's Open question 1; Manuel's D8, 2026-12-04), #162 and #113,
+   #42's connection reuse (moved
    here from F4 by Manuel on 2026-11-20), the pre-release sweeps, a sizing
    note from #25, #35 and #61, the agent's SBOM, and signing if bought.
 7. **Validation on the isolated machines,** with the release's dry-run
