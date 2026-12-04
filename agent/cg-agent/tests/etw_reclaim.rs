@@ -25,13 +25,23 @@ use cg_agent::etw::{EtwSession, StartMode, SESSION_NAME};
 use std::process::Command;
 
 /// Whether a session of the agent's name runs, asked of `logman`, not of
-/// the agent's own helper that the reclaim uses.
+/// the agent's own helper that the reclaim uses: the list of running
+/// sessions, `logman query -ets`, names each in its first column. On
+/// rust-ci's run of `cb77d3b`'s push, the query of the session by name,
+/// `logman query <name> -ets`, failed right after the session started with
+/// "The GUID passed was not recognized as valid by a WMI data provider"
+/// (4200), an error about a provider's GUID where the session has none, and
+/// the same tree had passed before. That query also lists the session's
+/// providers, the likely cause; the list of sessions names no provider.
 fn session_running() -> bool {
-    Command::new("logman")
-        .args(["query", SESSION_NAME, "-ets"])
-        .status()
-        .expect("run logman")
-        .success()
+    let output = Command::new("logman")
+        .args(["query", "-ets"])
+        .output()
+        .expect("run logman");
+    assert!(output.status.success(), "logman query -ets: {output:?}");
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some(SESSION_NAME))
 }
 
 #[test]
