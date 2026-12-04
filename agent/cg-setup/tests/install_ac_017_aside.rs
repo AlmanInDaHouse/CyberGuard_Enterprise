@@ -462,28 +462,6 @@ fn install_ac_017_aside_a_file_open_beneath() {
     assert!(Path::new(&file).exists());
 }
 
-/// `in-place`'s act is not in this build: a plan is refused (48), changing
-/// nothing.
-#[test]
-fn install_ac_017_aside_in_place_acting_is_refused_in_this_build() {
-    let test = TestHost::new().with_directories();
-    let before = test.snapshot();
-    let mut out = Vec::new();
-    let refusal = act(
-        &test.host,
-        &NONE,
-        Mode::InPlace,
-        Plan([0; 16]),
-        &FREE,
-        &mut out,
-        &mut quiet,
-    )
-    .expect_err("refused");
-    assert_eq!(refusal.code, codes::CUSTODY_REFUSED);
-    assert!(refusal.line.contains("in-place"), "{}", refusal.line);
-    assert_eq!(before, test.snapshot());
-}
-
 /// The machine's lock (B): another process's lock, or a token that cannot
 /// take it, is refused (48); a dry run takes none, so it runs while another
 /// process holds it. Elevated, as `rust-ci`'s Windows job runs, the test

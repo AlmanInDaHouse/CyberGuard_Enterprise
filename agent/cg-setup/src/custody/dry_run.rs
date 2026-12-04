@@ -89,6 +89,60 @@ fn installed_line(version: Option<[u16; 4]>) -> String {
     }
 }
 
+/// A directory `in-place` acts in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    ProductRoot,
+    DataRoot,
+}
+
+impl Role {
+    /// As the lines name it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Role::ProductRoot => "product-root",
+            Role::DataRoot => "data-root",
+        }
+    }
+}
+
+/// An act of `in-place`'s plan (F), each naming the entry it acts on by its
+/// directory, file ID and name as listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Act {
+    /// The directory's DACL written closed, through its handle.
+    Close(Role),
+    /// The directory's case-sensitive lookup turned off.
+    CaseInsensitive(Role),
+    /// A foreign entry moved into the verb's own directory.
+    Move { role: Role, id: u64, name: Vec<u16> },
+    /// Another name of a file of the agent's deleted.
+    DeleteName { role: Role, id: u64, name: Vec<u16> },
+    /// A temporary item 2.2 refuses for its links alone, its own name
+    /// deleted, or moved when the deletion fails.
+    Delete { role: Role, id: u64, name: Vec<u16> },
+}
+
+/// The installed agent `in-place` reads (B, C): 29 for one newer than the
+/// verb, 48 for a `%ProgramFiles%\CyberGuard` or `Agent` that is a reparse
+/// point; its version, `None` when none is installed. Its dry run reads it,
+/// and its act again under the lock.
+pub fn installed_agent(host: &Host, prepared: &Prepared) -> Result<Option<[u16; 4]>, Refusal> {
+    let found = installed::read(host, &prepared.held.drive)?;
+    let own = version::numeric(SETUP_VERSION).ok_or_else(|| {
+        Refusal::new(
+            CUSTODY_REFUSED,
+            "custody: the verb's own version is not X.Y.Z",
+        )
+    })?;
+    let as_installed = found.map(|file_version| InstalledVersion {
+        file_version,
+        product_version: None,
+    });
+    version::check_downgrade(as_installed.as_ref(), own)?;
+    Ok(found)
+}
+
 /// What a mode reads before it prints or acts: the holds, the inputs'
 /// directory held, the tree and its readings, `<P>` being that mode's.
 pub struct Prepared {
@@ -142,8 +196,16 @@ pub fn bound_lines(mode: Mode, prepared: &Prepared, host: &Host) -> Vec<String> 
         return Vec::new();
     };
     match mode {
-        Mode::InPlace => in_place(root, &prepared.tree, &prepared.reading, host),
+        Mode::InPlace => in_place(root, &prepared.tree, &prepared.reading, host).0,
         Mode::Aside => aside(root, &prepared.tree, &prepared.reading, host),
+    }
+}
+
+/// `in-place`'s plan: the lines it binds and, in their order, its acts.
+pub fn in_place_plan(prepared: &Prepared, host: &Host) -> (Vec<String>, Vec<Act>) {
+    match &prepared.tree.product_root {
+        Some(root) => in_place(root, &prepared.tree, &prepared.reading, host),
+        None => (Vec::new(), Vec::new()),
     }
 }
 
@@ -157,21 +219,7 @@ pub fn dry_run(
 ) -> Result<Vec<String>, Refusal> {
     let prepared = prepare(host, privileges, mode)?;
     let installed = match mode {
-        Mode::InPlace => {
-            let found = installed::read(host, &prepared.held.drive)?;
-            let own = version::numeric(SETUP_VERSION).ok_or_else(|| {
-                Refusal::new(
-                    CUSTODY_REFUSED,
-                    "custody: the verb's own version is not X.Y.Z",
-                )
-            })?;
-            let as_installed = found.map(|file_version| InstalledVersion {
-                file_version,
-                product_version: None,
-            });
-            version::check_downgrade(as_installed.as_ref(), own)?;
-            Some(found)
-        }
+        Mode::InPlace => Some(installed_agent(host, &prepared)?),
         Mode::Aside => None,
     };
     let mut lines = bound_lines(mode, &prepared, host);
@@ -195,10 +243,17 @@ fn closed(directory: &Directory, accounts: &Accounts) -> bool {
 
 /// An entry of `<P>` or the data root, with its directory and verdict.
 struct Listed<'a> {
-    role: &'static str,
+    role: Role,
     directory: u64,
     entry: &'a Entry,
     verdict: Verdict,
+}
+
+impl Listed<'_> {
+    /// The act `make` names on this entry.
+    fn act(&self, make: fn(Role, u64, Vec<u16>) -> Act) -> Act {
+        make(self.role, self.entry.id, self.entry.name.clone())
+    }
 }
 
 /// Whether `entry`'s name is `name` in any case of its ASCII letters.
@@ -209,44 +264,58 @@ fn named(entry: &Entry, name: &str) -> bool {
 fn entry_line(keyword: &str, listed: &Listed<'_>) -> String {
     format!(
         "{keyword} {} id={:016x} name={}",
-        listed.role,
+        listed.role.word(),
         listed.entry.id,
         bracketed(&listed.entry.name)
     )
 }
 
-/// `in-place`'s lines (F, and point 5's close alone).
-fn in_place(root: &Directory, tree: &Tree, reading: &Reading, host: &Host) -> Vec<String> {
+/// `in-place`'s lines (F, and point 5's close alone), and its acts in the
+/// order of their lines.
+fn in_place(
+    root: &Directory,
+    tree: &Tree,
+    reading: &Reading,
+    host: &Host,
+) -> (Vec<String>, Vec<Act>) {
     let accounts = &host.accounts;
     let product_path = path_units(&host.product_root());
-    let mut directories = vec![("product-root", product_path.clone(), root)];
+    let mut directories = vec![(Role::ProductRoot, product_path.clone(), root)];
     if let (Some(data), Some(path)) = (&tree.data_root, show::data_root_path(tree, &product_path)) {
-        directories.push(("data-root", path, data));
+        directories.push((Role::DataRoot, path, data));
     }
     let first = directories
         .iter()
         .any(|(_, _, directory)| !closed(directory, accounts) || directory.case_sensitive);
     if !first {
         let mut lines = show::lines(tree, reading, host, SHOW);
-        lines.extend(in_place_rest(root, tree, reading, accounts));
-        return lines;
+        let (rest, acts) = in_place_rest(root, tree, reading, accounts);
+        lines.extend(rest);
+        return (lines, acts);
     }
     let mut lines: Vec<String> = directories
         .iter()
         .map(|(role, path, directory)| {
-            show::directory_line(role, path, directory, directory.in_reach(accounts))
+            show::directory_line(role.word(), path, directory, directory.in_reach(accounts))
         })
         .collect();
     lines.push(show::mode_line(Some(Mode::InPlace)));
+    let mut acts = Vec::new();
     for (role, path, directory) in &directories {
         if !closed(directory, accounts) {
-            lines.push(format!("act close {role} path={}", escape(path)));
+            lines.push(format!("act close {} path={}", role.word(), escape(path)));
+            acts.push(Act::Close(*role));
         }
         if directory.case_sensitive {
-            lines.push(format!("act case-insensitive {role} path={}", escape(path)));
+            lines.push(format!(
+                "act case-insensitive {} path={}",
+                role.word(),
+                escape(path)
+            ));
+            acts.push(Act::CaseInsensitive(*role));
         }
     }
-    lines
+    (lines, acts)
 }
 
 /// What the service's own check would refuse of a file of the agent's that
@@ -289,12 +358,12 @@ fn in_place_rest(
     tree: &Tree,
     reading: &Reading,
     accounts: &Accounts,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<Act>) {
     let mut listed: Vec<Listed<'_>> = Vec::new();
     let product_entries = root.entries.as_deref().unwrap_or(&[]);
     for (entry, verdict) in product_entries.iter().zip(&reading.product_root) {
         listed.push(Listed {
-            role: "product-root",
+            role: Role::ProductRoot,
             directory: root.id,
             entry,
             verdict: *verdict,
@@ -311,7 +380,7 @@ fn in_place_rest(
             .zip(&reading.data_root)
         {
             listed.push(Listed {
-                role: "data-root",
+                role: Role::DataRoot,
                 directory: data.id,
                 entry,
                 verdict: *verdict,
@@ -325,7 +394,9 @@ fn in_place_rest(
     let agent_ids: BTreeSet<u64> = files.iter().map(|item| item.entry.id).collect();
 
     let mut deletions = Vec::new();
+    let mut deletion_acts = Vec::new();
     let mut temporaries = Vec::new();
+    let mut temporary_acts = Vec::new();
     let mut not_repaired = Vec::new();
     let mut seen = BTreeSet::new();
     for file in &files {
@@ -342,12 +413,13 @@ fn in_place_rest(
         // whatever its other names (§1's sixth reading).
         let (temporary, kept): (Vec<&Listed<'_>>, Vec<&Listed<'_>>) =
             product.iter().copied().partition(|item| {
-                item.role == "data-root"
+                item.role == Role::DataRoot
                     && named(item.entry, TEMPORARY)
                     && item.entry.links.is_some_and(|links| links > 1)
             });
         for item in &temporary {
             temporaries.push(entry_line("act delete", item));
+            temporary_acts.push(item.act(|role, id, name| Act::Delete { role, id, name }));
         }
         // Its own name alone: its other names are neither deleted nor moved.
         if kept.is_empty() {
@@ -397,6 +469,11 @@ fn in_place_rest(
             for link in &others {
                 if let Some(item) = listed_other(link) {
                     deletions.push(entry_line("act delete-name", item));
+                    deletion_acts.push(item.act(|role, id, name| Act::DeleteName {
+                        role,
+                        id,
+                        name,
+                    }));
                 }
             }
         }
@@ -415,19 +492,23 @@ fn in_place_rest(
 
     let mut identities = Vec::new();
     let mut moves = Vec::new();
+    // The acts in the order of their lines: the moves, the other names, the
+    // temporaries (F).
+    let mut acts = Vec::new();
     for item in &listed {
         if item.verdict != Verdict::Foreign || agent_ids.contains(&item.entry.id) {
             continue;
         }
         moves.push(entry_line("act move", item));
-        if item.role == "data-root"
+        acts.push(item.act(|role, id, name| Act::Move { role, id, name }));
+        if item.role == Role::DataRoot
             && [IDENTITY_DIRECTORY, CERT, KEY, IDENTITY]
                 .iter()
                 .any(|name| named(item.entry, name))
         {
             identities.push(format!("{} service=no", entry_line("identity", item)));
         }
-        if item.role == "product-root"
+        if item.role == Role::ProductRoot
             && item.entry.is_plain_directory()
             && (named(item.entry, STAGING) || named(item.entry, LEGACY))
         {
@@ -439,7 +520,9 @@ fn in_place_rest(
     lines.extend(deletions);
     lines.extend(temporaries);
     lines.extend(not_repaired);
-    lines
+    acts.extend(deletion_acts);
+    acts.extend(temporary_acts);
+    (lines, acts)
 }
 
 /// `aside`'s lines (G, E): what it binds, each identity and each directory
@@ -462,7 +545,7 @@ fn aside(root: &Directory, tree: &Tree, reading: &Reading, host: &Host) -> Vec<S
         .zip(&reading.product_root)
     {
         let listed = Listed {
-            role: "product-root",
+            role: Role::ProductRoot,
             directory: root.id,
             entry,
             verdict: *verdict,
@@ -488,7 +571,7 @@ fn aside(root: &Directory, tree: &Tree, reading: &Reading, host: &Host) -> Vec<S
             .zip(&reading.data_root)
         {
             let listed = Listed {
-                role: "data-root",
+                role: Role::DataRoot,
                 directory: data.id,
                 entry,
                 verdict: *verdict,

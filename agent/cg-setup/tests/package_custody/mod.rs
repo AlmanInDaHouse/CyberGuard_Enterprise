@@ -4,6 +4,9 @@
 //! the standard local account the test creates and removes:
 //! - that account's planted `<P>`, preflight's 27, `aside`, then preflight
 //!   past 27 with `<P>` Administrators';
+//! - a `<P>` of Administrators' that the runner's Administrator opened to
+//!   that account, preflight's 27, `in-place`, then preflight past 27;
+//! - a legacy directory moved by `in-place`;
 //! - a plan refused after that account changed what it controls;
 //! - another process holding `<P>` for deletion;
 //! - the verb run from a directory that account can change;
@@ -173,6 +176,220 @@ fn package_setup_host_custody_aside_moves_a_planted_product_root() {
 
     let run = preflight(&token);
     assert_eq!(run.code, 0, "preflight past 27: {run:?}");
+    let run = run_as(&token, &["reverse"]);
+    assert_eq!(run.code, 0, "reverse: {run:?}");
+}
+
+/// `<P>` as the runner's Administrator opens it to ordinary users: theirs to
+/// write in.
+const OPENED: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)";
+
+/// A legacy directory's DACL, as the migration restricts it: SYSTEM alone.
+const SYSTEM_ALONE: &str = "D:P(A;OICI;FA;;;SY)";
+
+/// Write `sddl`'s DACL to `path` as the runner's Administrator: whether it
+/// was written.
+fn try_set_dacl(path: &Path, sddl: &str) -> bool {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        SetFileSecurityW, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    };
+    let text = super::wide(std::ffi::OsStr::new(sddl));
+    let name = super::wide(path.as_os_str());
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: NUL-terminated texts; the descriptor is freed below.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            return false;
+        }
+        let written = SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, descriptor) != 0;
+        LocalFree(descriptor.cast());
+        written
+    }
+}
+
+/// Write `sddl`'s DACL to `path` as the runner's Administrator.
+fn set_dacl(path: &Path, sddl: &str) {
+    assert!(
+        try_set_dacl(path, sddl),
+        "set the DACL of {}: Win32 error {}",
+        path.display(),
+        // SAFETY: no call between.
+        unsafe { GetLastError() }
+    );
+}
+
+/// A `<P>` of Administrators' that the runner's Administrator opened to the
+/// account, which put a file in it, is preflight's 27; `in-place`'s first
+/// plan closes `<P>` through its handle, the file keeping its owner, and its
+/// second moves the file into a directory of its own; preflight then goes
+/// past 27.
+#[test]
+fn package_setup_host_custody_in_place_closes_an_opened_product_root() {
+    let host = Host::take();
+    let user = TestUser::create();
+    let token = token_without_privileges();
+    cg_agent::custody::create_new_directory(&host.paths.product_root, OPENED).expect("<P>, opened");
+    let planted = host.paths.product_root.join("planted.txt");
+    let path = planted.clone();
+    as_token(&user.token, move || std::fs::write(&path, b"the account's"))
+        .expect("the account writes in it");
+    let run = preflight(&token);
+    assert_eq!(run.code, 27, "preflight refuses the opened <P>: {run:?}");
+
+    let inputs = Inputs::new(CLOSED);
+    let show = custody(&token, &inputs, &[]);
+    assert_eq!(show.code, 0, "show: {show:?}");
+    assert!(
+        show.stdout.lines().any(|l| l == "mode in-place"),
+        "{show:?}"
+    );
+    let dry = custody(&token, &inputs, &["--mode=in-place"]);
+    assert_eq!(dry.code, 0, "the first dry run: {dry:?}");
+    assert!(
+        dry.stdout
+            .lines()
+            .any(|l| l.starts_with("act close product-root path=")),
+        "{dry:?}"
+    );
+    assert!(
+        !dry.stdout.contains("act move "),
+        "the close alone: {dry:?}"
+    );
+    let plan = format!("--plan={}", plan_of(&dry));
+    let acted = custody(&token, &inputs, &["--mode=in-place", &plan]);
+    assert_eq!(acted.code, 0, "the close: {acted:?}");
+    let lines: Vec<&str> = acted.stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{acted:?}");
+    assert!(
+        lines[0].starts_with("made close product-root path="),
+        "{acted:?}"
+    );
+    assert!(lines[1].starts_with("privileges "), "{acted:?}");
+    assert_security(&host.paths.product_root);
+    assert_not_administrators(&planted);
+
+    let dry = custody(&token, &inputs, &["--mode=in-place"]);
+    assert_eq!(dry.code, 0, "the second dry run: {dry:?}");
+    assert!(
+        dry.stdout
+            .lines()
+            .any(|l| l.starts_with("act move product-root ") && l.contains("name=[planted.txt]")),
+        "{dry:?}"
+    );
+    let plan = format!("--plan={}", plan_of(&dry));
+    let acted = custody(&token, &inputs, &["--mode=in-place", &plan]);
+    assert_eq!(acted.code, 0, "the moves: {acted:?}");
+    let lines: Vec<&str> = acted.stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "{acted:?}");
+    assert!(lines[0].starts_with("made directory path="), "{acted:?}");
+    assert!(
+        lines[1].starts_with("made move product-root ") && lines[1].contains("name=[planted.txt]"),
+        "{acted:?}"
+    );
+    assert!(lines[2].starts_with("privileges "), "{acted:?}");
+    let own = inputs.directory.join("custody-1");
+    assert_security(&own);
+    let moved = own.join("1");
+    assert_eq!(
+        std::fs::read(&moved).expect("moved"),
+        b"the account's",
+        "moved unchanged"
+    );
+    assert_not_administrators(&moved);
+    assert!(!exists(&planted), "moved out");
+    assert_security(&host.paths.product_root);
+
+    let run = preflight(&token);
+    assert_eq!(run.code, 0, "preflight past 27: {run:?}");
+    let run = run_as(&token, &["reverse"]);
+    assert_eq!(run.code, 0, "reverse: {run:?}");
+}
+
+/// The legacy directory, where it is, opened to Administrators again on
+/// drop, so that `Inputs` and `Host` can remove it.
+struct Reopened([PathBuf; 2]);
+
+impl Drop for Reopened {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            if exists(path) && !try_set_dacl(path, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") {
+                eprintln!("reopen {}", path.display());
+            }
+        }
+    }
+}
+
+/// A legacy directory closed to Administrators in a closed `<P>` is
+/// preflight's 28; `in-place` moves it whole, its security unchanged, naming
+/// it as a directory that may hold an identity; preflight then goes past 28.
+#[test]
+fn package_setup_host_custody_in_place_moves_a_legacy_directory() {
+    let host = Host::take();
+    let token = token_without_privileges();
+    let inputs = Inputs::new(CLOSED);
+    let legacy = host.paths.product_root.join("agent.legacy");
+    let moved = inputs.directory.join("custody-1").join("1");
+    // Dropped before `inputs` and `host`, so that each can remove what it
+    // holds on every exit path.
+    let _reopened = Reopened([legacy.clone(), moved.clone()]);
+    cg_agent::custody::create_new_directory(&host.paths.product_root, CLOSED).expect("<P>");
+    cg_agent::custody::create_new_directory(&legacy, CLOSED).expect("agent.legacy");
+    cg_agent::custody::create_new_file(
+        &legacy.join("key.dat"),
+        "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)",
+        b"sealed",
+    )
+    .expect("a file in it");
+    set_dacl(&legacy, SYSTEM_ALONE);
+    let run = preflight(&token);
+    assert_eq!(run.code, 28, "preflight reads a migration: {run:?}");
+
+    let dry = custody(&token, &inputs, &["--mode=in-place"]);
+    assert_eq!(dry.code, 0, "the dry run: {dry:?}");
+    for start in ["may-hold-identity product-root ", "act move product-root "] {
+        assert!(
+            dry.stdout
+                .lines()
+                .any(|l| l.starts_with(start) && l.contains("name=[agent.legacy]")),
+            "{start}: {dry:?}"
+        );
+    }
+    let plan = format!("--plan={}", plan_of(&dry));
+    let acted = custody(&token, &inputs, &["--mode=in-place", &plan]);
+    assert_eq!(acted.code, 0, "in-place: {acted:?}");
+    let lines: Vec<&str> = acted.stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "{acted:?}");
+    assert!(lines[0].starts_with("made directory path="), "{acted:?}");
+    assert!(
+        lines[1].starts_with("made move product-root ") && lines[1].contains("name=[agent.legacy]"),
+        "{acted:?}"
+    );
+    assert!(!exists(&legacy), "moved out");
+    let sddl = owner_and_dacl(&moved);
+    assert!(
+        sddl.starts_with("O:BAD:P")
+            && sddl.ends_with("(A;OICI;FA;;;SY)")
+            && sddl.matches('(').count() == 1,
+        "its security unchanged: {sddl}"
+    );
+    set_dacl(&moved, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+    assert_eq!(
+        std::fs::read(moved.join("key.dat")).expect("what it held"),
+        b"sealed"
+    );
+
+    let run = preflight(&token);
+    assert_eq!(run.code, 0, "preflight past 28: {run:?}");
     let run = run_as(&token, &["reverse"]);
     assert_eq!(run.code, 0, "reverse: {run:?}");
 }

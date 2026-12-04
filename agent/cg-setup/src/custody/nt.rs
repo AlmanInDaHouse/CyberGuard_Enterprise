@@ -625,6 +625,24 @@ pub fn case_sensitive(object: &Object) -> Result<bool, Failure> {
     })
 }
 
+/// Turn the directory's case-sensitive lookup off, through a handle with
+/// `FILE_WRITE_ATTRIBUTES`. Windows refuses it while two of its entries'
+/// names differ only in case.
+pub fn case_insensitive(object: &Object) -> Result<(), Failure> {
+    let object = object.clone();
+    within(move || {
+        let value = FILE_CASE_SENSITIVE_INFORMATION { Flags: 0 };
+        // SAFETY: a plain-data value, read as its bytes.
+        let bytes = unsafe {
+            std::slice::from_raw_parts(
+                std::ptr::from_ref(&value).cast::<u8>(),
+                std::mem::size_of::<FILE_CASE_SENSITIVE_INFORMATION>(),
+            )
+        };
+        set(&object, FileCaseSensitiveInformation, bytes.to_vec())
+    })
+}
+
 /// Query the volume's `class` into a buffer of 512 bytes; a label longer
 /// than it only truncates the label.
 fn query_volume(object: &Object, class: i32) -> Result<Vec<u64>, Failure> {

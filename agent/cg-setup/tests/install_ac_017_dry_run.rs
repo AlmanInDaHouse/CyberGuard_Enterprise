@@ -24,7 +24,7 @@ use cg_setup::custody::trust::State;
 use cg_setup::custody::Mode;
 use cg_setup::version::SETUP_VERSION;
 use custody_host::{
-    administrators_sid, closed_sddl, set_dacl, system_sid, units, TestHost, UNREAD,
+    administrators_sid, closed_sddl, pe_with_version, set_dacl, system_sid, units, TestHost, UNREAD,
 };
 use sha2::{Digest, Sha256};
 
@@ -608,71 +608,6 @@ fn install_ac_017_dry_run_refuses_an_enabled_privilege() {
 
 // ---- The installed agent (B, C) ----
 
-/// A minimal PE32+ image whose version resource holds `version`.
-fn pe_with_version(version: [u16; 4]) -> Vec<u8> {
-    let mut image = vec![0u8; 0x400];
-    let put16 = |image: &mut Vec<u8>, at: usize, value: u16| {
-        image[at..at + 2].copy_from_slice(&value.to_le_bytes())
-    };
-    let put32 = |image: &mut Vec<u8>, at: usize, value: u32| {
-        image[at..at + 4].copy_from_slice(&value.to_le_bytes())
-    };
-    image[0..2].copy_from_slice(b"MZ");
-    put32(&mut image, 0x3c, 0x40);
-    image[0x40..0x44].copy_from_slice(b"PE\0\0");
-    let coff = 0x44;
-    put16(&mut image, coff, 0x8664);
-    put16(&mut image, coff + 2, 1);
-    put16(&mut image, coff + 16, 240);
-    put16(&mut image, coff + 18, 0x22);
-    let optional = coff + 20;
-    put16(&mut image, optional, 0x20b);
-    put32(&mut image, optional + 32, 0x1000);
-    put32(&mut image, optional + 36, 0x200);
-    put32(&mut image, optional + 56, 0x2000);
-    put32(&mut image, optional + 60, 0x200);
-    put16(&mut image, optional + 68, 2);
-    put32(&mut image, optional + 108, 16);
-    // The resource directory, entry 2.
-    put32(&mut image, optional + 112 + 16, 0x1000);
-    put32(&mut image, optional + 112 + 20, 0xb4);
-    let section = optional + 240;
-    image[section..section + 8].copy_from_slice(b".rsrc\0\0\0");
-    put32(&mut image, section + 8, 0xb4);
-    put32(&mut image, section + 12, 0x1000);
-    put32(&mut image, section + 16, 0x200);
-    put32(&mut image, section + 20, 0x200);
-    put32(&mut image, section + 36, 0x4000_0040);
-    let rsrc = 0x200;
-    // RT_VERSION, then the resource 1, then one language.
-    put16(&mut image, rsrc + 14, 1);
-    put32(&mut image, rsrc + 16, 16);
-    put32(&mut image, rsrc + 20, 0x8000_0018);
-    put16(&mut image, rsrc + 0x18 + 14, 1);
-    put32(&mut image, rsrc + 0x18 + 16, 1);
-    put32(&mut image, rsrc + 0x18 + 20, 0x8000_0030);
-    put16(&mut image, rsrc + 0x30 + 14, 1);
-    put32(&mut image, rsrc + 0x30 + 16, 0x409);
-    put32(&mut image, rsrc + 0x30 + 20, 0x48);
-    put32(&mut image, rsrc + 0x48, 0x1000 + 0x58);
-    put32(&mut image, rsrc + 0x48 + 4, 92);
-    let block = rsrc + 0x58;
-    put16(&mut image, block, 92);
-    put16(&mut image, block + 2, 52);
-    for (index, unit) in "VS_VERSION_INFO".encode_utf16().enumerate() {
-        put16(&mut image, block + 6 + 2 * index, unit);
-    }
-    let fixed = block + 40;
-    put32(&mut image, fixed, 0xFEEF_04BD);
-    put32(&mut image, fixed + 4, 0x0001_0000);
-    let [a, b, c, d] = version.map(u32::from);
-    put32(&mut image, fixed + 8, (a << 16) | b);
-    put32(&mut image, fixed + 12, (c << 16) | d);
-    put32(&mut image, fixed + 16, (a << 16) | b);
-    put32(&mut image, fixed + 20, (c << 16) | d);
-    image
-}
-
 fn version_of(bytes: &[u8]) -> Option<[u16; 4]> {
     file_version(&mut |offset: u64, length: usize| {
         let start = usize::try_from(offset).ok()?;
@@ -788,18 +723,4 @@ fn install_ac_017_dry_run_output_is_checked() {
     let mut written = Vec::new();
     write_lines(&mut written, &lines).expect("written");
     assert_eq!(written, b"mode none\n");
-}
-
-/// `in-place`'s act stays refused (48) in this build: its plan is not acted
-/// on, the host's `<P>` not read.
-#[test]
-fn install_ac_017_dry_run_in_place_acting_is_refused_in_this_build() {
-    use cg_setup::custody::{run, Plan, Request};
-    let refusal = run(&Request {
-        mode: Some(Mode::InPlace),
-        plan: Plan::parse("0123456789abcdef0123456789abcdef"),
-    })
-    .expect_err("refused");
-    assert_eq!(refusal.code, codes::CUSTODY_REFUSED, "{}", refusal.line);
-    assert!(refusal.line.contains("in-place"), "{}", refusal.line);
 }

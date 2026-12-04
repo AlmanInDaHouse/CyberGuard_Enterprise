@@ -300,6 +300,194 @@ fn walk(root: &Path, path: &Path, found: &mut Snapshot) {
     }
 }
 
+/// A handle on `path` with `access`, not following a reparse point; closed
+/// by the caller.
+fn open(path: &Path, access: u32) -> windows_sys::Win32::Foundation::HANDLE {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    let wide = verbatim(path, &[]);
+    // SAFETY: a NUL-terminated name.
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            access,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_ne!(
+        handle,
+        INVALID_HANDLE_VALUE,
+        "open {}: {}",
+        path.display(),
+        // SAFETY: no call between.
+        unsafe { GetLastError() }
+    );
+    handle
+}
+
+/// Turn the directory `path`'s case-sensitive lookup on or off.
+pub fn set_case_sensitive(path: &Path, on: bool) {
+    use windows_sys::Wdk::Storage::FileSystem::{
+        FileCaseSensitiveInformation, NtSetInformationFile, FILE_CASE_SENSITIVE_INFORMATION,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES};
+    let handle = open(path, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES);
+    let value = FILE_CASE_SENSITIVE_INFORMATION {
+        Flags: u32::from(on),
+    };
+    // SAFETY: an all-zero IO_STATUS_BLOCK is a valid out-value; the handle
+    // was opened for synchronous I/O and is closed below.
+    let status = unsafe {
+        let mut io: windows_sys::Win32::System::IO::IO_STATUS_BLOCK = std::mem::zeroed();
+        let status = NtSetInformationFile(
+            handle,
+            &mut io,
+            std::ptr::from_ref(&value).cast(),
+            std::mem::size_of::<FILE_CASE_SENSITIVE_INFORMATION>() as u32,
+            FileCaseSensitiveInformation,
+        );
+        CloseHandle(handle);
+        status
+    };
+    assert!(
+        status >= 0,
+        "case-sensitive lookup {on} on {}: NTSTATUS 0x{:08X}",
+        path.display(),
+        status as u32
+    );
+}
+
+/// Whether the directory `path`'s case-sensitive lookup is on.
+pub fn case_sensitive(path: &Path) -> bool {
+    use windows_sys::Wdk::Storage::FileSystem::{
+        FileCaseSensitiveInformation, NtQueryInformationFile, FILE_CASE_SENSITIVE_INFORMATION,
+    };
+    use windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES;
+    let handle = open(path, FILE_READ_ATTRIBUTES);
+    let mut value = FILE_CASE_SENSITIVE_INFORMATION { Flags: 0 };
+    // SAFETY: as in `set_case_sensitive`, with an out-value of the size passed.
+    let status = unsafe {
+        let mut io: windows_sys::Win32::System::IO::IO_STATUS_BLOCK = std::mem::zeroed();
+        let status = NtQueryInformationFile(
+            handle,
+            &mut io,
+            std::ptr::from_mut(&mut value).cast(),
+            std::mem::size_of::<FILE_CASE_SENSITIVE_INFORMATION>() as u32,
+            FileCaseSensitiveInformation,
+        );
+        CloseHandle(handle);
+        status
+    };
+    assert!(status >= 0, "NTSTATUS 0x{:08X}", status as u32);
+    value.Flags & 1 != 0
+}
+
+/// Set or clear the file `path`'s read-only attribute, which every name of
+/// the file shares.
+pub fn set_read_only(path: &Path, on: bool) {
+    use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_READONLY};
+    let attributes = if on {
+        FILE_ATTRIBUTE_READONLY
+    } else {
+        FILE_ATTRIBUTE_NORMAL
+    };
+    // SAFETY: a NUL-terminated name.
+    assert_ne!(
+        unsafe { SetFileAttributesW(verbatim(path, &[]).as_ptr(), attributes) },
+        0,
+        "{}",
+        path.display()
+    );
+}
+
+/// The file `path`'s link count.
+pub fn links(path: &Path) -> u32 {
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_READ_ATTRIBUTES,
+    };
+    let handle = open(path, FILE_READ_ATTRIBUTES);
+    // SAFETY: an all-zero structure is a valid out-value; the handle is
+    // closed below.
+    unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        let read = GetFileInformationByHandle(handle, &mut info);
+        CloseHandle(handle);
+        assert_ne!(read, 0, "{}", path.display());
+        info.nNumberOfLinks
+    }
+}
+
+/// A minimal PE32+ image whose version resource holds `version`.
+pub fn pe_with_version(version: [u16; 4]) -> Vec<u8> {
+    let mut image = vec![0u8; 0x400];
+    let put16 = |image: &mut Vec<u8>, at: usize, value: u16| {
+        image[at..at + 2].copy_from_slice(&value.to_le_bytes())
+    };
+    let put32 = |image: &mut Vec<u8>, at: usize, value: u32| {
+        image[at..at + 4].copy_from_slice(&value.to_le_bytes())
+    };
+    image[0..2].copy_from_slice(b"MZ");
+    put32(&mut image, 0x3c, 0x40);
+    image[0x40..0x44].copy_from_slice(b"PE\0\0");
+    let coff = 0x44;
+    put16(&mut image, coff, 0x8664);
+    put16(&mut image, coff + 2, 1);
+    put16(&mut image, coff + 16, 240);
+    put16(&mut image, coff + 18, 0x22);
+    let optional = coff + 20;
+    put16(&mut image, optional, 0x20b);
+    put32(&mut image, optional + 32, 0x1000);
+    put32(&mut image, optional + 36, 0x200);
+    put32(&mut image, optional + 56, 0x2000);
+    put32(&mut image, optional + 60, 0x200);
+    put16(&mut image, optional + 68, 2);
+    put32(&mut image, optional + 108, 16);
+    // The resource directory, entry 2.
+    put32(&mut image, optional + 112 + 16, 0x1000);
+    put32(&mut image, optional + 112 + 20, 0xb4);
+    let section = optional + 240;
+    image[section..section + 8].copy_from_slice(b".rsrc\0\0\0");
+    put32(&mut image, section + 8, 0xb4);
+    put32(&mut image, section + 12, 0x1000);
+    put32(&mut image, section + 16, 0x200);
+    put32(&mut image, section + 20, 0x200);
+    put32(&mut image, section + 36, 0x4000_0040);
+    let rsrc = 0x200;
+    // RT_VERSION, then the resource 1, then one language.
+    put16(&mut image, rsrc + 14, 1);
+    put32(&mut image, rsrc + 16, 16);
+    put32(&mut image, rsrc + 20, 0x8000_0018);
+    put16(&mut image, rsrc + 0x18 + 14, 1);
+    put32(&mut image, rsrc + 0x18 + 16, 1);
+    put32(&mut image, rsrc + 0x18 + 20, 0x8000_0030);
+    put16(&mut image, rsrc + 0x30 + 14, 1);
+    put32(&mut image, rsrc + 0x30 + 16, 0x409);
+    put32(&mut image, rsrc + 0x30 + 20, 0x48);
+    put32(&mut image, rsrc + 0x48, 0x1000 + 0x58);
+    put32(&mut image, rsrc + 0x48 + 4, 92);
+    let block = rsrc + 0x58;
+    put16(&mut image, block, 92);
+    put16(&mut image, block + 2, 52);
+    for (index, unit) in "VS_VERSION_INFO".encode_utf16().enumerate() {
+        put16(&mut image, block + 6 + 2 * index, unit);
+    }
+    let fixed = block + 40;
+    put32(&mut image, fixed, 0xFEEF_04BD);
+    put32(&mut image, fixed + 4, 0x0001_0000);
+    let [a, b, c, d] = version.map(u32::from);
+    put32(&mut image, fixed + 8, (a << 16) | b);
+    put32(&mut image, fixed + 12, (c << 16) | d);
+    put32(&mut image, fixed + 16, (a << 16) | b);
+    put32(&mut image, fixed + 20, (c << 16) | d);
+    image
+}
+
 /// Give `path` and everything under it the test's account, not following a
 /// reparse point.
 pub fn reset_tree(path: &Path) {
