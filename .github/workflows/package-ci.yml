@@ -1,29 +1,13 @@
 name: package-ci
 
-# SPEC-024 Amendment 2026-11-01, point 1: the pins of the agent's Windows package. Each nuget
-# package is restored by its pinned version and checked against its recorded hash before
-# anything loads it; WiX's EULA ID is checked to be the one Manuel accepted. A hosted Windows
-# runner, the venue of §Test scenarios' "Packaging CI" line. The host job runs the real
-# `cg-setup` against this disposable runner (the Amendment 2026-11-10, *Tests*), the msi
-# job builds the agent's MSI and installs it there (the Amendment 2026-11-09, item 4 and
-# *Tests*), and the bundle job builds the setup and runs it there (the Amendment 2026-11-12
-# (second), *Tests*), so the agent's sources, the Rust toolchain and the release's version check
-# are among the paths. The release job is the release's dry run for its Windows assets (the
-# Amendment 2026-11-14, point 6), so release.yml and every script the release runs are too.
+# PROBE P0 (NEVER LANDS; the pull request is closed without merging). It measures where the bundle
+# test's time goes: the canary scan's time per root, registry key and event log, and the same
+# tests built with `--config profile.test.package.cg-setup.opt-level=3` (pass B) against the
+# default test profile (pass A). Each matrix leg runs both passes on one runner, in opposite
+# orders, so that the page cache favours neither. The test's assertions are unchanged; the probe
+# adds timing lines only. Nothing is installed outside this disposable runner.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "deploy/windows/**"
-      - "agent/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".cargo/**"
-      - ".github/scripts/**"
-      - ".github/workflows/package-ci.yml"
-      - ".github/workflows/release.yml"
   pull_request:
     paths:
       - "deploy/windows/**"
@@ -44,183 +28,15 @@ env:
   DOTNET_NOLOGO: "1"
 
 jobs:
-  pins:
-    name: Pins, hashes and the EULA ID
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
-      - name: Set up Node 22
-        uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-          package-manager-cache: false
-
-      - name: Set up the pinned .NET SDK
-        # v6.1.0, by its commit.
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: deploy/windows/global.json
-
-      - name: Package tests
-        run: node --test "deploy/windows/test/*.test.mjs"
-
-      - name: Restore the pinned packages
-        working-directory: deploy/windows
-        run: dotnet restore pins/Pins.csproj
-
-      - name: Check each package against its recorded hash
-        working-directory: deploy/windows
-        run: node pins/verify-pins.mjs
-
-      - name: Restore the wix tool
-        working-directory: deploy/windows
-        run: dotnet tool restore
-
-      - name: Check the tool's build and EULA ID
-        working-directory: deploy/windows
-        run: node pins/verify-pins.mjs --tool
-
-  # SPEC-024 Amendment 2026-11-10, *Tests*: the real `cg-setup`, `preflight` then `reverse`,
-  # against this runner's %ProgramData%, under a token with no privilege but
-  # SeChangeNotifyPrivilege. Built only with cg-setup's test-only `host-tests` feature, here
-  # alone; the test fails without acting outside a GitHub-hosted runner. Its red evidence was
-  # the probe pull requests #117 (staged files owned by SYSTEM: 1307 without a privilege), #118
-  # (a reversal that changes nothing) and #119 (the guard), closed without landing.
-  host:
-    name: cg-setup against the host
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
-      - name: Install Rust toolchain (reads rust-toolchain.toml)
-        # v1.17.0, by its commit.
-        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
-        with:
-          rustflags: ""
-
-      - name: "cargo test, cg-setup against the host (host-tests)"
-        run: cargo test -p cg-setup --features host-tests --no-fail-fast --test package_setup_host -- --test-threads=1
-
-  # SPEC-024 §Data contracts §1 to §3 and install_ac_001, with the Amendment 2026-11-09, item 4
-  # and *Tests*: the MSI built at a fixture release version, its refusals of versions outside
-  # the release's form, then installed on this runner as the setup installs it, refused when
-  # msiexec installs or upgrades it directly, and uninstalled. The install test builds only with
-  # cg-setup's test-only `host-tests` feature, here alone, and fails without acting outside a
-  # GitHub-hosted runner.
-  msi:
-    name: The MSI on the host
-    runs-on: windows-latest
-    timeout-minutes: 60
-    env:
-      # The fixture release version: the agent, the MSI and the test are built with it.
-      CG_RELEASE_VERSION: "1.2.3"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-
-      - name: Set up Node 22
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-          package-manager-cache: false
-
-      - name: Install Rust toolchain (reads rust-toolchain.toml)
-        # v1.17.0, by its commit.
-        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
-        with:
-          rustflags: ""
-
-      - name: Set up the pinned .NET SDK
-        # v6.1.0, by its commit.
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: deploy/windows/global.json
-
-      - name: Build the agent at the fixture release version
-        run: cargo build --release -p cg-agent
-
-      - name: Restore the pinned packages
-        working-directory: deploy/windows
-        run: dotnet restore pins/Pins.csproj
-
-      - name: Check each package against its recorded hash
-        working-directory: deploy/windows
-        run: node pins/verify-pins.mjs
-
-      - name: Restore the wix tool
-        working-directory: deploy/windows
-        run: dotnet tool restore
-
-      - name: Check the tool's build and EULA ID
-        working-directory: deploy/windows
-        run: node pins/verify-pins.mjs --tool
-
-      - name: The MSI refuses a version outside the release's form
-        run: node deploy/windows/test/msi-version-matrix.mjs target/release/cg-agent.exe
-
-      - name: Build the MSI, the same package at a higher version, and its test build
-        working-directory: deploy/windows
-        run: |
-          $exe = (Resolve-Path ../../target/release/cg-agent.exe).Path
-          $fixture = $env:CG_RELEASE_VERSION
-          foreach ($v in $fixture, "1.2.4") {
-            $env:CG_RELEASE_VERSION = $v
-            $out = Join-Path $env:RUNNER_TEMP "msi-$v"
-            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$exe" "-p:OutputPath=$out/"
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-          }
-          # The test build, whose deferred action fails inside the transaction (SPEC-024
-          # Amendment 2026-11-12 (second), *Tests*); the test reads that it alone has one.
-          $env:CG_RELEASE_VERSION = $fixture
-          $out = Join-Path $env:RUNNER_TEMP "msi-failing"
-          dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$exe" "-p:CgInjectFailure=1" "-p:OutputPath=$out/"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
-      - name: "cargo test, the MSI on the host (host-tests)"
-        run: |
-          $v = $env:CG_RELEASE_VERSION
-          $env:CG_TEST_MSI = Join-Path (Join-Path $env:RUNNER_TEMP "msi-$v") "cyberguard-agent-$v-x64.msi"
-          $env:CG_TEST_MSI_NEXT = Join-Path (Join-Path $env:RUNNER_TEMP "msi-1.2.4") "cyberguard-agent-1.2.4-x64.msi"
-          $env:CG_TEST_MSI_FAILING = Join-Path (Join-Path $env:RUNNER_TEMP "msi-failing") "cyberguard-agent-$v-x64.msi"
-          $env:CG_TEST_AGENT_EXE = (Resolve-Path target/release/cg-agent.exe).Path
-          $env:CG_TEST_MSI_LOGS = Join-Path $env:RUNNER_TEMP "msiexec-logs"
-          cargo test -p cg-setup --features host-tests --no-fail-fast --test package_msi_host -- --test-threads=1
-          exit $LASTEXITCODE
-
-      # msiexec's verbose logs, which hold no secret: the MSI carries none.
-      - name: msiexec's logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: msiexec-logs
-          path: ${{ runner.temp }}/msiexec-logs
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # SPEC-024 Amendment 2026-11-12 (second), with its *Tests*: the setup built at the fixture
-  # release version, at a higher one, at the higher one with the test build of the MSI that fails
-  # inside its transaction, and a second time at the fixture version; its build's refusals of a
-  # version outside the release's form or of packages of another version; then installed,
-  # refused, upgraded, restored, rebuilt, repaired and uninstalled on this runner against
-  # cg-agent's test servers. The test builds only with cg-setup's test-only `host-tests` feature,
-  # here alone, and fails without acting outside a GitHub-hosted runner.
   bundle:
-    name: The setup on the host
+    name: "P0 probe: the setup on the host, passes ${{ matrix.order }}"
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [AB, BA]
     env:
-      # The fixture release version: the setup, its packages and the test are built with it.
       CG_RELEASE_VERSION: "1.2.3"
     steps:
       - name: Checkout
@@ -235,13 +51,13 @@ jobs:
           package-manager-cache: false
 
       - name: Install Rust toolchain (reads rust-toolchain.toml)
-        # v1.17.0, by its commit.
+        # v1.17.0, by its commit. The probe saves no cache.
         uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
         with:
           rustflags: ""
+          cache-save-if: "false"
 
       - name: Set up the pinned .NET SDK
-        # v6.1.0, by its commit.
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: deploy/windows/global.json
@@ -262,8 +78,6 @@ jobs:
         working-directory: deploy/windows
         run: node pins/verify-pins.mjs --tool
 
-      # Each setup carries the agent, the MSI and cg-setup.exe of its own version; the fixture's
-      # is built last, so that target/release holds it for the matrix below.
       - name: Build the setups
         run: |
           $t = $env:RUNNER_TEMP
@@ -289,104 +103,91 @@ jobs:
           Build-Setup $fixture "rebuilt" ""
           Build-Setup $fixture "current" ""
 
-      - name: The setup's build refuses another version or its packages' other versions
-        run: node deploy/windows/test/bundle-version-matrix.mjs target/release/cg-agent.exe target/release/cg-setup.exe $env:CG_RELEASE_VERSION
-
-      - name: "cargo test, the setup on the host (host-tests)"
+      - name: "P0: hashes of the built inputs, before the tests"
         run: |
-          $t = $env:RUNNER_TEMP
-          $v = $env:CG_RELEASE_VERSION
-          $env:CG_TEST_SETUP = Join-Path $t "setup-current\cyberguard-agent-$v-x64-setup.exe"
-          $env:CG_TEST_SETUP_NEXT = Join-Path $t "setup-next\cyberguard-agent-1.2.4-x64-setup.exe"
-          $env:CG_TEST_SETUP_FAILING = Join-Path $t "setup-failing\cyberguard-agent-1.2.4-x64-setup.exe"
-          $env:CG_TEST_SETUP_REBUILT = Join-Path $t "setup-rebuilt\cyberguard-agent-$v-x64-setup.exe"
-          $env:CG_TEST_MSI = Join-Path $t "msi-current\cyberguard-agent-$v-x64.msi"
-          $env:CG_TEST_MSI_FAILING = Join-Path $t "msi-failing\cyberguard-agent-1.2.4-x64.msi"
-          $env:CG_TEST_AGENT_EXE = Join-Path $t "bin-current\cg-agent.exe"
-          $env:CG_TEST_SETUP_EXE = Join-Path $t "bin-current\cg-setup.exe"
-          $env:CG_TEST_BURN_LOGS = Join-Path $t "burn-logs"
-          cargo test -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host -- --test-threads=1
-          exit $LASTEXITCODE
+          $files = @(Get-ChildItem $env:RUNNER_TEMP -Recurse -File | Where-Object { $_.FullName -match '\\(bin|msi|setup)-[a-z]+\\' })
+          $files += Get-Item target/release/cg-agent.exe, target/release/cg-setup.exe
+          $files | Get-FileHash -Algorithm SHA256 | Sort-Object Path | ForEach-Object { "$($_.Hash)  $($_.Path)" } | Set-Content (Join-Path $env:RUNNER_TEMP p0-hashes-before.txt)
+          Get-Content (Join-Path $env:RUNNER_TEMP p0-hashes-before.txt)
 
-      # Burn's and Windows Installer's logs, which hold no secret: the test asserts that the
-      # token is in none of them.
-      - name: Burn's logs
+      - name: "P0: the canary's roots, keys and logs, measured outside the test"
+        run: |
+          $roots = @($env:TEMP, "$env:SystemRoot\Temp", "$env:SystemRoot\SystemTemp", "$env:ProgramData\Package Cache", "$env:SystemRoot\Installer")
+          foreach ($r in $roots) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $files = @(Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue)
+            $sum = ($files | Measure-Object -Property Length -Sum).Sum
+            Write-Output ("P0-ROOT {0} files={1} bytes={2} enum_ms={3}" -f $r, $files.Count, $sum, $sw.ElapsedMilliseconds)
+          }
+          $keys = @('HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce', 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer', 'HKLM\SOFTWARE\Classes\Installer', 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU')
+          foreach ($k in $keys) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $null = reg.exe query $k /s /f "p0-probe-0b3f9e2a-not-present"
+            Write-Output ("P0-KEY {0} ms={1}" -f $k, $sw.ElapsedMilliseconds)
+          }
+          foreach ($l in @('Application', 'System', 'Microsoft-Windows-PowerShell/Operational')) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $out = wevtutil.exe qe $l /c:2000 /rd:true /f:text
+            Write-Output ("P0-LOG {0} lines={1} ms={2}" -f $l, @($out).Count, $sw.ElapsedMilliseconds)
+          }
+          Get-CimInstance Win32_Processor | ForEach-Object { "P0-CPU $($_.Name) cores=$($_.NumberOfCores) logical=$($_.NumberOfLogicalProcessors)" }
+          "P0-IMAGE $env:ImageOS $env:ImageVersion"
+
+      - name: "P0: the test binary built for A and B, with each crate's codegen flags"
+        run: |
+          # cargo -v writes the rustc lines to stderr, merged below; native stderr is not an error.
+          $ErrorActionPreference = 'Continue'
+          foreach ($variant in 'A', 'B') {
+            $extra = @()
+            if ($variant -eq 'B') { $extra = @('--config', 'profile.test.package.cg-setup.opt-level=3') }
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $out = cargo test @extra -v -p cg-setup --features host-tests --test package_bundle_host --no-run 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+            Write-Output "P0-BUILD $variant exit=$code ms=$($sw.ElapsedMilliseconds)"
+            $out | Where-Object { $_ -match 'Running `.*--crate-name (cg_setup|package_bundle_host|cg_agent) ' } | ForEach-Object {
+              $name = [regex]::Match($_, '--crate-name (\S+)').Groups[1].Value
+              $type = [regex]::Match($_, '--crate-type (\S+)').Groups[1].Value
+              $test = $_ -match ' --test '
+              $flags = ([regex]::Matches($_, '-C (opt-level|debug-assertions|overflow-checks|debuginfo|incremental)=\S+') | ForEach-Object Value) -join ' '
+              Write-Output "P0-FLAGS $variant crate=$name type=$type test=$test $flags"
+            }
+            $out | Where-Object { $_ -match 'Fresh (cg-setup|cg-agent) |Executable |Finished ' } | ForEach-Object { "P0-CARGO $variant $_" }
+            if ($code -ne 0) { $out | Select-Object -Last 60; exit 1 }
+          }
+
+      - name: "P0: the two passes, in this leg's order"
+        run: |
+          function Run-Pass($variant) {
+            $t = $env:RUNNER_TEMP
+            $v = $env:CG_RELEASE_VERSION
+            $env:CG_TEST_SETUP = Join-Path $t "setup-current\cyberguard-agent-$v-x64-setup.exe"
+            $env:CG_TEST_SETUP_NEXT = Join-Path $t "setup-next\cyberguard-agent-1.2.4-x64-setup.exe"
+            $env:CG_TEST_SETUP_FAILING = Join-Path $t "setup-failing\cyberguard-agent-1.2.4-x64-setup.exe"
+            $env:CG_TEST_SETUP_REBUILT = Join-Path $t "setup-rebuilt\cyberguard-agent-$v-x64-setup.exe"
+            $env:CG_TEST_MSI = Join-Path $t "msi-current\cyberguard-agent-$v-x64.msi"
+            $env:CG_TEST_MSI_FAILING = Join-Path $t "msi-failing\cyberguard-agent-1.2.4-x64.msi"
+            $env:CG_TEST_AGENT_EXE = Join-Path $t "bin-current\cg-agent.exe"
+            $env:CG_TEST_SETUP_EXE = Join-Path $t "bin-current\cg-setup.exe"
+            $env:CG_TEST_BURN_LOGS = Join-Path $t "burn-logs-$variant"
+            $extra = @()
+            if ($variant -eq 'B') { $extra = @('--config', 'profile.test.package.cg-setup.opt-level=3') }
+            Write-Host "P0-PASS $variant start $((Get-Date).ToUniversalTime().ToString('o'))"
+            cargo test @extra -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host -- --test-threads=1 --nocapture | Out-Host
+            $code = $LASTEXITCODE
+            Write-Host "P0-PASS $variant end $((Get-Date).ToUniversalTime().ToString('o')) exit=$code"
+            return $code
+          }
+          $order = '${{ matrix.order }}'
+          $codes = @()
+          foreach ($variant in $order.ToCharArray()) { $codes += (Run-Pass "$variant" | Select-Object -Last 1) }
+          Write-Output "P0-EXITS $order $($codes -join ',')"
+          if ($codes | Where-Object { $_ -ne 0 }) { exit 1 }
+
+      - name: "P0: hashes of the built inputs, after the tests"
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: burn-logs
-          path: ${{ runner.temp }}/burn-logs
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # SPEC-024 Amendment 2026-11-14, point 6: the release's dry run for its Windows assets. The
-  # agent job's script builds, checks and archives them at a fixture version, on release.yml's
-  # runner image, restoring no cache, with the licence report the release's licence job writes;
-  # then the readers' tests run on those files, and the matrix sees each check refuse the wrong
-  # set it is for. Nothing is installed, attested or published.
-  release:
-    name: The release's Windows assets, built and checked (dry run)
-    runs-on: windows-2025
-    timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: "0"
-      # The fixture release version, as the release takes it from its tag.
-      CG_FIXTURE_VERSION: "1.2.3"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-
-      - name: Set up Node 22
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-          package-manager-cache: false
-
-      - name: Set up the pinned .NET SDK
-        # v6.1.0, by its commit.
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: deploy/windows/global.json
-
-      # As release.yml's licence job writes it, so that the build compares the archive's
-      # LICENSE.TXT with the report's.
-      - name: The licence report
-        shell: bash
         run: |
-          set -eu
-          corepack enable
-          pnpm install --frozen-lockfile --ignore-scripts
-          rustup toolchain install
-          node .github/scripts/check-licences.mjs --report "$RUNNER_TEMP/licences-$CG_FIXTURE_VERSION.md"
-
-      # Into the same relative directory as release.yml's agent job, which the script resolves.
-      - name: Build, check and archive the Windows assets
-        shell: bash
-        run: |
-          set -eu
-          node .github/scripts/release-windows.mjs build --version "$CG_FIXTURE_VERSION" --out assets \
-            --work "$RUNNER_TEMP/release-work" --report "$RUNNER_TEMP/licences-$CG_FIXTURE_VERSION.md"
-
-      - name: The readers' tests on the built assets
-        shell: bash
-        run: |
-          set -eu
-          V="$CG_FIXTURE_VERSION"
-          export CG_REQUIRE_RELEASE_FILES=1 CG_TEST_VERSION="$V"
-          export CG_TEST_AGENT_EXE="$GITHUB_WORKSPACE/assets/cg-agent-$V-x86_64-pc-windows-msvc.exe"
-          export CG_TEST_SETUP_EXE="$RUNNER_TEMP/release-work/cg-setup.exe"
-          export CG_TEST_MSI="$GITHUB_WORKSPACE/assets/cyberguard-agent-$V-x64.msi"
-          export CG_TEST_SETUP="$GITHUB_WORKSPACE/assets/cyberguard-agent-$V-x64-setup.exe"
-          node --test deploy/windows/test/release-windows.test.mjs
-
-      # A development executable for the matrix's last case.
-      - name: The check refuses each wrong set
-        shell: bash
-        run: |
-          set -eu
-          V="$CG_FIXTURE_VERSION"
-          cargo build --locked -p cg-agent
-          node deploy/windows/test/release-check-matrix.mjs "$GITHUB_WORKSPACE/assets/cg-agent-$V-x86_64-pc-windows-msvc.exe" \
-            "$RUNNER_TEMP/release-work/cg-setup.exe" "$V" target/debug/cg-agent.exe
+          $files = @(Get-ChildItem $env:RUNNER_TEMP -Recurse -File | Where-Object { $_.FullName -match '\\(bin|msi|setup)-[a-z]+\\' })
+          $files += Get-Item target/release/cg-agent.exe, target/release/cg-setup.exe
+          $files | Get-FileHash -Algorithm SHA256 | Sort-Object Path | ForEach-Object { "$($_.Hash)  $($_.Path)" } | Set-Content (Join-Path $env:RUNNER_TEMP p0-hashes-after.txt)
+          $diff = Compare-Object (Get-Content (Join-Path $env:RUNNER_TEMP p0-hashes-before.txt)) (Get-Content (Join-Path $env:RUNNER_TEMP p0-hashes-after.txt))
+          if ($diff) { Write-Output "P0-HASHES DIFFERENT"; $diff | Format-Table -AutoSize | Out-String -Width 400; exit 1 } else { Write-Output "P0-HASHES IDENTICAL $((Get-Content (Join-Path $env:RUNNER_TEMP p0-hashes-after.txt)).Count) files" }

@@ -783,6 +783,11 @@ fn holds(bytes: &[u8], canary: &str) -> bool {
     bytes.windows(utf8.len()).any(|w| w == utf8) || bytes.windows(utf16.len()).any(|w| w == utf16)
 }
 
+// PROBE P0 (never lands): counters for the canary scan's timing.
+static P0_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static P0_FILES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static P0_CALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The files under `root` that hold the canary, and how many could not be
 /// read.
 fn scan_tree(root: &Path, canary: &str, hits: &mut Vec<String>, unread: &mut Vec<String>) {
@@ -803,8 +808,14 @@ fn scan_tree(root: &Path, canary: &str, hits: &mut Vec<String>, unread: &mut Vec
             scan_tree(&path, canary, hits, unread);
         } else {
             match std::fs::read(&path) {
-                Ok(bytes) if holds(&bytes, canary) => hits.push(path.display().to_string()),
-                Ok(_) => {}
+                Ok(bytes) => {
+                    // PROBE P0 (never lands): bytes and files read by the scan.
+                    P0_BYTES.fetch_add(bytes.len() as u64, Ordering::SeqCst);
+                    P0_FILES.fetch_add(1, Ordering::SeqCst);
+                    if holds(&bytes, canary) {
+                        hits.push(path.display().to_string());
+                    }
+                }
                 Err(_) => unread.push(path.display().to_string()),
             }
         }
@@ -823,6 +834,17 @@ fn canary_hits(servers: &Servers, paths: &Paths, logs: &Path) -> Vec<String> {
     let canary = servers.canary.as_str();
     let mut hits = Vec::new();
     let mut unread = Vec::new();
+    let p0_total = Instant::now(); // PROBE P0
+    if P0_CALL.load(Ordering::SeqCst) == 0 {
+        // PROBE P0: the profile this binary was built with, read at run time.
+        let max = std::hint::black_box(u8::MAX);
+        let one = std::hint::black_box(1u8);
+        let overflow_panics = std::panic::catch_unwind(|| max + one).is_err();
+        eprintln!(
+            "P0-PROFILE debug_assertions={} overflow_panics={overflow_panics}",
+            cfg!(debug_assertions)
+        );
+    }
     let windows = PathBuf::from(std::env::var_os("SystemRoot").expect("%SystemRoot%"));
     for root in [
         logs.to_path_buf(),
@@ -833,7 +855,20 @@ fn canary_hits(servers: &Servers, paths: &Paths, logs: &Path) -> Vec<String> {
         windows.join("Installer"),
         paths.product_root.clone(),
     ] {
+        // PROBE P0 (never lands): time, files and bytes per root.
+        let started = Instant::now();
+        P0_BYTES.store(0, Ordering::SeqCst);
+        P0_FILES.store(0, Ordering::SeqCst);
         scan_tree(&root, canary, &mut hits, &mut unread);
+        eprintln!(
+            "P0-CANARY call={call} thread={thread} root={root} files={files} bytes={bytes} ms={ms}",
+            call = P0_CALL.load(Ordering::SeqCst),
+            thread = std::thread::current().name().unwrap_or("?"),
+            root = root.display(),
+            files = P0_FILES.load(Ordering::SeqCst),
+            bytes = P0_BYTES.load(Ordering::SeqCst),
+            ms = started.elapsed().as_millis(),
+        );
     }
     // What could not be read, such as a file in use or the identity only
     // SYSTEM reaches, is listed for the record; it holds no hit.
@@ -855,6 +890,7 @@ fn canary_hits(servers: &Servers, paths: &Paths, logs: &Path) -> Vec<String> {
         r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
         r"HKCU",
     ] {
+        let started = Instant::now(); // PROBE P0
         let output = Command::new("reg.exe")
             .args(["query", key, "/s", "/f", canary])
             .output()
@@ -862,12 +898,19 @@ fn canary_hits(servers: &Servers, paths: &Paths, logs: &Path) -> Vec<String> {
         if String::from_utf8_lossy(&output.stdout).contains(canary) {
             hits.push(format!("registry {key}"));
         }
+        eprintln!(
+            "P0-CANARY call={} key={key} stdout_bytes={} ms={}",
+            P0_CALL.load(Ordering::SeqCst),
+            output.stdout.len(),
+            started.elapsed().as_millis()
+        );
     }
     for log in [
         "Application",
         "System",
         "Microsoft-Windows-PowerShell/Operational",
     ] {
+        let started = Instant::now(); // PROBE P0
         let output = Command::new("wevtutil.exe")
             .args(["qe", log, "/c:2000", "/rd:true", "/f:text"])
             .output()
@@ -876,7 +919,20 @@ fn canary_hits(servers: &Servers, paths: &Paths, logs: &Path) -> Vec<String> {
         if String::from_utf8_lossy(&output.stdout).contains(canary) {
             hits.push(format!("event log {log}"));
         }
+        eprintln!(
+            "P0-CANARY call={} log={log} stdout_bytes={} ms={}",
+            P0_CALL.load(Ordering::SeqCst),
+            output.stdout.len(),
+            started.elapsed().as_millis()
+        );
     }
+    eprintln!(
+        "P0-CANARY call={} done hits={} unread={} total_ms={}",
+        P0_CALL.fetch_add(1, Ordering::SeqCst),
+        hits.len(),
+        unread.len(),
+        p0_total.elapsed().as_millis()
+    );
     hits
 }
 
