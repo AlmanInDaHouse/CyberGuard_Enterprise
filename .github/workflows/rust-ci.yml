@@ -105,14 +105,32 @@ jobs:
       - name: "cargo test, the SCM and SYSTEM tests (scm-tests)"
         run: cargo test -p cg-agent --features scm-tests --no-fail-fast --test install_ac_007_service --test install_ac_004_custody_service --test install_ac_013_migration --test package_adoption_service -- --test-threads=1
 
-      # SPEC-024 Amendment 2026-11-10, *Tests*: cg-setup's SCM tests, on the
-      # same terms, with cg-setup's own test-only `scm-tests` feature; the
-      # test executable is also the service they control. Their red evidence
-      # was the probe pull requests #101 and #103 (the self-review's tests)
-      # and #105, #107 and #108 (configure's observer and its review's tests),
-      # closed without landing.
-      - name: "cargo test, cg-setup's SCM tests (scm-tests)"
-        run: cargo test -p cg-setup --features scm-tests --no-fail-fast --test package_setup_service -- --test-threads=1
-
       - name: agent version matrix
         run: node .github/scripts/agent-version-matrix.mjs
+
+  # SPEC-024 Amendment 2026-11-10, *Tests*: cg-setup's SCM tests, on the
+  # same terms as the agent's, with cg-setup's own test-only `scm-tests`
+  # feature; the test executable is also the service they control. Their red
+  # evidence was the probe pull requests #101 and #103 (the self-review's
+  # tests) and #105, #107 and #108 (configure's observer and its review's
+  # tests), closed without landing. They run in a job of their own, beside
+  # the Windows job, on a runner of their own (SPEC-024 Amendment 2026-12-04
+  # (third); its A/B was probe pull request #193).
+  check-windows-setup-scm:
+    name: "cg-setup's SCM tests (windows)"
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rustflags: ""
+          # Saved only by a push to main whose job succeeded; restored everywhere.
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: "cargo test, cg-setup's SCM tests (scm-tests)"
+        run: cargo test -p cg-setup --features scm-tests --no-fail-fast --test package_setup_service -- --test-threads=1

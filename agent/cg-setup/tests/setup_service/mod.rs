@@ -11,11 +11,12 @@
 //! 2026-12-03, B; debt #182).
 //!
 //! These tests create, start, stop and delete Windows services, so they build
-//! only with the test-only `scm-tests` feature and run only in rust-ci's
-//! Windows job, on a GitHub-hosted runner that is discarded after the job
-//! (the Amendment 2026-11-01, point 4, which the Amendment 2026-11-10's
-//! *Tests* apply to `cg-setup`). Each one fails without acting outside such a
-//! runner or when a service named `CyberGuardAgent` exists, creates its own
+//! only with the test-only `scm-tests` feature and run only in a rust-ci job
+//! of their own on Windows, on a GitHub-hosted runner that is discarded after
+//! the job (the Amendment 2026-11-01, point 4, which the Amendment
+//! 2026-11-10's *Tests* apply to `cg-setup`, and the Amendment 2026-12-04
+//! (third)). Each one fails without acting outside such a runner or when a
+//! service named `CyberGuardAgent` exists, creates its own
 //! uniquely named services (`CgSetupTest-<pid>-<n>`), touches no service it
 //! did not create, and deletes each one on every exit path (`TestService`'s
 //! `Drop`). The client takes the service's name, so the product service is

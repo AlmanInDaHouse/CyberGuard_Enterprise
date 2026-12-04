@@ -18,10 +18,10 @@ path = "src/lib.rs"
 
 # Test-only (SPEC-024 Amendment 2026-11-10, *Tests*, under the Amendment
 # 2026-11-01, point 4): enables the test target that creates, starts, stops
-# and deletes Windows services. It runs only in rust-ci's Windows job, on a
-# disposable GitHub-hosted runner; `cargo test --all` and the elevated gate
-# do not build it. Only that test target requires the feature, and no code
-# of the library reads it.
+# and deletes Windows services. It runs only in a rust-ci job of its own on
+# Windows (the Amendment 2026-12-04 (third)), on a disposable GitHub-hosted
+# runner; `cargo test --all` and the elevated gate do not build it. Only that
+# test target requires the feature, and no code of the library reads it.
 [features]
 scm-tests = []
 # Test-only (the Amendment 2026-11-10, *Tests*, under the Amendment
