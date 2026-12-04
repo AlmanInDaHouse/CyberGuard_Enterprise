@@ -24,7 +24,14 @@
 //! The canary's scan reads the registry by its own interface too, every
 //! value's data as stored, and finds a canary planted under each key it reads
 //! as binary data, as a value's name and as a subkey's name (the Amendment
-//! 2026-12-04 (second)).
+//! 2026-12-04 (second)). The custody verb (the Amendment 2026-12-03,
+//! *Tests*), run as the runbook runs it, the release build's `cg-setup.exe`
+//! copied into an inputs' directory created closed: a first installation
+//! refused with 27, a `<P>` an ordinary user created in the way, `aside`,
+//! then the setup's 0; and, the product installed and its service stopped by
+//! a purge that exited 0, a `<P>` that user re-created, the service's 13,
+//! `aside`, whose dry run reads the product's service stopped (debt #182),
+//! then the setup's 0.
 //!
 //! The test installs the product on the machine, so it builds only with the
 //! test-only `host-tests` feature and runs only in `package-ci`, on a
@@ -2509,6 +2516,218 @@ fn package_bundle_purge_an_installation_upgrade_repair_or_second_build_never_pur
         );
         assert_operational_service(name);
     }
+}
+
+// --- The custody verb (SPEC-024 Amendment 2026-12-03, *Tests*, the bundle job) ------
+
+/// What the runbook gives the inputs' directory, and the verb what it
+/// creates: owner Administrators, a protected DACL for SYSTEM and
+/// Administrators.
+const CLOSED: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// An inputs' directory at the system drive's root, created new and closed,
+/// holding the release build's `cg-setup.exe`, the one the setup carries
+/// (point 11, J); removed on drop with what the verb moved there.
+struct Inputs {
+    directory: PathBuf,
+    exe: PathBuf,
+}
+
+/// A run of the verb: its exit code and its two streams.
+#[derive(Debug)]
+struct Custody {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+impl Inputs {
+    fn new() -> Self {
+        let root = program_data()
+            .parent()
+            .expect("the system drive's root")
+            .to_path_buf();
+        let directory = root.join(format!(
+            "cg-custody-inputs-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        cg_agent::custody::create_new_directory(&directory, CLOSED).expect("the inputs' directory");
+        let inputs = Inputs {
+            exe: directory.join("cg-setup.exe"),
+            directory,
+        };
+        std::fs::copy(input("CG_TEST_SETUP_EXE"), &inputs.exe).expect("the verb's own file");
+        inputs
+    }
+
+    /// `cg-setup custody` with `arguments`, as the runner's Administrator.
+    fn custody(&self, arguments: &[&str]) -> Custody {
+        let output = Command::new(&self.exe)
+            .arg("custody")
+            .args(arguments)
+            .output()
+            .expect("run the verb");
+        Custody {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
+impl Drop for Inputs {
+    fn drop(&mut self) {
+        remove_product_root(&self.directory);
+    }
+}
+
+/// `aside` from the inputs' directory, as the runbook runs it: `show` reads
+/// `mode aside`, the dry run prints the product service as `service`, and
+/// the act on its plan moves `<P>` whole and creates it new (G).
+fn custody_aside(inputs: &Inputs, service: &str) {
+    let show = inputs.custody(&[]);
+    assert_eq!(show.code, 0, "show: {show:?}");
+    assert!(show.stdout.lines().any(|l| l == "mode aside"), "{show:?}");
+    let dry = inputs.custody(&["--mode=aside"]);
+    assert_eq!(dry.code, 0, "the dry run: {dry:?}");
+    assert!(
+        dry.stdout.lines().any(|l| l == service),
+        "{service}: {dry:?}"
+    );
+    let plan = dry
+        .stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("plan "))
+        .unwrap_or_else(|| panic!("a plan in {dry:?}"))
+        .to_string();
+    let acted = inputs.custody(&["--mode=aside", &format!("--plan={plan}")]);
+    assert_eq!(acted.code, 0, "aside: {acted:?}");
+    assert!(
+        acted.stderr.is_empty(),
+        "nothing on standard error: {acted:?}"
+    );
+    let lines: Vec<&str> = acted.stdout.lines().collect();
+    assert_eq!(lines.len(), 4, "{acted:?}");
+    assert!(lines[0].starts_with("made directory path="), "{acted:?}");
+    assert!(
+        lines[1].starts_with("made move product-root path="),
+        "{acted:?}"
+    );
+    assert!(
+        lines[2].starts_with("made create product-root path="),
+        "{acted:?}"
+    );
+    assert!(lines[3].starts_with("privileges "), "{acted:?}");
+    assert!(
+        exists(&inputs.directory.join("custody-1").join("CyberGuard")),
+        "moved whole"
+    );
+}
+
+/// The test's standard account creates `<P>`, as an ordinary user can in
+/// `%ProgramData%`.
+fn plant_product_root(user: &TestUser, paths: &Paths) {
+    let product_root = paths.product_root.clone();
+    as_token(&user.token, move || std::fs::create_dir(&product_root))
+        .expect("the account creates <P>");
+}
+
+/// The product service's Win32 exit code and its own.
+fn service_exit() -> (u32, u32) {
+    use windows_sys::Win32::System::Services::{
+        QueryServiceStatusEx, SC_STATUS_PROCESS_INFO, SERVICE_STATUS_PROCESS,
+    };
+    let service = open_service(PRODUCT_SERVICE, SERVICE_QUERY_STATUS)
+        .unwrap_or_else(|error| panic!("open {PRODUCT_SERVICE}: Win32 error {error}"));
+    // SAFETY: an all-zero SERVICE_STATUS_PROCESS is valid.
+    let mut status: SERVICE_STATUS_PROCESS = unsafe { std::mem::zeroed() };
+    let mut needed = 0u32;
+    // SAFETY: the out-buffer is one SERVICE_STATUS_PROCESS of the size passed.
+    let ok = unsafe {
+        QueryServiceStatusEx(
+            service.0,
+            SC_STATUS_PROCESS_INFO,
+            (&mut status as *mut SERVICE_STATUS_PROCESS).cast(),
+            std::mem::size_of::<SERVICE_STATUS_PROCESS>() as u32,
+            &mut needed,
+        )
+    };
+    assert_ne!(ok, 0, "QueryServiceStatusEx: Win32 error {}", last_error());
+    (status.dwWin32ExitCode, status.dwServiceSpecificExitCode)
+}
+
+/// A first installation refused with 27, the account's `<P>` in the way; the
+/// release build's `cg-setup.exe` run from the inputs' directory with
+/// `aside`; then the setup's 0 (the Amendment 2026-12-03, *Tests*).
+#[test]
+fn package_bundle_custody_aside_after_a_refused_first_installation() {
+    let setups = setups();
+    let mut host = Host::take("custody-first");
+    let servers = Servers::start();
+    let user = TestUser::create();
+    plant_product_root(&user, &host.paths);
+    let bootstrap = servers.bootstrap("refused.toml");
+    let outcome = host.setup(
+        "refused",
+        &setups.current,
+        &[&format!("CG_BOOTSTRAP={}", bootstrap.display())],
+    );
+    assert_eq!(outcome.code, 27, "{}", outcome.summary());
+    assert_failed_step(&outcome, "Preflight", 27);
+
+    let inputs = Inputs::new();
+    custody_aside(&inputs, "service absent");
+    install_operational(&mut host, &servers, &setups.current);
+}
+
+/// With the product installed and its service stopped by a purge that
+/// exited 0, a `<P>` the account re-created is the service's 13; `aside`,
+/// whose dry run reads the product's service stopped (debt #182), then the
+/// setup's 0, a new enrollment (the Amendment 2026-12-03, *Tests*).
+#[test]
+fn package_bundle_custody_aside_after_a_purge_and_a_re_created_product_root() {
+    let setups = setups();
+    let mut host = Host::take("custody-purged");
+    let servers = Servers::start();
+    install_operational(&mut host, &servers, &setups.current);
+    let purge = Command::new(input("CG_TEST_SETUP_EXE"))
+        .args(["purge", "--confirm=yes"])
+        .output()
+        .expect("the purge");
+    assert_eq!(purge.status.code(), Some(0), "the purge: {purge:?}");
+    assert!(!exists(&host.paths.product_root), "<P> purged");
+    assert_eq!(
+        service_facts().state,
+        SERVICE_STOPPED,
+        "installed, its service stopped"
+    );
+
+    let user = TestUser::create();
+    plant_product_root(&user, &host.paths);
+    // `sc start` may itself report the stop, which comes before RUNNING:
+    // the service's state and codes after it are what is asserted.
+    let status = Command::new("sc.exe")
+        .args(["start", PRODUCT_SERVICE])
+        .status()
+        .expect("sc start");
+    eprintln!("sc start: {status}");
+    assert!(
+        wait_for_state(SERVICE_STOPPED, Duration::from_secs(90)),
+        "the service stops"
+    );
+    assert_eq!(service_exit(), (1066, 13), "the service's 13");
+
+    let inputs = Inputs::new();
+    custody_aside(&inputs, "service stopped");
+    let bootstrap = servers.bootstrap("again.toml");
+    let outcome = host.setup(
+        "again",
+        &setups.current,
+        &[&format!("CG_BOOTSTRAP={}", bootstrap.display())],
+    );
+    assert_eq!(outcome.code, 0, "{}", outcome.summary());
+    assert_eq!(servers.enrollments(), 2, "a new enrollment");
+    assert_operational_service("after aside");
 }
 
 // --- The wizard (SPEC-024 Amendment 2026-11-13) --------------------------------------

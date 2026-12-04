@@ -71,6 +71,13 @@ impl Service {
 /// that is not the product's, or whose configuration or state cannot be
 /// read, is refused (48), as preflight refuses it (26, 40).
 pub fn product_service(host: &Host) -> Result<Service, Refusal> {
+    service_of(host, PRODUCT_SERVICE)
+}
+
+/// The service `name` read as the product service of `host`: its state when
+/// its configuration is the product's, `Absent` when there is none, and 48
+/// otherwise (debt #182's test names a service of its own).
+pub fn service_of(host: &Host, name: &str) -> Result<Service, Refusal> {
     let custody = |refusal: Refusal| Refusal {
         code: CUSTODY_REFUSED,
         line: refusal.line,
@@ -78,7 +85,7 @@ pub fn product_service(host: &Host) -> Result<Service, Refusal> {
     let manager = scm::Manager::open().map_err(custody)?;
     let binary = crate::verbs::installed_binary(&host.program_files());
     let config = InstalledPaths::under(&host.program_data()).config;
-    let state = scm::product_state(&manager, PRODUCT_SERVICE, &binary, &config).map_err(custody)?;
+    let state = scm::product_state(&manager, name, &binary, &config).map_err(custody)?;
     Ok(state.map_or(Service::Absent, Service::State))
 }
 
