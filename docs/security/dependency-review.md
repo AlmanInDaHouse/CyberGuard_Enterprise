@@ -174,5 +174,8 @@ test asserts that release (nodemailer, soar_ac_006, debt #75).
   testcontainers 0.27, and which Manuel accepted as debt #159 on
   2026-11-14 until testcontainers drops it or an advisory of a
   vulnerability covers it.
-- **The GitHub Actions the workflows use** are pinned by major tag, not by
-  commit (debt #113).
+- **The GitHub Actions the workflows use** are pinned by commit in
+  `release.yml`, `deploy-ci.yml`, `package-ci.yml`, `rust-ci.yml`,
+  `ts-ci.yml` and `dependency-audit.yml`; `markdown-lint.yml`,
+  `schema-validation.yml` and `infra-ci.yml` still pin theirs by major tag
+  (debt #113).

@@ -56,15 +56,16 @@ jobs:
   check:
     name: ingest — tsc + biome + vitest
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: services/ingest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Node 22
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           # setup-node@v5 default package-manager-cache: true auto-resolves the
@@ -105,9 +106,12 @@ jobs:
       # binary against the real testcontainers-backed server — no mock. Build
       # it here so vitest can spawn it from <repo-root>/target/debug/cg-agent.
       - name: Install Rust toolchain (reads rust-toolchain.toml)
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
         with:
           rustflags: ""
+          # Saved only by a push to main whose job succeeded; restored everywhere.
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Build cg-agent (for the polyglot marquee test)
         working-directory: ${{ github.workspace }}
@@ -119,15 +123,16 @@ jobs:
   check-api:
     name: api — tsc + biome + vitest
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: services/api
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Node 22
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           # setup-node@v5 default package-manager-cache: true auto-resolves the
@@ -169,15 +174,16 @@ jobs:
   check-dashboard:
     name: dashboard — next build + tsc + biome + vitest
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: dashboard
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Node 22
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           # setup-node@v5 default package-manager-cache: true auto-resolves the

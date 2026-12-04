@@ -18,6 +18,8 @@ GitHub Actions workflows for CyberGuard. Each runs on a push to `main` and on a 
 
 Each workflow but `release.yml` also runs when its own file changes; a change to `release.yml` runs `deploy-ci.yml` and `package-ci.yml`, whose dry runs build what it would.
 
+The Rust jobs of `rust-ci.yml`, `ts-ci.yml`, `dependency-audit.yml` and `package-ci.yml` restore the Rust cache that `setup-rust-toolchain` keeps, and save it only from a push to `main` whose job succeeded; a pull request's run and a failed job save none, and `release.yml` and package-ci's release dry run restore none. Every job of those four workflows has a `timeout-minutes`, and their actions are pinned by commit SHA, as `deploy-ci.yml`'s and `release.yml`'s are; `markdown-lint.yml`, `schema-validation.yml` and `infra-ci.yml` still pin theirs by major tag (debt #113).
+
 ## Planned workflows
 
 None. The earlier plan named `ci.yml`, `harness.yml`, `schema-validate.yml` and `rules-test.yml`. Their work is done by `rust-ci.yml` and `ts-ci.yml` (build and tests; the rules and the scenarios in the ingest job) and by `schema-validation.yml`.
