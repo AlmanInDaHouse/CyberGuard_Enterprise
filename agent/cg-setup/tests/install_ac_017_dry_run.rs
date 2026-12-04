@@ -790,18 +790,16 @@ fn install_ac_017_dry_run_output_is_checked() {
     assert_eq!(written, b"mode none\n");
 }
 
-/// Acting stays refused (48) in this build: a plan is not acted on before
-/// `aside` lands, and the host is not read.
+/// `in-place`'s act stays refused (48) in this build: its plan is not acted
+/// on, the host's `<P>` not read.
 #[test]
-fn install_ac_017_dry_run_acting_is_refused_in_this_build() {
+fn install_ac_017_dry_run_in_place_acting_is_refused_in_this_build() {
     use cg_setup::custody::{run, Plan, Request};
-    for mode in [Mode::InPlace, Mode::Aside] {
-        let refusal = run(&Request {
-            mode: Some(mode),
-            plan: Plan::parse("0123456789abcdef0123456789abcdef"),
-        })
-        .expect_err("refused");
-        assert_eq!(refusal.code, codes::CUSTODY_REFUSED, "{}", refusal.line);
-        assert!(refusal.line.contains("--plan="), "{}", refusal.line);
-    }
+    let refusal = run(&Request {
+        mode: Some(Mode::InPlace),
+        plan: Plan::parse("0123456789abcdef0123456789abcdef"),
+    })
+    .expect_err("refused");
+    assert_eq!(refusal.code, codes::CUSTODY_REFUSED, "{}", refusal.line);
+    assert!(refusal.line.contains("in-place"), "{}", refusal.line);
 }

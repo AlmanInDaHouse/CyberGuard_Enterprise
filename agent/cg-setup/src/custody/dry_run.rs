@@ -89,14 +89,19 @@ fn installed_line(version: Option<[u16; 4]>) -> String {
     }
 }
 
-/// The dry run of `mode` on `host`, the product service read as `service`:
-/// its lines, or a refusal, having changed nothing.
-pub fn dry_run(
-    host: &Host,
-    privileges: &[State; 4],
-    mode: Mode,
-    service: Service,
-) -> Result<Vec<String>, Refusal> {
+/// What a mode reads before it prints or acts: the holds, the inputs'
+/// directory held, the tree and its readings, `<P>` being that mode's.
+pub struct Prepared {
+    pub held: read::Held,
+    pub inputs: nt::Object,
+    pub tree: Tree,
+    pub reading: Reading,
+}
+
+/// Check the privileges, read the host as `mode` reads it (`aside` reads no
+/// file's names) and the inputs' directory, and refuse (48) a `<P>` that
+/// does not exist or is the other mode's.
+pub fn prepare(host: &Host, privileges: &[State; 4], mode: Mode) -> Result<Prepared, Refusal> {
     trust::check_privileges(privileges)?;
     let (held, tree) = read::host(host, mode == Mode::InPlace)?;
     let (volume, _) = nt::volume(&held.program_data).map_err(|failure| {
@@ -105,11 +110,11 @@ pub fn dry_run(
             format!("cannot be read: {failure}"),
         )
     })?;
-    let _inputs = trust::inputs(host, volume)?;
+    let inputs = trust::inputs(host, volume)?;
     let reading = model::read(&tree, &host.accounts);
     let product_path = path_units(&host.product_root());
-    let root = match (&tree.product_root, reading.mode) {
-        (Some(root), Some(found)) if found == mode => root,
+    match (&tree.product_root, reading.mode) {
+        (Some(_), Some(found)) if found == mode => {}
         (Some(_), Some(found)) => {
             return Err(refuse(
                 &product_path,
@@ -122,10 +127,38 @@ pub fn dry_run(
             ))
         }
         _ => return Err(refuse(&product_path, "does not exist: no mode acts on it")),
+    }
+    Ok(Prepared {
+        held,
+        inputs,
+        tree,
+        reading,
+    })
+}
+
+/// The lines a plan of `mode` binds, the plan's input (point 5).
+pub fn bound_lines(mode: Mode, prepared: &Prepared, host: &Host) -> Vec<String> {
+    let Some(root) = &prepared.tree.product_root else {
+        return Vec::new();
     };
+    match mode {
+        Mode::InPlace => in_place(root, &prepared.tree, &prepared.reading, host),
+        Mode::Aside => aside(root, &prepared.tree, &prepared.reading, host),
+    }
+}
+
+/// The dry run of `mode` on `host`, the product service read as `service`:
+/// its lines, or a refusal, having changed nothing.
+pub fn dry_run(
+    host: &Host,
+    privileges: &[State; 4],
+    mode: Mode,
+    service: Service,
+) -> Result<Vec<String>, Refusal> {
+    let prepared = prepare(host, privileges, mode)?;
     let installed = match mode {
         Mode::InPlace => {
-            let found = installed::read(host, &held.drive)?;
+            let found = installed::read(host, &prepared.held.drive)?;
             let own = version::numeric(SETUP_VERSION).ok_or_else(|| {
                 Refusal::new(
                     CUSTODY_REFUSED,
@@ -141,10 +174,7 @@ pub fn dry_run(
         }
         Mode::Aside => None,
     };
-    let mut lines = match mode {
-        Mode::InPlace => in_place(root, &tree, &reading, host),
-        Mode::Aside => aside(root, &tree, &reading, host),
-    };
+    let mut lines = bound_lines(mode, &prepared, host);
     let plan = plan::digest(mode, &lines);
     lines.push(format!("plan {plan}"));
     lines.push(service.line());

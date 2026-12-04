@@ -23,6 +23,8 @@
 #![cfg(windows)]
 
 mod fixtures;
+mod package_custody;
+mod package_host;
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -289,6 +291,11 @@ struct Run {
 
 /// The setup run under `token`, its output written to files of this test's.
 fn run_as(token: &Token, arguments: &[&str]) -> Run {
+    run_program(token, Path::new(EXE), arguments)
+}
+
+/// The executable `program`, a `cg-setup.exe`, run under `token`.
+fn run_program(token: &Token, program: &Path, arguments: &[&str]) -> Run {
     use windows_sys::Win32::Foundation::{
         SetHandleInformation, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
     };
@@ -314,7 +321,7 @@ fn run_as(token: &Token, arguments: &[&str]) -> Run {
         );
         file
     });
-    let mut command_line = format!("\"{EXE}\"");
+    let mut command_line = format!("\"{}\"", program.display());
     for argument in arguments {
         command_line.push_str(&format!(" \"{argument}\""));
     }
@@ -326,7 +333,7 @@ fn run_as(token: &Token, arguments: &[&str]) -> Run {
     startup.hStdOutput = files[0].as_raw_handle() as HANDLE;
     startup.hStdError = files[1].as_raw_handle() as HANDLE;
     let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-    let application = wide(OsStr::new(EXE));
+    let application = wide(program.as_os_str());
     // SAFETY: a restricted version of this process's primary token; every
     // string lives for the call; the handles it returns are closed below.
     let ok = unsafe {

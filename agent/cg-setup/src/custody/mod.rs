@@ -2,6 +2,7 @@
 //! the agent's directories by handle. `nt` holds its primitives, `show` and
 //! `dry_run` what it reads and prints, `plan` the digest a dry run prints.
 
+pub mod act;
 pub mod dry_run;
 pub mod escape;
 pub mod installed;
@@ -16,29 +17,36 @@ pub mod trust;
 
 use std::fmt;
 
-use crate::codes::{Refusal, CUSTODY_REFUSED};
+use crate::codes::Refusal;
 
-/// Run the verb on this host (the Amendment 2026-12-03, A): show, or a
-/// mode's dry run, its lines written through a checked writer. Acting on a
-/// plan is refused (48) until its code lands.
+/// Run the verb on this host (the Amendment 2026-12-03, A): show, a mode's
+/// dry run, or its act on the plan the dry run printed, the lines written
+/// through a checked writer.
 pub fn run(request: &Request) -> Result<(), Refusal> {
-    if request.plan.is_some() {
-        return Err(Refusal::new(
-            CUSTODY_REFUSED,
-            "custody: --plan= is not available in this build; run --mode= alone, the dry run",
-        ));
-    }
     let host = trust::host()?;
     let privileges = trust::privileges()?;
     trust::check_privileges(&privileges)?;
-    let lines = match request.mode {
-        None => show::show(&host, &privileges)?,
-        Some(mode) => {
+    let mut out = std::io::stdout().lock();
+    let lines = match (request.mode, request.plan) {
+        (None, _) => show::show(&host, &privileges)?,
+        (Some(mode), Some(plan)) => {
+            let machine = act::System::new(&host);
+            return act::act(
+                &host,
+                &privileges,
+                mode,
+                plan,
+                &machine,
+                &mut out,
+                &mut |_| Ok(()),
+            );
+        }
+        (Some(mode), None) => {
             let service = dry_run::product_service(&host)?;
             dry_run::dry_run(&host, &privileges, mode, service)?
         }
     };
-    output::write_lines(&mut std::io::stdout().lock(), &lines)
+    output::write_lines(&mut out, &lines)
 }
 
 /// A mode of the verb (the Amendment 2026-12-03, A).
