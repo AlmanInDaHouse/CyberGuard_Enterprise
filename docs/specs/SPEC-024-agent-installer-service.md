@@ -5042,6 +5042,79 @@ reported to Manuel and not decided here.
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-04 (second): the canary's registry scan reads every value's data as stored
+
+**What surfaced it.**
+
+- **The gap.** Probe pull request #182 (run 47251173285, closed without merging) planted the
+  token's canary where `canary_hits` reads and called it unchanged (the Amendment 2026-12-04). It
+  planted a `REG_BINARY` value in two of the registry keys `canary_hits` reads, and `reg query /f`
+  found neither:
+  - UTF-16LE bytes, in a subkey of the probe's own under
+    `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer`;
+  - UTF-8 bytes, in a value of the probe's own in
+    `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`.
+
+  `reg query` prints a binary value's data as hexadecimal text, which the canary's text never
+  matches. The result was the same under both of the Amendment 2026-12-04's builds, so the gap
+  predates that amendment.
+- **Where it was recorded.** The Amendment 2026-12-04 recorded it as a residual, "reported to
+  Manuel and not decided here".
+- **The decision.** On 2026-12-04 Manuel left it to Claude Code ("2 - decidelo tu"), who decided to
+  close the gap.
+  - Discarded: decoding `reg query`'s hexadecimal text, which depends on the layout of its output.
+  - Discarded: replacing `reg query /f`. It matches without regard to case, so a match of the bytes
+    alone would find less than it does.
+
+**The amendment.**
+
+1. **The reading.** The *Tests* assert the token found nowhere but the bootstrap file and the staged
+   and adopted configuration in the places they name, the registry's keys among them. They name no
+   value type, so a key holds the token in none of its values, whatever their type. `canary_hits`
+   comes up to that statement. Under each registry key it reads, and under every subkey of that
+   key, it reads three things by the registry's own interface, in the 64-bit view as `reg.exe`
+   does:
+   - each subkey's name;
+   - each value's name;
+   - each value's data as stored, of every type.
+
+   It applies the same match to each, `holds()`, the canary's UTF-8 or UTF-16LE bytes. A key that
+   holds the canary in one of them is a hit, named by its own path, so a hit in a subkey names that
+   subkey, not only the key read. The sampler that reads the uninstallation and `RunOnce` keys while
+   the setup applies reads them the same way.
+2. **What stays.** `reg query /f` stays, in `canary_hits` and in the sampler: the new reading adds
+   to it and replaces nothing. The keys, the files' roots, the logs, `holds()` and every assertion
+   of the other tests are unchanged.
+   - A key that does not exist holds nothing.
+   - A key or a value that exists but cannot be read holds no hit, and it is listed for the record,
+     as a file that cannot be read is.
+3. **The test of the scan itself.** A test of the bundle target plants the canary of its own
+   servers under each registry key `canary_hits` reads. It plants in a subkey of its own, and in
+   subkeys of that subkey:
+   - as `REG_BINARY` data, in UTF-8 bytes;
+   - as `REG_BINARY` data, in UTF-16LE bytes;
+   - as a value's name;
+   - as a subkey's name;
+   - and, where it must not be found, as `REG_BINARY` data in UTF-8 and UTF-16LE bytes of a near
+     miss, the canary with its last character changed.
+
+   It asserts that `canary_hits` reports each subkey planted to be found, and not the near miss's.
+   It removes what it planted on every exit path, the service's key whole when the test created it.
+   Like the rest of the target, it runs in `package-ci` alone, and it is seen red first on a probe
+   pull request against the scan as it is.
+
+**Effect.**
+
+- The residual the Amendment 2026-12-04 recorded is closed by the change that lands after this
+  amendment.
+- The Amendment 2026-12-04's point 2 kept `canary_hits` and the bundle test's assertions as they
+  were for that amendment's change. This amendment changes `canary_hits` and adds a test, and
+  supersedes that point there; that point's build stays.
+- The *Tests*' registry clause and its criteria are unchanged: the test asserts more of what they
+  already state.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
