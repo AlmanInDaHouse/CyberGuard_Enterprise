@@ -231,6 +231,81 @@ The tool reads every file under `.github/workflows/` at the candidate's tree. Fo
 
 **Manuel's decisions (2026-12-04).** D2: the budgets, the explicit states and this tool's design, by owner review. D3: independent work while CI runs, with the ledger. D4: no pipelined landing. D7: keep both the pull request's and `main`'s CI, and no result is transferred between events. D8: `main`'s protection and required checks are a requirement of step 6. Conditions 4, 5, 6 and 10 are §1 to §4 and *Security considerations*.
 
+## Amendment 2026-12-04: the verdict tool as built
+
+**What surfaced it.** The tool's implementation and its fixtures (pull request #188) met cases that §2 to §4 leave open. The review of that pull request also listed the checks the code makes beyond the text.
+
+- **A job's status that lags its conclusion.** In the recorded runs of the push of `3d727f2`, dependency-audit's job 144633164995 reads status `in_progress` with conclusion `success` and an end time. It was read the next day; its run had completed with `success`.
+- **A matrix job named by its key.** The probe pull request #180's `package-ci.yml` named its two jobs `P0 probe: the setup on the host, passes ${{ matrix.order }}`. GitHub named them by the key's values, `... passes AB` and `... passes BA`.
+- **Checks beyond the text.** The code makes states the text does not name, among them `UNEXPECTED` for a run of a workflow the candidate's tree does not hold and `UNDETERMINED` for a job the workflow file does not hold. A check stricter than the text is a contract change, so points 1 to 4 state each one before the code lands.
+- **The events API omits pushes.** On 2026-12-04, pages 1 to 3 of the repository's events held no `PushEvent` of `3d727f2` or `954c11e`, two pushes to `main` of 2026-12-03 and 2026-12-04 (`.github/ci/test/fixtures/events.json`), nor of `dda242a`, read the same day.
+
+**The amendment.**
+
+1. **§4, a job's state.**
+   - A job is read by its conclusion once GitHub has set one, mapped as §4 maps it. A job without a conclusion is `PENDING`, even in a run that has completed; the budget's escalation ends that wait.
+   - A required job absent from a run that is not completed is `PENDING`; absent from a completed run, it is `FAIL`, as §4 says.
+   - A workflow is at least `PENDING` while its latest run, or an earlier run of it for the candidate, is not completed, unless a job has already concluded red (§2's early `FAILURES`).
+   - A workflow whose latest run concluded other than `success` is `FAIL`, even when every required job passed.
+2. **§4, the jobs required.**
+   - A matrix job is named as GitHub names it: its name with each `${{ matrix.<key> }}` replaced by the combination's value. When the name holds no expression, its name is followed by the combination's values in parentheses, in the matrix's key order.
+   - The tool cannot derive the jobs, and a run of the workflow is `UNDETERMINED`, also in these cases:
+     - `jobs:` is not a mapping of jobs, or a job is not a mapping;
+     - a job's name is not a string, or holds an expression other than a matrix key;
+     - a job's `strategy` is an expression, or its matrix has no key, uses `include` or `exclude`, or has a key whose values are not a non-empty list of literals;
+     - a job calls a reusable workflow;
+     - two jobs of the file share a name;
+     - the run holds a job the workflow file does not hold, or two jobs of one name.
+3. **§3.**
+   - A backslash joins `?`, `[`, `]` and `+` among the constructs the matcher does not implement, and a workflow file with a duplicate key is one the reader cannot parse.
+   - The list of cases where the tool is not sure, and counts the workflow as expected, also holds these: its `on:` is not a trigger the reader implements; its trigger for the event is neither empty nor a mapping, or sets a key other than `branches`, `branches-ignore`, `paths` and `paths-ignore`, and for a push `tags` and `tags-ignore` (`types` among them); it sets both `branches` and `branches-ignore`, or both `paths` and `paths-ignore`; or one of those filters is neither a pattern nor a non-empty list of patterns.
+   - A run of the candidate's event for a workflow the candidate's tree does not hold is `UNEXPECTED`.
+   - With no changed file, no `paths` pattern is met and no file escapes `paths-ignore`, so a workflow with a path filter is `NOT_APPLICABLE`; one without stays expected.
+   - A push's two-dot diff is read from the compare API's three-dot form, `--before...--sha`. Once `--before` is an ancestor of `--sha` (§1), the two list the same files.
+4. **§2, the runs and the logs.**
+   - A pull request's run counts only when its head branch is also the pull request's.
+   - The exception to `STALE` also needs the merge commit's second parent to be the head, and the head to have one parent, whose tree is compared with the tip's.
+   - More runs of the candidate, or jobs of a run, than the tool reads (1,000 runs, 300 jobs) is a tool error (exit `3`), never a list cut short.
+   - A push's job log checks out the pushed SHA as `refs/remotes/origin/main`, and no other commit.
+   - A pull request's job log checks out `refs/remotes/pull/<n>/merge` alone, at one commit.
+   - Otherwise, or when GitHub no longer serves the log, the job is `UNVERIFIED`.
+   - The log is read at the location GitHub's API redirects to, without the token and without following a further redirect. A location that is not https is a tool error (exit `3`).
+5. **Operational item 2, the backtest.** It is `.github/ci/ci-backtest.mjs`, a script of its own: §1's check refuses any copy of the tool but `main`'s, and the backtest must run the tree under change.
+   - It reads each push to `main`, its `before` and `after`, from the repository's activity.
+   - It reads each pull request's last head and its files from the pull requests' API.
+   - It compares with the runs of the candidate's event, head and branch: a closed pull request's runs list no pull request.
+   - A closed pull request's files are its diff against its last base. When that base changed after its last head's runs were created, GitHub filtered another diff, which the API no longer gives. The backtest skips such a pull request and prints why. Either its base was retargeted after those runs (a stacked pull request), or one of its commits landed on `main` before them (a series landed one commit per push).
+
+   Scope item 1's single file is the tool itself. The backtest, the tests and `.github/ci/test/record-fixtures.mjs` import it, and none of them judges a candidate.
+6. **§Test scenarios, the fixtures.** Two fields of each recorded pull request are set to their state when its runs were created, not as the API reads them today:
+   - `main`'s tip, the first parent of the merge commit its logs name;
+   - `pull_requests` of its own runs, which the API lists only while a pull request is open.
+
+   `.github/ci/test/fixtures/README.md` states both, and `record-fixtures.mjs` records the fixtures again.
+7. **§6, the budget's report.** A workflow's budget, and the note that it has no row, are reported while the workflow is `PENDING`, the only state a budget times.
+8. **§1, the push event.** No change of behaviour. Without `--before`, the tool reads the repository's events and exits `3` when the push is not there, which the observation above shows is common. The ledger's `--before` is the source in practice.
+
+**Effect.**
+
+- **Where it blocks more than the text:**
+  - point 1, a run concluded other than `success`;
+  - point 2, the cases of `UNDETERMINED`;
+  - point 3, the backslash, the duplicate key, the further cases where the tool is not sure, and `UNEXPECTED` for a workflow outside the tree;
+  - point 4, the head branch, the exception to `STALE`, the lists' caps, the logs' checkouts and the log's location.
+- **Where it waits longer than the text:** point 1's `PENDING` cases.
+  - A required job absent from a run still going no longer gives `FAILURES` before the run completes. The text would have, though the run may not have created the job yet.
+  - A workflow with an earlier run still going waits for it.
+  - Neither is ever green sooner, and once every run has completed the verdict is the text's or stricter.
+- **Where it reads what the text left open, and changes no state:**
+  - point 2, the matrix jobs' names;
+  - point 3, no changed file and the diff's form;
+  - point 7, where the budget is reported.
+- **Point 1's reading by conclusion** can read a job `PASS` whose status still says `in_progress`. It does so on the field §4 maps, the conclusion GitHub sets when the job ends. `ALL GREEN` still waits for every run to complete and every log to name the candidate's commit.
+- **The rest.**
+  - The acceptance criteria are unchanged. ci_ac_006's absent job is a completed run's, and `.github/ci/test/ci-verdict.test.mjs` also asserts points 1 to 4.
+  - §5's verdicts and exit codes are unchanged; a location that is not https and a list past its cap are two more tool errors. The security considerations and the open questions are unchanged.
+  - Status stays **Accepted**.
+
 ## References
 
 - CLAUDE.md *CI monitoring*, *Integration path*, *Session protocol*.
