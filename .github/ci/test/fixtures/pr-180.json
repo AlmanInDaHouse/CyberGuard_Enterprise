@@ -1,0 +1,403 @@
+{
+ "source": "PR #180, head 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+ "repo": "AlmanInDaHouse/CyberGuard_Enterprise",
+ "recorded": "2026-12-04",
+ "edits": [
+  "each response trimmed to the fields the tool reads",
+  "each job log trimmed to its checkout's fetch lines",
+  "mainTip: main's tip when the pull request's runs were created, the merge commit c267439d59640c7ecce425e7e3ac0ade3d47e6b1's first parent (the API reads today's tip)",
+  "pull_requests of the pull request's own runs: the entry the API lists while the pull request is open (read after it closed, the API lists none)"
+ ],
+ "head": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+ "mainTip": "954c11e4ff9f2ce7dc8084f774d224f0483370fd",
+ "pull": {
+  "number": 180,
+  "state": "closed",
+  "head": {
+   "sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+   "ref": "probe/ci-p0-canary"
+  },
+  "base": {
+   "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd",
+   "ref": "main"
+  },
+  "changed_files": 2
+ },
+ "pullFiles": [
+  {
+   "filename": ".github/workflows/package-ci.yml",
+   "status": "modified"
+  },
+  {
+   "filename": "agent/cg-setup/tests/package_bundle_host.rs",
+   "status": "modified"
+  }
+ ],
+ "commits": {
+  "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf": {
+   "sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+   "tree": {
+    "sha": "fa65acae60cd2e654f79ac393bd9929b196d0006"
+   },
+   "parents": [
+    {
+     "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd"
+    }
+   ]
+  },
+  "954c11e4ff9f2ce7dc8084f774d224f0483370fd": {
+   "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd",
+   "tree": {
+    "sha": "79a1774a4b7781961c0a0f186b0e425bd12a16b1"
+   },
+   "parents": [
+    {
+     "sha": "f834a06b76331e05c29d3aab6e55cce8d8bbd549"
+    }
+   ]
+  },
+  "c267439d59640c7ecce425e7e3ac0ade3d47e6b1": {
+   "sha": "c267439d59640c7ecce425e7e3ac0ade3d47e6b1",
+   "tree": {
+    "sha": "fa65acae60cd2e654f79ac393bd9929b196d0006"
+   },
+   "parents": [
+    {
+     "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd"
+    },
+    {
+     "sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf"
+    }
+   ]
+  }
+ },
+ "contents": {
+  "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf": [
+   {
+    "name": "README.md",
+    "path": ".github/workflows/README.md",
+    "sha": "f1872ac3d75fa3131ea74b59f3f5b2399143275c",
+    "type": "file"
+   },
+   {
+    "name": "dependency-audit.yml",
+    "path": ".github/workflows/dependency-audit.yml",
+    "sha": "cb0837a169230a0cc2ea27f34c1fe367695688d6",
+    "type": "file"
+   },
+   {
+    "name": "deploy-ci.yml",
+    "path": ".github/workflows/deploy-ci.yml",
+    "sha": "c4228212eef59aed11da2fd3e076e52856783b75",
+    "type": "file"
+   },
+   {
+    "name": "infra-ci.yml",
+    "path": ".github/workflows/infra-ci.yml",
+    "sha": "2c17f1bd4bf1bc8a6656ed1630f15f463ad71dfd",
+    "type": "file"
+   },
+   {
+    "name": "markdown-lint.yml",
+    "path": ".github/workflows/markdown-lint.yml",
+    "sha": "02ee875a7a00eea67d42b71f4cbdd152fd1ec428",
+    "type": "file"
+   },
+   {
+    "name": "package-ci.yml",
+    "path": ".github/workflows/package-ci.yml",
+    "sha": "a42306f2827cff1e7cb4e574d3dfe7140f783d53",
+    "type": "file"
+   },
+   {
+    "name": "release.yml",
+    "path": ".github/workflows/release.yml",
+    "sha": "18ef04e01bdafb33b4819607f40cfd746228e0af",
+    "type": "file"
+   },
+   {
+    "name": "rust-ci.yml",
+    "path": ".github/workflows/rust-ci.yml",
+    "sha": "511bd9bcfd5464ad20daa8cf0c001e60615ec6f2",
+    "type": "file"
+   },
+   {
+    "name": "schema-validation.yml",
+    "path": ".github/workflows/schema-validation.yml",
+    "sha": "d3d79f6f3936f082bfad2df26f09a8b8b1132a81",
+    "type": "file"
+   },
+   {
+    "name": "ts-ci.yml",
+    "path": ".github/workflows/ts-ci.yml",
+    "sha": "010c83d5748d786eeb9f7f4b3137337c569a4d85",
+    "type": "file"
+   }
+  ]
+ },
+ "runs": [
+  {
+   "id": 47248872941,
+   "name": "rust-ci",
+   "path": ".github/workflows/rust-ci.yml",
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "success",
+   "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+   "head_branch": "probe/ci-p0-canary",
+   "run_attempt": 1,
+   "created_at": "2026-12-04T02:05:31Z",
+   "updated_at": "2026-12-04T02:30:48Z",
+   "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248872941",
+   "pull_requests": [
+    {
+     "number": 180,
+     "head": {
+      "ref": "probe/ci-p0-canary",
+      "sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf"
+     },
+     "base": {
+      "ref": "main",
+      "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd"
+     }
+    }
+   ],
+   "attempts": {
+    "1": {
+     "status": "completed",
+     "conclusion": "success",
+     "created_at": "2026-12-04T02:05:31Z",
+     "jobs": [
+      {
+       "id": 144759097018,
+       "run_id": 47248872941,
+       "name": "cargo fmt + clippy + test",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:34Z",
+       "completed_at": "2026-12-04T02:09:19Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248872941/job/144759097018"
+      },
+      {
+       "id": 144759097629,
+       "run_id": 47248872941,
+       "name": "cargo fmt + clippy + test (windows)",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:33Z",
+       "completed_at": "2026-12-04T02:30:47Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248872941/job/144759097629"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 47248872996,
+   "name": "deploy-ci",
+   "path": ".github/workflows/deploy-ci.yml",
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "success",
+   "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+   "head_branch": "probe/ci-p0-canary",
+   "run_attempt": 1,
+   "created_at": "2026-12-04T02:05:31Z",
+   "updated_at": "2026-12-04T02:13:22Z",
+   "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248872996",
+   "pull_requests": [
+    {
+     "number": 180,
+     "head": {
+      "ref": "probe/ci-p0-canary",
+      "sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf"
+     },
+     "base": {
+      "ref": "main",
+      "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd"
+     }
+    }
+   ],
+   "attempts": {
+    "1": {
+     "status": "completed",
+     "conclusion": "success",
+     "created_at": "2026-12-04T02:05:31Z",
+     "jobs": [
+      {
+       "id": 144759096846,
+       "run_id": 47248872996,
+       "name": "The release's builds and bundle, pushed nowhere",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:33Z",
+       "completed_at": "2026-12-04T02:07:27Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248872996/job/144759096846"
+      },
+      {
+       "id": 144759097435,
+       "run_id": 47248872996,
+       "name": "The four images and the bundle, from the commit",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:34Z",
+       "completed_at": "2026-12-04T02:13:21Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248872996/job/144759097435"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 47248873013,
+   "name": "ts-ci",
+   "path": ".github/workflows/ts-ci.yml",
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "success",
+   "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+   "head_branch": "probe/ci-p0-canary",
+   "run_attempt": 1,
+   "created_at": "2026-12-04T02:05:31Z",
+   "updated_at": "2026-12-04T02:10:15Z",
+   "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248873013",
+   "pull_requests": [
+    {
+     "number": 180,
+     "head": {
+      "ref": "probe/ci-p0-canary",
+      "sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf"
+     },
+     "base": {
+      "ref": "main",
+      "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd"
+     }
+    }
+   ],
+   "attempts": {
+    "1": {
+     "status": "completed",
+     "conclusion": "success",
+     "created_at": "2026-12-04T02:05:31Z",
+     "jobs": [
+      {
+       "id": 144759096944,
+       "run_id": 47248873013,
+       "name": "ingest — tsc + biome + vitest",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:33Z",
+       "completed_at": "2026-12-04T02:10:14Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248873013/job/144759096944"
+      },
+      {
+       "id": 144759097273,
+       "run_id": 47248873013,
+       "name": "api — tsc + biome + vitest",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:34Z",
+       "completed_at": "2026-12-04T02:09:01Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248873013/job/144759097273"
+      },
+      {
+       "id": 144759097727,
+       "run_id": 47248873013,
+       "name": "dashboard — next build + tsc + biome + vitest",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:33Z",
+       "completed_at": "2026-12-04T02:07:49Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248873013/job/144759097727"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 47248873060,
+   "name": "package-ci",
+   "path": ".github/workflows/package-ci.yml",
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "success",
+   "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+   "head_branch": "probe/ci-p0-canary",
+   "run_attempt": 1,
+   "created_at": "2026-12-04T02:05:31Z",
+   "updated_at": "2026-12-04T03:15:45Z",
+   "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248873060",
+   "pull_requests": [
+    {
+     "number": 180,
+     "head": {
+      "ref": "probe/ci-p0-canary",
+      "sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf"
+     },
+     "base": {
+      "ref": "main",
+      "sha": "954c11e4ff9f2ce7dc8084f774d224f0483370fd"
+     }
+    }
+   ],
+   "attempts": {
+    "1": {
+     "status": "completed",
+     "conclusion": "success",
+     "created_at": "2026-12-04T02:05:31Z",
+     "jobs": [
+      {
+       "id": 144759097019,
+       "run_id": 47248873060,
+       "name": "P0 probe: the setup on the host, passes BA",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:34Z",
+       "completed_at": "2026-12-04T03:15:38Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248873060/job/144759097019"
+      },
+      {
+       "id": 144759097518,
+       "run_id": 47248873060,
+       "name": "P0 probe: the setup on the host, passes AB",
+       "status": "completed",
+       "conclusion": "success",
+       "run_attempt": 1,
+       "head_sha": "1c3d7e45f8b6c8730e175aa128e9070dbf5953bf",
+       "started_at": "2026-12-04T02:05:33Z",
+       "completed_at": "2026-12-04T03:15:44Z",
+       "html_url": "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/actions/runs/47248873060/job/144759097518"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "logs": {
+  "144759097018": "2026-12-04T02:05:37.1081665Z ##[group]Fetching the repository\n2026-12-04T02:05:37.1088393Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:38.1353473Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:38.1437465Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:38.2173043Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n2026-12-04T02:05:38.2216949Z [command]/usr/bin/git log -1 --format=%H\n",
+  "144759097629": "2026-12-04T02:05:39.1141876Z ##[group]Fetching the repository\n2026-12-04T02:05:39.1152641Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:40.6429454Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:40.7382178Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:40.9561248Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n",
+  "144759096846": "2026-12-04T02:05:40.4265262Z ##[group]Fetching the repository\n2026-12-04T02:05:40.4274509Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:41.2530422Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:41.2626881Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:41.3221920Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n2026-12-04T02:05:41.3260249Z [command]/usr/bin/git log -1 --format=%H\n",
+  "144759097435": "2026-12-04T02:05:36.6729422Z ##[group]Fetching the repository\n2026-12-04T02:05:36.6736960Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:37.6026569Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:37.6130874Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:37.6755586Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n2026-12-04T02:05:37.6823655Z [command]/usr/bin/git log -1 --format=%H\n",
+  "144759096944": "2026-12-04T02:05:36.3325028Z ##[group]Fetching the repository\n2026-12-04T02:05:36.3334367Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:37.0982183Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:37.1110393Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:37.2067082Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n2026-12-04T02:05:37.2108802Z [command]/usr/bin/git log -1 --format=%H\n",
+  "144759097273": "2026-12-04T02:05:36.6118235Z ##[group]Fetching the repository\n2026-12-04T02:05:36.6127593Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:37.5596915Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:37.5702072Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:37.6632595Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n2026-12-04T02:05:37.6676336Z [command]/usr/bin/git log -1 --format=%H\n",
+  "144759097727": "2026-12-04T02:05:35.5234684Z ##[group]Fetching the repository\n2026-12-04T02:05:35.5242427Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:36.2772083Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:36.2862466Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:36.3580898Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n2026-12-04T02:05:36.3624250Z [command]/usr/bin/git log -1 --format=%H\n",
+  "144759097019": "2026-12-04T02:05:41.1610806Z ##[group]Fetching the repository\n2026-12-04T02:05:41.1623351Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:42.3017111Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:42.4002068Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:42.7766726Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n",
+  "144759097518": "2026-12-04T02:05:41.0382929Z ##[group]Fetching the repository\n2026-12-04T02:05:41.0401654Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c267439d59640c7ecce425e7e3ac0ade3d47e6b1:refs/remotes/pull/180/merge\n2026-12-04T02:05:42.7104814Z  * [new ref]         c267439d59640c7ecce425e7e3ac0ade3d47e6b1 -> pull/180/merge\n2026-12-04T02:05:42.8074150Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" checkout --progress --force refs/remotes/pull/180/merge\n2026-12-04T02:05:43.2144537Z HEAD is now at c267439 Merge 1c3d7e45f8b6c8730e175aa128e9070dbf5953bf into 954c11e4ff9f2ce7dc8084f774d224f0483370fd\n"
+ }
+}
