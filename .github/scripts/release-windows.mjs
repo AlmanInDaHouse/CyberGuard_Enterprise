@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// SPEC-024 Amendment 2026-11-14, points 2, 3 and 6: the release's Windows assets. release.yml's
+// SPEC-024 Amendment 2026-11-14, points 2, 3 and 6, and the Amendment 2026-11-19, point 11 (the
+// cg-setup asset): the release's Windows assets. release.yml's
 // agent job runs this on the assets it builds from the tag, before it attests them, and
 // package-ci's dry run runs it on the assets it builds at a fixture version (points 1 and 6).
 //
 //   node .github/scripts/release-windows.mjs check --version X.Y.Z --exe <cg-agent.exe> \
-//     --msi <msi> --setup <setup.exe> --setup-exe <cg-setup.exe>
+//     --msi <msi> --setup <setup.exe> --setup-exe <cg-setup.exe> \
+//     --setup-asset <cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe>
 //
-// runs every check of point 2 and prints one `PASS <check>` or `FAIL <check>: <reason>` line for
-// each, going on past a failure, and exits 1 if any failed. It installs nothing and runs neither
+// runs every check of point 2 and of point 11 and prints one `PASS <check>` or `FAIL <check>:
+// <reason>` line for each, going on past a failure, and exits 1 if any failed. It installs nothing and runs neither
 // the MSI nor the setup: it reads the executables' PE images, opens the MSI's database read-only
 // through msi.dll, and extracts the setup's and the MSI's payloads with the pinned `wix` tool.
 //
@@ -22,7 +24,7 @@
 //   node .github/scripts/release-windows.mjs build --version X.Y.Z --out <dir> --work <dir> [--report <licences.md>]
 //
 // is point 1 for release.yml's agent job and package-ci's dry run alike: the pins checked, then
-// the four assets built from this checkout into <dir>, which must be empty, the intermediate files
+// the five assets built from this checkout into <dir>, which must be empty, the intermediate files
 // in <work>, which must be empty too, then `check` and `archive` on them; with --report, the licence
 // report must carry the archive's LICENSE.TXT. Relative paths are taken from the current directory.
 // It refuses a checkout with a change or an untracked file where the build reads it, and runs each
@@ -39,13 +41,18 @@ import { gunzipSync } from "node:zlib";
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const WINDOWS = join(REPO, "deploy", "windows");
 
-/** The checks of point 2, in the order `check` prints them. */
+/**
+ * The checks of point 2, with the Amendment 2026-11-19, point 11's on the cg-setup asset (its
+ * imports, and its bytes those of the cg-setup.exe built), in the order `check` prints them.
+ */
 export const CHECKS = [
   "agent --version",
   "agent version resource",
   "agent imports",
   "agent message table",
   "cg-setup.exe version resource",
+  "cg-setup.exe imports",
+  "cg-setup.exe asset",
   "msi product version",
   "msi file table",
   "msi custom actions",
@@ -77,6 +84,13 @@ export const SYSTEM_DLLS = Object.freeze([
   "wevtapi.dll",
   "ws2_32.dll",
 ]);
+
+/**
+ * The DLLs cg-setup.exe may import (the Amendment 2026-11-19, point 11): the agent's list, with
+ * user32.dll, which its dialog imports, and version.dll, which its reading of the installed agent's
+ * version imports, each one part of every supported Windows.
+ */
+export const SETUP_SYSTEM_DLLS = Object.freeze([...SYSTEM_DLLS, "user32.dll", "version.dll"].sort());
 
 /** The agent's message table entries (the Amendment 2026-11-09, item 4). */
 export const MESSAGE_IDS = Object.freeze([1000, 1001, 1002, 1003]);
@@ -312,19 +326,26 @@ export function readMessageIds(buf) {
 
 const quoted = (v) => (v === undefined ? "(none)" : JSON.stringify(v));
 
-/** The imports outside SYSTEM_DLLS and the API sets other than the C runtime's. */
-export function foreignImports(names) {
+/** The imports outside `allowed` (the agent's SYSTEM_DLLS by default) and the API sets other than the C runtime's. */
+export function foreignImports(names, allowed = SYSTEM_DLLS) {
   return names.filter((name) => {
     const n = name.toLowerCase();
     const apiSet = n.startsWith("api-ms-win-") && !n.startsWith("api-ms-win-crt-");
-    return !apiSet && !SYSTEM_DLLS.includes(n);
+    return !apiSet && !allowed.includes(n);
   });
 }
 
-export function importProblems(names) {
+/** An executable's imports, `file` named in the problem; the agent's by default. */
+export function importProblems(names, { allowed = SYSTEM_DLLS, file = "cg-agent.exe" } = {}) {
   if (names.length === 0) return ["no import was read"];
-  const foreign = foreignImports(names);
-  return foreign.length === 0 ? [] : [`cg-agent.exe needs a DLL the endpoint may not have: ${foreign.join(", ")}`];
+  const foreign = foreignImports(names, allowed);
+  return foreign.length === 0 ? [] : [`${file} needs a DLL the endpoint may not have: ${foreign.join(", ")}`];
+}
+
+/** The cg-setup asset is byte-identical to the cg-setup.exe built, which the setup carries (the Amendment 2026-11-19, point 11). */
+export function setupAssetProblems(asset, built) {
+  const [a, b] = [sha256(asset), sha256(built)];
+  return a === b ? [] : [`the cg-setup.exe asset is not byte-identical to the cg-setup.exe built: sha256 ${a}, not ${b}`];
 }
 
 export function versionOutputProblems(output, version) {
@@ -539,8 +560,12 @@ export function extractSetup(setup, dir) {
   return parseManifest(readFileSync(join(dir, "ba", "manifest.xml"), "utf8"));
 }
 
-/** Every check of point 2 on the assets, each one's problems listed; none stops the others. */
-export function check({ version, exe, msi, setup, setupExe }) {
+/**
+ * Every check of point 2 and of the Amendment 2026-11-19, point 11, on the assets, each one's
+ * problems listed; none stops the others. `setupExe` is the cg-setup.exe built, which the setup
+ * carries, and `setupAsset` the release's cg-setup asset, whose version resource and imports are read.
+ */
+export function check({ version, exe, msi, setup, setupExe, setupAsset }) {
   const results = [];
   const run = (name, fn) => {
     let problems;
@@ -578,7 +603,10 @@ export function check({ version, exe, msi, setup, setupExe }) {
   run("agent version resource", () => agentVersionProblems(readVersionInfo(agent()), version));
   run("agent imports", () => importProblems(readImports(agent())));
   run("agent message table", () => messageIdProblems(readMessageIds(agent())));
-  run("cg-setup.exe version resource", () => setupExeVersionProblems(readVersionInfo(readFileSync(setupExe)), version));
+  const asset = once(() => readFileSync(setupAsset));
+  run("cg-setup.exe version resource", () => setupExeVersionProblems(readVersionInfo(asset()), version));
+  run("cg-setup.exe imports", () => importProblems(readImports(asset()), { allowed: SETUP_SYSTEM_DLLS, file: "cg-setup.exe" }));
+  run("cg-setup.exe asset", () => setupAssetProblems(asset(), readFileSync(setupExe)));
 
   const facts = once(() => readMsi(msi));
   run("msi product version", () => msiVersionProblems(facts(), version));
@@ -930,10 +958,14 @@ export function buildArchive({ repo = REPO, ref = "HEAD", out, remote = WIX_REMO
 
 // --- The command --------------------------------------------------------------------------
 
-/** The release's names of the Windows assets for a version (SPEC-024 §Data contracts §1, point 3). */
+/**
+ * The release's names of the Windows assets for a version (SPEC-024 §Data contracts §1, point 3,
+ * and the Amendment 2026-11-19, point 11's cg-setup asset).
+ */
 export function assetNames(version, release) {
   return {
     exe: `cg-agent-${version}-x86_64-pc-windows-msvc.exe`,
+    cgSetup: `cg-setup-${version}-x86_64-pc-windows-msvc.exe`,
     msi: `cyberguard-agent-${version}-x64.msi`,
     setup: `cyberguard-agent-${version}-x64-setup.exe`,
     archive: `wix-${release}-source.tar.gz`,
@@ -1001,14 +1033,14 @@ export function emptyDirectoryProblems(what, dir, entries) {
   return entries.length === 0 ? [] : [`${what} ${dir} is not empty: ${[...entries].sort().join(", ")}`];
 }
 
-/** The output directory holds the four assets and nothing else. */
+/** The output directory holds the five assets and nothing else. */
 export function outputProblems(dir, entries, names) {
   const expected = Object.values(names);
   const missing = expected.filter((n) => !entries.includes(n));
   const extra = entries.filter((n) => !expected.includes(n));
   return [
     ...(missing.length > 0 ? [`${dir} lacks ${missing.join(", ")}`] : []),
-    ...(extra.length > 0 ? [`${dir} holds ${extra.sort().join(", ")} beside the four assets`] : []),
+    ...(extra.length > 0 ? [`${dir} holds ${extra.sort().join(", ")} beside the five assets`] : []),
   ];
 }
 
@@ -1041,7 +1073,9 @@ export function preflightProblems({ out, work, report, repo = REPO }) {
  * paths first, since MSBuild resolves a relative property against the project's directory. The pins
  * and the EULA ID are checked before WiX builds anything; cargo builds the agent alone, whose
  * executable is taken at once, and then cg-setup, so that no feature cg-setup asks of a shared
- * crate reaches the released agent; the MSI is built with the test build's define empty.
+ * crate reaches the released agent; cg-setup.exe is copied twice at once, the one the setup carries
+ * into `work` and the cg-setup asset into `out` (the Amendment 2026-11-19, point 11); the MSI is
+ * built with the test build's define empty.
  */
 export function releaseSteps({ version, out, work, wixRelease }) {
   const names = assetNames(version, wixRelease);
@@ -1051,6 +1085,7 @@ export function releaseSteps({ version, out, work, wixRelease }) {
   const msi = join(outDir, names.msi);
   const setup = join(outDir, names.setup);
   const setupExe = join(workDir, "cg-setup.exe");
+  const setupAsset = join(outDir, names.cgSetup);
   const msiOut = join(workDir, "msi");
   const setupOut = join(workDir, "setup");
   const release = { CG_RELEASE_VERSION: version };
@@ -1066,6 +1101,7 @@ export function releaseSteps({ version, out, work, wixRelease }) {
     copy("the agent's executable", join(REPO, "target", "release", "cg-agent.exe"), exe),
     run("cg-setup", "cargo", ["build", "--release", "--locked", "-p", "cg-setup"], REPO, release),
     copy("cg-setup.exe", join(REPO, "target", "release", "cg-setup.exe"), setupExe),
+    copy("the cg-setup asset", join(REPO, "target", "release", "cg-setup.exe"), setupAsset),
     run(
       "the MSI",
       "dotnet",
@@ -1083,7 +1119,7 @@ export function releaseSteps({ version, out, work, wixRelease }) {
     ),
     copy("the setup asset", join(setupOut, names.setup), setup),
   ];
-  return { names, out: outDir, work: workDir, exe, msi, setup, setupExe, steps };
+  return { names, out: outDir, work: workDir, exe, msi, setup, setupExe, setupAsset, steps };
 }
 
 /** Runs a step of the build, its output through; a failure ends the build, naming the step. */
@@ -1102,11 +1138,11 @@ function refuse(problems) {
 }
 
 /**
- * Point 1: the four Windows assets made from this checkout in one run, into `out`, and nothing else
+ * Point 1: the five Windows assets made from this checkout in one run, into `out`, and nothing else
  * there. Before anything is built: `out` and `work` are empty, the licence report, when one is
  * given, carries WiX's LICENSE.TXT (point 4), and the build's inputs are clean. Then releaseSteps,
- * point 2's checks, and point 3's archive, whose LICENSE.TXT is the theme's copy; and `out` holds
- * the four assets alone.
+ * point 2's and the Amendment 2026-11-19, point 11's checks, and point 3's archive, whose
+ * LICENSE.TXT is the theme's copy; and `out` holds the five assets alone.
  */
 export function buildRelease({ version, out, work, report }) {
   const plan = releaseSteps({ version, out, work, wixRelease: pins().wixRelease });
@@ -1116,7 +1152,7 @@ export function buildRelease({ version, out, work, report }) {
   for (const s of plan.steps) runStep(s);
 
   process.stdout.write("--- the checks\n");
-  const results = check({ version, exe: plan.exe, msi: plan.msi, setup: plan.setup, setupExe: plan.setupExe });
+  const results = check({ version, exe: plan.exe, msi: plan.msi, setup: plan.setup, setupExe: plan.setupExe, setupAsset: plan.setupAsset });
   for (const r of results) process.stdout.write(r.problems.length === 0 ? `PASS ${r.check}\n` : `FAIL ${r.check}: ${r.problems.join("; ")}\n`);
   const failed = results.filter((r) => r.problems.length > 0);
   if (failed.length > 0) throw new Error(`${failed.length} of ${results.length} checks failed`);
@@ -1137,9 +1173,18 @@ function arg(name) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(resolve(process.argv[1]))) {
   const command = process.argv[2];
   if (command === "check") {
-    const options = { version: arg("--version"), exe: arg("--exe"), msi: arg("--msi"), setup: arg("--setup"), setupExe: arg("--setup-exe") };
+    const options = {
+      version: arg("--version"),
+      exe: arg("--exe"),
+      msi: arg("--msi"),
+      setup: arg("--setup"),
+      setupExe: arg("--setup-exe"),
+      setupAsset: arg("--setup-asset"),
+    };
     if (!/^\d+\.\d+\.\d+$/.test(options.version ?? "") || Object.values(options).some((v) => !v)) {
-      process.stderr.write("usage: release-windows.mjs check --version X.Y.Z --exe <cg-agent.exe> --msi <msi> --setup <setup.exe> --setup-exe <cg-setup.exe>\n");
+      process.stderr.write(
+        "usage: release-windows.mjs check --version X.Y.Z --exe <cg-agent.exe> --msi <msi> --setup <setup.exe> --setup-exe <cg-setup.exe> --setup-asset <cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe>\n",
+      );
       process.exit(2);
     }
     const results = check(options);

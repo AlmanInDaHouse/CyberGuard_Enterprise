@@ -1,13 +1,17 @@
-// SPEC-024 Amendment 2026-11-14, points 2 and 6, with its *Tests*: the release's check passes the
+// SPEC-024 Amendment 2026-11-14, points 2 and 6, with its *Tests*, and the Amendment 2026-11-19,
+// point 11 (the cg-setup asset): the release's check passes the
 // assets of one release and refuses each wrong set, naming the check that refuses it. This builds
 // the MSI and the setup at <version> from the executables given, and the wrong cases a build makes:
 // a test-build MSI (a custom action), a setup around a second build of the MSI, an MSI around
 // another executable, a setup of another version (around a copy of cg-setup.exe whose version
-// strings were changed for the test), and, when one is given, a development executable. Then it
-// runs `.github/scripts/release-windows.mjs check` on each set. It needs the pins restored and
+// strings were changed for the test), and, when they are given, a development executable of the
+// agent and a development cg-setup.exe as the cg-setup asset; and a cg-setup asset that is a copy
+// of the one built with one byte appended, a file changed for the test. Then it
+// runs `.github/scripts/release-windows.mjs check` on each set, the cg-setup asset being the
+// cg-setup.exe given but in the cases made for it. It needs the pins restored and
 // verified (README.md); building installs nothing, and the check runs neither the MSI nor the
 // setup. From the repository root:
-//   node deploy/windows/test/release-check-matrix.mjs <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe>]
+//   node deploy/windows/test/release-check-matrix.mjs <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe> [<development cg-setup.exe>]]
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,24 +20,28 @@ import { pathToFileURL } from "node:url";
 
 const SCRIPT = resolve(".github/scripts/release-windows.mjs");
 const { CHECKS, readResources } = await import(pathToFileURL(SCRIPT).href);
-if (CHECKS.length !== 14) {
-  console.error(`the script names ${CHECKS.length} checks, not point 2's 14`);
+if (CHECKS.length !== 16) {
+  console.error(`the script names ${CHECKS.length} checks, not the 16 of point 2 and point 11`);
   process.exit(1);
 }
 
-const [agentArg, setupArg, version, devArg] = process.argv.slice(2);
+const [agentArg, setupArg, version, devArg, devSetupArg] = process.argv.slice(2);
 const agentExe = agentArg ? resolve(agentArg) : undefined;
 const setupExe = setupArg ? resolve(setupArg) : undefined;
 const devExe = devArg ? resolve(devArg) : undefined;
+const devSetupExe = devSetupArg ? resolve(devSetupArg) : undefined;
 if (
   !agentExe ||
   !existsSync(agentExe) ||
   !setupExe ||
   !existsSync(setupExe) ||
   !/^\d+\.\d+\.\d+$/.test(version ?? "") ||
-  (devExe !== undefined && !existsSync(devExe))
+  (devExe !== undefined && !existsSync(devExe)) ||
+  (devSetupExe !== undefined && !existsSync(devSetupExe))
 ) {
-  console.error("usage: node deploy/windows/test/release-check-matrix.mjs <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe>]");
+  console.error(
+    "usage: node deploy/windows/test/release-check-matrix.mjs <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe> [<development cg-setup.exe>]]",
+  );
   process.exit(2);
 }
 // Another version of the same length, so that a version string can be changed in place.
@@ -84,6 +92,13 @@ function setupExeAt(to) {
   return file;
 }
 
+/** A cg-setup asset that is the cg-setup.exe given with one byte appended: its resources and imports read as the built one's. */
+function appendedAsset() {
+  const file = join(mkdtempSync(join(scratch, "asset-")), `cg-setup-${version}-x86_64-pc-windows-msvc.exe`);
+  writeFileSync(file, Buffer.concat([readFileSync(setupExe), Buffer.from([0])]));
+  return file;
+}
+
 console.log(`building the MSIs and setups at ${version} (and ${other})`);
 const right = msi(version, agentExe);
 const rightSetup = setup(version, right, setupExe);
@@ -92,17 +107,18 @@ const secondBuild = msi(version, agentExe);
 const aroundOther = msi(version, devExe ?? setupExe);
 const otherMsi = msi(other, agentExe);
 
-// [label, --version, --exe, --msi, --setup, --setup-exe, the checks that must fail (none: all pass)]
+// [label, --version, --exe, --msi, --setup, --setup-exe, --setup-asset, the checks that must fail (none: all pass)]
 const CASES = [
-  ["the release's assets", version, agentExe, right, rightSetup, setupExe, []],
-  ["a test-build MSI (a custom action)", version, agentExe, testBuild, setup(version, testBuild, setupExe), setupExe, ["msi custom actions"]],
-  ["a setup around a second build of the MSI", version, agentExe, right, setup(version, secondBuild, setupExe), setupExe, ["setup msi payload"]],
+  ["the release's assets", version, agentExe, right, rightSetup, setupExe, setupExe, []],
+  ["a test-build MSI (a custom action)", version, agentExe, testBuild, setup(version, testBuild, setupExe), setupExe, setupExe, ["msi custom actions"]],
+  ["a setup around a second build of the MSI", version, agentExe, right, setup(version, secondBuild, setupExe), setupExe, setupExe, ["setup msi payload"]],
   [
     `an MSI around another executable (${devExe ? "a development build" : "cg-setup.exe"})`,
     version,
     agentExe,
     aroundOther,
     setup(version, aroundOther, setupExe),
+    setupExe,
     setupExe,
     ["msi agent payload"],
   ],
@@ -113,6 +129,7 @@ const CASES = [
     right,
     setup(other, otherMsi, setupExeAt(other)),
     setupExe,
+    setupExe,
     ["setup version resource", "setup registered version", "setup msi payload", "setup cg-setup.exe payloads"],
   ],
   [
@@ -122,22 +139,32 @@ const CASES = [
     right,
     rightSetup,
     setupExe,
+    setupExe,
     ["agent --version", "agent version resource", "cg-setup.exe version resource", "msi product version", "setup version resource", "setup registered version"],
   ],
-  ...(devExe ? [["a development executable", version, devExe, right, rightSetup, setupExe, ["agent --version", "agent version resource", "msi agent payload"]]] : []),
+  ["a cg-setup asset that is not the one built (one byte appended)", version, agentExe, right, rightSetup, setupExe, appendedAsset(), ["cg-setup.exe asset"]],
+  ...(devExe ? [["a development executable", version, devExe, right, rightSetup, setupExe, setupExe, ["agent --version", "agent version resource", "msi agent payload"]]] : []),
+  ...(devSetupExe
+    ? [["a development cg-setup.exe as the cg-setup asset", version, agentExe, right, rightSetup, setupExe, devSetupExe, ["cg-setup.exe version resource", "cg-setup.exe asset"]]]
+    : []),
 ];
 
-// A FAIL line that must also say why: the development executable's version resource fails for its
+// A FAIL line that must also say why: a development executable's version resource fails for its
 // pre-release flag (point 8), not for its version alone.
-const REASONS = { "a development executable": { "agent version resource": /pre-release/ } };
+const REASONS = {
+  "a development executable": { "agent version resource": /pre-release/ },
+  "a development cg-setup.exe as the cg-setup asset": { "cg-setup.exe version resource": /pre-release/ },
+};
 
 let failed = 0;
-for (const [label, v, exe, msiFile, setupFile, setupExeFile, expected] of CASES) {
-  const r = spawnSync(process.execPath, [SCRIPT, "check", "--version", v, "--exe", exe, "--msi", msiFile, "--setup", setupFile, "--setup-exe", setupExeFile], {
-    encoding: "utf8",
-  });
+for (const [label, v, exe, msiFile, setupFile, setupExeFile, setupAssetFile, expected] of CASES) {
+  const r = spawnSync(
+    process.execPath,
+    [SCRIPT, "check", "--version", v, "--exe", exe, "--msi", msiFile, "--setup", setupFile, "--setup-exe", setupExeFile, "--setup-asset", setupAssetFile],
+    { encoding: "utf8" },
+  );
   const lines = (r.stdout ?? "").split(/\r?\n/).filter((l) => /^(PASS|FAIL) /.test(l));
-  // Each of the 14 checks once, in CHECKS's order, PASS unless it is one the case expects to fail.
+  // Each of the 16 checks once, in CHECKS's order, PASS unless it is one the case expects to fail.
   const want = CHECKS.map((c) => `${expected.includes(c) ? "FAIL" : "PASS"} ${c}`);
   const got = lines.map((l) => /^((?:PASS|FAIL) [^:]+)/.exec(l)[1]);
   const problems = expected.filter((c) => !CHECKS.includes(c)).map((c) => `${c} is not a check`);

@@ -71,12 +71,14 @@ From the release `v<version>` on the repository's releases page, `https://github
 - `cyberguard-deploy-<version>.tar.gz`, the bundle;
 - `cyberguard-agent-<version>-x64-setup.exe`, the agent's setup, which installs it on the endpoint;
 - `cg-agent-<version>-x86_64-pc-windows-msvc.exe`, the agent's executable, which the setup carries: its line in `SHA256SUMS` is the digest the installed agent is checked against;
-- `SHA256SUMS`, the SHA-256 of the release's six payload assets, in `sha256sum`'s format.
+- `SHA256SUMS`, the SHA-256 of the release's seven payload assets, in `sha256sum`'s format.
 
 The release also carries `licences-<version>.md`, the licence report of its dependencies, with the
 notices and MS-RL's text of the WiX files the setup carries; `cyberguard-agent-<version>-x64.msi`,
 the MSI the setup carries, published to be verified and not as a way to install: run on its own, it refuses to
-install (1603), and only the setup installs it with the agent's configuration and starts the service; and
+install (1603), and only the setup installs it with the agent's configuration and starts the service;
+`cg-setup-<version>-x86_64-pc-windows-msvc.exe`, the setup's own executable, byte-identical to each
+one the setup carries, published as an asset of its own (SPEC-024 Amendment 2026-11-19, point 11); and
 `wix-<release>-source.tar.gz`, the source of those WiX files and of the setup's own (SPEC-024
 Amendment 2026-11-14).
 

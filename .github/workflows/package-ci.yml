@@ -387,17 +387,18 @@ jobs:
           V="$CG_FIXTURE_VERSION"
           export CG_REQUIRE_RELEASE_FILES=1 CG_TEST_VERSION="$V"
           export CG_TEST_AGENT_EXE="$GITHUB_WORKSPACE/assets/cg-agent-$V-x86_64-pc-windows-msvc.exe"
-          export CG_TEST_SETUP_EXE="$RUNNER_TEMP/release-work/cg-setup.exe"
+          export CG_TEST_SETUP_EXE="$GITHUB_WORKSPACE/assets/cg-setup-$V-x86_64-pc-windows-msvc.exe"
           export CG_TEST_MSI="$GITHUB_WORKSPACE/assets/cyberguard-agent-$V-x64.msi"
           export CG_TEST_SETUP="$GITHUB_WORKSPACE/assets/cyberguard-agent-$V-x64-setup.exe"
           node --test deploy/windows/test/release-windows.test.mjs
 
-      # A development executable for the matrix's last case.
+      # Development executables for the matrix's cases of a development build (SPEC-024 Amendment
+      # 2026-11-14, point 8, and the Amendment 2026-11-19, point 11).
       - name: The check refuses each wrong set
         shell: bash
         run: |
           set -eu
           V="$CG_FIXTURE_VERSION"
-          cargo build --locked -p cg-agent
+          cargo build --locked -p cg-agent -p cg-setup
           node deploy/windows/test/release-check-matrix.mjs "$GITHUB_WORKSPACE/assets/cg-agent-$V-x86_64-pc-windows-msvc.exe" \
-            "$RUNNER_TEMP/release-work/cg-setup.exe" "$V" target/debug/cg-agent.exe
+            "$RUNNER_TEMP/release-work/cg-setup.exe" "$V" target/debug/cg-agent.exe target/debug/cg-setup.exe

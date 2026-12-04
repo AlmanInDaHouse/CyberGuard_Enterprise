@@ -74,8 +74,9 @@ and packages of another version.
 
 ## The release
 
-`.github/scripts/release-windows.mjs` makes the release's four Windows assets (SPEC-024 Amendment
-2026-11-14): `release.yml`'s agent job runs it at the tag's version, and `package-ci`'s `release`
+`.github/scripts/release-windows.mjs` makes the release's five Windows assets (SPEC-024 Amendment
+2026-11-14, with the Amendment 2026-11-19, point 11's `cg-setup-<version>-x86_64-pc-windows-msvc.exe`):
+`release.yml`'s agent job runs it at the tag's version, and `package-ci`'s `release`
 job at a fixture version, the release's dry run. From the repository root, with the toolchains of
 the gate:
 
@@ -90,9 +91,12 @@ It refuses to start unless the output and work directories are empty, the report
 the current one. Its steps run without `RUSTFLAGS`, the compiler wrappers, a cargo target or target
 directory, `CgInjectFailure`, MSBuild's `Custom*MicrosoftCommonTargets` or `NUGET_PACKAGES` from the
 environment. It checks the pins and the EULA ID, builds the agent alone and then `cg-setup` at that
-version, the MSI with the test build's define empty and the setup, and then checks them without
+version, copying `cg-setup.exe` both for the setup to carry and as its own asset, the MSI with the
+test build's define empty and the setup, and then checks them without
 installing anything: the
-executable's version resource, imports and message table, the MSI's version, its one file and no
+executable's version resource, imports and message table, the `cg-setup` asset's version resource
+and imports and that it is byte-identical to the `cg-setup.exe` built, the MSI's version, its one
+file and no
 custom action, the setup's version and copyright, and, with the pinned `wix` tool, that the MSI and
 each of the three `cg-setup.exe` the setup carries, and the agent's file the MSI carries, are
 byte-identical to the assets. Last it builds

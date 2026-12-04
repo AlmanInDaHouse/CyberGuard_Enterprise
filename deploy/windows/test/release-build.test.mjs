@@ -1,10 +1,11 @@
-// SPEC-024 Amendment 2026-11-14, point 1: the build release.yml's agent job and package-ci's dry
-// run make the Windows assets with (.github/scripts/release-windows.mjs build), read as data and by
+// SPEC-024 Amendment 2026-11-14, point 1, and the Amendment 2026-11-19, point 11: the build
+// release.yml's agent job and package-ci's dry run make the Windows assets with
+// (.github/scripts/release-windows.mjs build), read as data and by
 // its guards, without building anything: its steps and their order, the absolute paths MSBuild is
 // given whatever the directories' form, the environment its steps run in, and what it refuses
 // before it builds (an output or work directory not empty, a licence report without WiX's
 // LICENSE.TXT, a change where the build reads the repository) and after (an output directory that
-// is not the four assets).
+// is not the five assets).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -110,6 +111,26 @@ test("cargo builds the agent alone, whose executable is copied at once, and then
   assert.ok(p.steps[agentCopy].copy.from.endsWith(join("target", "release", "cg-agent.exe")));
   assert.ok(setupCopy > setupAt);
   assert.ok(p.steps[setupCopy].copy.from.endsWith(join("target", "release", "cg-setup.exe")));
+  // The Amendment 2026-11-19, point 11: the cg-setup asset, a copy of the cg-setup.exe built, made
+  // right after its build and before WiX builds anything; the setup carries the one in work.
+  assert.equal(p.setupAsset, join(p.out, "cg-setup-1.2.3-x86_64-pc-windows-msvc.exe"));
+  const assetCopy = p.steps.findIndex((s) => s.copy?.to === p.setupAsset);
+  assert.equal(assetCopy, setupCopy + 1, "the asset is copied right after the cg-setup.exe the setup carries");
+  assert.equal(p.steps[assetCopy].copy.from, p.steps[setupCopy].copy.from);
+  assert.ok(assetCopy < p.steps.findIndex(isWixBuild));
+  const bundle = runs(p).find((s) => isWixBuild(s) && s.args.some((a) => a.endsWith("CyberGuardSetup.wixproj")));
+  assert.ok(bundle.args.includes(`-p:SetupExe=${p.setupExe}`));
+  assert.equal(p.steps.filter((s) => s.copy?.to === p.setupAsset).length, 1);
+});
+
+test("the release's Windows assets are five: the agent's executable, cg-setup's, the MSI, the setup and WiX's source", () => {
+  assert.deepEqual(assetNames("1.2.3", "7.0.1"), {
+    exe: "cg-agent-1.2.3-x86_64-pc-windows-msvc.exe",
+    cgSetup: "cg-setup-1.2.3-x86_64-pc-windows-msvc.exe",
+    msi: "cyberguard-agent-1.2.3-x64.msi",
+    setup: "cyberguard-agent-1.2.3-x64-setup.exe",
+    archive: "wix-7.0.1-source.tar.gz",
+  });
 });
 
 test("the MSI is built with the test build's define empty, around the agent's asset", () => {
@@ -153,14 +174,16 @@ test("no build step inherits a variable that would change what it builds", () =>
   assert.deepEqual(env, { Path: "C:\\bin", CARGO_HOME: "C:\\cargo", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1", CG_RELEASE_VERSION: "1.2.3" });
 });
 
-test("the build's guards: empty directories before, the four assets after, the report's licence, a clean checkout", () => {
+test("the build's guards: empty directories before, the five assets after, the report's licence, a clean checkout", () => {
   assert.deepEqual(emptyDirectoryProblems("the output directory", "C:\\a", []), []);
   assert.deepEqual(emptyDirectoryProblems("the output directory", "C:\\a", ["old.msi", "cg-agent.exe"]), ["the output directory C:\\a is not empty: cg-agent.exe, old.msi"]);
   const names = assetNames("1.2.3", "7.0.1");
-  const four = Object.values(names);
-  assert.deepEqual(outputProblems("C:\\a", [...four].reverse(), names), []);
-  assert.deepEqual(outputProblems("C:\\a", [...four, "SHA256SUMS"], names), ["C:\\a holds SHA256SUMS beside the four assets"]);
-  assert.deepEqual(outputProblems("C:\\a", four.slice(1), names), [`C:\\a lacks ${four[0]}`]);
+  const five = Object.values(names);
+  assert.equal(five.length, 5);
+  assert.deepEqual(outputProblems("C:\\a", [...five].reverse(), names), []);
+  assert.deepEqual(outputProblems("C:\\a", [...five, "SHA256SUMS"], names), ["C:\\a holds SHA256SUMS beside the five assets"]);
+  assert.deepEqual(outputProblems("C:\\a", five.slice(1), names), [`C:\\a lacks ${five[0]}`]);
+  assert.deepEqual(outputProblems("C:\\a", five.filter((n) => n !== names.cgSetup), names), [`C:\\a lacks ${names.cgSetup}`]);
   assert.deepEqual(reportProblems("r.md", `# Licences\n\n${LICENCE}\n`, LICENCE), []);
   assert.deepEqual(reportProblems("r.md", `# Licences\r\n\r\n${LICENCE.replaceAll("\n", "\r\n")}`, LICENCE), []);
   assert.match(reportProblems("C:\\t\\licences-1.2.3.md", "# Licences\n\nMS-RL, in part.\n", LICENCE).join(), /licence report C:\\t\\licences-1\.2\.3\.md does not carry WiX's LICENSE\.TXT/);

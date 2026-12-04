@@ -1,4 +1,5 @@
-// SPEC-024 Amendment 2026-11-14, points 2, 3 and 6, with its *Tests*: the script the release's
+// SPEC-024 Amendment 2026-11-14, points 2, 3 and 6, with its *Tests*, and the Amendment
+// 2026-11-19, point 11 (cg-setup.exe an asset of its own): the script the release's
 // agent job and package-ci's dry run use to check the Windows assets and to build and check the
 // source archive (.github/scripts/release-windows.mjs). Each check is seen refusing a case made
 // for it: a copy of a built file changed for the test (a foreign import, another message entry,
@@ -7,7 +8,7 @@
 // changed), and a local upstream whose tag or tree is not the pinned one. The readers are run on
 // the binaries a build made, given by path:
 //   CG_TEST_AGENT_EXE  cg-agent.exe, a release build
-//   CG_TEST_SETUP_EXE  cg-setup.exe, a release build
+//   CG_TEST_SETUP_EXE  cg-setup.exe, a release build (the release's cg-setup asset)
 //   CG_TEST_MSI        the MSI built around CG_TEST_AGENT_EXE
 //   CG_TEST_SETUP      the setup built around CG_TEST_MSI and CG_TEST_SETUP_EXE
 //   CG_TEST_VERSION    the version they were built at (1.2.3 when unset)
@@ -25,6 +26,7 @@ import {
   CHECKS,
   FETCH_CHECKS,
   SETUP_SOURCES,
+  SETUP_SYSTEM_DLLS,
   SYSTEM_DLLS,
   WIX_COPYRIGHT_LINE,
   WIX_REMOTE,
@@ -49,6 +51,7 @@ import {
   readTarGz,
   readVersionInfo,
   registeredVersionProblems,
+  setupAssetProblems,
   setupCopyrightProblems,
   setupExeVersionProblems,
   setupVersionProblems,
@@ -102,6 +105,31 @@ test("an import outside the system DLLs and the API sets other than the C runtim
   assert.deepEqual(importProblems(["kernel32.dll", "advapi32.dll"]), []);
   assert.match(importProblems(["kernel32.dll", "foreign.dll"])[0] ?? "", /foreign\.dll/);
   assert.match(importProblems([])[0] ?? "", /no import/);
+});
+
+// The Amendment 2026-11-19, point 11: cg-setup.exe's imports name only DLLs every supported Windows
+// ships. Its dialog imports user32.dll and its reading of the installed agent's version
+// version.dll, both beside the agent's list.
+test("cg-setup.exe's import allowlist is the agent's with user32.dll and version.dll, and names the file it refuses", () => {
+  assert.deepEqual([...SETUP_SYSTEM_DLLS], [...SYSTEM_DLLS, "user32.dll", "version.dll"].sort());
+  const setup = { allowed: SETUP_SYSTEM_DLLS, file: "cg-setup.exe" };
+  assert.deepEqual(foreignImports(["USER32.dll", "VERSION.dll", "kernel32.dll"], SETUP_SYSTEM_DLLS), []);
+  assert.deepEqual(importProblems(["kernel32.dll", "user32.dll", "version.dll", "api-ms-win-core-synch-l1-2-0.dll"], setup), []);
+  // The agent's list stays its own: user32.dll is foreign to the agent.
+  assert.deepEqual(foreignImports(["kernel32.dll", "user32.dll"]), ["user32.dll"]);
+  assert.match(importProblems(["kernel32.dll", "user32.dll"])[0] ?? "", /^cg-agent\.exe needs a DLL the endpoint may not have: user32\.dll$/);
+  assert.match(importProblems(["kernel32.dll", "foreign.dll", "VCRUNTIME140.dll"], setup)[0] ?? "", /^cg-setup\.exe needs a DLL the endpoint may not have: foreign\.dll, VCRUNTIME140\.dll$/);
+  assert.match(importProblems([], setup)[0] ?? "", /no import/);
+});
+
+test("the cg-setup.exe asset is byte-identical to the cg-setup.exe built", () => {
+  const built = Buffer.from("MZ the cg-setup.exe built");
+  assert.deepEqual(setupAssetProblems(Buffer.from(built), built), []);
+  const appended = Buffer.concat([built, Buffer.from([0])]);
+  assert.match(setupAssetProblems(appended, built).join(), /^the cg-setup\.exe asset is not byte-identical to the cg-setup\.exe built/);
+  const changed = Buffer.from(built);
+  changed[3] ^= 1;
+  assert.equal(setupAssetProblems(changed, built).length, 1);
 });
 
 /**
@@ -390,6 +418,21 @@ releaseTest("cg-setup.exe's version resource is read, and a copy with another ve
   assert.match(setupExeVersionProblems(readVersionInfo(other), VERSION).join(), /ProductVersion/);
 });
 
+releaseTest("cg-setup.exe's imports are read from its executable, and a copy with a foreign import fails", ["CG_TEST_SETUP_EXE"], (exe) => {
+  const setup = { allowed: SETUP_SYSTEM_DLLS, file: "cg-setup.exe" };
+  const original = readFileSync(exe);
+  const names = readImports(original).map((n) => n.toLowerCase());
+  assert.ok(names.includes("kernel32.dll") && names.includes("user32.dll"), `the import table was read: ${names}`);
+  assert.deepEqual(importProblems(names, setup), []);
+  const buf = Buffer.from(original);
+  const entry = readImportEntries(buf).find((e) => e.name.length >= "foreign.dll".length);
+  assert.ok(entry, "an import name long enough to overwrite");
+  buf.fill(0, entry.offset, entry.offset + entry.name.length);
+  buf.write("foreign.dll", entry.offset, "latin1");
+  assert.match(importProblems(readImports(buf), setup).join(), /^cg-setup\.exe needs a DLL the endpoint may not have: foreign\.dll$/);
+  assert.match(setupAssetProblems(buf, original).join(), /not byte-identical/);
+});
+
 releaseTest("the setup's version resource is read: its ProductVersion and its copyright, and a copy without WiX's line fails", ["CG_TEST_SETUP"], (setup) => {
   const original = readFileSync(setup);
   const info = readVersionInfo(original);
@@ -474,7 +517,10 @@ releaseTest(
       }
       const copy = join(dir, "cg-agent.exe");
       writeFileSync(copy, changed);
-      const args = ["--version", VERSION, "--msi", msi, "--setup", setup, "--setup-exe", setupExe];
+      // The asset a copy of the cg-setup.exe built, as the release build makes it.
+      const asset = join(dir, `cg-setup-${VERSION}-x86_64-pc-windows-msvc.exe`);
+      copyFileSync(setupExe, asset);
+      const args = ["--version", VERSION, "--msi", msi, "--setup", setup, "--setup-exe", setupExe, "--setup-asset", asset];
       const r = spawnSync(process.execPath, [SCRIPT, "check", "--exe", copy, ...args], { encoding: "utf8" });
       const lines = r.stdout.split(/\r?\n/).filter((l) => /^(PASS|FAIL) /.test(l));
       assert.deepEqual(
@@ -486,7 +532,7 @@ releaseTest(
       assert.ok(lines.some((l) => l.startsWith("FAIL agent message table:") && l.includes("999")), r.stdout);
       // Its payload is no longer the MSI's file, and every check that reads another asset passes.
       assert.ok(lines.some((l) => l.startsWith("FAIL msi agent payload:")), r.stdout);
-      for (const name of ["agent --version", "agent version resource", "agent imports", "cg-setup.exe version resource", "msi product version", "msi file table", "msi custom actions", "setup version resource", "setup copyright", "setup registered version", "setup msi payload", "setup cg-setup.exe payloads"]) {
+      for (const name of ["agent --version", "agent version resource", "agent imports", "cg-setup.exe version resource", "cg-setup.exe imports", "cg-setup.exe asset", "msi product version", "msi file table", "msi custom actions", "setup version resource", "setup copyright", "setup registered version", "setup msi payload", "setup cg-setup.exe payloads"]) {
         assert.ok(lines.includes(`PASS ${name}`), `${name}: ${r.stdout}`);
       }
     }),
@@ -524,6 +570,11 @@ test("check names its usage and exits 2 when an asset is not given", () => {
   const r = spawnSync(process.execPath, [SCRIPT, "check", "--version", "1.2.3"], { encoding: "utf8" });
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /usage/);
+  // Every asset but the cg-setup asset given: still the usage, before any file is read.
+  const all = ["--exe", "a.exe", "--msi", "a.msi", "--setup", "s.exe", "--setup-exe", "cg-setup.exe"];
+  const noAsset = spawnSync(process.execPath, [SCRIPT, "check", "--version", "1.2.3", ...all], { encoding: "utf8" });
+  assert.equal(noAsset.status, 2, noAsset.stdout + noAsset.stderr);
+  assert.match(noAsset.stderr, /usage: .*--setup-asset <cg-setup-X\.Y\.Z-x86_64-pc-windows-msvc\.exe>/);
 });
 
 // --- The source archive ------------------------------------------------------------------

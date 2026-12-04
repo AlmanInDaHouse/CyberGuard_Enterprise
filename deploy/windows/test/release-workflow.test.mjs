@@ -1,5 +1,6 @@
-// SPEC-024 Amendment 2026-11-14, points 1, 5, 6 and 7: what release.yml itself must hold, read
-// from its text. Its six payload assets in SHA256SUMS and in the publish step; each job's
+// SPEC-024 Amendment 2026-11-14, points 1, 5, 6 and 7, with the Amendment 2026-11-19, point 11
+// (cg-setup.exe an asset of its own): what release.yml itself must hold, read
+// from its text. Its seven payload assets in SHA256SUMS and in the publish step; each job's
 // permissions; each job that pushes or attests waiting for the licence check, directly or through
 // another job; the images job, and the bundle after it, waiting for the agent job (Amendment
 // 2026-11-17, point 2); no step passing the MSI's test-build define, using an action outside the list it
@@ -119,11 +120,12 @@ test("the agent job makes the Windows assets with the dry run's script, then att
   assert.match(workflow("package-ci.yml"), /node \.github\/scripts\/release-windows\.mjs build --version "\$CG_FIXTURE_VERSION"/);
 });
 
-test("the release publishes six payload assets, each in SHA256SUMS, and SHA256SUMS", () => {
+test("the release publishes seven payload assets, each in SHA256SUMS, and SHA256SUMS", () => {
   const publish = releaseJobs.get("publish").text.join("\n");
   for (const asset of [
     '"cyberguard-deploy-$V.tar.gz"',
     '"cg-agent-$V-x86_64-pc-windows-msvc.exe"',
+    '"cg-setup-$V-x86_64-pc-windows-msvc.exe"',
     '"cyberguard-agent-$V-x64-setup.exe"',
     '"cyberguard-agent-$V-x64.msi"',
     '"licences-$V.md"',
@@ -134,9 +136,9 @@ test("the release publishes six payload assets, each in SHA256SUMS, and SHA256SU
   assert.match(publish, /SOURCES=\(wix-\*-source\.tar\.gz\)\n\s+test "\$\{#SOURCES\[@\]\}" -eq 1/, "one source archive");
   assert.match(publish, /sha256sum "\$\{ASSETS\[@\]\}" > SHA256SUMS/);
   assert.match(publish, /"\$\{ASSETS\[@\]\}" SHA256SUMS\s*$/);
-  // Six names in the ASSETS array.
+  // Seven names in the ASSETS array.
   const array = /ASSETS=\(([\s\S]*?)\)\n/.exec(publish)?.[1] ?? "";
-  assert.equal(array.match(/"[^"]+"/g)?.length, 6, array);
+  assert.equal(array.match(/"[^"]+"/g)?.length, 7, array);
 });
 
 /** The actions a release job may use, each pinned by its commit's SHA. */
@@ -280,10 +282,10 @@ test("the release build cannot mint an OIDC token, and the licence report is fet
   assert.match(licencesPathProblems(agentJob.replace("path: ${{ runner.temp }}/licences", "path: assets/licences")).join(), /downloaded to assets\/licences/);
 });
 
-test("the release's notes name its six assets and SHA256SUMS, and the dry run builds into the same relative directory", () => {
+test("the release's notes name its seven assets and SHA256SUMS, and the dry run builds into the same relative directory", () => {
   const publish = releaseJobs.get("publish").text.join("\n");
   const notes = /--notes "([^"\\]*(?:\\.[^"\\]*)*)"/.exec(publish)?.[1] ?? "";
-  for (const asset of ["cyberguard-deploy-$V.tar.gz", "cg-agent-$V-x86_64-pc-windows-msvc.exe", "cyberguard-agent-$V-x64-setup.exe", "cyberguard-agent-$V-x64.msi", "licences-$V.md", "${SOURCES[0]}", "SHA256SUMS"]) {
+  for (const asset of ["cyberguard-deploy-$V.tar.gz", "cg-agent-$V-x86_64-pc-windows-msvc.exe", "cg-setup-$V-x86_64-pc-windows-msvc.exe", "cyberguard-agent-$V-x64-setup.exe", "cyberguard-agent-$V-x64.msi", "licences-$V.md", "${SOURCES[0]}", "SHA256SUMS"]) {
     assert.ok(notes.includes(asset), `the notes name ${asset}: ${notes}`);
   }
   for (const [name, text] of [
@@ -292,6 +294,15 @@ test("the release's notes name its six assets and SHA256SUMS, and the dry run bu
   ]) {
     assert.match(text, /node \.github\/scripts\/release-windows\.mjs build --version "\$[A-Z_]+" --out assets /, name);
   }
+});
+
+// The Amendment 2026-11-19, point 11, in the dry run: the readers' tests read the cg-setup asset
+// the build made, and the matrix is given a development cg-setup.exe for its case of an asset that
+// is not the one built.
+test("the dry run reads the cg-setup asset and gives the matrix a development cg-setup.exe", () => {
+  assert.match(packageRelease, /export CG_TEST_SETUP_EXE="\$GITHUB_WORKSPACE\/assets\/cg-setup-\$V-x86_64-pc-windows-msvc\.exe"/);
+  assert.match(packageRelease, /cargo build --locked -p cg-agent -p cg-setup\n/);
+  assert.match(packageRelease, /release-check-matrix\.mjs "[^"]+" \\\n\s+"[^"]+" "\$V" target\/debug\/cg-agent\.exe target\/debug\/cg-setup\.exe\n/);
 });
 
 test("the release's runners are pinned images, the same as its dry runs'", () => {
