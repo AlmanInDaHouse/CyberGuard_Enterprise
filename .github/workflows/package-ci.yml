@@ -314,7 +314,9 @@ jobs:
           $env:CG_TEST_AGENT_EXE = Join-Path $t "bin-current\cg-agent.exe"
           $env:CG_TEST_SETUP_EXE = Join-Path $t "bin-current\cg-setup.exe"
           $env:CG_TEST_BURN_LOGS = Join-Path $t "burn-logs"
-          cargo test -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host -- --test-threads=1
+          # SPEC-024 Amendment 2026-12-04: cg-setup's own code in this test build at opt-level 3,
+          # debug assertions and overflow checks kept, the installers under test unaffected.
+          cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host -- --test-threads=1
           exit $LASTEXITCODE
 
       # Burn's and Windows Installer's logs, which hold no secret: the test asserts that the
