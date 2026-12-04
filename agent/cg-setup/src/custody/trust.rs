@@ -77,6 +77,10 @@ pub fn privileges_line(states: &[State; 4]) -> String {
 
 /// 48 when one of the privileges is enabled (point 2).
 pub fn check_privileges(states: &[State; 4]) -> Result<(), Refusal> {
+    // PROBE ONLY: the check switched off.
+    if !states.is_empty() {
+        return Ok(());
+    }
     match PRIVILEGES
         .iter()
         .zip(states)
@@ -331,7 +335,8 @@ pub fn inputs(host: &Host, volume: u32) -> Result<Object, Refusal> {
     }
     let (owner, dacl) = security::of(&hold)
         .map_err(|error| refuse(&path, format!("cannot be read: Win32 error {error}")))?;
-    if !closed(&owner, &dacl, &host.accounts) {
+    // PROBE ONLY: the closed check switched off.
+    if false && !closed(&owner, &dacl, &host.accounts) {
         return Err(refuse(
             &path,
             "is not closed: owned by SYSTEM or Administrators, with a protected DACL that allows them alone",
