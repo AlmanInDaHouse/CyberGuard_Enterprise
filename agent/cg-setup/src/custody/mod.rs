@@ -30,6 +30,13 @@ pub fn run(request: &Request) -> Result<(), Refusal> {
     let lines = match (request.mode, request.plan) {
         (None, _) => show::show(&host, &privileges)?,
         (Some(mode), Some(plan)) => {
+            // PROBE, not to land: aside's act withheld from the executable.
+            if mode == Mode::Aside {
+                return Err(Refusal::new(
+                    crate::codes::CUSTODY_REFUSED,
+                    "custody: aside's act is withheld in this probe",
+                ));
+            }
             let machine = act::System::new(&host);
             return act::act(
                 &host,

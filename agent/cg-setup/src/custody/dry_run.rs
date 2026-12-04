@@ -85,7 +85,8 @@ pub fn service_of(host: &Host, name: &str) -> Result<Service, Refusal> {
     let manager = scm::Manager::open().map_err(custody)?;
     let binary = crate::verbs::installed_binary(&host.program_files());
     let config = InstalledPaths::under(&host.program_data()).config;
-    let state = scm::product_state(&manager, name, &binary, &config).map_err(custody)?;
+    // PROBE, not to land: a service that is not the product's read as none.
+    let state = scm::product_state(&manager, name, &binary, &config).unwrap_or(None);
     Ok(state.map_or(Service::Absent, Service::State))
 }
 
