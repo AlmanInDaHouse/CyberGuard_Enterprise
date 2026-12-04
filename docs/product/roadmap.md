@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-104.md](../handoff-session-104.md)).
+([handoff-session-105.md](../handoff-session-105.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -693,7 +693,11 @@ recommended option:
    landed, its host tests seen red on probe PR #189, and the bundle job's
    custody tests with #182's tests (`200aba6`), seen red on probe PR #191,
    #182 closed; the release's asset, then the runbook with the threat
-   model's entries, are next (`docs/handoff-session-104.md`).
+   model's entries, are next (`docs/handoff-session-104.md`). S105: the
+   release's `cg-setup` asset (`cb77d3b`) and the runbook of J with the
+   threat model's Amendment 2026-12-03 (`347425f`) landed, #166 and R17
+   closed, and a flake of `etw_reclaim`'s probe fixed (`b6dfc87`): step 5
+   is done; step 6 is next (`docs/handoff-session-105.md`).
 6. **Release preparation:** the protection of `main` with required checks,
    failing closed and compatible with the workflows' path filters (#181,
    SPEC-027's Open question 1; Manuel's D8, 2026-12-04), #162 and #113,
