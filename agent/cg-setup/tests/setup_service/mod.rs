@@ -6,7 +6,9 @@
 //! when refused), the reversal's start (40 when refused, point 2),
 //! configure's observer (42 to 44, item 8's outcome), and the purge's start
 //! with `--purge`, its wait and its codes 0, 46 and 47 (the Amendment
-//! 2026-11-15, point 3).
+//! 2026-11-15, point 3); and the custody verb's reading of the product
+//! service, which refuses (48) one that is not the product's (the Amendment
+//! 2026-12-03, B; debt #182).
 //!
 //! These tests create, start, stop and delete Windows services, so they build
 //! only with the test-only `scm-tests` feature and run only in rust-ci's
@@ -2051,6 +2053,61 @@ fn package_scm_purge_a_restart_that_fails_is_named_in_46() {
     assert_eq!(host.starts(), vec![Vec::<String>::new()]);
 }
 
+// --- The custody verb's reading of the product service (debt #182) -------------
+
+/// A custody host whose product paths are the machine's: what the verb
+/// compares a service's command line with.
+fn custody_host() -> cg_setup::custody::read::Host {
+    let drive_root = cg_setup::custody::trust::system_drive().expect("the system drive");
+    cg_setup::custody::read::Host {
+        // Not read: `service_of` reads the product's paths alone.
+        inputs: drive_root.join("inputs"),
+        drive_root,
+        own_name: "cg-setup.exe".encode_utf16().collect(),
+        accounts: cg_setup::custody::model::Accounts::host(),
+    }
+}
+
+/// The custody verb reads a service of the product's name as the product's
+/// only when its configuration is the product's: one that is not is refused
+/// (48), as preflight refuses it (26); one of the product's form reads with
+/// its state, `STOPPED` here; none is absent (SPEC-024 Amendment 2026-12-03,
+/// B; debt #182).
+fn package_scm_custody_reads_the_product_service_or_refuses_another() {
+    use cg_setup::custody::dry_run::{service_of, Service};
+    let host = custody_host();
+    let binary = cg_setup::verbs::installed_binary(&host.program_files());
+    let config = cg_agent::service::InstalledPaths::under(&host.program_data()).config;
+    let files = Controllable::new(serde_json::json!({}));
+
+    let product = TestService::create(&Spec {
+        command_line: command_line(&binary, &config),
+        ..files.spec()
+    });
+    assert_eq!(
+        service_of(&host, &product.name),
+        Ok(Service::State(SERVICE_STOPPED)),
+        "a service of the product's form, stopped"
+    );
+
+    let other = TestService::create(&Spec {
+        command_line: command_line(&files.binary, &config),
+        ..files.spec()
+    });
+    let refusal = service_of(&host, &other.name).expect_err("not the product's");
+    assert_eq!(refusal.code, codes::CUSTODY_REFUSED, "{refusal:?}");
+    assert!(
+        refusal.line.contains(&other.name) && refusal.line.contains("is not the product's"),
+        "{refusal:?}"
+    );
+
+    assert_eq!(
+        service_of(&host, &unused_name()),
+        Ok(Service::Absent),
+        "no service of that name"
+    );
+}
+
 /// The tests, in the order they run.
 const TESTS: &[(&str, fn())] = &[
     (
@@ -2216,6 +2273,10 @@ const TESTS: &[(&str, fn())] = &[
     (
         "package_scm_purge_a_restart_that_fails_is_named_in_46",
         package_scm_purge_a_restart_that_fails_is_named_in_46,
+    ),
+    (
+        "package_scm_custody_reads_the_product_service_or_refuses_another",
+        package_scm_custody_reads_the_product_service_or_refuses_another,
     ),
 ];
 
