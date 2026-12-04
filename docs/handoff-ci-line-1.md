@@ -5,8 +5,8 @@ The CI line, 2026-12-04, is a second Claude Code session that Manuel ran beside 
 Performance Optimization Without Security Regression". The work was an audit of CI's waiting time,
 then the changes that his decisions D1 to D9 authorized under his conditions 1 to 15. It is not a
 numbered session. Its records are the series `docs/handoff-ci-line-<N>.md`, Manuel's choice of
-2026-12-04; the protocol text for that series waits on the owner-review branch below. No tag was
-pushed, and the release freeze stays.
+2026-12-04, which CLAUDE.md's *A parallel line* states since `5bd9a44`. No tag was pushed, and the
+release freeze stays.
 
 ## Start and resulting state
 
@@ -16,18 +16,26 @@ pushed, and the release freeze stays.
   - `34531df` (PR #181): the actions pinned by commit, Rust caches saved from `main` alone, a
     timeout on every job of four workflows (P1);
   - `19e5e84` and `2a52e93` (PR #185), rebased onto custody's close `36481e2`: SPEC-024's
-    Amendment 2026-12-04, then the bundle job's build (D5).
+    Amendment 2026-12-04, then the bundle job's build (D5);
+  - `19fe217`, docs only, straight to `main`: this record's first state, and #113's row pointing
+    here;
+  - `5bd9a44`, docs only: the owner-review branch as Manuel ratified it, in one commit.
+    - Contents: SPEC-027 (Accepted); CLAUDE.md's *CI monitoring* through its verdict tool, *Work
+      while CI runs*, the start's steps 2 and 4, the ci-tools gate bullet and *A parallel line*;
+      debt #181 and roadmap step 6.
+    - Its tree is the ratified `b3ea115`'s, but for four status lines (*Gates and CI*).
 - **The probes:** PRs #180 (`1c3d7e4`, P0) and #182 (`6960226`, P0b) closed without landing.
   - Their branches are deleted, local and on origin.
   - Their commits stay at `refs/pull/180/head` and `refs/pull/182/head`.
   - Their evidence is in their PR comments and run logs.
-- **Branches:** the line's only one is `docs/ci-verdict-owner-review`, in worktree
-  `C:/Users/manul/cg-ci-docs`, at `c3df97f` with no PR, for Manuel's "sí" (*Waiting on Manuel*).
-  The worktree `C:/Users/manul/cg-ci-wt` is removed. PR #181 and PR #185 are closed (merged by
-  fast-forward) and their branches deleted.
-- **Catalogs:** 22 ADRs / 25 SPECs, unchanged on `main`. SPEC-027 is on the owner-review branch.
-- **Open debts:** 51 on `main`, custody's count. #181 is reserved on the owner-review branch, so
-  the count becomes 52 when that branch lands.
+- **Branches:** none of the line's is left.
+  - `docs/ci-verdict-owner-review` landed as `5bd9a44`. It passed the tree guard and is deleted,
+    local and on origin, with its worktree `C:/Users/manul/cg-ci-docs`.
+  - PR #181 and PR #185 are closed (merged by fast-forward), and their branches are deleted.
+  - The worktree `C:/Users/manul/cg-ci-wt` and the review rounds' worktrees are removed.
+  - The line's one worktree is `C:/Users/manul/cg-ci-land`, a detached HEAD at `main`.
+- **Catalogs:** 22 ADRs / 26 SPECs, SPEC-027 the new one.
+- **Open debts:** 52 since `5bd9a44`, which opened #181; 51 before it, custody's count.
 - **The line's CI ledger:** `C:\tmp\ci-line-1-ci-ledger.md`.
 
 ## What landed
@@ -121,7 +129,7 @@ and B: they were identical, 32 lines.
 - **Not found under both builds,** as intended: near misses, a split canary, UTF-16BE, empty,
   locked and denied files, and a junction.
 - **Found under neither build, which it should have been:** a canary in a `REG_BINARY` registry
-  value (*Waiting on Manuel*).
+  value. Claude Code decided to close the gap, by Manuel's delegation (*Decisions*).
 
 ## Decisions
 
@@ -164,6 +172,11 @@ and B: they were identical, 32 lines.
     optimización no demuestra equivalencia, se descarta o se revierte."
 - **2026-12-04, in chat,** "Serie propia (Recomendado)": the CI line's records are a series of
   their own, after custody declined to interleave the numbers.
+- **2026-12-04, in chat, "ratifico la rama , 2 - decidelo tu":**
+  - he ratified the owner-review branch at `a538e2d`;
+  - he left the `REG_BINARY` gap to Claude Code.
+- **2026-12-04, in chat, "ok":** to review rounds 3 to 10, `a538e2d...b3ea115`. They fixed the
+  clashes that fresh-context reviews found in the ratified text, after the ratification.
 
 ### Anticipated (Claude Code)
 
@@ -194,6 +207,21 @@ and B: they were identical, 32 lines.
   inside the account's cap of 20 concurrent jobs (peak 20 measured). R1 goes first.
 - **Debt #181 reserved for `main`'s protection** (D8), on the owner-review branch, and agreed with
   custody.
+- **The `REG_BINARY` gap closed, under Manuel's delegation.** The bundle test's registry scan adds
+  a reading of the keys by the registry's own interface. It reads each subkey's name, each value's
+  name and each value's data as stored, whatever its type, and applies `holds()` to each.
+  - `reg query /f` stays.
+  - A test plants a `REG_BINARY` canary in each key, and is seen red first on a probe.
+  - The contract: SPEC-024's *Tests* already require the token "found nowhere" in those keys,
+    whatever a value's type. An amendment, SPEC-024's Amendment 2026-12-04 (second), records the
+    decision and closes the Amendment 2026-12-04's residual.
+  - Discarded: decoding `reg query`'s hexadecimal text, which depends on its output's layout.
+  - Discarded: replacing `reg query /f`, which matches without case and so would narrow the scan
+    (condition 3).
+  - Discarded: a debt row, since Manuel asked for no new debts.
+- **The ratified branch landed as one commit,** `5bd9a44`, with the ratified tree. Discarded:
+  landing its twelve commits one by one. Each intermediate commit carries clashes that later
+  rounds fixed, so none of them is true at its own SHA.
 
 ### Reactive corrections
 
@@ -218,6 +246,21 @@ and B: they were identical, 32 lines.
 - **Leftovers found when Manuel asked "falta algo por aqui?":** the worktree
   `C:/Users/manul/cg-ci-wt` and the probes' branches, both removed. The main directory's local
   `main` was also behind `origin/main`, and custody fast-forwarded it.
+- **`19fe217` was committed in the repository's main directory,** where custody works. Custody
+  checked the tree and the CI, and no harm was done. At custody's request, the line now commits
+  only on a detached HEAD in a worktree of its own and pushes by SHA. *A parallel line* states
+  this.
+- **A false disposition in this record.** It said, of round 2's B9, that "the branch's texts name
+  the debt alone". SPEC-027's Context said "PR #181". Round 3 found it, and it was fixed before
+  landing.
+- **Review rounds 3 to 10 on the ratified text.** They found clashes inside the text that Manuel
+  had ratified. They were fixed on the branch, and he said "ok" to the fixes before the landing
+  (*The review*).
+  - Two rounds found a clash that one of Claude Code's own fixes had introduced:
+    - round 6: ci_ac_008, left behind by round 4's change to a missing budget row;
+    - round 8: Scope item 4, left behind by round 5's table.
+  - Round 9 found that round 8's fix was wrong: the exception to `STALE` stated by descent fails
+    after a cherry-pick landing.
 
 ## The review (CLAUDE.md compensating control 5)
 
@@ -302,7 +345,7 @@ The contract is SPEC-024's Amendment 2026-12-04.
 - **`cg-agent`'s test servers stay at the test profile.** Unchanged from before D5, so not a
   regression.
 
-### SPEC-027 and CLAUDE.md (the owner-review branch, not landed)
+### SPEC-027 and CLAUDE.md (the owner-review branch, landed as `5bd9a44`)
 
 - **Round 1** (`cfb6e5f`): eight list-A items, fixed in `5a415c6`:
   - a tags-only trigger is NOT_APPLICABLE;
@@ -316,12 +359,57 @@ The contract is SPEC-024's Amendment 2026-12-04.
 - **Round 1's list B:** applied in part.
 - **Round 2:** list A was empty, and list B was applied in `8471fdd`.
   - B5, the dead ends of RERUN and of red scheduled runs: SPEC-027's Open question 2.
-  - B9, "PR #181" versus "debt #181": the branch's texts name the debt alone.
+  - B9, "PR #181" versus "debt #181": this record first said the branch's texts named the debt
+    alone. That was false: the Context said "PR #181". Fixed in round 3 (*Reactive corrections*).
   - B10, "Open 52 since SPEC-027's landing": true at the SHA where the branch lands, since
     `docs/debts.md` lands with it.
   - B11: what the repo cannot show.
-- **Before it lands, after Manuel's "sí":** Claude Code's own pass on the branch's texts, including
-  `c3df97f`, *A parallel line*.
+- **Claude Code's own pass**, after Manuel's "ratifico la rama" and before the landing:
+  - CLAUDE.md's budget table equals §6's figure for figure.
+  - The thirteen states appear in both documents.
+  - Every path the branch cites exists, but the tool's own files, which P2 adds.
+- **Rounds 3 to 10,** each on the branch's tip at the time, fixed before the landing:
+  - **Round 3, three list-A items (`1b27a53`):**
+    - an unsupported construct makes a workflow expected, as §3 says, in ci_ac_004, ci_ac_005 and
+      two rows;
+    - "pull request #181, not debt #181" in the Context;
+    - a final report may be `TOOL ERROR`, or `IN PROGRESS` past a budget, and neither is ever
+      green.
+  - **Round 4, four list-A items (`dd10ac4`):**
+    - the ci-tools gate bullet applies once the tool is on `main`;
+    - *Known CI debt* is named as the one exception to "only `ALL GREEN` lands";
+    - a workflow without a budget row takes the largest budget;
+    - the same merge commit is required only of the runs that count.
+  - **Round 5, three list-A items (`c41b155`):**
+    - a push's scheduled runs appear in CLAUDE.md's description of the tool;
+    - SPEC-027 names the sections it amends;
+    - the budget table's parsed form is stated.
+
+    From its list B: `MISSING` only 2 minutes after the first run.
+  - **Round 6, one list-A item (`88d10a1`):** ci_ac_008 on a missing row. From its list B:
+    `RERUN` over a failed earlier run too, not only an earlier attempt.
+  - **Round 7, two list-A items fixed (`97da661`):**
+    - a series' next commit is not `STALE`;
+    - "40 completed runs" now says its times are the successful runs'.
+
+    Its third, "Open 52 since SPEC-027's landing", is true at the landing SHA. From its list B:
+    the tool runs from the repository's root, and a branch push takes the `pr` form.
+  - **Round 8, one list-A item (`bf57571`):** the budget table's one read copy.
+  - **Round 9, two list-A items (`2255e9f`):**
+    - the series exception is stated by tree, so it holds after a cherry-pick too;
+    - the ledger records `--before`.
+
+    From its list B: the catalog's Dependencies line.
+  - **Round 10: list A empty.** From its list B, the start's step 2 fast-forwards a lagging `main`
+    (`b3ea115`).
+- **Residuals from rounds 7 to 10's lists B,** disclosed and not changed:
+  - the budgets come from the measurements before D5;
+  - ci-tools' 5 minutes is an estimate;
+  - a change to the shape of CLAUDE.md's budget table would stop the tool, and no CI check would
+    catch it;
+  - a pull request with a conflict reads as `PENDING`;
+  - a future job-level `if:` would need §4 amended;
+  - `deploy-ci` is outside Scope item 3's hygiene tests.
 
 ## Gates and CI
 
@@ -333,9 +421,12 @@ The contract is SPEC-024's Amendment 2026-12-04.
 - **The amendment and D5, before each push and after the rebase:**
   - `markdownlint-cli2` on CLAUDE.md, SPEC-024 and the catalog: "Summary: 0 issues in 0 files".
   - The same `node --test`: "tests 86 / pass 77 / fail 0".
-- **The owner-review branch:** `markdownlint-cli2` on its five files after the rebase gave
-  "Summary: 0 issues in 0 files". On CLAUDE.md at `c3df97f` it gave "Summary: 0 issues in 0
-  files".
+- **The owner-review branch:** `markdownlint-cli2` gave "Summary: 0 issues in 0 files" on each
+  commit's files, and on the five files of `5bd9a44` before its push.
+- **`5bd9a44`'s guard:** `git diff --quiet HEAD b3ea115 -- CLAUDE.md docs/debts.md
+  docs/product/roadmap.md` returned 0. `git diff --stat b3ea115` lists the four status lines
+  alone, in `docs/specs/README.md` (1) and SPEC-027 (3): its status, its *Depends on* and its
+  *Operational* 1.
 - **No elevated gate:** no change touched the capture or detection path.
 - **CI.** Each push was read with the REST fallback. The run IDs and minutes are in the ledger.
 
@@ -374,8 +465,17 @@ Verdict: ALL GREEN
 
 - **Workflows that did not run:** they were not triggered by the push's paths or event, and are
   reported as `skipped` by *CI monitoring*. deploy-ci has no push trigger.
-- **The owner-review branch:** its pushes (`8471fdd`, `c3df97f`) ran no workflow, since the branch
-  has no PR.
+- **The owner-review branch:** its pushes ran no workflow, since the branch had no PR.
+- **The pushes after the record's first state:**
+
+```text
+SHA 19fe217 (push, main)
+  markdown-lint -> success
+Verdict: ALL GREEN
+SHA 5bd9a44 (push, main)
+  markdown-lint -> success
+Verdict: ALL GREEN
+```
 
 ## Test baselines
 
@@ -383,26 +483,18 @@ The line changed no test or product code. The probes' tests never landed.
 
 ## Debts
 
-- **Closed:** none. **Opened on `main`:** none.
+- **Closed:** none. **Opened:** #181, by `5bd9a44`.
 - **#113, narrowed by P1.** Only `markdown-lint.yml`, `schema-validation.yml` and `infra-ci.yml`
   still pin by tag. Its destination is unchanged, and its row now points here too.
-- **#181, `main`'s protection (D8).** It is reserved on the owner-review branch and lands with
-  SPEC-027. The open count is then 52.
-- **The `REG_BINARY` gap is not a debt row.** Accepting a debt is Manuel's call, and he asked for no
-  new ones. It is recorded as SPEC-024 Amendment 2026-12-04's residual and waits on him.
-- **Open on `main` at this record:** 51, custody's count, unchanged.
+- **#181, `main`'s protection (D8).** It points to SPEC-027's Open question 1 and to this record, and
+  roadmap step 6 names it.
+- **The `REG_BINARY` gap is not a debt row.** Manuel left it to Claude Code, who decided to close it
+  (*Decisions*); it is the line's next change.
+- **Open on `main` at this record:** 52.
 
 ## Waiting on Manuel
 
-1. **The owner-review branch** `docs/ci-verdict-owner-review`, at `c3df97f`:
-   <https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/compare/main...docs/ci-verdict-owner-review>.
-   - It holds SPEC-027 and CLAUDE.md's *CI monitoring*, *Work while CI runs* and the start's step
-     4 (D2, D3); its two review rounds; debt #181 and roadmap step 6 (D8); and *A parallel line*.
-   - After his "sí" it lands as *Integration path* §3 and §4 say, with the marker stripped. P2
-     follows.
-2. **The `REG_BINARY` gap.** The recommendation is a scan that reads each registry value's raw
-   bytes with the same `holds()`, as a change of its own, with red evidence on a probe first.
-3. **R1's contract,** when it is drafted: a SPEC-024 amendment and CLAUDE.md's wording of
+1. **R1's contract,** when it is drafted: a SPEC-024 amendment and CLAUDE.md's wording of
    compensating control 1 and *Environment facts*, by owner review.
 
 ## How the CI line resumes
@@ -410,27 +502,34 @@ The line changed no test or product code. The probes' tests never landed.
 1. **Start.**
    - Run the start protocol.
    - Read custody's latest handoff (Session 104's, once it has closed) and this record.
-   - Check `main`'s SHA. If `main` has moved, rebase the owner-review branch onto it.
+   - Check `main`'s SHA.
    - The ledger is `C:\tmp\ci-line-1-ci-ledger.md`.
+   - Work in `C:/Users/manul/cg-ci-land` or another worktree of the line's own, never in the main
+     directory.
    - Message custody before any push to `main`.
-2. **Measure.**
-   - Take the first run since D5 of a change that runs rust-ci and package-ci both: the critical
-     path, measured. Record it in the ledger and the next record.
-   - After about ten bundle runs under D5, the bundle job's `timeout-minutes: 90` and SPEC-027's
-     package-ci budget of 90 can come down to at least twice the measured p95, in a change of
-     their own.
-3. **On Manuel's "sí".**
-   - Land the branch, one commit per push, CI on each.
-   - Then build P2:
-     - `.github/ci/ci-verdict.mjs`, its tests and fixtures, and `ci-tools.yml`;
-     - the backtest over at least 100 candidates;
-     - its pull request judged by the REST bootstrap.
+2. **The `REG_BINARY` gap.**
+   - SPEC-024's Amendment 2026-12-04 (second) lands first, after its review. It closes the
+     Amendment 2026-12-04's residual and states the raw registry reading and its planted-canary
+     test.
+   - The bundle test's raw registry scan and that test, seen red first on a probe pull request
+     against the scan as it is.
+   - Its pull request, with its `package-ci` run green. Coordinate with custody: its runbook of J
+     will also touch `package_bundle_host.rs`.
+3. **P2:**
+   - `.github/ci/ci-verdict.mjs`, its tests and fixtures, and `ci-tools.yml`;
+   - the backtest over at least 100 candidates;
+   - its pull request judged by the REST bootstrap.
 4. **R1.**
    - Put the contract above on owner review.
    - Then split rust-ci's Windows job: `cg-setup`'s SCM tests go to a job of their own, after an
-     A/B run of both layouts before the old step goes. Shards come after that, within the 20-job
-     cap.
-5. **The `REG_BINARY` gap:** as Manuel decides.
+     A/B run of both layouts before the old step goes.
+   - Shards come after that, within the 20-job cap.
+5. **Measure.**
+   - Take the first run since D5 of a change that runs rust-ci and package-ci both: the critical
+     path, measured.
+   - After about ten bundle runs under D5, the bundle job's `timeout-minutes: 90` and the
+     package-ci budget of 90 can come down to at least twice the measured p95, in a change of their
+     own.
 
 - **The audit's published report** shows the plan, not these results. It is updated if Manuel asks.
-- **This record's push:** CI on its SHA (`event=push`), recorded in the ledger.
+- **This record's pushes:** CI on each SHA (`event=push`), recorded in the ledger.
