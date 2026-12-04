@@ -783,6 +783,123 @@ took the migration out of. The custody verb's entries, which the superseded Amen
 
 **Effect on other sections.** None is restated but R5, updated in place in two steps, and R18, read. R3, which states that the api revokes agents by a column grant, and the accepted threat of a compromised api that revokes every agent, are unchanged; so are R6's and R18's destinations.
 
+## Amendment 2026-12-03 (SPEC-024): the custody verb
+
+**Status.** Proposed by Claude Code on 2026-12-03 with SPEC-024's Amendment 2026-12-03, whose
+*The threat model's entries* give the text below, and ratified by Manuel on 2026-12-03, in chat, with
+it, at `babc3ed`: "Sí, apruebo babc3ed con R17 cerrado con residual". It lands with the installation
+runbook's repair, that amendment's J (`docs/operations/install.md`, *Repair with the custody verb, and
+no removal by hand*), as its text says. It adds to §1 and to the accepted threats, closes R17 with
+its residual accepted, and reads the accepted threat *An object moved in by another account*. The
+threat model remains `Accepted`.
+
+**Context.** SPEC-024's Amendment 2026-12-03 restates `cg-setup custody`, the setup's custody verb,
+for the setup's hosts: `show`, then `in-place` and `aside`, each a dry run that prints a plan and an
+act on that plan, run by an elevated administrator from an inputs' directory the runbook creates
+closed. Its code landed by `981e7d7` (its opens' quality of service, debt #171), `3d727f2` (`show`),
+`954c11e` (the dry run), `8c00ffc` (`aside`'s act) and `2efc683` (`in-place`'s act), its `package-ci`
+tests by `200aba6`, and its release asset, `cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe`, by
+`cb77d3b`. Until this amendment, the Amendment 2026-11-20 (SPEC-024)'s R17 entry held that the
+installation runbook gives no repair.
+
+**Amendment.**
+
+- **§1 Agent, Elevation of Privilege**, add to the entry on the installer's code: *the custody verb.*
+  An elevated administrator repairs the product's directories on a setup's host with `cg-setup
+  custody` (SPEC-024 Amendments 2026-11-19 and 2026-12-03), the setup's own executable, published as
+  a release asset of its own and run from the inputs' directory, which the runbook creates closed
+  before it copies the executable into it and which the verb checks and holds; it enables no
+  privilege, refuses a token with the backup, restore, take-ownership or security privilege
+  enabled, holds the instance lock, and acts only with the product service stopped or absent. It
+  takes `%ProgramData%` and `%ProgramFiles%` on the drive the kernel's Windows directory names,
+  opens `%ProgramData%\CyberGuard` one name at a time from that drive's root, refusing a reparse
+  point above it, and opens every object without following a reparse point, below
+  `%ProgramData%\CyberGuard` only by one name it listed, relative to a handle it holds on the
+  parent, sharing no deletion. It writes no owner of an object it did not create, and no DACL but
+  that of `%ProgramData%\CyberGuard` and its data root, through each one's handle, so that no child
+  and no hard link's target is rewritten, and no file of the agent's is given a security it did not
+  have; moves what is not the agent's, and with `aside` the whole of `%ProgramData%\CyberGuard`, into
+  a directory it creates in the inputs' directory, writing nothing of its security; creates `%ProgramData%\CyberGuard` new, with its security given
+  at creation, after `aside` moved it, failing when the name exists; deletes only the other names of
+  the agent's files and a refused temporary, nothing recursively; and never opens beyond its owner,
+  deletes, or moves but with `%ProgramData%\CyberGuard` whole, an `identity\` or `logs\` it takes for
+  the service's. The operator types a mode and the 128-bit plan the verb printed, never a name, a
+  path or a SID, and every name, path and DACL it prints is escaped to printable ASCII; the dry run
+  names each identity the act would move and each data root it would move unlisted. `cg-agent`'s custody module opens paths with an
+  identification-level quality of service (debt #171).
+- **§1 Agent, Information Disclosure**, add: *what the custody verb keeps.* What `in-place` and
+  `aside` move stays in the inputs' directory, unread, with its own owner and DACL: foreign entries,
+  a staging or legacy directory with whatever it holds, a refused temporary, a
+  `%ProgramData%\CyberGuard` an ordinary user created first with whatever its data root holds, and a
+  service's `identity\` that a purge left or that `aside` moved, which may hold the current and the
+  next set: up to two machine-sealed keys, which any account on the machine can unseal once it can
+  read them. The accounts the moved objects' DACLs admit, and their owners, who can change those
+  DACLs, can open them by path or file ID, and the owner of a moved directory can delete or rename
+  what it holds. None of it is erased, and the runbook gives no removal of it: a recursive removal
+  would follow the links it holds, and a security an administrator's tool writes to it would reach
+  a hard link's target. A key kept there renews its certificate for whoever unseals it until its
+  agent is revoked: the runbook has an admin revoke the agent whose identity the verb moved before
+  the host is set up anew, so that the server refuses that key (R5, SPEC-026). A moved `agent.toml`
+  may hold an enrollment token not yet used, readable to the accounts its DACL admits until it
+  expires or an admin withdraws it. The verb prints the owners' SIDs on the administrator's console
+  and writes them nowhere.
+- **R17, the Amendment 2026-11-20 (SPEC-024)'s correction read.** Its "the installation runbook
+  gives no repair of it … its repair is SPEC-024's custody verb, restated for the setup's hosts
+  before it is built" reads: the installation runbook repairs it with `cg-setup custody`: `aside`
+  moves a `%ProgramData%\CyberGuard` an ordinary user created first, or re-created after a purge
+  that exited 0, whole into the inputs' directory, with the product service stopped or absent, and
+  creates it again closed in the same run; `in-place` closes one an administrator opened and moves
+  what another account put in it. **R17 is closed**, its destination, debt #166, met; its residual
+  is accepted: an ordinary user can keep the setup or the service from running until an
+  administrator runs the verb, and for as long as a process of that user keeps a file open beneath
+  `%ProgramData%\CyberGuard`, or puts an object at its name, a moved tree of their own included,
+  before `aside` creates it again, each run then adding what it moved to the inputs' directory and
+  using the volume's space, with no bound the verb sets. Each fails closed. The runbook's restart and its signing out of the host's other sessions end
+  such processes that a sign-in started; one that starts without a sign-in, or at that user's next
+  sign-in, is the endpoint administrator's to remove, as with any account that misuses the host.
+- **Threats explicitly accepted in MVP**, add:
+  - **Handles opened before the repair.** A handle another account opened before the verb closed a
+    directory keeps the access it was granted, on that directory or on a file of the agent's it
+    leaves in place, and a file transaction opened before can commit after; a name such a holder
+    adds to a file after the verb read its names the verb does not see. The verb's hold refuses a
+    handle open for deletion, its plan refuses a change between its dry run and its act, the
+    service's own check of each file it reads refuses a file that is not its own, and the restart
+    and another administrator's session, which the runbook requires and the verb cannot check, bound
+    the rest.
+  - **The inputs' directory.** The verb trusts it for its own image and for what it moves; it
+    refuses one another account can write, and the runbook creates it new, failing when the name
+    exists, with its security given at creation, so that no account holds a handle opened on it
+    before. A directory an ordinary user creates first at that name makes the runbook stop.
+  - **The raw `cg-setup` asset.** It is not Authenticode-signed (ADR-0022, Open question 1), as the
+    setup is not; `SHA256SUMS`, its attestation and its byte-identity with the `cg-setup.exe` the
+    setup carries are its checks.
+  - **What the runbook does not repair.** An administrator's tool that replaced the configuration,
+    giving it another owner, or made its DACL inherit, makes `in-place` take an enrolled
+    `identity\` for foreign: its plan prints it so, and the runbook stops there and purges (SPEC-024
+    Amendment 2026-11-19 (second), §3). A `%ProgramData%\CyberGuard` or data root an administrator
+    gave to another account, or that an administrator's own account owns on a host whose policy
+    makes the creator the owner, beside the service's `identity\`, is `aside`'s, which moves the
+    identity with it, and the host enrolls anew; so does a data root into which another account
+    moved a file of SYSTEM's named as a console installation's. In a data root an administrator
+    opened, an `identity` another account put there closed to Administrators, after moving the
+    service's away, is taken for the service's and left, which the service and the purge then
+    refuse; that host is installed anew. A name left in `identity\` or `logs\` that the verb takes for
+    the service's keeps the purge's refusal; a next file of another security keeps the service's
+    code 5 and is the purge's; a file another account keeps open beneath what the verb moves keeps
+    it in place; a file of the agent's with a name outside `%ProgramData%\CyberGuard`, or in a
+    directory the verb moves, a file two product names share, and a file of the agent's the service
+    would refuse are printed as not repaired, and the runbook purges or installs the endpoint anew;
+    and a reparse point above `%ProgramData%\CyberGuard` is refused. Each leaves the setup, the purge or the service refusing
+    the endpoint, failing closed.
+  - Manuel's ratification of SPEC-024's Amendment 2026-12-03 is their acceptance.
+- The accepted threat *An object moved in by another account* reads with this verb as SPEC-024's
+  Amendment 2026-12-03, I, gives its effects.
+
+**Effect on other sections.** None is restated. R17's entries in the Amendments 2026-11-03,
+2026-11-05, 2026-11-09, 2026-11-15 and 2026-11-20 (SPEC-024) stand as their records, read with
+R17's closing above; the Amendment 2026-11-20 (SPEC-024)'s *Effect*, "R17 stays open, its
+destination debt #166", reads: R17 is closed, debt #166 met. R1, R5 and R18 are unchanged.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

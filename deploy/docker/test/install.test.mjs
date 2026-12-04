@@ -13,7 +13,9 @@ const FILE = join(REPO, "docs/operations/install.md");
 const IDS = ["versions", "verify", "unpack", "setup-template", "routes", "setup-secrets", "start", "diagnostics", "addresses", "forensic-key", "admin", "ca", "token", "heartbeat-logs", "later-user", "confirm"];
 // The endpoint's PowerShell blocks, in the document's order: they run on Windows alone
 // (SPEC-024 install_ac_016), and a test below reads what SPEC-024 asks of them.
-const ENDPOINT = ["elevation", "directory", "copy", "checksum", "bootstrap", "setup", "cleanup", "wizard", "log",
+const ENDPOINT = ["elevation", "directory", "copy", "checksum", "bootstrap", "setup", "cleanup", "wizard",
+  // The custody verb's repair (SPEC-024 Amendment 2026-12-03, J).
+  "custody-directory", "custody-copy", "custody-service", "custody-show", "custody-room", "custody-dry-run", "custody-act", "log",
   "binary", "service", "events", "agent-log", "audit", "dumps", "removal-setup", "uninstall", "purge", "purge-check", "purge-events"];
 // The removal's blocks (SPEC-024 Amendments 2026-11-15 and 2026-11-16), under their own section.
 const REMOVAL = ["removal-setup", "uninstall", "purge", "purge-check", "purge-events"];
@@ -156,7 +158,7 @@ test("SPEC-024: the setup's result lists every code cg-setup exits with, and Bur
   const codes = [...readFileSync(join(REPO, "agent/cg-setup/src/codes.rs"), "utf8").matchAll(/^pub const ([A-Z_]+): u8 = (\d+);/gm)];
   assert.ok(codes.length >= 21 && codes.some(([, name]) => name === "PURGE_INCOMPLETE"), "cg-setup's codes are read");
   // The custody verb's 48 and 49 are cg-setup's alone, which the setup never exits with
-  // (SPEC-024 Amendment 2026-11-19, *Effect*): its runbook gives them.
+  // (SPEC-024 Amendment 2026-11-19, *Effect*): the verb's own table gives them (the test of J below).
   for (const [, name, code] of codes.filter(([, name]) => !name.startsWith("CUSTODY_"))) {
     assert.equal(rows.get(code), `0x${Number(code).toString(16)}`, `${name} (${code})`);
   }
@@ -230,12 +232,13 @@ test("SPEC-024 Amendment 2026-11-20: install.md offers no migration and no remov
   const text = readFileSync(FILE, "utf8").replaceAll("\r", "");
   // Point 5: the migration has no route; no line offers it, awaits it or takes a migrated host as a condition.
   assert.doesNotMatch(text, /unless its migration|SPEC-024's migration|migration of SPEC-024|Amendment 2026-11-05|migrates a console installation|migrated from a console installation|migrated endpoint|other than a migration|a migration (left|kept)|interrupted migration|does not give yet|not in this document yet|R5 and R1|R1 of the \[threat model\]/);
-  // Point 6: one paragraph, which every refusal's row cites, gives no repair and warns against a removal by hand.
-  const warning = section(text, "#### No repair, and no removal by hand");
+  // Point 6, as SPEC-024's Amendment 2026-12-03, J, restates it: one section, which every refusal's
+  // row cites, gives the custody verb's repair and warns against a removal by hand.
+  const warning = section(text, "#### Repair with the custody verb, and no removal by hand");
   for (const phrase of ["junction", "by hand", "(code 5)", "neither adopts nor migrates", "formatted, not migrated", "`CG_MIGRATE_LEGACY`", "`CG_TRUST_ANCHORS`"]) {
     assert.ok(warning.includes(phrase), `the warning says ${phrase}`);
   }
-  const cite = "(#no-repair-and-no-removal-by-hand)";
+  const cite = "(#repair-with-the-custody-verb-and-no-removal-by-hand)";
   const row = (heading, code) => section(text, heading).split("\n").find((line) => line.startsWith(`| ${code} |`));
   for (const [heading, codes] of [["#### The setup's result", ["27", "28", "42"]], ["### The uninstallation's result", ["27", "28", "46", "47"]], ["### The agent's exit codes", ["13", "14"]]]) {
     for (const code of codes) assert.ok(row(heading, code).includes(cite), `${heading} ${code} cites the warning`);
@@ -261,6 +264,97 @@ test("SPEC-024 Amendment 2026-11-20: install.md offers no migration and no remov
     assert.ok(endpoint.includes(sentence), sentence);
   }
   assert.ok(text.includes("is a console installation, which the setup refuses (28) and the product neither adopts nor migrates: its development host is formatted, then the product is installed on it with the setup and a new token"));
+});
+
+test("SPEC-024 Amendment 2026-12-03, J: the runbook repairs with the custody verb, from a directory created closed, after a restart", () => {
+  const text = readFileSync(FILE, "utf8").replaceAll("\r", "");
+  const endpoint = endpointBlocks(text);
+  const repair = section(text, "#### Repair with the custody verb, and no removal by hand");
+  // Every custody block is in the repair's section.
+  for (const id of ENDPOINT.filter((name) => name.startsWith("custody-"))) {
+    assert.ok(repair.includes(`<!-- deploy_ac_021: endpoint-${id} -->`), `${id} is in the repair's section`);
+  }
+  // The inputs' directory: created new, owned by Administrators with a protected DACL given at its
+  // creation, the creation only when the name does not exist, then what it is printed.
+  const directory = endpoint.get("custody-directory");
+  assert.match(directory, /^\$custody = 'C:\\CyberGuardCustody'\n/);
+  assert.match(directory, /^if \(Test-Path -LiteralPath \$custody\) \{ "\$custody exists" \} else \{\n/m);
+  assert.ok(directory.indexOf("Test-Path") < directory.indexOf("CreateDirectory($custody, $security)"), directory);
+  assert.ok(directory.includes("SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')"), directory);
+  assert.ok(directory.includes("GetSecurityDescriptorSddlForm('Owner, Access'), @(Get-ChildItem -Force $custody).Count"), directory);
+  assert.ok(repair.includes("It prints `Directory O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA) 0`. Stop if it prints anything else"), "its expected line");
+  // The release's asset, verified as the setup is, copied in and checked there.
+  assert.ok(repair.includes("`gh attestation verify cg-setup-<version>-x86_64-pc-windows-msvc.exe --repo AlmanInDaHouse/CyberGuard_Enterprise`"));
+  assert.ok(repair.includes("`sha256sum --check --ignore-missing SHA256SUMS`"));
+  // Its copy created new, owned by Administrators (the verb refuses an executable of its own that
+  // SYSTEM or Administrators does not own), its DACL inherited from the directory.
+  const copy = endpoint.get("custody-copy");
+  assert.ok(copy.includes("$security.SetSecurityDescriptorSddlForm('O:BA')"), copy);
+  assert.ok(copy.includes("$bytes = [System.IO.File]::ReadAllBytes('<cg-setup>')"), copy);
+  assert.ok(copy.includes('New-Object System.IO.FileStream("$custody\\cg-setup.exe", [System.IO.FileMode]::CreateNew,'), copy);
+  assert.ok(copy.includes("(Get-FileHash -Algorithm SHA256 $item.FullName).Hash -eq '<its SHA-256 in SHA256SUMS>'"), copy);
+  assert.doesNotMatch(copy, /Copy-Item/);
+  assert.ok(repair.includes("It prints `O:BAD:(A;ID;FA;;;SY)(A;ID;FA;;;BA) True`. Stop if it prints anything else."), "the copy's expected line");
+  // The product service stopped where it is installed; the verb never starts or stops it.
+  assert.equal(endpoint.get("custody-service"), "sc.exe stop CyberGuardAgent\nsc.exe query CyberGuardAgent\n");
+  // Each block that repairs is a cg-setup custody command (the Amendment 2026-11-18's *Tests*, kept by
+  // the Amendment 2026-11-20, point 2): show, the mode's dry run, and the act on the plan it printed.
+  const verb = '& "$custody\\cg-setup.exe" custody';
+  assert.equal(endpoint.get("custody-show"), `${verb}\n$LASTEXITCODE\n`);
+  assert.equal(endpoint.get("custody-dry-run"), `${verb} --mode=<mode>\n$LASTEXITCODE\n`);
+  assert.equal(endpoint.get("custody-act"), `${verb} --mode=<mode> --plan=<plan>\n$LASTEXITCODE\n`);
+  for (const id of ENDPOINT.filter((name) => name.startsWith("custody-"))) {
+    const block = endpoint.get(id);
+    assert.doesNotMatch(block, /\b(cmd|takeown|icacls|attrib|rmdir|Remove-Item|Rename-Item|Move-Item|Set-Acl)\b/i, id);
+    // No placeholder for a name: a mode, a plan, the asset's path and its digest alone.
+    const placeholders = [...block.matchAll(/<[^>]+>/g)].map((m) => m[0]);
+    const allowed = ["<mode>", "<plan>", "<cg-setup>", "<its SHA-256 in SHA256SUMS>"];
+    assert.deepEqual(placeholders.filter((p) => !allowed.includes(p)), [], id);
+  }
+  // The order J gives: after a restart, another administrator's session, the service stopped, show,
+  // the dry run read, the act; in-place's second dry run; aside after the other sessions are signed
+  // out and the volume's room checked; a not-repaired line stops; an identity moved is revoked.
+  const steps = [
+    "Restart the endpoint, then sign in with the account of an administrator other than any that owned, or could change, what the verb acts on",
+    "<!-- deploy_ac_021: endpoint-custody-service -->",
+    "<!-- deploy_ac_021: endpoint-custody-show -->",
+    "Before `aside`, sign out every other session of the endpoint",
+    "<!-- deploy_ac_021: endpoint-custody-room -->",
+    "<!-- deploy_ac_021: endpoint-custody-dry-run -->",
+    "<!-- deploy_ac_021: endpoint-custody-act -->",
+  ];
+  const at = steps.map((step) => repair.indexOf(step));
+  assert.ok(at.every((i) => i >= 0), JSON.stringify(at));
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "the steps in J's order");
+  for (const sentence of [
+    "after that act, run its dry run again, read the second one as above, and act on its plan",
+    "A line that begins `not-repaired` names what the mode would leave that the service, the setup or the purge refuses: stop there, and purge the endpoint",
+    "an admin then revokes, on the dashboard's agents page, the agent this endpoint enrolled before the repair",
+    "When the verb exits 29, the agent installed is newer than it: use the `cg-setup` asset of the installed agent's release instead.",
+    "Do not remove `C:\\ProgramData\\CyberGuard`, or anything it holds, by hand",
+    "Record the directory's path in the installation's change record.",
+    "Copy the dry run's and the act's lines into the change record, beside the inputs' directory's path",
+    "After the purge's 47, run the purge again first: `in-place` acts on what a purge left only once the purge, run again, has ended with it left",
+    "Where the dry run printed an `identity` or a `may-hold-identity` line, run the setup with a new token",
+    "When that setup ends 30, the endpoint still holds its own identity, the act having moved identity files other than the service's: purge the endpoint",
+    "Otherwise, run again what refused: the setup, without `CG_BOOTSTRAP` on an endpoint with a configuration",
+    "or the purge's command again ([The purge](#the-purge)).",
+  ]) {
+    assert.ok(repair.includes(sentence), sentence);
+  }
+  // The Amendment 2026-11-19 (second)'s *Effect*: the runbooks' statements that the purge removes the
+  // local identity read that it removes it from C:\ProgramData\CyberGuard, not what the verb moved.
+  assert.ok(text.includes("- It removes the endpoint's identity, configuration, token and logs from `C:\\ProgramData\\CyberGuard`, and nothing the custody verb moved out of it into an inputs' directory, an identity among it, which stays there"));
+  const protection = readFileSync(join(REPO, "docs/operations/data-protection.md"), "utf8").replaceAll("\r", "");
+  assert.ok(protection.includes("the purge removes the log and the agent's identity, configuration and token from `C:\\ProgramData\\CyberGuard`, erases none of them securely, and leaves what the setup's custody verb moved out of that directory into an inputs' directory, an identity among it"));
+  // The verb's own codes: cg-setup's 48 and 49, and 0, 20, 21, 29 and 40 as the other verbs'.
+  const result = section(text, "##### The verb's result");
+  const rows = [...result.matchAll(/^\| (\d+) \|/gm)].map((m) => Number(m[1]));
+  const custody = [...readFileSync(join(REPO, "agent/cg-setup/src/codes.rs"), "utf8").matchAll(/^pub const CUSTODY_[A-Z_]+: u8 = (\d+);/gm)].map((m) => Number(m[1]));
+  assert.deepEqual(custody, [48, 49], "codes.rs's custody codes are read");
+  assert.deepEqual(rows, [0, 20, 21, 29, 40, ...custody]);
+  // No line says the runbook gives no repair any longer.
+  assert.doesNotMatch(text, /gives no repair|no repair of/);
 });
 
 test("SPEC-024: the runbook names the purge's closed list of names, as the service removes them", () => {

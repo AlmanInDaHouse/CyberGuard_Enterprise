@@ -146,7 +146,7 @@ test("SPEC-024: upgrade.md teaches no console route; install.md names the re-enr
   assert.doesNotMatch(document, /(Remove-Item|Copy-Item)[^\n]*ProgramData/i);
   const agents = section(document, "### Agents");
   assert.match(agents, /the product neither adopts nor migrates it: it is a development layout, and its host is formatted, not migrated, before the agent is installed on it with the setup and a new token/);
-  assert.ok(agents.includes("(install.md#no-repair-and-no-removal-by-hand)"), "no removal by hand");
+  assert.ok(agents.includes("(install.md#repair-with-the-custody-verb-and-no-removal-by-hand)"), "no removal by hand");
   assert.doesNotMatch(agents, /migration|not in these runbooks yet|until that procedure/);
   // SPEC-023 §Operational §6, as its upgrade document must say it.
   assert.ok(document.includes("`server.url must use https when [enrollment] is set`"));
@@ -157,7 +157,8 @@ test("SPEC-024: upgrade.md teaches no console route; install.md names the re-enr
   assert.ok(install.includes("The purge revokes nothing: the old agent stays on the server that enrolled it, which removes no agent, and stays accepted there until it is revoked ([agent-identity.md](agent-identity.md#revoking-an-agent))"));
   assert.ok(install.includes("The purge followed by an enrollment with a new token has not been run, in CI or on an endpoint."));
   assert.ok(install.includes("for a copy of its key that a backup or a shadow copy kept (R5, and the copies of the key outside the product's custody that the [threat model](../security/threat-model.md) accepts);"));
-  assert.ok(install.includes("Between the purge and the new setup an ordinary user can create `C:\\ProgramData\\CyberGuard` first, and the setup then refuses it (27 or 28)."));
+  // SPEC-024 Amendment 2026-12-03, G and J: that directory is aside's.
+  assert.ok(install.includes("Between the purge and the new setup an ordinary user can create `C:\\ProgramData\\CyberGuard` first, and the setup then refuses it (27 or 28), which the custody verb's `aside` repairs ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand))."));
   assert.doesNotMatch(install, /Re-enrolling an enrolled endpoint is not in this document/);
 });
 
@@ -172,7 +173,7 @@ test("SPEC-024 Amendment 2026-11-20: upgrade.md, configuration.md and data-prote
   const row28 = section(document, "### The upgrade's result").split("\n").find((line) => line.startsWith("| 28 |"));
   assert.ok(row28, "the upgrade's 28 has a row of its own");
   assert.match(row28, /neither adopts nor migrates/);
-  assert.ok(row28.includes("(install.md#no-repair-and-no-removal-by-hand)"), row28);
+  assert.ok(row28.includes("(install.md#repair-with-the-custody-verb-and-no-removal-by-hand)"), row28);
 });
 
 test("#165: the agent's keys change by a rewrite of agent.toml in place, never by its replacement", () => {
