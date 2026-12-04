@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-102.md](../handoff-session-102.md)).
+([handoff-session-103.md](../handoff-session-103.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -685,7 +685,11 @@ recommended option:
    which close #166 and R17. S102: its paragraph C (`981e7d7`, #171
    closed) and `show` (`3d727f2`) landed, and cross-spawn 7.1.2
    (`b0eaff9`); the dry run, `aside`, `in-place` and the runbook are
-   next (`docs/handoff-session-102.md`).
+   next (`docs/handoff-session-102.md`). S103: the dry run (`954c11e`)
+   and `aside`'s act (`8c00ffc`) landed, its `package-ci` host tests
+   seen red on probe PR #183, and #182 opened; `in-place`'s act, then
+   the runbook with the bundle job's custody tests, are next
+   (`docs/handoff-session-103.md`).
 6. **Release preparation:** #162 and #113, #42's connection reuse (moved
    here from F4 by Manuel on 2026-11-20), the pre-release sweeps, a sizing
    note from #25, #35 and #61, the agent's SBOM, and signing if bought.
