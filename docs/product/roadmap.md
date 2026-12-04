@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-103.md](../handoff-session-103.md)).
+([handoff-session-104.md](../handoff-session-104.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -689,7 +689,11 @@ recommended option:
    and `aside`'s act (`8c00ffc`) landed, its `package-ci` host tests
    seen red on probe PR #183, and #182 opened; `in-place`'s act, then
    the runbook with the bundle job's custody tests, are next
-   (`docs/handoff-session-103.md`).
+   (`docs/handoff-session-103.md`). S104: `in-place`'s act (`2efc683`)
+   landed, its host tests seen red on probe PR #189, and the bundle job's
+   custody tests with #182's tests (`200aba6`), seen red on probe PR #191,
+   #182 closed; the release's asset, then the runbook with the threat
+   model's entries, are next (`docs/handoff-session-104.md`).
 6. **Release preparation:** the protection of `main` with required checks,
    failing closed and compatible with the workflows' path filters (#181,
    SPEC-027's Open question 1; Manuel's D8, 2026-12-04), #162 and #113,
