@@ -4971,6 +4971,77 @@ Manuel approved this text, at `babc3ed`, on 2026-12-03, in chat: "Sí, apruebo b
 cerrado con residual", which covers those proposals and the threat model's entries above, R17
 closed with its residual accepted among them. Status stays **Accepted**.
 
+## Amendment 2026-12-04: the bundle test's harness built with optimized code
+
+**What surfaced it.** The CI audit of 2026-12-04 measured 40 runs of `package-ci`. The bundle job
+took a median of 41.7 minutes, its test step, the Amendment 2026-11-12 (second)'s *Tests*, 37.4. The
+test target is built with Cargo's `test` profile, at opt-level 0. Of that time, the five calls of
+`canary_hits` took most:
+
+- **What the scan does.** It proves the token is found nowhere but the bootstrap file and the
+  configuration. It reads every file of the logs' directory, the temporary folders, the package
+  cache, Windows Installer's cache and the data root, and searches each for the token in UTF-8
+  and UTF-16LE.
+- **Probe pull request #180** (run 47248873060, closed without merging) ran the test target twice
+  on each of two runners, in opposite orders. The two builds were:
+  - **A**: the build as it is today;
+  - **B**: the build with `--config profile.test.package.cg-setup.opt-level=3`.
+- **The cost of one scan.** Each call read 8.75 GB, 6.64 GB of it Windows Installer's cache.
+  - Under A it ran at 16 to 19 MB/s, 473 to 552 seconds a call.
+  - Under B it ran at about 209 MB/s, 55 to 56 seconds a call (132 seconds for the first call on
+    a cold page cache), 11 of them `reg query` on the `CurrentVersion\Installer` key.
+- **The whole target.** It took 47.9 and 48.9 minutes under A, the scan 39.8 and 40.8 of them,
+  and 12.8 and 13.9 minutes under B.
+  - All 18 tests passed in all four passes.
+  - Both builds reported debug assertions on and integer overflow panicking, read at run time.
+  - The SHA-256 of the 26 built setups, MSIs and executables were the same before and after the
+    tests.
+- **Probe pull request #182** (run 47251173285, closed without merging) checked the detection
+  itself. It planted the token's canary where `canary_hits` reads and called it, unchanged, under
+  A and under B.
+  - **Planted where it must be found:**
+    - a file in each of its seven roots, in UTF-8 and UTF-16LE, at offset 0, at an odd offset, at
+      the end, as the whole file, four directories deep, and after 64 MiB;
+    - a string value in each of its seven registry trees;
+    - an event in each of its three logs.
+  - **Planted where it must not be found:** a near miss, a canary split by a NUL, UTF-16BE, an
+    empty file, a file held with no sharing, a directory denied to Everyone, and a junction to a
+    directory outside the roots.
+  - **The registry's other value shapes**, one per tree.
+  - **Result:** the 32 result lines of A and B are identical. Every case planted to be found was
+    found, and none of the others was.
+- **Manuel's approval.** He approved this change on 2026-12-04, conditionally on that evidence
+  (D5; conditions 2 and 3).
+
+**The amendment.**
+
+1. **The build.** `package-ci`'s bundle job builds and runs the `package_bundle_host` test target with
+   `--config profile.test.package.cg-setup.opt-level=3`.
+   - This optimizes the code of the `cg-setup` package in that build alone: its library, its
+     binaries and its test targets, the scan among them.
+   - Its dependencies stay at the `test` profile, and debug assertions and overflow checks stay on.
+   - The setups, MSIs and executables the test installs are the release builds the job makes
+     first, and the override does not reach them.
+2. **What does not change.** `canary_hits`, `holds()`, every assertion and the places scanned stay as
+   they are. So do the tests' order, `--test-threads=1`, the venue, the guard and every other
+   `cargo test` of the repository, the local gate's and the elevated gate's included. The Amendment
+   2026-11-12 (second)'s *Tests* hold as written.
+3. **What reverts it.** A bundle test that passes under one build and fails under the other is a
+   defect of this amendment, which is reverted while it is diagnosed.
+
+**A residual the probe found.** `reg query /f` does not find the canary in a `REG_BINARY` value,
+whether in UTF-16LE or UTF-8 bytes. Probe #182 saw this identically under A and under B, so it
+predates this amendment and does not come from it. The *Tests*' registry clause names the keys
+without a value type. A scan that reads every value's raw bytes would close it. That change is
+reported to Manuel and not decided here.
+
+**Effect.**
+
+- The change that lands after this amendment gives the bundle job's test step the override, and CLAUDE.md's *Environment facts* name the command with it.
+- No criterion, test or scope changes.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
