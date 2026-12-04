@@ -58,6 +58,7 @@ use std::time::{Duration, Instant};
 
 use package_host::*;
 use windows_sys::Win32::Storage::FileSystem::READ_CONTROL;
+use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows_sys::Win32::System::Services::{
     SERVICE_AUTO_START, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
     SERVICE_STOPPED,
@@ -811,6 +812,18 @@ fn scan_tree(root: &Path, canary: &str, hits: &mut Vec<String>, unread: &mut Vec
     }
 }
 
+/// The registry's keys where `canary_hits` looks for the canary, as
+/// `reg.exe` names them.
+const CANARY_KEYS: [&str; 7] = [
+    r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
+    r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer",
+    r"HKLM\SOFTWARE\Classes\Installer",
+    r"HKLM\SYSTEM\CurrentControlSet\Services\CyberGuardAgent",
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+    r"HKCU",
+];
+
 /// The places of the Amendment 2026-11-12 (second)'s *Tests* where the
 /// canary is found, but the bootstrap file and the staged and adopted
 /// configuration: Burn's and Windows Installer's logs (`logs`), the temporary
@@ -846,15 +859,7 @@ fn canary_hits(servers: &Servers, paths: &Paths, logs: &Path) -> Vec<String> {
     let config = paths.config.display().to_string();
     let staged = format!("{config}.setup");
     hits.retain(|hit| !hit.starts_with(&operator) && *hit != config && *hit != staged);
-    for key in [
-        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
-        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer",
-        r"HKLM\SOFTWARE\Classes\Installer",
-        r"HKLM\SYSTEM\CurrentControlSet\Services\CyberGuardAgent",
-        r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
-        r"HKCU",
-    ] {
+    for key in CANARY_KEYS {
         let output = Command::new("reg.exe")
             .args(["query", key, "/s", "/f", canary])
             .output()
@@ -878,6 +883,53 @@ fn canary_hits(servers: &Servers, paths: &Paths, logs: &Path) -> Vec<String> {
         }
     }
     hits
+}
+
+/// A registry key opened to be read, in the 64-bit view, closed on drop.
+struct RegistryKey(HKEY);
+
+impl RegistryKey {
+    /// The key `name` under `parent`: `None` when it does not exist, the
+    /// Win32 error when it exists and cannot be opened.
+    fn open(parent: HKEY, name: &[u16]) -> Result<Option<RegistryKey>, u32> {
+        use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+        use windows_sys::Win32::System::Registry::{RegOpenKeyExW, KEY_READ, KEY_WOW64_64KEY};
+        let name: Vec<u16> = name.iter().copied().chain(Some(0)).collect();
+        let mut handle = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and an out-value, owned below.
+        let error = unsafe {
+            RegOpenKeyExW(
+                parent,
+                name.as_ptr(),
+                0,
+                KEY_READ | KEY_WOW64_64KEY,
+                &mut handle,
+            )
+        };
+        match error {
+            0 => Ok(Some(RegistryKey(handle))),
+            ERROR_FILE_NOT_FOUND => Ok(None),
+            error => Err(error),
+        }
+    }
+}
+
+impl Drop for RegistryKey {
+    fn drop(&mut self) {
+        // SAFETY: a key this value owns, closed once.
+        unsafe { windows_sys::Win32::System::Registry::RegCloseKey(self.0) };
+    }
+}
+
+/// The predefined key, and the path under it, of a key as `reg.exe` names
+/// it.
+fn registry_root(key: &str) -> (HKEY, &str) {
+    match key.split_once('\\') {
+        Some(("HKLM", path)) => (HKEY_LOCAL_MACHINE, path),
+        Some(("HKCU", path)) => (HKEY_CURRENT_USER, path),
+        None if key == "HKCU" => (HKEY_CURRENT_USER, ""),
+        _ => panic!("{key}: not a key of HKLM or HKCU"),
+    }
 }
 
 // --- The tests -----------------------------------------------------------------------
@@ -2740,4 +2792,155 @@ fn payload_container(bytes: &[u8]) -> (usize, usize) {
 /// so that a failure prints digests rather than files.
 fn digest(bytes: &[u8]) -> String {
     cg_agent::service::anchor::fingerprint(bytes)
+}
+
+// --- The canary's registry scan ------------------------------------------------------
+
+/// Create the key `path` under `root`, with the value `name` of `kind` and
+/// `data` when one is given.
+fn plant_key(root: HKEY, path: &str, value: Option<(&str, u32, &[u8])>) {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, KEY_SET_VALUE, KEY_WOW64_64KEY,
+        REG_OPTION_NON_VOLATILE,
+    };
+    let wide_path = wide(std::ffi::OsStr::new(path));
+    let mut handle = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated name and an out-value, closed below.
+    let error = unsafe {
+        RegCreateKeyExW(
+            root,
+            wide_path.as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+            std::ptr::null(),
+            &mut handle,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(error, 0, "create {path}");
+    let set = value.map_or(0, |(name, kind, data)| {
+        let name = wide(std::ffi::OsStr::new(name));
+        // SAFETY: an open key, a NUL-terminated name and `data`'s bytes.
+        unsafe {
+            RegSetValueExW(
+                handle,
+                name.as_ptr(),
+                0,
+                kind,
+                data.as_ptr(),
+                data.len() as u32,
+            )
+        }
+    });
+    // SAFETY: the key the call created or opened, closed once.
+    unsafe { RegCloseKey(handle) };
+    assert_eq!(set, 0, "set a value under {path}");
+}
+
+/// A key the test planted, removed on drop with every subkey and value
+/// under it.
+struct Planted {
+    root: HKEY,
+    path: String,
+}
+
+impl Drop for Planted {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Registry::{
+            RegDeleteKeyExW, RegDeleteTreeW, KEY_WOW64_64KEY,
+        };
+        let path = wide(std::ffi::OsStr::new(&self.path));
+        // SAFETY: a NUL-terminated name under a predefined key.
+        let tree = unsafe { RegDeleteTreeW(self.root, path.as_ptr()) };
+        // SAFETY: as above; 2 when the call above removed the key itself.
+        let key = unsafe { RegDeleteKeyExW(self.root, path.as_ptr(), KEY_WOW64_64KEY, 0) };
+        eprintln!("cleanup: {} removed (Win32 {tree}, then {key})", self.path);
+    }
+}
+
+/// The canary's registry scan reads, under each key `canary_hits` reads,
+/// each value's data as stored, of every type, each value's name and each
+/// subkey's name (the Amendment 2026-12-04 (second), point 3). The canary of
+/// the test's own servers, planted under each key in subkeys of its own as
+/// `REG_BINARY` data in UTF-8 and in UTF-16LE bytes, as a value's name and
+/// as a subkey's name, is reported in each subkey by its path, beside the
+/// report of `reg query /f`, which finds the names in the key; a near miss in
+/// `REG_BINARY` data is not. What the test planted is removed on every exit
+/// path, a key that did not exist before, such as the service's without the
+/// product, whole.
+#[test]
+fn package_bundle_the_canary_s_registry_scan_reads_every_value_s_data() {
+    use windows_sys::Win32::System::Registry::{REG_BINARY, REG_DWORD};
+    let host = Host::take("registry-scan");
+    let servers = Servers::start();
+    let canary = servers.canary.clone();
+    let near = format!("{}z", &canary[..canary.len() - 1]);
+    let utf16 =
+        |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let units = |path: &str| -> Vec<u16> { path.encode_utf16().collect() };
+    let own = format!("CgRegistryScan{}", uuid::Uuid::now_v7().simple());
+    let mut planted = Vec::new();
+    let mut expected = Vec::new();
+    for key in CANARY_KEYS {
+        let (root, path) = registry_root(key);
+        let existed = !matches!(RegistryKey::open(root, &units(path)), Ok(None));
+        let subkey = if path.is_empty() {
+            own.clone()
+        } else {
+            format!(r"{path}\{own}")
+        };
+        planted.push(Planted {
+            root,
+            path: if existed {
+                subkey.clone()
+            } else {
+                path.to_string()
+            },
+        });
+        let data = |leaf: &str, name: &str, bytes: &[u8]| {
+            plant_key(
+                root,
+                &format!(r"{subkey}\{leaf}"),
+                Some((name, REG_BINARY, bytes)),
+            );
+        };
+        data("utf8", "data", canary.as_bytes());
+        data("utf16", "data", &utf16(&canary));
+        data("near", "utf8", near.as_bytes());
+        data("near", "utf16", &utf16(&near));
+        plant_key(
+            root,
+            &format!(r"{subkey}\value-name"),
+            Some((&canary, REG_DWORD, &1u32.to_le_bytes())),
+        );
+        plant_key(root, &format!(r"{subkey}\key-name\{canary}"), None);
+        expected.push(format!("registry {key}"));
+        for leaf in ["utf8", "utf16", "value-name", "key-name"] {
+            expected.push(format!(r"registry {key}\{own}\{leaf}"));
+        }
+    }
+
+    let mut hits = canary_hits(&servers, &host.paths, &host.logs);
+    hits.sort();
+    expected.sort();
+    eprintln!("the planted canary's hits: {hits:#?}");
+    assert_eq!(
+        hits, expected,
+        "the canary planted under each key is reported in each subkey planted to be found, \
+         and nowhere else"
+    );
+
+    let removed: Vec<(HKEY, String)> = planted
+        .iter()
+        .map(|plant| (plant.root, plant.path.clone()))
+        .collect();
+    drop(planted);
+    for (root, path) in removed {
+        assert!(
+            matches!(RegistryKey::open(root, &units(&path)), Ok(None)),
+            "{path}: removed after the test"
+        );
+    }
 }
