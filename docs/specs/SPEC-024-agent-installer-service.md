@@ -5115,6 +5115,120 @@ Status stays **Accepted**.
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-04 (third): `cg-setup`'s SCM tests in a rust-ci job of their own
+
+**What surfaced it.** The CI audit of 2026-12-04 measured rust-ci's 39 successful runs from
+2026-11-19 to 2026-12-04.
+
+- **The Windows job is the run.** It took a median of 25.6 minutes (p95 28.6), against 2.3 for the
+  Linux job, which runs beside it.
+- **One step is most of it.** The step that runs `cg-setup`'s SCM tests, under the Amendment
+  2026-11-10's *Tests*, took a median of 15.0 minutes (p95 15.4).
+  - In one of those runs (47239464610) the step built the target in 9.3 seconds and ran its 41
+    tests in 902.7 seconds, one at a time.
+  - The tests wait on the service control manager, a 60-second stop deadline among the waits.
+- **Why it matters now.** Since the Amendment 2026-12-04, package-ci's bundle job has taken 17.6
+  to 29.8 minutes in its 16 successful runs, a median of 21.0. rust-ci's Windows job is now most
+  often the longest job of a change that runs both workflows.
+  - Five runs of such a change were measured: `8203c9a`'s and `b6dfc87`'s, each on its pull
+    request and on its push, and `cb77d3b`'s pull request.
+  - rust-ci was the longer workflow in four of them, at 25.4 to 28.1 minutes, against 17.6 to
+    22.3 for package-ci.
+  - In the fifth, `b6dfc87`'s push, package-ci took 25.2 minutes and rust-ci 24.4.
+- **Probe pull request #193** (run 47425351047, closed without landing) ran both layouts in one
+  run of rust-ci. A: the Windows job with its step as it is. B: a new job on `windows-latest` that
+  runs the same command alone.
+  - **The same tests.** Both layouts checked out the same merge commit, `16bef96`, and ran the
+    same 42 tests. Each passed in both, and the two lists of names and results are identical.
+    The target gained its 42nd test in `200aba6`, after the audit's runs.
+  - **The same build and runner.** Both jobs ran on the runner image `windows-2025-vs2026`,
+    version 20261129.326.1, and ran the step under PowerShell 7 with the same environment. Both
+    built the test executable under the same Cargo hash, `package_setup_service-5ad0f43e1bc90099`,
+    so with the same features, profile and dependencies.
+  - **A.** The Windows job took 27.5 minutes, of which the step took 15.1. Its build took 10.1
+    seconds, from the job's restored cache, and its tests 894.1 seconds. Without the step, the job
+    took 12.4 minutes.
+  - **B.** The new job took 17.0 minutes. It found no cache to restore: a pull request restores
+    only what a push to `main` saved, and no push had run the job. Its build took 1 minute 38
+    seconds, and its tests 890.3 seconds.
+  - **The run with the change.** These are estimates, not measurements.
+    - **rust-ci** would take about 16 to 17 minutes, the new job's time, against 27.5 here
+      (about −40 %).
+    - **A change that also runs package-ci** would then wait for the bundle job. For the five
+      runs above, the longer workflow would have taken 17.6 to 25.2 minutes, a median of 21.1,
+      against 25.2 to 28.1, a median of 25.7 (about −18 %).
+    - **The cost:** about 2 runner-minutes more a run, for a second Windows runner's checkout,
+      toolchain, cache and build.
+
+**The amendment.**
+
+1. **The venue.** `cg-setup`'s SCM tests run in a job of rust-ci of their own, on `windows-latest`.
+   These are the `package_setup_service` target, built with `cg-setup`'s test-only `scm-tests`
+   feature. The job runs the command they have today, and rust-ci's Windows job no longer runs
+   them:
+
+   ```text
+   cargo test -p cg-setup --features scm-tests --no-fail-fast --test package_setup_service -- --test-threads=1
+   ```
+
+   - **When it runs.** The job has no `needs:` and no `if:`. It runs beside the Windows job, on
+     every event, path and commit that rust-ci runs on.
+   - **Its runner.** Like the Windows job's, its hosted runner runs its steps as the built-in
+     Administrator, under PowerShell 7, and is discarded after the job. The runner is the tests'
+     own: they no longer follow the agent's service and SYSTEM tests on one runner.
+   - **Its toolchain and cache** follow the Windows job's: the toolchain `rust-toolchain.toml`
+     pins, and a Rust cache of the job's own, saved only by a push to `main` whose job succeeded
+     and restored everywhere.
+   - **Its verdict.** rust-ci fails when any of its jobs fails, this one included.
+2. **What does not change.**
+   - The tests, their target, their feature and the command.
+   - One test at a time, their failure without acting off a GitHub-hosted runner, and the
+     services they create and remove.
+   - The agent's service and SYSTEM tests (the Amendment 2026-11-01, point 4), which stay in the
+     Windows job.
+   - rust-ci's triggers, and its clippy steps, which still compile these targets.
+   - The local gate and the elevated gate, which neither build nor run them.
+3. **Red evidence.** A test of the target that must be seen red first is seen failing on a probe
+   pull request, in this job, as the Amendment 2026-11-10's *Tests* ask. The red run comes from a
+   step of the job that cannot fail it. CLAUDE.md's control 1 states it.
+4. **What reverts it.** A test of the target may fail for the job's runner rather than for the code
+   under test, from a state that the Windows job's earlier steps used to leave. That is a defect of
+   this amendment. The tests go back to the Windows job's step while it is diagnosed.
+
+**Residuals.**
+
+- **One more job.** A run of rust-ci holds one more Windows runner at a time. The repository is
+  public, so the runner's minutes are not billed. The audit measured a peak of 20 concurrent jobs,
+  the account's cap, so the job can wait in the queue at such a peak. The jobs' queue times are
+  measured after the change lands.
+- **Shards.** The 42 tests run one at a time in one job. Splitting them into shards would shorten
+  the job further, and is left to a later change, within the cap.
+- **The bundle job.** With this change, package-ci's bundle job is the longer job of most changes
+  that run both workflows. Shortening it is the next lever, outside this amendment.
+
+**Effect.**
+
+- **The Amendment 2026-11-10's *Tests*** (`:1914`), "rust-ci's Windows job alone": they now name
+  this amendment's job, which is rust-ci's and runs on Windows alone. The rest stands.
+- **The Amendment 2026-11-12's *Tests*** (`:2260-2261`) read the Amendment 2026-11-10's *Tests*.
+  That reading holds with the job named here. Their point stands: those terms do not reach the
+  MSI's install test.
+- **The Amendment 2026-11-20** (`:4355-4356`): `cg-setup`'s service test runs in this job.
+  install_ac_013's service test and the adoption's stay in the Windows job.
+- **The Amendment 2026-11-01, point 4, and its *Effect*** (`:686`) are `cg-agent`'s tests:
+  unchanged.
+- **CLAUDE.md** names where these tests run: in compensating control 1, in two sentences of
+  *Environment facts*, and in the *Local pre-commit gate*'s opening paragraph and Windows CI
+  bullet. Their wording goes to Manuel with this amendment.
+- **`cg-setup`'s own text** names the job too: its README, the `scm-tests` feature's comment in its
+  `Cargo.toml`, and the header of the tests' module, `tests/setup_service/mod.rs`. The change
+  that moves the step changes them.
+- **No ADR changes.** ADR-0010's Amendment 2026-11-03 and ADR-0008's amendment name the agent's
+  tests in the Windows job, and those stay there.
+- **No criterion, test, scope or command changes.**
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
