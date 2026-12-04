@@ -116,3 +116,24 @@ jobs:
 
       - name: agent version matrix
         run: node .github/scripts/agent-version-matrix.mjs
+
+  # R1's A/B probe, never landed: cg-setup's SCM tests in a job of their own,
+  # beside the Windows job's step that still runs them.
+  check-windows-setup-scm:
+    name: "cg-setup's SCM tests (windows)"
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rustflags: ""
+          # Saved only by a push to main whose job succeeded; restored everywhere.
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: "cargo test, cg-setup's SCM tests (scm-tests)"
+        run: cargo test -p cg-setup --features scm-tests --no-fail-fast --test package_setup_service -- --test-threads=1
