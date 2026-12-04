@@ -2741,3 +2741,453 @@ fn payload_container(bytes: &[u8]) -> (usize, usize) {
 fn digest(bytes: &[u8]) -> String {
     cg_agent::service::anchor::fingerprint(bytes)
 }
+
+// --- PROBE P0b (never lands): canary_hits, unchanged, against planted canaries -------------
+
+/// One `reg.exe` call that must succeed.
+fn p0b_reg(args: &[&str]) {
+    let output = Command::new("reg.exe")
+        .args(args)
+        .output()
+        .expect("run reg.exe");
+    assert!(
+        output.status.success(),
+        "reg {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Writes `bytes` at `path`, creating its parents; false (and a line saying why) when the
+/// place cannot be written, so that the probe reports it instead of hiding it.
+fn p0b_plant(path: &Path, bytes: &[u8]) -> bool {
+    let result = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(path, bytes));
+    if let Err(e) = &result {
+        eprintln!("P0B-NOT-PLANTED {}: {e}", path.display());
+    }
+    result.is_ok()
+}
+
+#[test]
+fn package_bundle_probe_canary_detection() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let host = Host::take("probe-detect");
+    let servers = Servers::start();
+    let canary = servers.canary.clone();
+    let tag = uuid::Uuid::now_v7().simple().to_string();
+    let windows = PathBuf::from(std::env::var_os("SystemRoot").expect("%SystemRoot%"));
+    let drive = PathBuf::from(format!(
+        "{}{}",
+        std::env::var("SystemDrive").expect("%SystemDrive%"),
+        char::from(92)
+    ));
+    let temp = std::env::temp_dir();
+    let utf8 = canary.as_bytes().to_vec();
+    let utf16: Vec<u8> = canary.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let utf16be: Vec<u8> = canary.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let cat = |parts: &[&[u8]]| parts.concat();
+
+    // Round 1: files in every root, both encodings and the edge cases; REG_SZ in every
+    // registry tree; an event in every log. Each (name, place, detectable).
+    let mut cases: Vec<(String, String, bool)> = Vec::new();
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut file = |name: &str, path: PathBuf, bytes: Vec<u8>, detectable: bool| {
+        if p0b_plant(&path, &bytes) {
+            cases.push((name.to_string(), path.display().to_string(), detectable));
+            files.push(path);
+        }
+    };
+    file(
+        "logs, UTF-8 in the middle",
+        host.logs.join(format!("probe-{tag}-mid-utf8.log")),
+        cat(&[b"head ", &utf8, b" tail"]),
+        true,
+    );
+    file(
+        "logs, UTF-16LE at an odd offset",
+        host.logs.join(format!("probe-{tag}-odd-utf16.log")),
+        cat(&[b"A", &utf16, b"B"]),
+        true,
+    );
+    file(
+        "%TEMP%, UTF-8 at offset 0",
+        temp.join(format!("probe-{tag}-start-utf8.txt")),
+        cat(&[&utf8, b"tail"]),
+        true,
+    );
+    file(
+        "Windows\\Temp, UTF-16LE at the end",
+        windows
+            .join("Temp")
+            .join(format!("probe-{tag}-end-utf16.txt")),
+        cat(&[b"head", &utf16]),
+        true,
+    );
+    file(
+        "Windows\\SystemTemp, the file is the canary",
+        windows
+            .join("SystemTemp")
+            .join(format!("probe-{tag}-exact.txt")),
+        utf8.clone(),
+        true,
+    );
+    file(
+        "Package Cache, nested four deep, UTF-16LE",
+        program_data()
+            .join("Package Cache")
+            .join(format!("probe-{tag}"))
+            .join("a")
+            .join("b")
+            .join("c")
+            .join("deep.bin"),
+        utf16.clone(),
+        true,
+    );
+    file(
+        "Windows\\Installer, 64 MiB then the canary",
+        windows
+            .join("Installer")
+            .join(format!("probe-{tag}-large.bin")),
+        cat(&[&vec![0u8; 64 << 20], &utf8]),
+        true,
+    );
+    file(
+        "the data root, UTF-8",
+        host.paths
+            .product_root
+            .join(format!("probe-{tag}"))
+            .join("x.log"),
+        utf8.clone(),
+        true,
+    );
+    let mut near = canary.clone();
+    near.pop();
+    near.push('#');
+    file(
+        "near miss, last character changed, UTF-8 and UTF-16LE",
+        temp.join(format!("probe-{tag}-near.txt")),
+        cat(&[
+            near.as_bytes(),
+            &near
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>(),
+        ]),
+        false,
+    );
+    let half = utf8.len() / 2;
+    file(
+        "split by a NUL",
+        temp.join(format!("probe-{tag}-split.txt")),
+        cat(&[&utf8[..half], &[0u8], &utf8[half..]]),
+        false,
+    );
+    file(
+        "UTF-16BE, outside holds()'s two encodings",
+        temp.join(format!("probe-{tag}-utf16be.txt")),
+        utf16be.clone(),
+        false,
+    );
+    file(
+        "an empty file",
+        temp.join(format!("probe-{tag}-empty.txt")),
+        Vec::new(),
+        false,
+    );
+
+    // A file held open with no sharing: read fails, so it is unread, never a hit.
+    let locked_path = temp.join(format!("probe-{tag}-locked.txt"));
+    assert!(p0b_plant(&locked_path, &utf8));
+    let locked = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&locked_path)
+        .expect("hold the locked file");
+    cases.push((
+        "a file held with no sharing (unread)".into(),
+        locked_path.display().to_string(),
+        false,
+    ));
+    // A directory whose DACL denies reading: unread, never a hit.
+    let denied_dir = temp.join(format!("probe-{tag}-denied"));
+    assert!(p0b_plant(&denied_dir.join("x.txt"), &utf8));
+    let deny = Command::new("icacls")
+        .arg(&denied_dir)
+        .args(["/deny", "*S-1-1-0:(OI)(CI)(RD,R)"])
+        .output()
+        .expect("run icacls");
+    assert!(deny.status.success(), "icacls /deny");
+    cases.push((
+        "a directory denied to Everyone (unread)".into(),
+        denied_dir.join("x.txt").display().to_string(),
+        false,
+    ));
+    // A junction to a directory outside every root: skipped, never followed.
+    let target = drive.join(format!("cg-probe-{tag}"));
+    assert!(p0b_plant(&target.join("behind.txt"), &utf8));
+    let link = temp.join(format!("probe-{tag}-junction"));
+    fixtures::junction(&link, &target);
+    cases.push((
+        "behind a junction (not followed)".into(),
+        link.join("behind.txt").display().to_string(),
+        false,
+    ));
+
+    let base = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion";
+    let trees = [
+        format!(r"{base}\Uninstall"),
+        format!(r"{base}\RunOnce"),
+        format!(r"{base}\Installer"),
+        r"HKLM\SOFTWARE\Classes\Installer".to_string(),
+        r"HKLM\SYSTEM\CurrentControlSet\Services\CyberGuardAgent".to_string(),
+        r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment".to_string(),
+        "HKCU".to_string(),
+    ];
+    // RunOnce and Environment take a value in the key itself; the others a subkey of ours.
+    let place = |tree: &str| -> (String, bool) {
+        if tree.ends_with("RunOnce") || tree.ends_with("Environment") {
+            (tree.to_string(), false)
+        } else if tree.ends_with("CyberGuardAgent") {
+            (tree.to_string(), true)
+        } else if tree == "HKCU" {
+            (format!(r"HKCU\Software\CgProbe{tag}"), true)
+        } else {
+            (format!(r"{tree}\CgProbe{tag}"), true)
+        }
+    };
+    let value = format!("CgProbe{tag}");
+    for tree in &trees {
+        let (key, own) = place(tree);
+        p0b_reg(&[
+            "add", &key, "/v", &value, "/t", "REG_SZ", "/d", &canary, "/f",
+        ]);
+        cases.push((
+            format!(
+                "registry REG_SZ data in {tree}{}",
+                if own { " (own key)" } else { "" }
+            ),
+            format!("registry {tree}"),
+            true,
+        ));
+    }
+    let event = |log: &str| {
+        let source = format!("CgProbe{log}");
+        let status = Command::new("eventcreate")
+            .args([
+                "/T",
+                "INFORMATION",
+                "/ID",
+                "100",
+                "/L",
+                log,
+                "/SO",
+                &source,
+                "/D",
+                &canary,
+            ])
+            .output()
+            .expect("run eventcreate");
+        assert!(
+            status.status.success(),
+            "eventcreate {log}: {}",
+            String::from_utf8_lossy(&status.stdout)
+        );
+    };
+    event("APPLICATION");
+    cases.push((
+        "event log Application".into(),
+        "event log Application".into(),
+        true,
+    ));
+    event("SYSTEM");
+    cases.push(("event log System".into(), "event log System".into(), true));
+    let ps = Command::new("pwsh")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("New-WinEvent -ProviderName Microsoft-Windows-PowerShell -Id 4104 -Payload @(1,1,'{canary}','{tag}','probe')"),
+        ])
+        .output()
+        .expect("run pwsh");
+    if ps.status.success() {
+        cases.push((
+            "event log PowerShell/Operational (4104)".into(),
+            "event log Microsoft-Windows-PowerShell/Operational".into(),
+            true,
+        ));
+    } else {
+        eprintln!(
+            "P0B-NOT-PLANTED PowerShell/Operational: {}",
+            String::from_utf8_lossy(&ps.stderr)
+        );
+    }
+
+    let started = Instant::now();
+    let hits = canary_hits(&servers, &host.paths, &host.logs);
+    eprintln!(
+        "P0B-ROUND 1 scan_ms={} hits={}",
+        started.elapsed().as_millis(),
+        hits.len()
+    );
+    let mut failures = Vec::new();
+    for (name, where_, detectable) in &cases {
+        let found = hits.iter().any(|hit| hit == where_);
+        eprintln!(
+            "P0B-RESULT round=1 detected={found} expected={detectable} case={name} at={where_}"
+        );
+        if found != *detectable {
+            failures.push(format!("{name}: detected={found}, expected {detectable}"));
+        }
+    }
+    let known: Vec<&String> = cases.iter().map(|(_, w, _)| w).collect();
+    for hit in &hits {
+        if !known.contains(&hit) {
+            eprintln!("P0B-RESULT round=1 unplanned hit={hit}");
+            failures.push(format!("unplanned hit {hit}"));
+        }
+    }
+    drop(locked);
+
+    // Round 2: the registry's other shapes, one per tree so that each is told apart.
+    for tree in &trees {
+        let (key, _) = place(tree);
+        p0b_reg(&["delete", &key, "/v", &value, "/f"]);
+    }
+    let hex: String = utf16.iter().map(|b| format!("{b:02x}")).collect();
+    let shapes: [(&str, Vec<String>); 7] = [
+        (
+            "REG_MULTI_SZ, the canary second",
+            vec![
+                "/v".into(),
+                value.clone(),
+                "/t".into(),
+                "REG_MULTI_SZ".into(),
+                "/s".into(),
+                ";".into(),
+                "/d".into(),
+                format!("first;{canary}"),
+            ],
+        ),
+        (
+            "the canary as a value's name",
+            vec![
+                "/v".into(),
+                canary.clone(),
+                "/t".into(),
+                "REG_SZ".into(),
+                "/d".into(),
+                "x".into(),
+            ],
+        ),
+        (
+            "REG_BINARY, UTF-16LE bytes",
+            vec![
+                "/v".into(),
+                value.clone(),
+                "/t".into(),
+                "REG_BINARY".into(),
+                "/d".into(),
+                hex.clone(),
+            ],
+        ),
+        (
+            "REG_EXPAND_SZ",
+            vec![
+                "/v".into(),
+                value.clone(),
+                "/t".into(),
+                "REG_EXPAND_SZ".into(),
+                "/d".into(),
+                canary.clone(),
+            ],
+        ),
+        (
+            "REG_SZ inside a longer string",
+            vec![
+                "/v".into(),
+                value.clone(),
+                "/t".into(),
+                "REG_SZ".into(),
+                "/d".into(),
+                format!("--token={canary} --x"),
+            ],
+        ),
+        (
+            "REG_BINARY, UTF-8 bytes",
+            vec![
+                "/v".into(),
+                value.clone(),
+                "/t".into(),
+                "REG_BINARY".into(),
+                "/d".into(),
+                utf8.iter().map(|b| format!("{b:02x}")).collect(),
+            ],
+        ),
+        (
+            "REG_SZ, near miss",
+            vec![
+                "/v".into(),
+                value.clone(),
+                "/t".into(),
+                "REG_SZ".into(),
+                "/d".into(),
+                near.clone(),
+            ],
+        ),
+    ];
+    let mut round2 = Vec::new();
+    for (tree, (shape, args)) in trees.iter().zip(shapes.iter()) {
+        let (key, _) = place(tree);
+        let mut full: Vec<&str> = vec!["add", &key];
+        full.extend(args.iter().map(String::as_str));
+        full.push("/f");
+        p0b_reg(&full);
+        round2.push((shape.to_string(), tree.clone(), key, args[1].clone()));
+    }
+    let started = Instant::now();
+    let hits2 = canary_hits(&servers, &host.paths, &host.logs);
+    eprintln!(
+        "P0B-ROUND 2 scan_ms={} hits={}",
+        started.elapsed().as_millis(),
+        hits2.len()
+    );
+    for (shape, tree, _, _) in &round2 {
+        let found = hits2.contains(&format!("registry {tree}"));
+        eprintln!("P0B-RESULT round=2 detected={found} case=registry {shape} in {tree}");
+    }
+
+    // Cleanup: the registry, the files, the junction, the denied directory.
+    for (_, tree, key, name) in &round2 {
+        let (_, own) = place(tree);
+        if own {
+            let _ = Command::new("reg.exe").args(["delete", key, "/f"]).output();
+        } else {
+            let _ = Command::new("reg.exe")
+                .args(["delete", key, "/v", name, "/f"])
+                .output();
+        }
+    }
+    let _ = Command::new("icacls")
+        .arg(&denied_dir)
+        .args(["/reset", "/T"])
+        .output();
+    let _ = std::fs::remove_dir_all(&denied_dir);
+    let _ = std::fs::remove_dir(&link);
+    let _ = std::fs::remove_dir_all(&target);
+    for f in &files {
+        let _ = std::fs::remove_file(f);
+    }
+    let _ = std::fs::remove_file(&locked_path);
+    let _ = std::fs::remove_dir_all(
+        program_data()
+            .join("Package Cache")
+            .join(format!("probe-{tag}")),
+    );
+    assert!(
+        failures.is_empty(),
+        "round 1 differs from what was planted: {failures:#?}"
+    );
+}
