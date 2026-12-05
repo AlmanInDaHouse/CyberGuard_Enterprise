@@ -306,6 +306,34 @@ The tool reads every file under `.github/workflows/` at the candidate's tree. Fo
   - §5's verdicts and exit codes are unchanged; a location that is not https and a list past its cap are two more tool errors. The security considerations and the open questions are unchanged.
   - Status stays **Accepted**.
 
+## Amendment 2026-12-05: the hygiene of markdown-lint, schema-validation and infra-ci (debt #113)
+
+**What surfaced it.** Debt #113: `markdown-lint.yml`, `schema-validation.yml` and `infra-ci.yml` pin their actions by major tag (`docs/debts.md`, #113's row). *Out of scope* left their pins to debt #113's sweep in roadmap step 6. Step 6 has begun, and on 2026-12-05 the session that closed Session 105 handed #113 to the CI line.
+
+**The amendment.**
+
+1. **Scope item 3's hygiene covers these three workflows too.** Every job has a `timeout-minutes`, and every action is pinned by a 40-hex commit. None of them installs Rust, so the cache rule does not apply to them.
+2. **The pins are the commits that the major tags resolved to on 2026-12-05.** No step runs other code than before:
+   - `actions/checkout@v5` resolved to v5.1.0, `fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09`;
+   - `actions/setup-node@v5` resolved to v5.0.0, `a0853c24544627f65ddf259abe73b1d18a591444`;
+   - `DavidAnson/markdownlint-cli2-action@v24` resolved to v24.2.0, `21c1be1b93ad9ed58fa840aacc3f279cde2a72ff`.
+
+   The first two are the commits the other workflows already pin.
+3. **Each job's timeout is 10 minutes,** at least twice its p95, the rule P1 (`34531df`) set for the other workflows' timeouts (`docs/handoff-ci-line-1.md`, *Reactive corrections*). Over the last 30 successful runs of each workflow, the job's p95 was 15 seconds for markdown-lint, 19 for schema-validation and 19 for infra-ci.
+4. **Each of the three checkouts also sets `persist-credentials: false`,** as the checkouts of `package-ci.yml`, `ci-tools.yml`, `deploy-ci.yml` and `release.yml` do. No step of these jobs uses git after the checkout. This is a property of the change, not a rule of Scope item 3, and no test asserts it. The checkouts of `rust-ci.yml` and `ts-ci.yml`, and of three of `dependency-audit.yml`'s five jobs, do not set it, and this amendment leaves them as they are.
+
+**Effect.**
+
+- **Scope item 3** names eight workflows: `rust-ci.yml`, `ts-ci.yml`, `dependency-audit.yml`, `package-ci.yml`, `ci-tools.yml`, `markdown-lint.yml`, `schema-validation.yml` and `infra-ci.yml`.
+- ***Out of scope*'s fourth bullet** is narrowed to `release.yml`. Its own tests keep its pins, as item 3's last line says.
+- **ci_ac_008** asserts the hygiene for the eight workflows.
+- **Unchanged:** §Data contracts, the other acceptance criteria and CLAUDE.md. CLAUDE.md's *CI tools* bullet runs the same test file.
+- **Not covered:**
+  - `deploy-ci.yml` stays outside the list, as before; its actions are pinned by commit.
+  - `schema-validation.yml` installs `ajv-cli` and `ajv-formats` with `npm install -g` at no pinned version. They are packages, not actions, and the hygiene reads actions alone.
+  - The markdownlint engine does not change: v24.2.0 bundles `markdownlint-cli2` 0.23.2, the version CLAUDE.md's *Environment facts* name.
+- Status stays **Accepted**.
+
 ## References
 
 - CLAUDE.md *CI monitoring*, *Integration path*, *Session protocol*.
