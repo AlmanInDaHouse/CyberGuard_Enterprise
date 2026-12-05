@@ -377,8 +377,15 @@ Code's recommendation:
 - **The penetration test:** "Decidir más adelante".
 
 The threat model's record of the two acceptances (R6, R7) and of R10's new destination is a text on
-Manuel's list: Claude Code drafts it as an amendment, on an owner-review branch, for his yes. The
-acceptance closes debt #124, and the destinations of #99, #125 and #130 change; open debts: 49.
+Manuel's list: Claude Code drafted it as an amendment on an owner-review branch, two fresh-context
+reviews read it (the first found two blocking points, the false premise above among them; the
+second none), and Manuel ratified it on 2026-12-05, in chat, for its text at `f1e74b3`: "si a la
+emnienda , si". It landed as `c8c3181`. The acceptance closes debt #124, and the destinations of the
+debts #99, #125 and #130 change; open debts: 49.
+
+The CI line's fifth turn, beside, takes #113 (the actions of `markdown-lint.yml`,
+`schema-validation.yml` and `infra-ci.yml` pinned by commit) in a change of its own, and prepares the
+design of #181 for Manuel; *How Session 106 resumes* below leaves both to it.
 
 ## How Session 106 resumes
 
@@ -391,7 +398,7 @@ acceptance closes debt #124, and the destinations of #99, #125 and #130 change; 
    - #162, the release's checks beyond the Amendment 2026-11-14's wording, in
      `release-windows.mjs`;
    - #113, the three workflows whose actions are still pinned by tag (`markdown-lint.yml`,
-     `schema-validation.yml`, `infra-ci.yml`), after R1, which changes the workflows, lands;
+     `schema-validation.yml`, `infra-ci.yml`): the CI line's since 2026-12-05 (*After the close*);
    - #42's connection reuse (measure first, under its contract);
    - the pre-release sweeps, the sizing note from #25, #35 and #61, the agent's SBOM, and signing if
      Manuel buys it.
