@@ -5374,6 +5374,120 @@ target's 21 tests, the job took 20.6 to 29.8 minutes:
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-05 (second): `cg-setup`'s SCM tests in two shards, with a gate
+
+**What surfaced it.** The Amendment 2026-12-05 shortens package-ci's bundle job to about the
+longest of its three shards. rust-ci's job for `cg-setup`'s SCM tests, the Amendment 2026-12-04
+(third)'s, is then the longest job of a change to the agent:
+
+- it took 16.7 minutes on `637ad8c`'s push (no cache) and 15.8 on probe #201 (its cache restored);
+- its 42 tests ran one at a time, 890 seconds in each of three runs;
+- the tests wait on the service control manager. Nine of them, each 48 to 162 seconds, make up most
+  of the 890: the stop's 75-second bound, the 60-second deadlines, and the observer's windows.
+
+**Probe pull request #201** (run 47463110430, closed without landing) ran the job as it is beside the
+target's tests in two shards, on the merge of `ef0b04b` into `c69af78`, in three attempts:
+
+| Attempt of #201 | The job | Shard 1 | Shard 2 | The tests' seconds, the job / the shards |
+|---|---|---|---|---|
+| 1 | 15.8 | 9.8 | 9.9 | 890 / 912 |
+| 2 | 15.9 | 9.4 | 9.6 | 891 / 905 |
+| 3 | 15.7 | 9.8 | 9.8 | 889 / 908 |
+
+- **The same tests.** In each attempt the 42 tests passed in the job and in the shards, under the
+  same names, and the gate passed.
+- **The shards built cold.** No push to `main` had saved a cache under the probe's job name; the
+  job restored its own.
+
+**The amendment.**
+
+1. **The venue.** The job `check-windows-setup-scm` runs `cg-setup`'s SCM tests in two shards, one
+   per leg of a matrix, each on a hosted `windows-latest` runner of its own, discarded after the job.
+   - **Each shard** checks out the commit and checks that its token is an elevated administrator's,
+     printing its account, and stops otherwise. It then installs the toolchain, with the job's Rust
+     cache, saved only by a push to `main` whose job succeeded.
+   - **Then its tests,** through `.github/ci/test-shards.mjs` (SPEC-027 Amendment 2026-12-05
+     (second)), from the job's command without its libtest options:
+
+     ```text
+     cargo test -p cg-setup --features scm-tests --no-fail-fast --test package_setup_service
+     ```
+
+     - The list, with `-- --list`, is checked against `.github/ci/shards/package_setup_service.json`.
+     - Each of the shard's tests runs in a cargo invocation of its own, with
+       `-- --exact <name> --test-threads=1`. The target's own harness selects as libtest does, and
+       prints libtest's report, but `running 1 tests` for one test.
+   - **The fail-fast setting:** `fail-fast: false`.
+2. **The assignment.** It is versioned and static. Longest processing time first over the tests'
+   medians in runs 47454698297, 47451872881 and 47425351047 gives two shards of about 446
+   seconds each (`median_seconds` in the manifest). Each shard keeps the target's own order. A test added to or removed from the target
+   stops every shard until the manifest says so.
+3. **The gate.** A job `check-windows-setup-scm-gate`, named "cg-setup's SCM tests (windows)", the
+   name the single job had, runs on `ubuntu-24.04` with `needs` on the shards and `if: always()`.
+   It fails unless:
+   - the shards succeeded;
+   - each left one complete record of this commit, run, attempt, manifest and command;
+   - each test passed exactly once, in its assigned shard.
+
+   This is the gate of the Amendment 2026-12-05, item 3, for this target. A re-run of the failed
+   shard alone leaves the other without a record for the new attempt, so the gate fails.
+4. **What does not change:**
+   - the tests, their assertions, their feature and the services they create and delete;
+   - each test's refusal to act off a GitHub-hosted runner or beside a service named
+     `CyberGuardAgent`;
+   - the contractual bounds the tests assert: the stop's 75 seconds and the observer's windows;
+   - the agent's service and SYSTEM tests in the Windows job;
+   - rust-ci's other jobs, and its triggers, whose path filters gain the runner and the manifest;
+   - the local and the elevated gates.
+5. **Red evidence.** A test added to the target is seen failing on a probe pull request, in the
+   shard the manifest assigns it to. CLAUDE.md's control 1 places that evidence in rust-ci's
+   Windows jobs; these shards are such jobs.
+6. **What reverts it.** A test may fail in its shard for a reason of the shard, not of the code
+   under test. That is a defect of this amendment, and the tests go back to the single job of the
+   Amendment 2026-12-04 (third) while it is diagnosed.
+
+**What the shards change in how the tests run.**
+
+- **Each test runs in a process of its own,** where the job ran all 42 in one.
+- **Each test has a process ID of its own.** Its services are named `CgSetupTest-<process id>-<n>`,
+  as before, so a test's services stay distinct from another's. If a test leaked a service, a later
+  test whose process reused that ID could meet its name. That test's creation would then fail and stop it. It
+  would not act on the other test's service.
+- **Probe #201's shards ran the 42 tests in 905 to 912 seconds in all,** against the job's 889 to
+  891, 0.3 to 0.5 seconds more each for its own process.
+
+**The runner's account.** Probe #201's shards printed it. The CI line's fourth record had left it
+unread, as a weak point of its review of the Amendment 2026-12-04 (third) (`docs/handoff-ci-line-4.md`,
+*The review*):
+
+- the account `runneradmin`, whose SID ends in 500, the built-in Administrator;
+- `BUILTIN\Administrators` enabled;
+- the high mandatory level, `S-1-16-12288`.
+
+**Residuals.**
+
+- **One more Windows runner** a run, and an Ubuntu one for the gate.
+- **The cache.** The two shards share the job's Rust cache key. On a push to `main` whose key is
+  new, the first to save it keeps it, and the cache service refuses the other's save with a warning
+  that does not fail it.
+- **The timeouts.** Each shard's timeout is 30 minutes and the gate's 10. rust-ci's budget in
+  CLAUDE.md stays until about ten runs are measured, by owner review.
+
+**Effect.**
+
+- **The Amendment 2026-12-04 (third)'s venue stands,** a rust-ci job of their own, now in two
+  shards. Its point 2 stands, but for each test's own process; point 3 is restated by point 5
+  here; point 4 stands.
+- **CLAUDE.md's *Environment facts*** names the shards and the gate, and its *Local pre-commit
+  gate*'s *Windows CI jobs* bullet names the shards. The change that splits the job updates both.
+- **`cg-setup`'s own text** (its `Cargo.toml`'s feature comment and its tests' module header)
+  says the tests run in a rust-ci job of their own. That stays true.
+- **No ADR changes,** for the reason the SPEC-027 Amendment 2026-12-05 (second), item 4, gives.
+- **No criterion, test assertion or test target changes.** The command's form and the venue change
+  as item 1 states: each test in a process of its own, on one of two runners.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
