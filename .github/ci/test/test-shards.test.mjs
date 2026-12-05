@@ -369,6 +369,10 @@ describe("gate: every shard of this run and attempt", () => {
     assertWiring({ workflow: "package-ci.yml", shardsId: "bundle", gateId: "bundle-gate", name: "The setup on the host", manifestPath: ".github/ci/shards/package_bundle_host.json", evidence: "bundle-evidence", timeouts: { shard: 40, gate: 10 } });
   });
 
+  test("rust-ci wires cg-setup's SCM shards and gate as SPEC-024's Amendment 2026-12-05 (second) states", () => {
+    assertWiring({ workflow: "rust-ci.yml", shardsId: "check-windows-setup-scm", gateId: "check-windows-setup-scm-gate", name: "cg-setup's SCM tests (windows)", manifestPath: ".github/ci/shards/package_setup_service.json", evidence: "setup-scm-evidence", timeouts: { shard: 30, gate: 10 } });
+  });
+
   test("as a program, an unknown mode or a missing option exits 2", () => {
     const r = spawnSync(process.execPath, [TOOL, "nothing", "--", "x"], { encoding: "utf8" });
     assert.equal(r.status, 2);
