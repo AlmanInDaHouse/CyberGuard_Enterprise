@@ -20,6 +20,7 @@ import {
   withPair,
   withPool,
 } from "./helpers/renew.js";
+import { sealCaKey } from "./helpers/sealed.js";
 import { enroll, generateKeyPair } from "./helpers/test-client.js";
 import { createPgDatabase, dropPgDatabase, pgDatabaseUrl } from "./helpers/throwaway.js";
 
@@ -73,11 +74,13 @@ async function storeShortCa(config: Config, daysLeft: number): Promise<Date> {
       .toString("base64")
       .match(/.{1,64}/g) ?? [];
   const keyPem = `-----BEGIN PRIVATE KEY-----\n${b64.join("\n")}\n-----END PRIVATE KEY-----\n`;
+  // The key sealed as ingest stores it (SPEC-028).
+  const sealed = await sealCaKey(config, keyPem);
   await withPool(config, (pool) =>
-    pool.query(
-      "INSERT INTO ca (id, cert_pem, private_key) VALUES (1, $1, pgp_sym_encrypt($2, $3))",
-      [caCert.toString("pem"), keyPem, config.INGEST_CA_PASSPHRASE],
-    ),
+    pool.query("INSERT INTO ca (id, cert_pem, private_key) VALUES (1, $1, $2)", [
+      caCert.toString("pem"),
+      sealed,
+    ]),
   );
   return notAfter;
 }

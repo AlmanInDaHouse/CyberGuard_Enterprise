@@ -5,7 +5,7 @@ import { type Kysely, sql } from "kysely";
  * ADR-0014 §1/§4). Owned by services/api (§Operational §7). Self-contained: it
  * ensures `pgcrypto` itself (the same idempotent statement ingest's 0001 uses),
  * so api does not depend on services/ingest having run first — `totp_secret` is
- * encrypted at rest with `pgp_sym_encrypt` at the GREEN gate.
+ * sealed at rest in the api's process (SPEC-028).
  *
  * `role` is a CHECK-constrained column (one role per user on the record,
  * ADR-0014 §4 — no separate role table for three fixed global roles), mirroring
@@ -21,7 +21,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       org_id         text        NOT NULL DEFAULT 'default',
       email          text        NOT NULL,                    -- login identifier (case-insensitive per org)
       password_hash  text        NOT NULL,                    -- Argon2id encoded string (GREEN gate)
-      totp_secret    bytea       NOT NULL,                    -- pgcrypto-encrypted base32 secret; NEVER plaintext
+      totp_secret    bytea       NOT NULL,                    -- the base32 secret sealed by the api (SPEC-028); NEVER plaintext
       totp_enrolled  boolean     NOT NULL DEFAULT false,      -- false until first successful TOTP confirmation
       role           text        NOT NULL
                        CHECK (role IN ('admin', 'analyst', 'viewer')),

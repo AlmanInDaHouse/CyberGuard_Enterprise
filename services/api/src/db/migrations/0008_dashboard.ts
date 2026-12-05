@@ -7,7 +7,7 @@ import { type Kysely, sql } from "kysely";
  *   confirmed factor needs a secret. A user with neither is an invitation's or a reset's,
  *   and cannot sign in until it is completed (§Operational §3 and §4).
  * - `invitations`: an invitation's SHA-256, its user, its purpose, its 72 hours, the TOTP
- *   secret last shown to its holder, encrypted as `users.totp_secret` is, and its end. A user
+ *   secret last shown to its holder, sealed as `users.totp_secret` is, and its end. A user
  *   has at most one open invitation.
  * - `audit_log`: an index on `(org_id, id)`, the audit view's order.
  *
@@ -39,7 +39,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       token_sha256        bytea       NOT NULL UNIQUE,   -- SHA-256 of the text; the text is kept nowhere
       issued_at           timestamptz NOT NULL DEFAULT now(),
       expires_at          timestamptz NOT NULL CHECK (expires_at <= issued_at + interval '72 hours'),
-      pending_totp_secret bytea,                         -- pgcrypto-encrypted, as users.totp_secret
+      pending_totp_secret bytea,                         -- sealed by the api, as users.totp_secret (SPEC-028)
       completed_at        timestamptz,
       withdrawn_at        timestamptz,
       CONSTRAINT invitations_one_end CHECK (completed_at IS NULL OR withdrawn_at IS NULL)

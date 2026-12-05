@@ -102,7 +102,7 @@ beforeAll(async () => {
   auditRefused = await appWith((sql) => sql.trimStart().startsWith("INSERT INTO audit_log"));
   // The login's read of the account, so that a login ends in a store failure.
   usersRefused = await appWith((sql) =>
-    sql.includes("FROM users WHERE org_id = $2 AND email = $3"),
+    sql.includes("FROM users WHERE org_id = $1 AND email = $2"),
   );
 });
 afterAll(async () => {

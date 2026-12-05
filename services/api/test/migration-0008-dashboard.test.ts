@@ -1,6 +1,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
+import { SEALED_CONTEXTS, deriveSealingKey, sealValue } from "../src/sealed.js";
 import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
 
 // SPEC-026 §Data contracts §2 — the api's migration `0008_dashboard`: a user's credentials
@@ -41,15 +42,17 @@ async function insertUser(opts: {
   enrolled?: boolean;
 }): Promise<string> {
   const userId = opts.userId ?? uid();
+  // The secret sealed for its user, as the api stores it (SPEC-028).
+  const key = await deriveSealingKey(PASSPHRASE, SEALED_CONTEXTS.totpSecret);
+  const secret = opts.secret === undefined ? "JBSWY3DPEHPK3PXP" : opts.secret;
   await client.query(
     `INSERT INTO users (user_id, org_id, email, password_hash, totp_secret, totp_enrolled, role)
-     VALUES ($1, 'default', $2, $3, CASE WHEN $4::text IS NULL THEN NULL ELSE pgp_sym_encrypt($4, $5) END, $6, 'analyst')`,
+     VALUES ($1, 'default', $2, $3, $4, $5, 'analyst')`,
     [
       userId,
       `m0008-${userId}@example.test`,
       opts.password === undefined ? "argon2-placeholder" : opts.password,
-      opts.secret === undefined ? "JBSWY3DPEHPK3PXP" : opts.secret,
-      PASSPHRASE,
+      secret === null ? null : sealValue(key, secret, userId),
       opts.enrolled ?? false,
     ],
   );

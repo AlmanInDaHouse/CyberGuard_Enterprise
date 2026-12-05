@@ -1,9 +1,9 @@
 // SPEC-008 §Operational §6 — first-admin bootstrap CLI (`task api:create-user`).
-// Seeds a user directly in Postgres (Argon2 hash + pgcrypto-encrypted TOTP secret)
-// and prints the TOTP provisioning URI once to stdout — never logged. This is the
-// only way to create the FIRST admin, and the last admin's way back; the users after the
-// first are created over the authed API with an invitation the user completes (SPEC-026
-// §Operational §3, debt #136). No unauthenticated HTTP bootstrap path exists.
+// Seeds a user directly in Postgres (Argon2 hash + a TOTP secret sealed in this process,
+// SPEC-028 §Operational §5) and prints the TOTP provisioning URI once to stdout — never
+// logged. This is the only way to create the FIRST admin, and the last admin's way back; the
+// users after the first are created over the authed API with an invitation the user completes
+// (SPEC-026 §Operational §3, debt #136). No unauthenticated HTTP bootstrap path exists.
 //
 // SPEC-008 Amendment 2026-10-15 item 13: the address, password and role go through
 // the API's schemas and password policy, and the CLI writes the user.create audit
@@ -19,9 +19,11 @@ import pg from "pg";
 import { appendAudit } from "../auth/audit.js";
 import { hashPassword } from "../auth/password.js";
 import { CliCreateUserBody } from "../auth/schemas.js";
+import { totpSealingKey } from "../auth/totp-at-rest.js";
 import { generateSecret, provisioningUri, verifyTotp } from "../auth/totp.js";
 import { type Config, ConfigError, loadConfigFor } from "../config.js";
 import { isMain } from "../is-main.js";
+import { sealValue } from "../sealed.js";
 import { createRedisClient } from "../services.js";
 import { watchPool } from "../store-events.js";
 
@@ -101,6 +103,9 @@ export async function createUserFromCli(
   const userId = globalThis.crypto.randomUUID();
   const ph = await hashPassword(password);
   const secret = generateSecret();
+  // The secret sealed for the new user in this process; Postgres receives the sealed value
+  // alone, never the passphrase or the key (SPEC-028 §Operational §5).
+  const sealed = sealValue(await totpSealingKey(config.API_DB_ENC_PASSPHRASE), secret, userId);
   const pool = new pg.Pool({ connectionString: config.API_PG_URL });
   // A lost connection fails the command where it is used, not as an unheard error event.
   watchPool(pool);
@@ -109,8 +114,8 @@ export async function createUserFromCli(
     await db.query("BEGIN");
     await db.query(
       `INSERT INTO users (user_id, org_id, email, password_hash, totp_secret, totp_enrolled, role)
-       VALUES ($1, $2, $3, $4, pgp_sym_encrypt($5, $6), false, $7)`,
-      [userId, ORG, email, ph, secret, config.API_DB_ENC_PASSPHRASE, role],
+       VALUES ($1, $2, $3, $4, $5, false, $6)`,
+      [userId, ORG, email, ph, sealed, role],
     );
     await appendAudit(db, {
       userId: null,

@@ -173,7 +173,7 @@ The supplied notification templates include no account name, IP address or event
 
 Encrypted:
 
-- In Postgres, with pgcrypto, each under a passphrase of `.env`: the CA's private key (`CG_INGEST_CA_PASSPHRASE`), each user's TOTP secret and an open invitation's pending one (`CG_API_DB_ENC_PASSPHRASE`) and the forensic private key (`CG_API_FORENSIC_PASSPHRASE`). Passwords are stored as Argon2id hashes.
+- In Postgres, sealed by the services in their own processes (AES-256-GCM), each under a key derived from a passphrase of `.env` that Postgres never receives: the CA's private key (`CG_INGEST_CA_PASSPHRASE`), each user's TOTP secret and an open invitation's pending one (`CG_API_DB_ENC_PASSPHRASE`) and the forensic private key (`CG_API_FORENSIC_PASSPHRASE`) (SPEC-028). Passwords are stored as Argon2id hashes.
 - The backups, with `gpg` (AES256) under `CG_BACKUP_PASSPHRASE`.
 
 Not encrypted by CyberGuard:

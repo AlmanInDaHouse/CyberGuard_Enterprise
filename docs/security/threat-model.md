@@ -955,6 +955,34 @@ Amendment 2026-11-20 stand, R6's acceptance adding the path by which ingest's ow
 key. R6 stays open, its destination the CA's separation, and R10 open, its destination the control
 before the release; R7 keeps its other statements.
 
+## Amendment 2026-12-05 (SPEC-028): the secrets sealed in the services
+
+**Status.** Its entries are SPEC-028's *The threat model's entries*, proposed by Claude Code on
+2026-12-05 and ratified by Manuel with SPEC-028 on 2026-12-05, in chat: "Ratificó todo". They land
+verbatim with SPEC-028's implementation, which closes debt #125. The threat model remains
+`Accepted`.
+
+**Context.** The Amendment 2026-12-05 above left R10 open, to be controlled before the first
+release: Postgres's superuser, obtained without `.env` by a compromise on Postgres's side, can read
+the passphrases the services sent to pgcrypto as SQL parameters, and so decrypt the CA's key, the
+forensic key and the TOTP secrets. Manuel decided on 2026-12-05, "Controlar antes del release", to
+move the encryption into the services. SPEC-028 states how, with ADR-0022's and ADR-0016's
+Amendments 2026-12-05 (SPEC-028).
+
+**Amendment.**
+
+- **R10 is closed** by SPEC-028.
+  - Ingest and the api seal the CA's key, the forensic key and the TOTP secrets in their processes, with keys they derive from the passphrases of `.env`. No passphrase, key or plaintext secret reaches Postgres.
+  - A value pgcrypto wrote is read in the process and replaced at the service's start, so a value in that format written by an attacker on Postgres's side never makes a service send its passphrase.
+- **§8 Storage layer:** "The application encrypts four secrets with pgcrypto, an invitation's pending TOTP secret among them, passing the passphrase as a SQL parameter (R10)" reads "The services seal four secrets in their processes, an invitation's pending TOTP secret among them; Postgres holds them sealed, and no passphrase reaches it (SPEC-028)".
+- **R3:** "ingest cannot read `users`, `forensic_key` or `audit_log`, nor replace `ca`; the api writes `audit_log` and `forensic_key` and changes neither;" reads "ingest cannot read `users`, `forensic_key` or `audit_log`, nor replace `ca`, but converts the CA's private key once, from the format pgcrypto wrote to a sealed value; the api writes `audit_log` and `forensic_key` and changes neither, but converts the forensic key once in the same way; an owner's trigger allows those conversions and no other change (SPEC-028);".
+- **What an attacker on Postgres's side keeps:** replacing a sealed value with one that does not open, which stops a service's start or refuses a user's logins; deleting the CA's or the forensic key's row, after which the next start makes a new key that no agent and no recorded fingerprint trusts, as before SPEC-028; and writing the rows of authorization, as before SPEC-028.
+
+**Effect on other sections.** R10's destination, as the Amendment 2026-12-05 above reads it, is met:
+R10 is closed. §8 Storage layer and R3 read as quoted above; the rest of each stands. The accepted
+threats and R6's acceptance stand: a compromise of a service's process or host still holds the
+keys in memory, and a leak of `.env` still yields every key.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

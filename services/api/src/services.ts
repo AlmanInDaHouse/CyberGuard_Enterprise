@@ -4,8 +4,10 @@ import pg from "pg";
 import { pino } from "pino";
 import { type AuthService, createAuthService } from "./auth/service.js";
 import { type TrustedProxies, parseTrustedProxies } from "./auth/source-address.js";
+import { convertTotpSecrets, totpSealingKey } from "./auth/totp-at-rest.js";
 import type { Config } from "./config.js";
 import { type ForensicKey, ensureForensicKey } from "./forensic/key.js";
+import type { SealedLog } from "./sealed.js";
 import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
 
 /**
@@ -18,8 +20,8 @@ import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
  * services/ingest/src/services.ts:46-51 + routes/heartbeat.ts:151). It is lazy
  * (no connection until the first query), so the Postgres read routes do not depend
  * on ClickHouse availability. `forensicKey` is the dedicated Ed25519 evidence-signing
- * key (SPEC-012 / ADR-0016 §5) — the api's FIRST signing key, bootstrapped + decrypted
- * once per process (mirrors how ingest exposes its `ca`, services/ingest/src/services.ts:53);
+ * key (SPEC-012 / ADR-0016 §5) — the api's FIRST signing key, bootstrapped + opened
+ * once per process, sealed in it (SPEC-028; mirrors how ingest exposes its `ca`);
  * it is NOT the ingest CA. `trustedProxies` is `API_TRUSTED_PROXIES`, read once (SPEC-008's
  * second Amendment 2026-10-15); `null` when it lists nothing.
  */
@@ -86,7 +88,13 @@ export function createRedisClient(url: string, log?: StoreLog): Redis {
   return redis;
 }
 
-export async function buildServices(config: Config): Promise<Services> {
+/**
+ * The api's services. Before any listener opens, and after the migrations when the api runs
+ * them, the start loads or makes the forensic key and converts the TOTP secrets pgcrypto
+ * wrote (SPEC-028 §Operational §2), logging on `log` (pino at API_LOG_LEVEL by default). A
+ * failure closes what was opened.
+ */
+export async function buildServices(config: Config, log?: SealedLog): Promise<Services> {
   const trustedProxies = parseTrustedProxies(config.API_TRUSTED_PROXIES);
   const storeLog = pino({ name: "api-stores", level: config.API_LOG_LEVEL });
   const pool = createPgPool(config.API_PG_URL, storeLog);
@@ -97,12 +105,24 @@ export async function buildServices(config: Config): Promise<Services> {
     password: config.API_CH_PASSWORD,
     database: config.API_CH_DB,
   });
-  const auth = createAuthService(pool, redis, config);
-  // SPEC-012 §Data contracts §4 — bootstrap (first run) or decrypt-on-load the dedicated
-  // forensic Ed25519 signing key from Postgres (mirrors ingest's ensureCa at
-  // services/ingest/src/services.ts:53). Requires the 0003_forensic_key migration. No close
-  // handle: the key is in-memory CryptoKey material, not a pooled connection.
-  const forensicKey = await ensureForensicKey(pool, config.API_FORENSIC_PASSPHRASE);
+  const startLog = log ?? pino({ name: "api-boot", level: config.API_LOG_LEVEL });
+  let forensicKey: ForensicKey;
+  let auth: AuthService;
+  try {
+    // SPEC-012 §Data contracts §4 — bootstrap (first run) or load the dedicated forensic
+    // Ed25519 signing key, sealed in this process (SPEC-028; mirrors ingest's ensureCa).
+    // Requires the 0003_forensic_key migration. No close handle: the key is in-memory
+    // CryptoKey material, not a pooled connection.
+    forensicKey = await ensureForensicKey(pool, config.API_FORENSIC_PASSPHRASE, startLog);
+    // SPEC-028 §Data contracts §1: the TOTP secrets' key, the second derivation, after the
+    // forensic key's; then the TOTP secrets pgcrypto wrote are converted.
+    await totpSealingKey(config.API_DB_ENC_PASSPHRASE);
+    auth = createAuthService(pool, redis, config);
+    await convertTotpSecrets(pool, config.API_DB_ENC_PASSPHRASE, startLog);
+  } catch (err) {
+    await Promise.allSettled([pool.end(), redis.quit(), ch.close()]);
+    throw err;
+  }
   return {
     pg: pool,
     redis,

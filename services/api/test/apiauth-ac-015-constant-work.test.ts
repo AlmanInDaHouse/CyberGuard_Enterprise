@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, inject, test, vi } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createAuthService } from "../src/auth/service.js";
 import type { Config } from "../src/config.js";
+import { sealedOpenings } from "../src/sealed.js";
 import { buildServices } from "../src/services.js";
 import { buildTestApp, insertUserDirect } from "./helpers/db.js";
 
@@ -58,25 +58,12 @@ test.each([
   expect(calls.hashes.at(-1)?.startsWith("$argon2id$")).toBe(true);
 });
 
-test("a login for an unknown address also runs the decrypt a found row costs", async () => {
+test("a login for an unknown address also runs the opening a found row costs", async () => {
   const services = await buildServices(config);
-  const decrypts: string[] = [];
-  const counting = new Proxy(services.pg, {
-    get(target, prop, receiver) {
-      if (prop === "query") {
-        return (text: unknown, values?: unknown[]) => {
-          if (typeof text === "string" && text.includes("pgp_sym_decrypt($1::bytea")) {
-            decrypts.push(text);
-          }
-          return target.query(text as string, values);
-        };
-      }
-      return Reflect.get(target, prop, receiver);
-    },
-  });
-  const app = buildApp({ ...services, auth: createAuthService(counting, services.redis, config) });
+  const app = buildApp(services);
   await app.ready();
   try {
+    const opened = sealedOpenings();
     const res = await app.inject({
       method: "POST",
       url: "/v1/auth/login",
@@ -84,7 +71,7 @@ test("a login for an unknown address also runs the decrypt a found row costs", a
       payload: { email: "nobody-2@apiauth015.test", password: "x", totp_code: "000000" },
     });
     expect(res.statusCode).toBe(401);
-    expect(decrypts).toHaveLength(1);
+    expect(sealedOpenings() - opened).toBe(1);
   } finally {
     await app.close();
     await services.close();

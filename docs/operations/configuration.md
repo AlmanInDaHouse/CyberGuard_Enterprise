@@ -181,9 +181,9 @@ The idle lifetime is not above the cap. The api reads both when it starts. From 
 | `CG_CH_API_PASSWORD` | generated | ClickHouse's `cg_api`, which the api connects as. |
 | `CG_REDIS_INGEST_PASSWORD` | generated | The key-value store's `cg_ingest`, which ingest and the store's health check connect as. |
 | `CG_REDIS_API_PASSWORD` | generated | The key-value store's `cg_api`, which the api connects as. |
-| `CG_INGEST_CA_PASSPHRASE` | generated | Encrypts, in Postgres, the private key of the CA that signs the agents' certificates and ingest's own. |
-| `CG_API_DB_ENC_PASSPHRASE` | generated | Encrypts, in Postgres, the users' TOTP secrets. |
-| `CG_API_FORENSIC_PASSPHRASE` | generated | Encrypts, in Postgres, the forensic signing key. |
+| `CG_INGEST_CA_PASSPHRASE` | generated | Ingest seals with it, in its own process, the private key of the CA that signs the agents' certificates and ingest's own. Postgres holds the key sealed and never receives the passphrase (SPEC-028). |
+| `CG_API_DB_ENC_PASSPHRASE` | generated | The api seals with it, in its own process, the users' TOTP secrets and an open invitation's pending one. Postgres holds them sealed and never receives the passphrase (SPEC-028). |
+| `CG_API_FORENSIC_PASSPHRASE` | generated | The api seals with it, in its own process, the forensic signing key. Postgres holds the key sealed and never receives the passphrase (SPEC-028). |
 | `CG_BACKUP_PASSPHRASE` | generated | Encrypts the backup files. `backup.sh` and `restore.sh` read it; no container receives it. |
 
 ## The integers
@@ -197,10 +197,10 @@ Every integer ingest and the api check is written in ASCII decimal digits alone:
 Do not change a generated secret after the first `docker compose up`. The bundle has no procedure that rotates one:
 
 - the stores' initialisation sets the Postgres roles' and the ClickHouse users' passwords once, on an empty volume, and does not run again;
-- `CG_INGEST_CA_PASSPHRASE`, `CG_API_DB_ENC_PASSPHRASE` and `CG_API_FORENSIC_PASSPHRASE` encrypt keys stored in Postgres, which no command encrypts again under another passphrase;
+- `CG_INGEST_CA_PASSPHRASE`, `CG_API_DB_ENC_PASSPHRASE` and `CG_API_FORENSIC_PASSPHRASE` seal keys and secrets stored in Postgres, which no command seals again under another passphrase;
 - a backup file decrypts only with the `CG_BACKUP_PASSPHRASE` it was written under, which `restore.sh` reads from `.env`.
 
-`.env` is the deployment's master secret: it holds the keys to the CA, the TOTP secrets and the forensic key, which the database holds encrypted. Keep it owned by root with mode `0600`, and keep a copy of it apart from the backups ([backup-and-restore.md](backup-and-restore.md)): losing it with no copy loses all three.
+`.env` is the deployment's master secret: it holds the keys to the CA, the TOTP secrets and the forensic key, which the database holds sealed. Keep it owned by root with mode `0600`, and keep a copy of it apart from the backups ([backup-and-restore.md](backup-and-restore.md)): losing it with no copy loses all three.
 
 ## The project name
 

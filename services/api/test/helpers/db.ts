@@ -6,6 +6,7 @@ import { buildApp } from "../../src/app.js";
 import { hashPassword } from "../../src/auth/password.js";
 import type { Config } from "../../src/config.js";
 import { buildServices } from "../../src/services.js";
+import { sealTotp } from "./sealed.js";
 
 /**
  * Direct-SQL / direct-Redis setup helpers for the auth-core harness. They write
@@ -28,8 +29,8 @@ export function currentTotp(secret: string = KNOWN_TOTP_SECRET): string {
 
 /** Insert a user row directly (the bootstrap-CLI equivalent) so login / RBAC /
  *  enrollment tests have a precondition principal with REAL credentials: a true
- *  Argon2id hash of `password` and the shared base32 TOTP secret, encrypted at
- *  rest exactly as createUser stores it. auth_ac_008 deliberately does NOT use
+ *  Argon2id hash of `password` and the shared base32 TOTP secret, sealed for the
+ *  user as the api stores it (SPEC-028). auth_ac_008 deliberately does NOT use
  *  this helper (it exercises the real createUser). Returns the user_id. */
 export async function insertUserDirect(
   config: Config,
@@ -46,19 +47,19 @@ export async function insertUserDirect(
 ): Promise<string> {
   const userId = opts.userId ?? globalThis.crypto.randomUUID();
   const passwordHash = await hashPassword(opts.password ?? DEFAULT_PASSWORD);
+  const sealed = await sealTotp(config, opts.totpSecret ?? KNOWN_TOTP_SECRET, userId);
   const pool = new pg.Pool({ connectionString: config.API_PG_URL });
   try {
     await pool.query(
       `INSERT INTO users
          (user_id, org_id, email, password_hash, totp_secret, totp_enrolled, role, status)
-       VALUES ($1, $2, $3, $4, pgp_sym_encrypt($5, $6), $7, $8, $9)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         userId,
         opts.orgId ?? "default",
         opts.email,
         passwordHash,
-        opts.totpSecret ?? KNOWN_TOTP_SECRET,
-        config.API_DB_ENC_PASSPHRASE,
+        sealed,
         opts.totpEnrolled ?? true,
         opts.role,
         opts.status ?? "active",
@@ -77,7 +78,7 @@ export interface UserRow {
   status: string;
   totp_enrolled: boolean;
   password_hash: string;
-  /** Raw stored bytes of totp_secret (ciphertext once encrypted). */
+  /** Raw stored bytes of totp_secret: a sealed value (SPEC-028). */
   totp_secret: Buffer;
 }
 

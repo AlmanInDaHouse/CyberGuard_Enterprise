@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Redis } from "ioredis";
 import pg, { type Pool, type PoolClient } from "pg";
+import { pino } from "pino";
 import type { Config } from "../config.js";
 import {
   AuthError,
@@ -9,6 +10,7 @@ import {
   RateLimitError,
   StoreUnavailableError,
 } from "../errors.js";
+import { type NotOpened, type SealedLog, openValue, sealValue } from "../sealed.js";
 import { asStore, inTransaction as runInTransaction } from "../stores.js";
 import { appendAudit } from "./audit.js";
 import { constantWorkHash, hashPassword, verifyPassword } from "./password.js";
@@ -36,6 +38,7 @@ import {
   revokeSession,
   sessionLifetimes,
 } from "./session.js";
+import { totpSealingKey } from "./totp-at-rest.js";
 import { generateSecret, provisioningUri, verifyTotp } from "./totp.js";
 
 /**
@@ -131,7 +134,7 @@ interface AuthUserRow {
   password_hash: string | null;
   totp_enrolled: boolean;
   authority_version: string; // bigint, as pg returns it
-  totp_secret: string | null; // decrypted base32 (pgp_sym_decrypt)
+  totp_secret: Buffer | null; // sealed (SPEC-028), opened in this process
 }
 
 /** An address as the api compares it (SPEC-008 Amendment 2026-10-15 item 3). */
@@ -168,6 +171,13 @@ function invitationHash(token: string): Buffer {
   return createHash("sha256").update(token, "ascii").digest();
 }
 
+/** The nil user id the constant work's value is bound to (SPEC-028 §Operational §4). */
+const NIL_USER = "00000000-0000-0000-0000-000000000000";
+
+/** A stored TOTP secret opened (SPEC-028 §Data contracts §2), or why it was not: it does
+ *  not open, or the row had none and the constant work's value was opened instead. */
+type SecretRead = { secret: string } | { secret: null; reason: NotOpened | "no secret" };
+
 /** The one answer of an invitation the api refuses (SPEC-026 §Operational §3). */
 function invitationRejected(): AuthError {
   return new AuthError("invitation rejected", "invitation_rejected");
@@ -180,7 +190,12 @@ class InvitationRefusal extends Error {
   }
 }
 
-export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config): AuthService {
+export function createAuthService(
+  rawPool: Pool,
+  rawRedis: Redis,
+  config: Config,
+  log: SealedLog = pino({ name: "api-auth", level: config.API_LOG_LEVEL }),
+): AuthService {
   // Every Postgres and Redis call of the service fails as the store's: a 503.
   const pool = asStore(rawPool);
   const redis = asStore(rawRedis);
@@ -191,24 +206,41 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
   // the first refused login or confirmation of a process does no extra work.
   constantWorkHash().catch(() => {});
   const constantWorkSecret = generateSecret();
-  let dummyCiphertext: Promise<Buffer> | undefined;
+  // SPEC-028: the TOTP secrets' key, derived once a process, and the constant work's value,
+  // a fixed text of the api's own sealed under it at start for the nil user id (§4).
+  const totpKey = totpSealingKey(config.API_DB_ENC_PASSPHRASE);
+  const constantWorkValue = totpKey.then((key) =>
+    sealValue(key, "cyberguard/sealed/v1/constant-work", NIL_USER),
+  );
+  constantWorkValue.catch(() => {});
 
-  /** The pgcrypto decrypt a found row costs, on a path that found no row (items 11, 12). */
-  async function decryptLikeARow(): Promise<void> {
-    dummyCiphertext ??= pool
-      .query<{ c: Buffer }>("SELECT pgp_sym_encrypt('constant work', $1) AS c", [
-        config.API_DB_ENC_PASSPHRASE,
-      ])
-      .then((r) => r.rows[0]?.c ?? Buffer.alloc(0))
-      .catch((err: unknown) => {
-        dummyCiphertext = undefined;
-        throw err;
-      });
-    const c = await dummyCiphertext;
-    await pool.query("SELECT pgp_sym_decrypt($1::bytea, $2) AS x", [
-      c,
-      config.API_DB_ENC_PASSPHRASE,
-    ]);
+  /**
+   * The opening a found row costs (SPEC-028 §Operational §4): the row's secret for its user
+   * when it has one, otherwise the constant work's value, so that the work does not depend
+   * on whether a row, or a row with a secret, was found.
+   */
+  async function readSecret(
+    value: Buffer | null | undefined,
+    userId: string | undefined,
+  ): Promise<SecretRead> {
+    const key = await totpKey;
+    if (value && userId) {
+      const opened = openValue(key, value, userId);
+      return opened.ok
+        ? { secret: opened.plaintext.toString("utf8") }
+        : { secret: null, reason: opened.reason };
+    }
+    openValue(key, await constantWorkValue, NIL_USER);
+    return { secret: null, reason: "no secret" };
+  }
+
+  /** A secret that did not open is answered as a wrong code, and logged with its user's id
+   *  and the reason, never the value (SPEC-028 §Operational §3). */
+  function notOpened(userId: string, reason: string, route: string): void {
+    log.warn(
+      { event: "totp_secret_not_opened", user_id: userId, reason, route },
+      "a TOTP secret did not open; answered as a wrong code",
+    );
   }
 
   /** Run `work` in one transaction on one client of the store view (`stores.ts`). */
@@ -423,7 +455,7 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
     orgId: string;
     email: string;
     purpose: string;
-    pendingSecret: string | null;
+    pendingSecret: Buffer | null;
   }> {
     const named = await db.query<{ user_id: string }>(
       "SELECT user_id FROM invitations WHERE token_sha256 = $1",
@@ -440,13 +472,13 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
       org_id: string;
       purpose: string;
       live: boolean;
-      pending: string | null;
+      pending: Buffer | null;
     }>(
       `SELECT invitation_id, org_id, purpose,
               (completed_at IS NULL AND withdrawn_at IS NULL AND expires_at > now()) AS live,
-              pgp_sym_decrypt(pending_totp_secret, $2)::text AS pending
+              pending_totp_secret AS pending
          FROM invitations WHERE token_sha256 = $1 FOR UPDATE`,
-      [hash, config.API_DB_ENC_PASSPHRASE],
+      [hash],
     );
     const u = user.rows[0];
     const i = inv.rows[0];
@@ -512,11 +544,14 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
       try {
         const res = await pool.query<AuthUserRow>(
           `SELECT user_id, org_id, role, status, password_hash, totp_enrolled, authority_version,
-                pgp_sym_decrypt(totp_secret, $1)::text AS totp_secret
-         FROM users WHERE org_id = $2 AND email = $3`,
-          [config.API_DB_ENC_PASSPHRASE, ORG, email],
+                totp_secret
+         FROM users WHERE org_id = $1 AND email = $2`,
+          [ORG, email],
         );
         const user = res.rows[0];
+        // The opening a found row costs, whatever the row, before the password's check
+        // (SPEC-028 §Operational §4).
+        const read = await readSecret(user?.totp_secret, user?.user_id);
         // Single generic negative branch — no user-enumeration, no per-factor oracle.
         // A failure keeps its slots, which count it, and restarts their windows; one that
         // counts no failure gives them back.
@@ -535,17 +570,22 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
           throw new AuthError();
         };
         if (!user || user.status !== "active" || user.password_hash === null) {
-          // The same work as a wrong password (Amendment 2026-10-15 item 11): the decrypt
-          // a found row costs, and the Argon2 verification. A user with no credentials, an
-          // invitation's or a reset's, does the unknown address's (SPEC-026 §Data
-          // contracts §2): its row had no secret to decrypt.
-          if (!user || user.password_hash === null) await decryptLikeARow();
+          // The same work as a wrong password (Amendment 2026-10-15 item 11): the opening
+          // above, and the Argon2 verification. A user with no credentials, an invitation's
+          // or a reset's, did the unknown address's (SPEC-026 §Data contracts §2): its row
+          // had no secret, and the constant work's value was opened.
           await verifyPassword(await constantWorkHash(), input.password);
           return reject();
         }
         if (!(await verifyPassword(user.password_hash, input.password))) return reject();
         if (!user.totp_enrolled || user.totp_secret === null) return reject();
-        if (!verifyTotp(user.totp_secret, input.totp_code)) return reject();
+        // A secret that does not open is a wrong code, refused after the password's
+        // verification (SPEC-028 §Operational §3).
+        if (read.secret === null) {
+          notOpened(user.user_id, read.reason, "login");
+          return reject();
+        }
+        if (!verifyTotp(read.secret, input.totp_code)) return reject();
         // Replay rejection: the accepted code is single-use per user within its window.
         const firstUse = await redis.set(
           `totp:replay:${user.user_id}:${input.totp_code}`,
@@ -759,10 +799,13 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
             const inv = await lockLiveInvitation(db, hash);
             // A new secret at each request; it replaces any earlier one (Decision record 6).
             const secret = generateSecret();
+            // Sealed for the invitation's user, so that the completion's copy into that
+            // user's row stays valid (SPEC-028 §Data contracts §2).
+            const sealed = sealValue(await totpKey, secret, inv.userId);
             await db.query(
-              `UPDATE invitations SET pending_totp_secret = pgp_sym_encrypt($2, $3)
+              `UPDATE invitations SET pending_totp_secret = $2
                 WHERE invitation_id = $1`,
-              [inv.invitationId, secret, config.API_DB_ENC_PASSPHRASE],
+              [inv.invitationId, sealed],
             );
             await appendAudit(db, {
               userId: inv.userId,
@@ -790,9 +833,15 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
             const inv = await lockLiveInvitation(db, hash);
             const who = { userId: inv.userId, orgId: inv.orgId, purpose: inv.purpose };
             // The code against the secret last shown, marked used as a login's is.
-            if (inv.pendingSecret === null || !verifyTotp(inv.pendingSecret, input.totp_code)) {
+            if (inv.pendingSecret === null) throw new InvitationRefusal(who);
+            // The pending secret opened here alone; one that does not open is a wrong code
+            // (SPEC-028 §Operational §3).
+            const pending = await readSecret(inv.pendingSecret, inv.userId);
+            if (pending.secret === null) {
+              notOpened(inv.userId, pending.reason, "invitation completion");
               throw new InvitationRefusal(who);
             }
+            if (!verifyTotp(pending.secret, input.totp_code)) throw new InvitationRefusal(who);
             const ph = await hashPassword(input.password);
             const firstUse = await redis.set(
               `totp:replay:${inv.userId}:${input.totp_code}`,
@@ -870,11 +919,11 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
         const res = await pool.query<{
           org_id: string;
           password_hash: string | null;
-          totp_secret: string | null;
+          totp_secret: Buffer | null;
         }>(
-          `SELECT org_id, password_hash, pgp_sym_decrypt(totp_secret, $1)::text AS totp_secret
-         FROM users WHERE user_id = $2`,
-          [config.API_DB_ENC_PASSPHRASE, input.userId],
+          `SELECT org_id, password_hash, totp_secret
+         FROM users WHERE user_id = $1`,
+          [input.userId],
         );
         const u = res.rows[0];
         // A failure keeps its slots, restarts their windows and writes its row.
@@ -896,11 +945,18 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
           !u ||
           u.password_hash === null ||
           u.totp_secret === null ||
-          !(await verifyPassword(u.password_hash, input.currentPassword)) ||
-          !verifyTotp(u.totp_secret, input.totp_code)
+          !(await verifyPassword(u.password_hash, input.currentPassword))
         ) {
           return reject();
         }
+        // A secret that does not open is a wrong code, refused after the password's
+        // verification (SPEC-028 §Operational §3).
+        const read = await readSecret(u.totp_secret, input.userId);
+        if (read.secret === null) {
+          notOpened(input.userId, read.reason, "password change");
+          return reject();
+        }
+        if (!verifyTotp(read.secret, input.totp_code)) return reject();
         // The accepted code is used up, as the login's is (§1.3).
         const firstUse = await redis.set(
           `totp:replay:${input.userId}:${input.totp_code}`,
@@ -953,13 +1009,16 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
           user_id: string;
           org_id: string;
           totp_enrolled: boolean;
-          totp_secret: string | null;
+          totp_secret: Buffer | null;
         }>(
-          `SELECT user_id, org_id, totp_enrolled, pgp_sym_decrypt(totp_secret, $1)::text AS totp_secret
-         FROM users WHERE user_id = $2`,
-          [config.API_DB_ENC_PASSPHRASE, input.userId],
+          `SELECT user_id, org_id, totp_enrolled, totp_secret
+         FROM users WHERE user_id = $1`,
+          [input.userId],
         );
         const u = res.rows[0];
+        // The opening a found row costs, whatever the row, before the code's check
+        // (SPEC-028 §Operational §4).
+        const read = await readSecret(u?.totp_secret, u?.user_id);
         const reject = async (): Promise<never> => {
           settled = true;
           await confirmFailed(redis, input.userId, ctx.sourceIp);
@@ -974,13 +1033,19 @@ export function createAuthService(rawPool: Pool, rawRedis: Redis, config: Config
           throw new AuthError();
         };
         if (!u || u.totp_enrolled || u.totp_secret === null) {
-          // The same work as a wrong code (item 12): the decrypt and the TOTP check. A user
-          // with no secret is refused as an unknown one is (SPEC-026 §Operational §3).
-          if (!u || u.totp_secret === null) await decryptLikeARow();
+          // The same work as a wrong code (item 12): the opening above and the TOTP check. A
+          // user with no secret is refused as an unknown one is (SPEC-026 §Operational §3).
           verifyTotp(constantWorkSecret, input.totp_code);
           return reject();
         }
-        if (!verifyTotp(u.totp_secret, input.totp_code)) return reject();
+        // A secret that does not open is a wrong code, with a wrong code's work (SPEC-028
+        // §Operational §3).
+        if (read.secret === null) {
+          notOpened(u.user_id, read.reason, "totp confirmation");
+          verifyTotp(constantWorkSecret, input.totp_code);
+          return reject();
+        }
+        if (!verifyTotp(read.secret, input.totp_code)) return reject();
         // The accepted code is used up, as the login's is: it cannot open a session.
         const firstUse = await redis.set(
           `totp:replay:${u.user_id}:${input.totp_code}`,

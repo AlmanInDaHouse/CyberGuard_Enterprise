@@ -1,6 +1,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
+import { SEALED_CONTEXTS, deriveSealingKey, sealValue } from "../src/sealed.js";
 
 // SPEC-008 §Data contracts §1 — migration 0001_users gate (structure GREEN).
 //
@@ -28,14 +29,17 @@ async function insertUser(opts: {
   status?: string;
   passwordHash?: string | null;
 }): Promise<void> {
+  const userId = opts.userId ?? uid();
+  // The secret sealed for its user, as the api stores it (SPEC-028).
+  const key = await deriveSealingKey(PASSPHRASE, SEALED_CONTEXTS.totpSecret);
   await client.query(
     `INSERT INTO users (user_id, org_id, email, password_hash, totp_secret, totp_enrolled, role, status)
-     VALUES ($1, 'default', $2, $3, pgp_sym_encrypt('s', $4), false, $5, $6)`,
+     VALUES ($1, 'default', $2, $3, $4, false, $5, $6)`,
     [
-      opts.userId ?? uid(),
+      userId,
       opts.email ?? `u${n}@example.test`,
       opts.passwordHash === undefined ? "argon2-placeholder" : opts.passwordHash,
-      PASSPHRASE,
+      sealValue(key, "s", userId),
       opts.role ?? "admin",
       opts.status ?? "active",
     ],

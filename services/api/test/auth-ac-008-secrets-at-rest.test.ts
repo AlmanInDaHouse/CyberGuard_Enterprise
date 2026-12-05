@@ -1,4 +1,3 @@
-import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import {
@@ -8,9 +7,11 @@ import {
   insertUserDirect,
   seedSession,
 } from "./helpers/db.js";
+import { openTotp } from "./helpers/sealed.js";
 
 // auth_ac_008 — a user created through the api stores an Argon2 password hash and
-// an encrypted TOTP secret, never plaintext.
+// a sealed TOTP secret, never plaintext: a sealed value that opens to the user's secret in
+// the api's process (SPEC-008 Amendment 2026-12-05 (SPEC-028), item 2).
 //
 // SPEC-026 §Operational §3 (debt #98): the api creates the user with no password and no
 // secret, and the user's completion of the invitation sets both. So the property is asserted
@@ -29,7 +30,7 @@ afterAll(async () => {
   await apph?.close();
 });
 
-test("a user created by invitation stores an Argon2 hash + encrypted TOTP secret, never plaintext", async () => {
+test("a user created by invitation stores an Argon2 hash + sealed TOTP secret, never plaintext", async () => {
   const adminId = await insertUserDirect(config, { email: "admin@ac008.test", role: "admin" });
   await seedSession(config, { token: "tok-admin-ac008", userId: adminId, role: "admin" });
 
@@ -48,16 +49,10 @@ test("a user created by invitation stores an Argon2 hash + encrypted TOTP secret
   expect(row).not.toBeNull();
   expect(row?.password_hash).not.toBe("S3cret-passw0rd!"); // never plaintext
   expect(row?.password_hash.startsWith("$argon2id$")).toBe(true); // Argon2id encoding
-  // Ciphertext, not the secret.
+  // A sealed value, not the secret, that opens to it for its user alone.
   expect(row?.totp_secret.toString("latin1")).not.toContain(secret);
-  const pool = new pg.Pool({ connectionString: config.API_PG_URL });
-  try {
-    const decrypted = await pool.query<{ s: string }>(
-      "SELECT pgp_sym_decrypt(totp_secret, $1)::text AS s FROM users WHERE email = 'made@ac008.test'",
-      [config.API_DB_ENC_PASSPHRASE],
-    );
-    expect(decrypted.rows[0]?.s).toBe(secret);
-  } finally {
-    await pool.end();
-  }
+  expect(row?.totp_secret[0]).toBe(0x01);
+  if (!row) return;
+  expect(await openTotp(config, row.totp_secret, row.user_id)).toBe(secret);
+  expect(await openTotp(config, row.totp_secret, adminId)).toBeNull();
 });

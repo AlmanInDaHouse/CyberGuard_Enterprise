@@ -104,7 +104,7 @@ export async function startIngest(
     await runMigrations(config);
   }
 
-  const services = await buildServices(config, playbooks.playbooks);
+  const services = await buildServices(config, playbooks.playbooks, log);
   // The apps built so far, so a failure after a listen closes what was bound.
   const built: { close(): Promise<unknown> }[] = [];
 

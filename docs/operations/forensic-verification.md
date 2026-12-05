@@ -6,7 +6,7 @@ A command on the server runs as root in the bundle's directory, as in [install.m
 
 ## The forensic key and its fingerprint
 
-- The api generates the forensic key, an Ed25519 key pair, at its first start. It keeps it in its Postgres table `forensic_key`, the private half encrypted under `CG_API_FORENSIC_PASSPHRASE`, a secret of `.env`. Each export is signed with it.
+- The api generates the forensic key, an Ed25519 key pair, at its first start. It keeps it in its Postgres table `forensic_key`, the private half sealed by the api, in its own process, under a key it derives from `CG_API_FORENSIC_PASSPHRASE`, a secret of `.env` that Postgres never receives (SPEC-028). Each export is signed with it.
 - The key's fingerprint is `sha256:` followed by the SHA-256 of the public key's 32 bytes in lowercase hexadecimal, 64 digits.
 - The fingerprint recorded at installation is the anchor. The key an export carries is checked against it and is never trusted for itself: a server that signed with a key of its own would carry that key in its exports, and their signatures would verify under it.
 - No route serves the key on its own, and none serves it without a session: it reaches a reader inside the exports and the reports an admin or an analyst requests, beside its fingerprint, and through `forensic-key.js` on the server (ADR-0016 Amendment 2026-10-19, item 3).

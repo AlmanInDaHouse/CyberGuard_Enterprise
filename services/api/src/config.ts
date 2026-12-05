@@ -77,13 +77,13 @@ const Fields = z.object({
   API_CH_USER: z.string().default("default"),
   API_CH_PASSWORD: z.string().default(""),
   API_CH_DB: z.string().default("default"),
-  // pgcrypto passphrase for users.totp_secret at-rest encryption (SPEC-008
-  // §Data contracts §1; the INGEST_CA_PASSPHRASE pattern).
+  // The passphrase the TOTP secrets are sealed under, in the api's process: the api derives
+  // its key and never sends either to Postgres (SPEC-028; SPEC-008 §Data contracts §1).
   API_DB_ENC_PASSPHRASE: z.string().min(1),
-  // pgcrypto passphrase for the DEDICATED forensic Ed25519 signing key at rest
-  // (SPEC-012 §Data contracts §4; ADR-0016 §5). A DISTINCT secret from
+  // The passphrase the DEDICATED forensic Ed25519 signing key is sealed under, in the api's
+  // process (SPEC-028; SPEC-012 §Data contracts §4; ADR-0016 §5). A DISTINCT secret from
   // API_DB_ENC_PASSPHRASE: the forensic key attests evidence integrity, a different
-  // purpose than TOTP-secret encryption, and it MUST NOT be the ingest CA. Same
+  // purpose than the TOTP secrets' sealing, and it MUST NOT be the ingest CA. Same
   // z.string().min(1) shape — a deployment-contract value the operator sets.
   API_FORENSIC_PASSPHRASE: z.string().min(1),
   API_PORT: integer(1, 65_535, 8081),

@@ -2,6 +2,7 @@ import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { sealTotp } from "./helpers/sealed.js";
 
 // dashapi_ac_006 (SPEC-026 §Data contracts §3, *Users and invitations*) — the users' lists.
 // `GET /v1/users` pages through 205 users, 200 and 5, in the order `(created_at, user_id)`, each
@@ -34,14 +35,16 @@ async function page(url: string, token = ADMIN) {
   return res.json() as { items: UserItem[]; next_cursor: string | null };
 }
 
-/** Insert `count` users of `org` in one statement: the same created_at, ordered by user_id. */
+/** Insert `count` users of `org` in one statement: the same created_at, ordered by user_id;
+ *  each secret sealed for its user, as the api stores it (SPEC-028). */
 async function bulk(org: string, count: number, prefix: string, role = "viewer"): Promise<void> {
+  const ids = Array.from({ length: count }, () => globalThis.crypto.randomUUID());
+  const secrets = await Promise.all(ids.map((id) => sealTotp(config, "JBSWY3DPEHPK3PXP", id)));
   await pool.query(
     `INSERT INTO users (user_id, org_id, email, password_hash, totp_secret, totp_enrolled, role)
-     SELECT gen_random_uuid(), $1, $2 || g || '@dashapi006.test', 'argon2-placeholder',
-            pgp_sym_encrypt('JBSWY3DPEHPK3PXP', $3), true, $4
-       FROM generate_series(1, $5) AS g`,
-    [org, prefix, config.API_DB_ENC_PASSPHRASE, role, count],
+     SELECT u.id, $1, $2 || u.g || '@dashapi006.test', 'argon2-placeholder', u.s, true, $3
+       FROM unnest($4::uuid[], $5::bytea[]) WITH ORDINALITY AS u(id, s, g)`,
+    [org, prefix, role, ids, secrets],
   );
 }
 

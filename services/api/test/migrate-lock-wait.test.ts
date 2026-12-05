@@ -240,13 +240,15 @@ const PENDING = [
   "0006_users_authority_version",
   "0007_runtime_grants",
   "0008_dashboard",
+  "0009_sealed_forensic_key",
 ];
 
 /**
- * A database with the api's migrations applied, and then the ledger's rows of the last four
+ * A database with the api's migrations applied, and then the ledger's rows of the last five
  * removed, so that a run has them pending. Over the applied schema they change nothing
  * (`ADD COLUMN IF NOT EXISTS`, constraints dropped if they exist and added again, `IF NOT
- * EXISTS` on 0008's table and indexes, and grants to a role the tests' cluster has not), but 0006 alters
+ * EXISTS` on 0008's table and indexes, 0009's function replaced and its trigger made again, and
+ * grants to a role the tests' cluster has not), but 0006 alters
  * `users`, so it waits for any lock another session holds on it.
  */
 async function withPending(

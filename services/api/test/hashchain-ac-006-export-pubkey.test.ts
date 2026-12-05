@@ -5,6 +5,7 @@ import { computeChain, toHex } from "../src/forensic/hashchain.js";
 import { buildTestApp, seedSession } from "./helpers/db.js";
 import { insertCgesEvent } from "./helpers/events-schema.js";
 import { ensureAgent, insertAlertRow, insertIncidentRow } from "./helpers/read-schema.js";
+import { openForensic } from "./helpers/sealed.js";
 
 // SPEC-012 hashchain_ac_006 (SC-HC-006) — auditor-facing pubkey, server-side private. Over
 // HTTP (GET /v1/incidents/:id/forensic-export), the export EMBEDS the forensic public key,
@@ -137,15 +138,15 @@ test("hashchain_ac_006: the response NEVER contains the forensic private key", a
   // No private-key field of any kind in the serialized response.
   expect(raw.toLowerCase()).not.toContain("private");
 
-  // And the response does not contain the ACTUAL private-key material (the decrypted
-  // PKCS#8 base64 read straight from Postgres).
+  // And the response does not contain the ACTUAL private-key material (the PKCS#8 base64
+  // the stored sealed value opens to, SPEC-028).
   const pool = new pg.Pool({ connectionString: config.API_PG_URL });
   try {
-    const dec = await pool.query<{ pk: string }>(
-      "SELECT pgp_sym_decrypt(private_key, $1) AS pk FROM forensic_key WHERE id = 1",
-      [config.API_FORENSIC_PASSPHRASE],
+    const stored = await pool.query<{ private_key: Buffer }>(
+      "SELECT private_key FROM forensic_key WHERE id = 1",
     );
-    const privB64 = dec.rows[0]?.pk ?? "";
+    const value = stored.rows[0]?.private_key;
+    const privB64 = value ? ((await openForensic(config, value)) ?? "") : "";
     expect(privB64.length).toBeGreaterThan(0);
     expect(raw).not.toContain(privB64);
   } finally {

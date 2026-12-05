@@ -3,7 +3,7 @@ import { Redis } from "ioredis";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 import { pino } from "pino";
-import { type ServerCa, ensureCa } from "./ca.js";
+import { type CaLog, type ServerCa, ensureCa } from "./ca.js";
 import type { Config } from "./config.js";
 import type { Database } from "./db/schema.js";
 import type { NotifyConfig } from "./notify/index.js";
@@ -40,7 +40,11 @@ export interface Services {
   close(): Promise<void>;
 }
 
-export async function buildServices(config: Config, playbooks: Playbook[] = []): Promise<Services> {
+export async function buildServices(
+  config: Config,
+  playbooks: Playbook[] = [],
+  log?: CaLog,
+): Promise<Services> {
   const pool = new pg.Pool({ connectionString: config.INGEST_PG_URL });
   // A lost connection, idle or checked out, neither ends the process nor goes unlogged.
   const storeLog = pino({ name: "ingest-stores", level: config.INGEST_LOG_LEVEL });
@@ -55,7 +59,20 @@ export async function buildServices(config: Config, playbooks: Playbook[] = []):
     database: config.INGEST_CH_DB,
   });
 
-  const ca = await ensureCa(pool, config.INGEST_CA_PASSPHRASE);
+  // SPEC-028 §Operational §2: the CA's key sealed in this process, a key pgcrypto wrote
+  // converted, and the key checked against the CA's certificate, before any listener opens.
+  // A key that does not open stops the start, and closes what was opened.
+  let ca: ServerCa;
+  try {
+    ca = await ensureCa(
+      pool,
+      config.INGEST_CA_PASSPHRASE,
+      log ?? pino({ name: "ingest-boot", level: config.INGEST_LOG_LEVEL }),
+    );
+  } catch (err) {
+    await Promise.allSettled([db.destroy(), redis.quit(), ch.close()]);
+    throw err;
+  }
   const notify = buildNotifyConfig(config);
   const soar: SoarConfig | null =
     playbooks.length > 0

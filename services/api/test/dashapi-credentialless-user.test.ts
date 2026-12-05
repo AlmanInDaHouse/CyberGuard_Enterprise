@@ -1,17 +1,17 @@
 import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test, vi } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createAuthService } from "../src/auth/service.js";
 import type { Config } from "../src/config.js";
+import { sealedOpenings } from "../src/sealed.js";
 import { buildServices } from "../src/services.js";
 import { currentTotp, getAuditRows } from "./helpers/db.js";
 
 // SPEC-026 §Data contracts §2 and §Operational §3 — a user with neither a password nor a TOTP
 // secret, an invitation's or a reset's, cannot sign in; their login takes the fixed-hash
-// verification an unknown address takes (SPEC-008 Amendment 2026-10-15 item 11), the decrypt a
-// found row costs included, so that its work does not tell an invited address from an unknown
-// one; and `POST /v1/auth/totp/confirm` refuses a user with no secret as it refuses an unknown
-// one (item 12).
+// verification an unknown address takes (SPEC-008 Amendment 2026-10-15 item 11), the opening a
+// found row costs included (SPEC-028 sealed_ac_006), so that its work does not tell an invited
+// address from an unknown one; and `POST /v1/auth/totp/confirm` refuses a user with no secret as
+// it refuses an unknown one (item 12).
 
 const calls = vi.hoisted(() => ({ verify: 0, hashes: [] as unknown[] }));
 vi.mock("../src/auth/password.js", async (importOriginal) => {
@@ -29,7 +29,6 @@ vi.mock("../src/auth/password.js", async (importOriginal) => {
 let config: Config;
 let services: Awaited<ReturnType<typeof buildServices>>;
 let app: ReturnType<typeof buildApp>;
-const decrypts: string[] = [];
 const USER = "01934abc-def0-7000-8c00-000000000001";
 const EMAIL = "invited@dashapi-credentialless.test";
 
@@ -46,21 +45,7 @@ beforeAll(async () => {
     await pool.end();
   }
   services = await buildServices(config);
-  // Counts the decrypt of a ciphertext the service makes when it found no row to decrypt.
-  const counting = new Proxy(services.pg, {
-    get(target, prop, receiver) {
-      if (prop === "query") {
-        return (text: unknown, values?: unknown[]) => {
-          if (typeof text === "string" && text.includes("pgp_sym_decrypt($1::bytea")) {
-            decrypts.push(text);
-          }
-          return target.query(text as string, values);
-        };
-      }
-      return Reflect.get(target, prop, receiver);
-    },
-  });
-  app = buildApp({ ...services, auth: createAuthService(counting, services.redis, config) });
+  app = buildApp(services);
   await app.ready();
 });
 afterAll(async () => {
@@ -70,7 +55,7 @@ afterAll(async () => {
 
 test("a login of a user with no credentials runs the unknown address's work and answers 401", async () => {
   const verifies = calls.verify;
-  const decrypted = decrypts.length;
+  const opened = sealedOpenings();
   const res = await app.inject({
     method: "POST",
     url: "/v1/auth/login",
@@ -82,7 +67,7 @@ test("a login of a user with no credentials runs the unknown address's work and 
   expect(calls.verify - verifies).toBe(1);
   // Against the fixed Argon2id hash, as an unknown address's login verifies.
   expect(String(calls.hashes.at(-1)).startsWith("$argon2id$")).toBe(true);
-  expect(decrypts.length - decrypted).toBe(1);
+  expect(sealedOpenings() - opened).toBe(1);
   const rows = (await getAuditRows(config, { action: "auth.login.fail" })).filter(
     (r) => r.user_id === USER,
   );
@@ -96,15 +81,15 @@ test("the TOTP confirmation refuses a user with no secret as an unknown one", as
     [USER, "198.51.100.202"],
     [unknown, "198.51.100.203"],
   ] as const) {
-    const decrypted = decrypts.length;
+    const opened = sealedOpenings();
     const res = await app.inject({
       method: "POST",
       url: "/v1/auth/totp/confirm",
       remoteAddress,
       payload: { userId, totp_code: "123456" },
     });
-    // The same work, the decrypt a found row costs, for both.
-    expect(decrypts.length - decrypted, userId).toBe(1);
+    // The same work, the opening a found row costs, for both.
+    expect(sealedOpenings() - opened, userId).toBe(1);
     answers.push({ status: res.statusCode, body: res.json() });
     // Each a counted failure, and no code marked used.
     expect(Number(await services.redis.get(`rl:user:${userId}`)), userId).toBe(1);

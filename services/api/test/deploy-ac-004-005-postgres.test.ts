@@ -68,6 +68,16 @@ async function refused(pool: pg.Pool, text: string): Promise<void> {
   expect(err?.code, `${text}: ${err?.message}`).toBe("42501");
 }
 
+/** The statement is refused with the SQLSTATE `code` (a trigger's raises P0001). */
+async function refusedWith(pool: pg.Pool, text: string, code: string): Promise<void> {
+  const err = await pool.query(text).then(
+    () => null,
+    (e: unknown) => e as { code?: string; message?: string },
+  );
+  expect(err, `${text} was allowed`).not.toBeNull();
+  expect(err?.code, `${text}: ${err?.message}`).toBe(code);
+}
+
 async function allowed(pool: pg.Pool, text: string): Promise<void> {
   await expect(pool.query(text)).resolves.toBeDefined();
 }
@@ -338,6 +348,60 @@ describe("deploy_ac_004 — the roles", () => {
       }
     },
   );
+
+  // sealed_ac_007 (SPEC-028 §Operational §6; SPEC-023 Amendment 2026-12-05 (SPEC-028), item 2):
+  // each runtime role converts its key once, from a value pgcrypto wrote (0xc3) to a sealed one
+  // (0x01), and the owner's trigger refuses every other change of the row.
+  test("sealed_ac_007: cg_ingest converts ca's key once to a sealed value, and changes nothing else", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    const legacy = "INSERT INTO ca (id, cert_pem, private_key) VALUES (1, 'x', '\\xc30d04070302')";
+    try {
+      await allowed(ingest, legacy);
+      await allowed(ingest, "UPDATE ca SET private_key = '\\x01aa' WHERE id = 1");
+      await refusedWith(ingest, "UPDATE ca SET private_key = '\\x01bb' WHERE id = 1", "P0001");
+      await refused(ingest, "UPDATE ca SET cert_pem = 'y'");
+      await refused(ingest, "DELETE FROM ca");
+      // The trigger holds the owner to the same one conversion: no other column with it; and
+      // a legacy value converts to a sealed one alone.
+      await as("postgres").query("DELETE FROM ingest.ca");
+      await allowed(ingest, legacy);
+      await refusedWith(
+        as("cg_ingest_owner", "ingest"),
+        "UPDATE ca SET private_key = '\\x01aa', cert_pem = 'z' WHERE id = 1",
+        "P0001",
+      );
+      await refusedWith(ingest, "UPDATE ca SET private_key = '\\xc3aa' WHERE id = 1", "P0001");
+    } finally {
+      await as("postgres").query("DELETE FROM ingest.ca");
+    }
+  });
+
+  test("sealed_ac_007: cg_api converts forensic_key's key once to a sealed value, and changes nothing else", async () => {
+    const api = as("cg_api", "api");
+    const legacy =
+      "INSERT INTO forensic_key (id, private_key, public_key) VALUES (1, '\\xc30d04070302', '\\x00')";
+    try {
+      await allowed(api, legacy);
+      await allowed(api, "UPDATE forensic_key SET private_key = '\\x01aa' WHERE id = 1");
+      await refusedWith(
+        api,
+        "UPDATE forensic_key SET private_key = '\\x01bb' WHERE id = 1",
+        "P0001",
+      );
+      await refused(api, "UPDATE forensic_key SET public_key = '\\x01'");
+      await refused(api, "DELETE FROM forensic_key");
+      // The trigger holds the owner to the same one conversion: no other column with it.
+      await as("postgres").query("DELETE FROM api.forensic_key");
+      await allowed(api, legacy);
+      await refusedWith(
+        as("cg_api_owner", "api"),
+        "UPDATE forensic_key SET private_key = '\\x01aa', public_key = '\\x02' WHERE id = 1",
+        "P0001",
+      );
+    } finally {
+      await as("postgres").query("DELETE FROM api.forensic_key");
+    }
+  });
 
   test("cg_api: no SELECT on ca", async () => {
     await refused(as("cg_api", "api"), "SELECT 1 FROM ingest.ca");
@@ -642,7 +706,7 @@ describe("deploy_ac_004 — the roles", () => {
   });
 
   // 0008_dashboard run again over its own schema, cg_api present, changes none of its rights.
-  test("0008_dashboard run again as cg_api_owner leaves cg_api's rights as they were", async () => {
+  test("0008_dashboard and 0009_sealed_forensic_key run again as cg_api_owner leave cg_api's rights as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ t: string; c: string | null; p: string }>(
@@ -656,10 +720,12 @@ describe("deploy_ac_004 — the roles", () => {
       ).rows;
     const before = await rights();
     expect(before).toContainEqual({ t: "invitations", c: "withdrawn_at", p: "UPDATE" });
+    expect(before).toContainEqual({ t: "forensic_key", c: "private_key", p: "UPDATE" });
+    // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM api.api_kysely_migration WHERE name = '0008_dashboard'",
+      "DELETE FROM api.api_kysely_migration WHERE name IN ('0008_dashboard', '0009_sealed_forensic_key')",
     );
-    expect(removed.rowCount).toBe(1);
+    expect(removed.rowCount).toBe(2);
     await runMigrations({ API_PG_URL: url("cg_api_owner", "api") });
     expect(await rights()).toEqual(before);
   });
