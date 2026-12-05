@@ -3,8 +3,9 @@ name: ci-tools
 # SPEC-027 Scope items 2 and 3: the verdict tool's tests, against recorded API responses (no test
 # calls the network), and the workflows' hygiene: a timeout on every job, every action pinned by
 # commit and the Rust caches saved from a push to main alone, in rust-ci, ts-ci, dependency-audit,
-# package-ci and this workflow. It runs on a change to the tool or to any workflow. Read-only: it
-# runs no artifact and never on pull_request_target or workflow_run.
+# package-ci, markdown-lint, schema-validation, infra-ci and this workflow (SPEC-027 Amendment
+# 2026-12-05). It runs on a change to the tool or to any workflow. Read-only: it runs no artifact
+# and never on pull_request_target or workflow_run.
 on:
   push:
     branches: [main]

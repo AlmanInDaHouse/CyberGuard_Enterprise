@@ -846,7 +846,7 @@ describe("ci_ac_008: the budgets and the workflows' hygiene", () => {
     });
   }
 
-  const HYGIENE = ["rust-ci.yml", "ts-ci.yml", "dependency-audit.yml", "package-ci.yml", "ci-tools.yml"];
+  const HYGIENE = ["rust-ci.yml", "ts-ci.yml", "dependency-audit.yml", "package-ci.yml", "ci-tools.yml", "markdown-lint.yml", "schema-validation.yml", "infra-ci.yml"];
   const SAVE_IF = "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}";
 
   /** What breaks SPEC-027 Scope item 3 in a workflow's text. */
