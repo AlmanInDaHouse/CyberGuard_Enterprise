@@ -8,10 +8,7 @@ import { detectConfig } from "./helpers/detect.js";
 // SPEC-007 incident_ac_005 — production-faithful FK (Convention #12): the
 // incidents.agent_id -> agents FK rejects an incident for an unenrolled agent (the
 // constraint doing its job); the test satisfies the production precondition by
-// ENROLLING the agent, NEVER by weakening the FK. Harness-first RED: upsertIncident
-// throws NotImplemented, so the FK-rejection match fails (the message is not a FK
-// error). RED-by-design; goes GREEN when the grouping logic + FK behaviour land.
-// CI-able.
+// ENROLLING the agent, NEVER by weakening the FK. CI-able.
 
 let config: Config;
 beforeAll(() => {
@@ -33,8 +30,6 @@ test("incident_ac_005: FK rejects unenrolled agent; enrolling satisfies it (FK n
   };
 
   // Agent NOT enrolled: the incidents.agent_id -> agents FK must reject the insert.
-  // (In the RED phase upsertIncident throws NotImplemented, whose message is not a FK
-  // error, so this matcher fails by design until the grouping logic lands.)
   await expect(upsertIncident(detectConfig(config, orgId), input)).rejects.toThrow(
     /foreign key|violates/i,
   );

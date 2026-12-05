@@ -7,11 +7,9 @@ import { buildTestApp, getAuditRows, insertUserDirect, seedSession } from "./hel
 
 // auth_ac_006 — an authentication event writes an append-only audit_log row.
 //
-// RED BY DESIGN: no auth flow exists to write audit rows (login is a stub) → the
-// audit_log stays empty of login events. The audit_log table itself exists
-// (migration 0002), so the RED is the absent audit-writing control, not a
-// missing table. GREEN: a login attempt (even a failed one) writes an
-// `auth.login.*` row with user_id / org_id / action / outcome / correlation_id.
+// The audit_log table exists (migration 0002). Expected: a login attempt (even a
+// failed one) writes an `auth.login.*` row with user_id / org_id / action / outcome /
+// correlation_id.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -36,7 +34,7 @@ test("a login attempt writes an auth.login.* audit_log row", async () => {
     payload: { email: "audit@ac006.test", password: "whatever", totp_code: "000000" },
   });
   const rows = await getAuditRows(config);
-  // RED: 0 login audit rows (no audit control). GREEN: >= 1 auth.login.* row.
+  // Expected: >= 1 auth.login.* row.
   expect(rows.some((r) => r.action.startsWith("auth.login"))).toBe(true);
 });
 

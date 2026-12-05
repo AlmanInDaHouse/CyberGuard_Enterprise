@@ -11,9 +11,8 @@ const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 // SPEC-006 5b — read-model unit/integration gate. Exercises readNewEvents +
 // getCursor + advanceCursor (SPEC-018 arrival cursor) directly against synthetic
 // cges_events, with the settle margin at 0 (helpers/detect.ts). This
-// is 5b's own verifiable GREEN: it passes in CI even while detect_ac_002..006
-// stay RED (NotImplemented), because the detect_ac go through runDetectionCycle
-// (5e) — 5b does NOT clear the Known CI debt. Also exercises migrations 0003 +
+// is 5b's own check: it passes in CI independently of detect_ac_002..006, which go
+// through runDetectionCycle (5e). Also exercises migrations 0003 +
 // 0007 (detect_watermark table + cursor start). Each test uses a distinct org_id so it
 // only sees its own events in the ClickHouse the suite shares.
 

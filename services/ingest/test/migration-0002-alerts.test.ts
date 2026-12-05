@@ -10,9 +10,8 @@ const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 //
 // Verifies the alerts table EXISTS and its CHECK / UNIQUE / FK constraints
 // actually REJECT bad data — stronger than "runMigrations() did not throw".
-// This is 5a's own verifiable GREEN: it passes in CI (Linux + testcontainers)
-// even while detect_ac_002..006 stay RED (NotImplemented) — 5a is the infra
-// that enables the rest, it does NOT clear the Known CI debt.
+// This is 5a's own check: it passes in CI (Linux + testcontainers) independently of
+// detect_ac_002..006 — 5a is the infra that enables the rest.
 //
 // Every assertion runs inside a BEGIN/ROLLBACK so nothing persists in the
 // Postgres the suite shares. Inserts that need a valid FK create their agent

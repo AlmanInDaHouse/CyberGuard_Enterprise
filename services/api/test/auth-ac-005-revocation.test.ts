@@ -12,10 +12,8 @@ import {
 // grace. SECURITY CONTROL and the PRODUCT INVARIANT ratified in ADR-0014 §2
 // (immediate revocation = Redis DEL, read-through per request) — first-class.
 //
-// RED BY DESIGN: there is no session-resolution / revocation control; the authed
-// handler is a stub → 501. The session is seeded into and deleted from the REAL
-// Redis, so the RED is the absent ENFORCEMENT, not broken setup. GREEN: the
-// request after revoke is 401.
+// The session is seeded into and deleted from the REAL Redis. Expected: the request
+// after revoke is 401.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -43,6 +41,6 @@ test("a revoked session is rejected (401) on the next request — no grace", asy
     url: "/v1/users",
     cookies: { cgsess: token },
   });
-  // RED: 501 (no session-resolution / revocation). GREEN: 401 immediately.
+  // Expected: 401 immediately.
   expect(after.statusCode).toBe(401);
 });

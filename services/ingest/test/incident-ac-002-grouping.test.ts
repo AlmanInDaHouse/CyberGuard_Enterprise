@@ -11,10 +11,8 @@ const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 
 // SPEC-007 incident_ac_002 — grouping: N distinct alerts (same agent + canonical
 // tactic-set, within one correlation window) collapse to ONE incident carrying N
-// alert_ids. Harness-first RED: upsertIncident throws NotImplemented (grouping logic
-// lands at the SPEC-007 impl gate). RED-by-design — the incidents table EXISTS
-// (migration 0005) and the agent is enrolled, so the red is missing-logic, not
-// missing-setup. CI-able.
+// alert_ids. The incidents table exists (migration 0005) and the agent is enrolled,
+// so a failure is in the grouping logic, not the setup. CI-able.
 
 let config: Config;
 beforeAll(() => {

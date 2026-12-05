@@ -6,13 +6,11 @@ import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
 // BLOCKS CI (threat model § cg-api: "RBAC tests that block CI on missing
 // checks").
 //
-// RED BY DESIGN: there is no RBAC preHandler and the admin handler is a stub →
-// every call returns 501. Grey-box setup: a viewer session and an admin session
-// are seeded directly into the REAL Redis keyspace (SPEC-008 §Data contracts §3
-// format), so the principals exist and the RED is the absent ENFORCEMENT, not
-// broken setup.
+// Grey-box setup: a viewer session and an admin session are seeded directly into
+// the REAL Redis keyspace (SPEC-008 §Data contracts §3 format), so the principals
+// exist and a failure is in the ENFORCEMENT, not the setup.
 //
-// GREEN MUST pass because the control BLOCKS the viewer (403) and admits the
+// The test MUST pass because the control BLOCKS the viewer (403) and admits the
 // admin — NEVER because the test was relaxed. This is Convention #12 applied to
 // authorization: a security test that trips the check is fixed by giving the
 // principal the right role, never by weakening the check.
@@ -39,7 +37,7 @@ test("a viewer is DENIED an admin-only capability (server-side 403)", async () =
     headers: { "x-csrf-token": "csrf-tok-viewer-ac003" },
     payload: { email: "made-by-viewer@ac003.test", role: "viewer" },
   });
-  // SECURITY (CI-blocking). RED: 501 (enforcement absent). GREEN: 403 (blocked).
+  // SECURITY (CI-blocking). Expected: 403 (blocked).
   expect(res.statusCode).toBe(403);
 });
 
@@ -54,7 +52,7 @@ test("an admin IS allowed the same capability", async () => {
     headers: { "x-csrf-token": "csrf-tok-admin-ac003" },
     payload: { email: "made-by-admin@ac003.test", role: "viewer" },
   });
-  // RED: 501. GREEN: a 2xx create.
+  // Expected: a 2xx create.
   expect(res.statusCode).toBeLessThan(400);
 });
 

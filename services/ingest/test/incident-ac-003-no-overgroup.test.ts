@@ -7,7 +7,7 @@ import { detectConfig } from "./helpers/detect.js";
 
 // SPEC-007 incident_ac_003 — no over-group: alerts that differ by canonical
 // tactic-set OR fall outside the correlation window MUST land in separate incidents.
-// Harness-first RED: upsertIncident throws NotImplemented. RED-by-design. CI-able.
+// CI-able.
 
 let config: Config;
 beforeAll(() => {

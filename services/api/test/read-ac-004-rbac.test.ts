@@ -3,14 +3,12 @@ import type { Config } from "../src/config.js";
 import { buildTestApp } from "./helpers/db.js";
 
 // read_ac_004 — RBAC/auth enforcement on reads. SECURITY, CI-BLOCKING
-// (threat model :84). This is a GREEN-GUARD, reported honestly as such (truth over
-// theater): SPEC-008's `makeRequireSession` preHandler runs BEFORE the (stubbed)
-// read handler, so an unauthenticated or revoked read is already rejected with
-// 401 — the enforcement point exists from 008 and these tests LOCK IT IN (they
-// fail if anyone removes the session guard). The authenticated-read RED (valid
-// session → 501 handler-absent) is covered by read_ac_001/002/003/005.
+// (threat model :84). SPEC-008's `makeRequireSession` preHandler runs BEFORE the
+// read handler, so an unauthenticated or revoked read is rejected with 401; these
+// tests lock that in (they fail if anyone removes the session guard). The
+// authenticated reads are covered by read_ac_001/002/003/005.
 //
-// Production-faithful (Convention #12): the read controls go GREEN by providing a
+// Production-faithful (Convention #12): the read controls pass by providing a
 // valid session + role, NEVER by removing `makeRequireSession`.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;

@@ -419,15 +419,9 @@ export async function insertLogonEvents(
 }
 
 // SPEC-006 additions — synthetic cges_events insert + alerts/watermark helpers
-// for the Detection MVP harness. cges_events exists (migrations run in
-// startBackends), so insertCgesEvent succeeds — it is "setup-that-exists". The
-// alerts and detect_watermark tables do NOT exist yet (migration 0002_alerts
-// lands in the Phase-5 impl); getAlerts/setAlertStatus/getWatermark (getCursor
-// since SPEC-018) compile cleanly and run once that migration lands — same
-// pattern as getCgesEvents.
-// In the harness-first RED, every detect_ac_* test calls runDetectionCycle()
-// (or scoreAlert) — which throws NotImplemented — BEFORE reaching these alert
-// helpers, so the RED is NotImplemented, never "alerts table missing".
+// for the Detection MVP harness. cges_events, alerts and detect_watermark are
+// created by the migrations that run in startBackends; getAlerts/setAlertStatus/
+// getWatermark (getCursor since SPEC-018) query those real tables.
 
 export interface InsertCgesEventRow {
   agentId: string;
@@ -625,9 +619,7 @@ export async function enrollTestAgent(
 
 // SPEC-007 additions — incidents read/triage helpers for the incident-grouping
 // harness. The incidents table lands in migration 0005 (runs in startBackends), so
-// these query a real table. In the harness-first RED, incident_ac_002–005 throw at
-// upsertIncident (NotImplemented) BEFORE reaching getIncidents — the RED is
-// NotImplemented, never "incidents table missing".
+// these query a real table.
 
 export interface IncidentRow {
   incident_id: string;

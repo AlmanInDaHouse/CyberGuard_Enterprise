@@ -4,13 +4,11 @@ import { buildTestApp, currentTotp, insertUserDirect } from "./helpers/db.js";
 
 // auth_ac_001 — a valid login issues an opaque session cookie.
 //
-// RED BY DESIGN: AuthService.login throws NotImplemented → the app maps it to
-// 501. The precondition user is inserted via direct SQL against the REAL users
-// table (migration 0001 applied in startBackends), so the RED is the absent
-// LOGIN control, never broken setup. GREEN: correct password + current TOTP →
-// 200 + Set-Cookie cgsess (HttpOnly/Secure/SameSite=Strict) + a CSRF token. (At
-// the GREEN gate the setup supplies a real credential via createUser — satisfying
-// the precondition, not weakening any assertion.)
+// The precondition user is inserted via direct SQL against the REAL users table
+// (migration 0001 applied in startBackends). Expected: correct password + current
+// TOTP → 200 + Set-Cookie cgsess (HttpOnly/Secure/SameSite=Strict) + a CSRF token.
+// The setup supplies a real credential via createUser — satisfying the
+// precondition, not weakening any assertion.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -38,7 +36,7 @@ test("valid password + TOTP issues an opaque session cookie", async () => {
       totp_code: currentTotp(),
     },
   });
-  // RED: 501 (login control absent). GREEN: 200 with a cgsess cookie.
+  // Expected: 200 with a cgsess cookie.
   expect(res.statusCode).toBe(200);
   expect(res.cookies.some((c) => c.name === "cgsess")).toBe(true);
 });

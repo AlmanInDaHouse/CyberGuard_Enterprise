@@ -6,11 +6,9 @@ import { ensureAgent, insertAlertRow, insertIncidentRow } from "./helpers/read-s
 // read_ac_001 — GET /v1/incidents/:id returns the incident detail with its
 // alert_ids RESOLVED + MITRE (the teachable view).
 //
-// RED BY DESIGN: the handler is a stub (NotImplementedError → 501). The
-// precondition incident + alert are seeded into the REAL read-target tables
-// (materialised by applyReadSchema in startBackends), and the session is valid, so
-// the RED is the absent read LOGIC — never a missing table, never an auth reject.
-// GREEN: 200 with the resolved alert(s) + cg_mitre.
+// The precondition incident + alert are seeded into the REAL read-target tables
+// (materialised by applyReadSchema in startBackends), and the session is valid.
+// Expected: 200 with the resolved alert(s) + cg_mitre.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -43,7 +41,7 @@ test("incident detail resolves its alerts + MITRE", async () => {
     url: `/v1/incidents/${incidentId}`,
     cookies: { cgsess: "tok-read-ac001" },
   });
-  // RED: 501 (read logic absent). GREEN: 200 with resolved alerts + MITRE.
+  // Expected: 200 with resolved alerts + MITRE.
   expect(res.statusCode).toBe(200);
   const body = res.json();
   expect(Array.isArray(body.alerts)).toBe(true);

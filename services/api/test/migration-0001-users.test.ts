@@ -6,9 +6,8 @@ import type { Config } from "../src/config.js";
 //
 // Verifies the users table EXISTS and its CHECK / UNIQUE / NOT NULL constraints
 // REJECT bad data — stronger than "runMigrations() did not throw". This is the
-// structure's own verifiable GREEN: it passes in CI (Linux + testcontainers)
-// even while every auth_ac_* stays RED (NotImplemented). The structure enables
-// the controls; it does not implement them.
+// structure's own check: it passes in CI (Linux + testcontainers) independently of
+// the auth_ac_* tests. The structure enables the controls; it does not implement them.
 //
 // Every assertion runs inside BEGIN/ROLLBACK so nothing persists in the shared
 // Postgres the suite shares.

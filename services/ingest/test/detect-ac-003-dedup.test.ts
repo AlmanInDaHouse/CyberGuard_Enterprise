@@ -12,8 +12,6 @@ const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 // the same (agent_id, rule, process_name, 5-min bucket) produce exactly ONE
 // alert (INSERT ... ON CONFLICT (dedup_key) DO NOTHING, ADR-0012 §5/§6). Also
 // positively exercises rule-match + alert emission in CI. CI-able.
-//
-// Harness-first RED: inserts succeed, runDetectionCycle throws NotImplemented.
 
 let config: Config;
 

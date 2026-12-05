@@ -11,9 +11,6 @@ const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 // SPEC-006 detect_ac_004 — status preservation: a re-fire over an alert a human
 // already moved off 'new' must NOT reset it (INSERT ... ON CONFLICT DO NOTHING,
 // not DO UPDATE; ADR-0012 §6). CI-able.
-//
-// Harness-first RED: the first runDetectionCycle throws NotImplemented, so
-// setAlertStatus / getAlerts are never reached — fails by NotImplemented.
 
 let config: Config;
 

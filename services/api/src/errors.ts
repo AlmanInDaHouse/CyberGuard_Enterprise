@@ -1,11 +1,3 @@
-/** Mapped to HTTP 501 by the app error handler (legacy RED-gate stub marker). */
-export class NotImplementedError extends Error {
-  constructor(what: string) {
-    super(`not implemented: ${what}`);
-    this.name = "NotImplementedError";
-  }
-}
-
 /** Authentication failed — mapped to 401. Generic by design (no oracle, NFR-008-003). Its
  *  `code` is the body's `error`, `unauthorized` unless a route names another (SPEC-026's
  *  `invitation_rejected`). */

@@ -5,9 +5,8 @@ import { ensureAgent, insertIncidentRow } from "./helpers/read-schema.js";
 
 // read_ac_002 — GET /v1/incidents returns the incident list with pagination.
 //
-// RED BY DESIGN: the handler is a stub (501). Two incidents are seeded into the
-// REAL tables and the session is valid, so the RED is the absent list/pagination
-// LOGIC. GREEN: 200 with items[] and a next_cursor when more exist (limit-capped).
+// Two incidents are seeded into the REAL tables and the session is valid. Expected:
+// 200 with items[] and a next_cursor when more exist (limit-capped).
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -48,7 +47,7 @@ test("incidents list paginates (limit + next_cursor)", async () => {
     url: "/v1/incidents?limit=1",
     cookies: { cgsess: "tok-read-ac002" },
   });
-  // RED: 501 (list logic absent). GREEN: 200, one item, a next_cursor.
+  // Expected: 200, one item, a next_cursor.
   expect(res.statusCode).toBe(200);
   const body = res.json();
   expect(body.items.length).toBe(1);

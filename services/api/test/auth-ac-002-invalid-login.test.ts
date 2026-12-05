@@ -4,10 +4,9 @@ import { buildTestApp, currentTotp, insertUserDirect } from "./helpers/db.js";
 
 // auth_ac_002 — invalid login is rejected, generically, with no session.
 //
-// RED BY DESIGN: login throws NotImplemented → 501 for every branch. The user
-// exists (direct SQL), so the RED is the absent reject control. GREEN: wrong
-// password / wrong TOTP / a replayed TOTP code each return the SAME generic 401
-// (no user-enumeration, no per-factor oracle) and create no session.
+// The user exists (direct SQL). Expected: wrong password / wrong TOTP / a replayed
+// TOTP code each return the SAME generic 401 (no user-enumeration, no per-factor
+// oracle) and create no session.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -35,12 +34,12 @@ function login(password: string, totp: string) {
 
 test("wrong password is rejected with a generic 401", async () => {
   const res = await login("wrong-password", "000000");
-  expect(res.statusCode).toBe(401); // RED: 501 (reject control absent)
+  expect(res.statusCode).toBe(401);
 });
 
 test("wrong TOTP is rejected with a generic 401", async () => {
   const res = await login("correct horse battery", "999999");
-  expect(res.statusCode).toBe(401); // RED: 501
+  expect(res.statusCode).toBe(401);
 });
 
 test("a once-accepted TOTP code cannot be replayed", async () => {

@@ -8,11 +8,8 @@ import type { IncidentDetail, IncidentListItem } from "../src/lib/api/types";
 // dash_ac_002 — render the teachable view (SPEC-009 §AC dash_ac_002): data → DOM,
 // no auth, no fetch. Light render under jsdom (React Testing Library) — NO E2E.
 //
-// HARNESS-FIRST RED: the presentational components are stubs that mount cleanly but
-// render no content, so getByText fails to find the grouped alert / MITRE technique
-// / incident row — the RED is ABSENT RENDER LOGIC, not a crashed component. GREEN:
-// the detail view renders each resolved alert + the MITRE mapping, and the list
-// renders one row per incident.
+// Expected: the detail view renders each resolved alert + the MITRE mapping, and the
+// list renders one row per incident.
 
 afterEach(cleanup);
 

@@ -6,8 +6,8 @@ import type { Config } from "../src/config.js";
 //
 // Verifies the audit_log table EXISTS, its `outcome` CHECK rejects bad values,
 // `action` is NOT NULL, and `id GENERATED ALWAYS AS IDENTITY` blocks a
-// client-supplied id (the append-only identity property). Passes in CI while the
-// auth_ac_* stay RED. BEGIN/ROLLBACK isolates every assertion.
+// client-supplied id (the append-only identity property). Passes in CI independently
+// of the auth_ac_* tests. BEGIN/ROLLBACK isolates every assertion.
 
 let client: pg.Client;
 

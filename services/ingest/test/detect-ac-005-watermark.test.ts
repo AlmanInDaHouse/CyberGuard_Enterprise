@@ -13,8 +13,6 @@ const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 // was inserted after the first, whatever its `time` (batch A is behind the
 // arrival cursor). Asserting eventsEvaluated (not alert count) isolates the
 // cursor from the dedup path, which would otherwise mask re-processing. CI-able.
-//
-// Harness-first RED: the first runDetectionCycle throws NotImplemented.
 
 let config: Config;
 

@@ -13,11 +13,10 @@ import { getIncidents } from "../src/lib/api/incidents";
 // (b) retiral proved). services/api is loaded by DYNAMIC import so its NodeNext
 // source is never typechecked as part of the dashboard build.
 //
-// HARNESS-FIRST RED: the data-access functions are stubs (throw NotImplementedError),
-// so the three dash_ac_001 cases fail on ABSENT LOGIC. The harness itself is proven
-// sound by the green "harness sanity" check below (the real read-API returns 200 for
-// a valid session) — so the RED is unambiguously the missing data-access mapping,
-// never a broken setup. GREEN: getIncidents maps 200→{ok:true,data}, 401→{ok:false}.
+// The harness is proven sound by the "harness sanity" check below (the real read-API
+// returns 200 for a valid session), so a failure in the three dash_ac_001 cases is a
+// data-access mapping failure, never a broken setup. Expected: getIncidents maps
+// 200→{ok:true,data}, 401→{ok:false}.
 
 let stop: (() => Promise<void>) | undefined;
 let close: (() => Promise<void>) | undefined;
@@ -86,8 +85,8 @@ afterAll(async () => {
 });
 
 // GREEN GUARD (truth over theatre): proves the in-process harness is sound — the
-// REAL read-API returns 200 + items for a valid session. Stays green at the RED
-// gate, so the three failures below are demonstrably logic-absent, not setup-broken.
+// REAL read-API returns 200 + items for a valid session. If the three cases below
+// fail while this one passes, the failure is in the data-access logic, not the setup.
 test("harness sanity: the real read-API returns 200 for a valid session", async () => {
   const res = await client.get("/v1/incidents", cookieValid);
   expect(res.status).toBe(200);

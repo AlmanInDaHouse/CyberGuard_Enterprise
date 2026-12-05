@@ -6,10 +6,8 @@ import { buildTestApp, insertUserDirect } from "./helpers/db.js";
 // CONTROL (threat model § cg-api: "login rate-limiting with progressive
 // back-off per account and per source IP").
 //
-// RED BY DESIGN: login throws NotImplemented → 501 for every attempt; no
-// counters, no throttle. The RED is the absent rate-limit control. GREEN: after
-// the threshold a further attempt is 429 — independently on the account axis and
-// the source-IP axis.
+// Expected: after the threshold a further attempt is 429 — independently on the
+// account axis and the source-IP axis.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -34,7 +32,7 @@ test("repeated failures for one account are throttled (429)", async () => {
     });
     last = r.statusCode;
   }
-  // RED: 501 (no rate-limit). GREEN: 429 after the per-account threshold.
+  // Expected: 429 after the per-account threshold.
   expect(last).toBe(429);
 });
 
@@ -49,6 +47,6 @@ test("repeated failures from one source IP are throttled across accounts (429)",
     });
     last = r.statusCode;
   }
-  // RED: 501 (no rate-limit). GREEN: 429 after the per-IP threshold.
+  // Expected: 429 after the per-IP threshold.
   expect(last).toBe(429);
 });

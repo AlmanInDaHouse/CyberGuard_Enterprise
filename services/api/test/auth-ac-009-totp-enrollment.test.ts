@@ -5,11 +5,9 @@ import { buildTestApp, currentTotp, getUserByEmail, insertUserDirect } from "./h
 // auth_ac_009 — confirming a TOTP code flips totp_enrolled false→true (the
 // no-delivery, on-screen first-enrollment ADR-0014 keeps in scope).
 //
-// RED BY DESIGN: confirmTotpEnrollment is a stub → 501, so the flag never flips.
-// The user exists with totp_enrolled=false (direct SQL), so the RED is the
-// absent enrollment-confirmation control — and it drives the totp_enrolled state
-// §Data contracts §1 introduces, so the column is not an unreachable state field.
-// GREEN: a valid current code → 2xx + totp_enrolled = true.
+// The user exists with totp_enrolled=false (direct SQL). This drives the
+// totp_enrolled state §Data contracts §1 introduces, so the column is not an
+// unreachable state field. Expected: a valid current code → 2xx + totp_enrolled = true.
 
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
@@ -33,7 +31,7 @@ test("confirming a code flips totp_enrolled false→true", async () => {
     url: "/v1/auth/totp/confirm",
     payload: { userId, totp_code: currentTotp() },
   });
-  // RED: 501 (enrollment-confirmation absent). GREEN: 2xx.
+  // Expected: 2xx.
   expect(res.statusCode).toBeLessThan(300);
 
   const row = await getUserByEmail(config, "enroll@ac009.test");

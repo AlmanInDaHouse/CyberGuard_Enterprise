@@ -9,7 +9,6 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
-  NotImplementedError,
   RateLimitError,
   StoreUnavailableError,
 } from "./errors.js";
@@ -98,9 +97,6 @@ export function buildApp(services: Services, logger: LoggerOpt = false): Fastify
     if (err instanceof BadRequestError) return reply.code(400).send({ error: err.code });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found" });
     if (err instanceof ConflictError) return reply.code(409).send({ error: err.code });
-    if (err instanceof NotImplementedError) {
-      return reply.code(501).send({ error: "not_implemented" });
-    }
     if (err instanceof StoreUnavailableError) {
       req.log.error({ error: loggable(err.cause) }, "store unavailable");
       return reply.code(503).send({ error: "unavailable" });

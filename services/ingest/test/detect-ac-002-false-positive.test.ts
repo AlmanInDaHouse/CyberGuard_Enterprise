@@ -10,12 +10,8 @@ import { detectConfig } from "./helpers/detect.js";
 //
 // Two-part assertion on purpose: (a) the cycle PROCESSED the events (it ran),
 // AND (b) zero alerts. Without (a), "0 alerts" would pass vacuously when the
-// slice is unimplemented; (a) forces the cycle to actually run, keeping this a
-// real RED now and a real GREEN only when the slice runs and emits nothing.
-//
-// Harness-first RED: insertCgesEvent succeeds (cges_events exists), then
-// runDetectionCycle throws NotImplementedError — the alert helpers are never
-// reached. Fails by NotImplemented, not "alerts table missing".
+// cycle did nothing; (a) forces the cycle to actually run, so the test passes only
+// when the slice runs and emits nothing.
 
 let config: Config;
 
