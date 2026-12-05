@@ -704,6 +704,10 @@ recommended option:
    #42's connection reuse (moved
    here from F4 by Manuel on 2026-11-20), the pre-release sweeps, a sizing
    note from #25, #35 and #61, the agent's SBOM, and signing if bought.
+   Since Manuel's answers of 2026-12-05 (`docs/handoff-session-105.md`,
+   *After the close*), also: #125's control, the encryption moved from
+   Postgres into the services, its contract first; #130's conservative
+   notices; and the Authenticode signing, which he buys.
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
@@ -786,8 +790,10 @@ recommended option:
     accepts; and his approval of the release. Manuel answered on
     2026-12-05 (`docs/handoff-session-105.md`, *After the close*): #99
     accepted for the first release, the CA's separation before general
-    availability; #124 and #125 accepted, the threat model's record by an
-    amendment he ratifies; Authenticode bought before the release; #130
+    availability; #124 accepted; #125 controlled before the release, the
+    encryption moving from Postgres into the services (step 6); the threat
+    model's record by an amendment he ratifies; Authenticode bought before
+    the release; #130
     read conservatively in step 6, then by a lawyer before the sale; the
     security contact `contacto@cyberguard.es`; the isolated machine a
     physical one he prepares. Still open: the commercial licence and

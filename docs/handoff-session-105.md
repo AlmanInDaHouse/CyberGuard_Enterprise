@@ -355,9 +355,14 @@ Code's recommendation:
   (Recomendado)". `docs/operations/forensic-verification.md`'s *What it does not prove* already
   states it: the key signs what the stores hold when the export is requested, and what ingest's
   credentials can write. Agent-signed evidence is after the MVP.
-- **#125 (R10), a session that raises `log_parameter_max_length_on_error`:** "Aceptar
-  (Recomendado)", with no control: only a compromised service or the superuser can raise it, and each
-  already holds the passphrase.
+- **#125 (R10), a session that raises `log_parameter_max_length_on_error`:** first "Aceptar
+  (Recomendado)", on Claude Code's premise that only a compromised service or the superuser can raise
+  it, each already holding the passphrase. The threat model's review found the premise false for the
+  superuser: one obtained without `.env`, by a Postgres-side compromise, can make the server log, or
+  otherwise see, the passphrases the services send, and decrypt the CA's key, the forensic key and the
+  TOTP secrets. Asked again with that premise, Manuel answered "Controlar antes del release": the
+  encryption moves from Postgres (pgcrypto) into the services before the first release, so that no
+  passphrase travels to Postgres, its contract first.
 - **Authenticode (ADR-0022 Open question 1):** "Comprar antes del release (Recomendado)". Manuel
   buys the certificate before the first public release; Claude Code then proposes ADR-0022's
   amendment and the signing in the release, for his ratification.
@@ -371,9 +376,9 @@ Code's recommendation:
 - **`SECURITY.md`'s contact:** `contacto@cyberguard.es`, set by this addition.
 - **The penetration test:** "Decidir más adelante".
 
-The threat model's record of the three acceptances (R6, R7, R10) is a text on Manuel's list: Claude
-Code drafts it as an amendment, on an owner-review branch, for his yes. Debts #124 and #125 close
-by these acceptances, and #99's and #130's destinations change; open debts: 48.
+The threat model's record of the two acceptances (R6, R7) and of R10's new destination is a text on
+Manuel's list: Claude Code drafts it as an amendment, on an owner-review branch, for his yes. The
+acceptance closes debt #124, and the destinations of #99, #125 and #130 change; open debts: 49.
 
 ## How Session 106 resumes
 
