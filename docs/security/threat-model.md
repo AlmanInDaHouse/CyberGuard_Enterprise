@@ -900,6 +900,61 @@ installation runbook gives no repair.
 R17's closing above; the Amendment 2026-11-20 (SPEC-024)'s *Effect*, "R17 stays open, its
 destination debt #166", reads: R17 is closed, debt #166 met. R1, R5 and R18 are unchanged.
 
+## Amendment 2026-12-05: R6 and R7 accepted for the first release, R10 to be controlled before it
+
+**Status.** Proposed by Claude Code on 2026-12-05. It records Manuel's answers of that day, in
+chat, on the three risks that no delegation accepts (the roadmap's Part (b), §12;
+`docs/handoff-session-105.md`, *After the close*): R6, "Aceptar para 1er release (Recomendado)";
+R7, "Aceptar y documentar (Recomendado)"; R10, "Controlar antes del release", given once the
+premise of a first "Aceptar" had been corrected (R10 below). It adds to *Threats explicitly accepted
+in MVP* and reads R6's, R7's and R10's destinations. Ratified by Manuel on 2026-12-05, in chat, for
+its text at `f1e74b3`: "si a la emnienda , si". The threat model remains `Accepted`.
+
+**Amendment.**
+
+- **Threats explicitly accepted in MVP**, add:
+  - **A defect of ingest's listeners reaching the CA's key, for the first release (R6, debt #99).**
+    The CA's compromise and what its holder can do are accepted with ADR-0004's Amendment
+    2026-11-20 (the Amendment 2026-11-20 (SPEC-025), above), the remedy a new CA and every agent
+    enrolled again. This adds the path to it: ingest's process holds both its internet-facing
+    listeners and the key, so a parser defect in them reaches the key. A compromised ingest can
+    already insert events and write alerts with its own credentials (R7); what the key adds is what
+    outlives the defect's fix, as that acceptance names it, a server certificate the agents anchored
+    on ingest's CA trust and the agents the process enrolled or took over. The product makes the new
+    CA by a new installation, with every endpoint enrolled anew (`docs/operations/agent-identity.md`,
+    *The compromise of ingest's CA*). The CA's separation, an ADR and a component of its own, comes
+    before general availability (debt #99).
+  - **Evidence rewritten before an export (R7, debt #124).** The forensic key signs what the stores
+    hold when an export is requested, not what an agent captured. A compromised ingest, whose
+    credentials insert the events and write the alerts, can rewrite evidence before an export,
+    which then verifies. `docs/operations/forensic-verification.md`, *What it does not prove*, says
+    so to whoever verifies an export. Evidence signed by the agent at its capture is after the MVP.
+  - Manuel's answers of 2026-12-05 are their acceptance.
+- **R10 is not accepted.** The premise first put to Manuel, that only a compromised service or the
+  superuser can raise `log_parameter_max_length_on_error` and that each already holds the
+  passphrase, does not hold for the superuser: one obtained without `.env`, by a Postgres-side
+  compromise, can set the logging of every session's parameters
+  (`deploy/docker/postgres/30-logging.sql` sets it with `ALTER SYSTEM`), and so take the passphrases
+  the services send and decrypt the CA's key, the forensic key and the TOTP secrets that pgcrypto
+  keeps under them. Its destination, "debt #125; destination: F4's pre-release
+  database/logging control proposal, delegated in Session 48; any required ADR still needs Manuel's
+  approval", reads: debt #125, controlled before the first release by moving the encryption from
+  Postgres into the services, so that no passphrase travels to Postgres; its contract comes first,
+  the cryptography being on Manuel's list.
+- **R6's destination,** "if the CA is to leave ingest, an ADR, a component decision", reads: accepted
+  for the first release above; before general availability, an ADR separating the CA (debt #99).
+  The CA's acceptance "reopened by debt #99 or in the CA's ninth year" (the Amendment 2026-10-15's
+  accepted threats and the Amendment 2026-11-20 (SPEC-025)) reads: reopened before general
+  availability by debt #99, or in the CA's ninth year.
+- **R7's** "debt #124; destination: F4's pre-release evidence-integrity control proposal, delegated
+  in Session 48; any required ADR still needs Manuel's approval" reads: debt #124, accepted above.
+
+**Effect on other sections.** None is restated but the three destinations read above. The accepted
+threat *Internal CA private-key compromise is catastrophic* and the CA's acceptance with ADR-0004's
+Amendment 2026-11-20 stand, R6's acceptance adding the path by which ingest's own defect reaches the
+key. R6 stays open, its destination the CA's separation, and R10 open, its destination the control
+before the release; R7 keeps its other statements.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)
