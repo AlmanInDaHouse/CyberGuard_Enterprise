@@ -712,7 +712,10 @@ recommended option:
    amendments), #162 (a SPEC-024 amendment of 2026-12-05) and #130
    (SPEC-029) are on owner review, their code after Manuel's
    ratification; #21's sweep landed (`0192715`), ingest's dead class left
-   for the next detection change (`docs/handoff-session-106.md`).
+   for the next detection change (`docs/handoff-session-106.md`). CI line
+   5: #113 closed (`c69af78`); the bundle job's and `cg-setup`'s SCM
+   tests run in shards with gates (`617bf30`, `3197deb`); #181's design
+   waits on Manuel (`docs/handoff-ci-line-5.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
