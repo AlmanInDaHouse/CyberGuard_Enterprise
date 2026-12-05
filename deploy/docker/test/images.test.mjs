@@ -14,6 +14,7 @@ import { request as httpsRequest } from "node:https";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parseBuildInfo, readCommitted } from "../../../.github/scripts/proxy-notices.mjs";
 import { copyBundle, makeDashboardTls, tlsHandshake } from "./lib.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -186,6 +187,21 @@ for (const { name, uid, dockerfile } of IMAGES) {
       assert.ok(lines.has(`Base image: ${lastBase(dockerfile)}`), "the notices name another base image");
       if (name === "proxy") {
         assert.ok(lines.has("The image adds no third-party package to its base image."));
+        // SPEC-029 notices_ac_005: the image's notices are the committed file, which
+        // proxy-notices.test.mjs holds to the render of the committed texts; the built binary's
+        // modules are the committed list's, and the notices name each.
+        assert.equal(r.stdout, readFileSync(join(REPO, "deploy", "docker", "proxy", "THIRD-PARTY-NOTICES"), "utf8"), "the image's notices are not the committed file");
+        const info = docker(["run", "--rm", "--entrypoint", "caddy", image, "build-info"]);
+        assert.equal(info.status, 0, info.stderr);
+        const built = parseBuildInfo(info.stdout);
+        const committed = readCommitted(join(REPO, "deploy", "docker", "proxy", "notices"));
+        assert.equal(built.go, committed.go, "the binary's Go version is not the committed one");
+        assert.deepEqual(
+          built.modules.map((m) => `${m.path} ${m.version} ${m.sum}`),
+          committed.modules.map((m) => `${m.path} ${m.version} ${m.sum}`),
+          "the binary's modules are not the committed list's: run proxy-notices.mjs fetch",
+        );
+        for (const m of built.modules) assert.ok([...lines].some((l) => l.startsWith(`${m.path} ${m.version}: `)), `${m.path} ${m.version} is not named`);
         return;
       }
       const packages = installedPackages(image);

@@ -36,6 +36,11 @@ on:
       - ".github/scripts/check-licences.mjs"
       - ".github/scripts/licences-allowed.json"
       - ".github/scripts/third-party-notices.mjs"
+      # The proxy's notices (SPEC-029 §Data contracts §3), and the readers they take from the
+      # Windows release's scripts (the zip reader, the texts' normalization).
+      - ".github/scripts/proxy-notices.mjs"
+      - ".github/scripts/windows-notices.mjs"
+      - ".github/scripts/release-windows.mjs"
       - ".github/scripts/licence-texts/**"
       - ".github/scripts/release-images.mjs"
       - ".github/scripts/release-bundle.mjs"

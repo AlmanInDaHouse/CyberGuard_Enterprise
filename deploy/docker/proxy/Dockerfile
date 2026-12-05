@@ -29,7 +29,10 @@ LABEL org.opencontainers.image.source="https://github.com/AlmanInDaHouse/CyberGu
 RUN setcap -r /usr/bin/caddy \
  && chown 10001:10001 /data /config
 COPY deploy/docker/proxy/Caddyfile /etc/caddy/Caddyfile
-# The image adds no third-party package to Caddy's (SPEC-023 Amendment 2026-10-26, item 2).
+# The image adds no third-party package to Caddy's (SPEC-023 Amendment 2026-10-26, item 2). Its
+# THIRD-PARTY-NOTICES name the Go modules Caddy's binary is built from, with their texts, rendered
+# by .github/scripts/proxy-notices.mjs from the texts committed under notices/ (SPEC-029 §Data
+# contracts §3); the build fetches nothing.
 COPY LICENSE NOTICE deploy/docker/proxy/THIRD-PARTY-NOTICES /usr/share/doc/cyberguard/
 USER 10001:10001
 EXPOSE 8443 8080
