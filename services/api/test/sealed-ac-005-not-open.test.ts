@@ -106,6 +106,18 @@ describe("sealed_ac_005: the forensic key", () => {
     expect(err?.message).not.toContain(sealed.toString("base64"));
   });
 
+  test("a sealed value that opens but is no key stops the start, naming the table", async () => {
+    const pair = await forensicPair();
+    await storeKey("bm90LWEta2V5", suite.API_FORENSIC_PASSPHRASE, pair.publicRaw);
+    const err = await buildServices({ ...suite, API_PG_URL: url }).then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(err).not.toBeNull();
+    expect(err?.message).toMatch(/forensic_key/);
+    expect(err?.message).toMatch(/does not match its public half/);
+  });
+
   test("a key whose public half is not the row's stops the start, naming the table", async () => {
     const pair = await forensicPair();
     const other = await forensicPair();

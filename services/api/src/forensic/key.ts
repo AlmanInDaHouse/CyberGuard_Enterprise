@@ -79,9 +79,11 @@ async function loadForensicKey(row: KeyRow, key: SealingKey): Promise<ForensicKe
   }
   const pkcs8 = new Uint8Array(Buffer.from(opened.plaintext.toString("utf8"), "base64"));
   // extractable=false: once loaded, the private key cannot be re-exported.
-  const privateKey = (await subtle.importKey("pkcs8", pkcs8, ALG, false, [
-    "sign",
-  ])) as webcrypto.CryptoKey;
+  // A value that opens but is no Ed25519 key is no half of the row's public key either; its
+  // error names the table, not the value (SPEC-028 §Operational §3).
+  const privateKey = (await subtle.importKey("pkcs8", pkcs8, ALG, false, ["sign"]).catch(() => {
+    throw keyRefused("the key does not match its public half");
+  })) as webcrypto.CryptoKey;
   const publicKeyRaw = new Uint8Array(row.public_key);
   const publicKey = (await subtle.importKey("raw", publicKeyRaw, ALG, false, [
     "verify",

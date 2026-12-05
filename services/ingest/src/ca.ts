@@ -178,13 +178,13 @@ async function loadCa(row: CaRow, key: SealingKey): Promise<ServerCa> {
     throw keyRefused(opened.reason);
   }
   const caCert = new x509.X509Certificate(row.cert_pem);
-  const caPrivateKey = (await webcryptoProvider.subtle.importKey(
-    "pkcs8",
-    pemToPkcs8Der(opened.plaintext.toString("utf8")),
-    ALG,
-    true,
-    ["sign"],
-  )) as webcrypto.CryptoKey;
+  // A value that opens but is no Ed25519 key is no half of the certificate's key either; its
+  // error names the table, not the value (SPEC-028 §Operational §3).
+  const caPrivateKey = (await webcryptoProvider.subtle
+    .importKey("pkcs8", pemToPkcs8Der(opened.plaintext.toString("utf8")), ALG, true, ["sign"])
+    .catch(() => {
+      throw keyRefused("the key does not match its public half");
+    })) as webcrypto.CryptoKey;
   const caPublicKey = (await caCert.publicKey.export(webcryptoProvider)) as webcrypto.CryptoKey;
   const signature = await webcryptoProvider.subtle.sign(ALG, caPrivateKey, KEY_CHECK);
   if (!(await webcryptoProvider.subtle.verify(ALG, caPublicKey, signature, KEY_CHECK))) {

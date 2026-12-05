@@ -98,6 +98,15 @@ test("sealed_ac_005: the CA key sealed under another passphrase stops the start,
   expect(err?.message).not.toContain(sealed.toString("base64"));
 });
 
+test("sealed_ac_005: a sealed value that opens but is no key stops the start, naming the table", async () => {
+  const ca = await makeCa();
+  await storeCa(ca.certPem, "not a key", config.INGEST_CA_PASSPHRASE);
+  const err = await startError();
+  expect(err).not.toBeNull();
+  expect(err?.message).toMatch(/\bca\b/);
+  expect(err?.message).toMatch(/does not match its public half/);
+});
+
 test("sealed_ac_005: a key whose public half is not the CA certificate's stops the start, naming the table", async () => {
   const ca = await makeCa();
   const other = await makeCa();

@@ -5,7 +5,7 @@ import { buildApp } from "../src/app.js";
 import { createUserFromCli } from "../src/cli/create-user.js";
 import type { Config } from "../src/config.js";
 import { buildServices } from "../src/services.js";
-import { completeInvitationAsHolder, currentTotp, totpAt } from "./helpers/db.js";
+import { currentTotp, totpAt } from "./helpers/db.js";
 import {
   type LoggedPostgres,
   forensicSealingKey,
@@ -119,7 +119,30 @@ test("sealed_ac_002: the server's log holds no passphrase, key or secret of the 
     );
     expect(invited.statusCode, invited.body).toBe(201);
     const { invitation } = invited.json() as { invitation: { token: string } };
-    secrets.push(await completeInvitationAsHolder(app, invitation.token, PASSWORD));
+    const shown = await post(
+      app,
+      "/v1/invitations/totp",
+      { token: invitation.token },
+      "198.51.100.186",
+    );
+    expect(shown.statusCode, shown.body).toBe(200);
+    const pendingSecret =
+      new URL((shown.json() as { provisioning_uri: string }).provisioning_uri).searchParams.get(
+        "secret",
+      ) ?? "";
+    secrets.push(pendingSecret);
+    const pending = await services.pg.query<{ v: Buffer }>(
+      "SELECT pending_totp_secret AS v FROM invitations WHERE pending_totp_secret IS NOT NULL",
+    );
+    expect(pending.rows).toHaveLength(1);
+    expect(pending.rows[0]?.v[0]).toBe(0x01);
+    const done = await post(
+      app,
+      "/v1/invitations/complete",
+      { token: invitation.token, password: PASSWORD, totp_code: currentTotp(pendingSecret) },
+      "198.51.100.186",
+    );
+    expect(done.statusCode, done.body).toBe(204);
 
     // A password change.
     const changed = await post(
