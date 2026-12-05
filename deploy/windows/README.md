@@ -117,6 +117,8 @@ alone takes `--packages <dir>`, and `test/release-check-matrix.mjs` passes its o
 
 Last it builds
 `wix-<release>-source.tar.gz`, WiX's tree at the commit and tree IDs `pins/pins.json` records,
-fetched from WiX's repository, and the setup's own sources under `cyberguard-setup/deploy/windows/`,
-and reads it back against the pinned tree. `test/release-check-matrix.mjs` sees each check refuse the
+fetched from WiX's repository, the setup's own sources under `cyberguard-setup/deploy/windows/`, and
+the tree of the release's commit under `cyberguard-<version>/`, written from git's objects with no
+attribute applied (SPEC-029 §Data contracts §2, item 5), and reads it back against the pinned tree
+and the commit's. `test/release-check-matrix.mjs` sees each check refuse the
 wrong set it is for, and `test/release-workflow.test.mjs` holds `release.yml`'s structure.

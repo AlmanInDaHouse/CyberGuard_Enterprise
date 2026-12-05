@@ -18,13 +18,14 @@
 // from the user's default nuget global packages folder (NUGET_PACKAGES is not read), or from
 // --packages, which a run of the check alone names (the Amendment 2026-12-05 (third), point 6).
 //
-//   node .github/scripts/release-windows.mjs archive --out <dir> [--ref <ref>]
+//   node .github/scripts/release-windows.mjs archive --out <dir> --version X.Y.Z [--ref <ref>]
 //
 // builds point 3's wix-<release>-source.tar.gz in <dir>: the pinned WiX commit's whole tree,
-// fetched by its ID from WiX's repository with git's object checks on, and the setup's own
-// sources from this repository at <ref> (HEAD by default). It reads the archive back and refuses
-// it, removed and with the reason named, unless its wix-<release>/ is exactly the pinned tree and
-// its LICENSE.TXT is the theme's copy.
+// fetched by its ID from WiX's repository with git's object checks on, the setup's own sources
+// from this repository at <ref> (HEAD by default), and, under cyberguard-X.Y.Z/, <ref>'s whole
+// tree as git's objects hold it (SPEC-029 §Data contracts §2, item 5). It reads the archive back
+// and refuses it, removed and with the reason named, unless its wix-<release>/ is exactly the
+// pinned tree, its cyberguard-X.Y.Z/ exactly <ref>'s tree, and its LICENSE.TXT the theme's copy.
 //
 //   node .github/scripts/release-windows.mjs build --version X.Y.Z --out <dir> --work <dir> [--report <licences.md>]
 //
@@ -1241,35 +1242,22 @@ export function readTarGz(gz) {
 }
 
 /**
- * What point 3 asks of the archive: its wix-<release>/ holds exactly the pinned tree's files, each
- * the blob the tree holds, with its mode, so that the tree's ID recomputes; its cyberguard-setup/
- * holds the setup's sources; and WiX's LICENSE.TXT, the theme's copy in the archive and the
- * repository's copy (`licence`) are the same bytes. `tree` is `git ls-tree -r` of the pinned tree;
- * `setupFiles` are { path under deploy/windows/, bytes }.
+ * A directory of the archive against a git tree: it holds exactly the tree's files, each the blob
+ * the tree holds, with its mode, so that the tree's ID, `wanted`, recomputes. `files` are the
+ * archive's entries by path, `tree` the `git ls-tree -r` of the tree, and `whose` names it in the
+ * problems ("the pinned tree", "the release's commit's tree").
  */
-export function verifyArchive(entries, { release, wixTree, tree, setupFiles, licence }) {
-  const wixPrefix = `wix-${release}/`;
-  const setupPrefix = "cyberguard-setup/deploy/windows/";
+function treeProblems(files, prefix, tree, wanted, whose) {
   const out = [];
-  const files = new Map();
-  for (const e of entries) {
-    if (e.type === "directory") continue;
-    if (!e.path.startsWith(wixPrefix) && !e.path.startsWith(setupPrefix)) {
-      out.push(`${e.path} is outside ${wixPrefix} and cyberguard-setup/`);
-      continue;
-    }
-    if (e.type !== "file" && e.type !== "symlink") out.push(`${e.path} is a tar ${e.type}, neither a file nor a link`);
-    if (files.has(e.path)) out.push(`${e.path} is in the archive twice`);
-    files.set(e.path, e);
-  }
-
   const archived = [];
   const named = new Set();
+  const archivedMode = (e) => (e.type === "symlink" ? "120000" : e.mode & 0o111 ? "100755" : "100644");
+  const content = (e) => (e.type === "symlink" ? Buffer.from(e.linkname, "utf8") : e.bytes);
   for (const t of tree) {
-    const path = `${wixPrefix}${t.path}`;
+    const path = `${prefix}${t.path}`;
     named.add(path);
     if (t.type !== "blob") {
-      out.push(`${path} is a ${t.type} in the pinned tree, whose content the archive cannot hold`);
+      out.push(`${path} is a ${t.type} in ${whose}, whose content the archive cannot hold`);
       continue;
     }
     const e = files.get(path);
@@ -1277,23 +1265,51 @@ export function verifyArchive(entries, { release, wixTree, tree, setupFiles, lic
       out.push(`the archive lacks ${path}`);
       continue;
     }
-    const content = e.type === "symlink" ? Buffer.from(e.linkname, "utf8") : e.bytes;
-    const mode = e.type === "symlink" ? "120000" : e.mode & 0o111 ? "100755" : "100644";
-    const id = blobId(content);
-    if (id !== t.id) out.push(`${path} is not the blob ${t.id} the pinned tree holds`);
+    const mode = archivedMode(e);
+    const id = blobId(content(e));
+    if (id !== t.id) out.push(`${path} is not the blob ${t.id} ${whose} holds`);
     if (mode !== t.mode) out.push(`${path} has mode ${mode}, not the tree's ${t.mode}`);
     archived.push({ mode, id, path: t.path });
   }
-  for (const path of files.keys()) {
-    if (path.startsWith(wixPrefix) && !named.has(path)) {
-      out.push(`${path} is not in the pinned tree`);
-      const e = files.get(path);
-      const content = e.type === "symlink" ? Buffer.from(e.linkname, "utf8") : e.bytes;
-      archived.push({ mode: e.type === "symlink" ? "120000" : e.mode & 0o111 ? "100755" : "100644", id: blobId(content), path: path.slice(wixPrefix.length) });
+  for (const [path, e] of files) {
+    if (path.startsWith(prefix) && !named.has(path)) {
+      out.push(`${path} is not in ${whose}`);
+      archived.push({ mode: archivedMode(e), id: blobId(content(e)), path: path.slice(prefix.length) });
     }
   }
   const recomputed = archived.length > 0 ? treeId(archived) : "(nothing)";
-  if (recomputed !== wixTree) out.push(`the archive's ${wixPrefix} recomputes to tree ${recomputed}, not the pinned ${wixTree}`);
+  if (recomputed !== wanted) out.push(`the archive's ${prefix} recomputes to tree ${recomputed}, not ${whose} ${wanted}`);
+  return out;
+}
+
+/**
+ * What point 3 asks of the archive: its wix-<release>/ holds exactly the pinned tree's files, each
+ * the blob the tree holds, with its mode, so that the tree's ID recomputes; its cyberguard-setup/
+ * holds the setup's sources; and WiX's LICENSE.TXT, the theme's copy in the archive and the
+ * repository's copy (`licence`) are the same bytes. `tree` is `git ls-tree -r` of the pinned tree;
+ * `setupFiles` are { path under deploy/windows/, bytes }. SPEC-029 §Data contracts §2, item 5: its
+ * cyberguard-<version>/ holds the release's commit's tree, `own` (`git ls-tree -r`), whose ID,
+ * `ownTree`, recomputes the same way.
+ */
+export function verifyArchive(entries, { release, wixTree, tree, setupFiles, licence, version, ownTree, own }) {
+  const wixPrefix = `wix-${release}/`;
+  const setupPrefix = "cyberguard-setup/deploy/windows/";
+  const ownPrefix = `cyberguard-${version}/`;
+  const out = [];
+  const files = new Map();
+  for (const e of entries) {
+    if (e.type === "directory") continue;
+    if (!e.path.startsWith(wixPrefix) && !e.path.startsWith(setupPrefix) && !e.path.startsWith(ownPrefix)) {
+      out.push(`${e.path} is outside ${wixPrefix}, ${ownPrefix} and cyberguard-setup/`);
+      continue;
+    }
+    if (e.type !== "file" && e.type !== "symlink") out.push(`${e.path} is a tar ${e.type}, neither a file nor a link`);
+    if (files.has(e.path)) out.push(`${e.path} is in the archive twice`);
+    files.set(e.path, e);
+  }
+
+  out.push(...treeProblems(files, wixPrefix, tree, wixTree, "the pinned tree"));
+  out.push(...treeProblems(files, ownPrefix, own, ownTree, "the release's commit's tree"));
 
   const setupNamed = new Set();
   for (const f of setupFiles) {
@@ -1359,11 +1375,16 @@ function lsTree(gitDir, treeish, paths = []) {
 
 /**
  * Builds point 3's archive in `out` and verifies it, or throws naming the reason and leaves no
- * archive. `repo` is this repository's git directory (or working tree), `ref` the release's tag;
- * `remote` is WiX's repository, another only in tests.
+ * archive. `repo` is this repository's git directory (or working tree), `ref` the release's tag,
+ * `version` the release's version, which names the directory that holds `ref`'s tree (SPEC-029
+ * §Data contracts §2, item 5); `remote` is WiX's repository, another only in tests.
  */
-export function buildArchive({ repo = REPO, ref = "HEAD", out, remote = WIX_REMOTE }) {
+export function buildArchive({ repo = REPO, ref = "HEAD", out, remote = WIX_REMOTE, version }) {
+  if (!/^\d+\.\d+\.\d+$/.test(String(version))) throw new Error(`the release version ${version} is not X.Y.Z`);
   const repoDir = git(["rev-parse", "--absolute-git-dir"], { cwd: repo }).toString("utf8").trim();
+  // The release's commit and the object directory that holds it, a worktree's common one included.
+  const own = git(["rev-parse", "--verify", `${ref}^{commit}`], { gitDir: repoDir }).toString("utf8").trim();
+  const ownObjects = git(["rev-parse", "--path-format=absolute", "--git-path", "objects"], { gitDir: repoDir }).toString("utf8").trim();
   const pinned = JSON.parse(git(["cat-file", "blob", `${ref}:deploy/windows/pins/pins.json`], { gitDir: repoDir }).toString("utf8"));
   const { wixRelease: release, wixCommit: commit, wixTree: tree } = pinned;
   if (!/^\d+\.\d+\.\d+$/.test(String(release))) throw new Error(`pins.json's wixRelease ${release} is not X.Y.Z`);
@@ -1414,11 +1435,19 @@ export function buildArchive({ repo = REPO, ref = "HEAD", out, remote = WIX_REMO
     const actualTree = git(["rev-parse", `${commit}^{tree}`], { gitDir: wixDir }).toString("utf8").trim();
     if (actualTree !== tree) throw new Error(`the commit ${commit}'s tree is ${actualTree}, not the pinned ${tree}`);
 
+    // The release's commit is read from this repository's objects, an alternate of the archive's
+    // repository, added only now so that the fetch above takes every object of WiX's tree from
+    // WiX's repository, with git's checks on.
+    writeFileSync(join(wixDir, "objects", "info", "alternates"), `${ownObjects}\n`);
+    const ownTree = git(["rev-parse", `${own}^{tree}`], { gitDir: wixDir }).toString("utf8").trim();
+
     // One tree: the commit's under wix-<release>/, the setup's sources under cyberguard-setup/,
-    // built in an index of its own. read-tree asks for a work tree, an empty one it never writes.
+    // the release's commit's tree under cyberguard-<version>/, built in an index of its own.
+    // read-tree asks for a work tree, an empty one it never writes.
     const index = { GIT_INDEX_FILE: join(scratch, "index"), GIT_WORK_TREE: join(scratch, "empty") };
     mkdirSync(index.GIT_WORK_TREE);
     git(["read-tree", `--prefix=wix-${release}/`, commit], { gitDir: wixDir, env: index });
+    git(["read-tree", `--prefix=cyberguard-${version}/`, own], { gitDir: wixDir, env: index });
     for (const s of sources) {
       const id = git(["hash-object", "-w", "--no-filters", "--stdin"], { gitDir: wixDir, input: s.bytes }).toString("utf8").trim();
       if (id !== s.id) throw new Error(`deploy/windows/${s.path} hashed to ${id}, not its blob ${s.id}`);
@@ -1430,15 +1459,31 @@ export function buildArchive({ repo = REPO, ref = "HEAD", out, remote = WIX_REMO
     git(["-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar.gz", "-o", archive, combined], { gitDir: wixDir });
 
     const pinnedTree = lsTree(wixDir, tree);
+    const ownEntries = lsTree(wixDir, ownTree);
     const problems = verifyArchive(readTarGz(readFileSync(archive)), {
       release,
       wixTree: tree,
       tree: pinnedTree,
       setupFiles: sources.map((s) => ({ path: s.path, bytes: s.bytes })),
       licence,
+      version,
+      ownTree,
+      own: ownEntries,
     });
     if (problems.length > 0) throw new Error(`the archive is refused: ${problems.join("; ")}`);
-    return { archive, release, commit, tree, wixFiles: pinnedTree.length, setupFiles: sources.length, size: statSync(archive).size };
+    return {
+      archive,
+      release,
+      commit,
+      tree,
+      wixFiles: pinnedTree.length,
+      setupFiles: sources.length,
+      version,
+      own,
+      ownTree,
+      ownFiles: ownEntries.length,
+      size: statSync(archive).size,
+    };
   } catch (e) {
     rmSync(archive, { force: true });
     throw e;
@@ -1650,8 +1695,8 @@ export function buildRelease({ version, out, work, report }) {
   if (failed.length > 0) throw new Error(`${failed.length} of ${results.length} checks failed`);
 
   process.stdout.write("--- the source archive\n");
-  buildArchive({ ref: "HEAD", out: plan.out });
-  process.stdout.write("PASS the source archive is the pinned tree and the setup's sources\n");
+  buildArchive({ ref: "HEAD", out: plan.out, version });
+  process.stdout.write("PASS the source archive is the pinned tree, the setup's sources and the commit's tree\n");
   refuse(outputProblems(plan.out, readdirSync(plan.out), plan.names));
   return { names: plan.names, out: plan.out };
 }
@@ -1687,15 +1732,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(resolve(p
     process.exit(failed === 0 ? 0 : 1);
   } else if (command === "archive") {
     const out = arg("--out");
-    if (!out) {
-      process.stderr.write("usage: release-windows.mjs archive --out <dir> [--ref <ref>]\n");
+    const version = arg("--version");
+    if (!out || !/^\d+\.\d+\.\d+$/.test(version ?? "")) {
+      process.stderr.write("usage: release-windows.mjs archive --out <dir> --version X.Y.Z [--ref <ref>]\n");
       process.exit(2);
     }
     try {
-      const r = buildArchive({ ref: arg("--ref") ?? "HEAD", out });
+      const r = buildArchive({ ref: arg("--ref") ?? "HEAD", out, version });
       const digest = sha256(readFileSync(r.archive));
       process.stdout.write(
-        `archive: ${r.archive}: wix-${r.release}/ is the tree ${r.tree} of ${r.commit} (${r.wixFiles} files), with ${r.setupFiles} setup sources; ${r.size} bytes, sha256 ${digest}\n`,
+        `archive: ${r.archive}: wix-${r.release}/ is the tree ${r.tree} of ${r.commit} (${r.wixFiles} files), with ${r.setupFiles} setup sources; cyberguard-${r.version}/ is the tree ${r.ownTree} of ${r.own} (${r.ownFiles} files); ${r.size} bytes, sha256 ${digest}\n`,
       );
     } catch (e) {
       process.stderr.write(`archive refused: ${e instanceof Error ? e.message : String(e)}\n`);

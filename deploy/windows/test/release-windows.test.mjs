@@ -1039,16 +1039,27 @@ const SETUP_FILES = [
   { path: "bundle/Bundle.wxs", bytes: Buffer.from("<Wix />\n") },
   { path: "bundle/theme/LICENSE.TXT", bytes: LICENCE },
 ];
+// The release's commit's tree (SPEC-029 §Data contracts §2, item 5): a file with CRLF line endings,
+// an executable, and the setup's sources among the rest.
+const OWN_FILES = [
+  { path: "README.md", bytes: Buffer.from("# CyberGuard\n") },
+  { path: "docs/windows.txt", bytes: Buffer.from("a\r\nb\r\n") },
+  { path: "deploy/windows/bundle/Bundle.wxs", bytes: Buffer.from("<Wix />\n") },
+  { path: "deploy/docker/setup.sh", bytes: Buffer.from("#!/bin/sh\n"), mode: "100755" },
+];
+const toTree = (files) => files.map((f) => ({ mode: f.mode ?? "100644", type: "blob", id: blobId(f.bytes), path: f.path }));
 
 function expected(files = WIX_FILES) {
-  const tree = files.map((f) => ({ mode: f.mode ?? "100644", type: "blob", id: blobId(f.bytes), path: f.path }));
-  return { release: "7.0.1", wixTree: treeId(tree), tree, setupFiles: SETUP_FILES, licence: LICENCE };
+  const tree = toTree(files);
+  const own = toTree(OWN_FILES);
+  return { release: "7.0.1", wixTree: treeId(tree), tree, setupFiles: SETUP_FILES, licence: LICENCE, version: "1.2.3", ownTree: treeId(own), own };
 }
 
-function crafted({ wix = WIX_FILES, setup = SETUP_FILES } = {}) {
+function crafted({ wix = WIX_FILES, setup = SETUP_FILES, own = OWN_FILES } = {}) {
   const entries = [{ path: "wix-7.0.1/", type: "directory" }];
   for (const f of wix) entries.push({ path: `wix-7.0.1/${f.path}`, bytes: f.bytes, mode: f.mode === "100755" ? 0o775 : 0o664 });
   for (const f of setup) entries.push({ path: `cyberguard-setup/deploy/windows/${f.path}`, bytes: f.bytes });
+  for (const f of own) entries.push({ path: `cyberguard-1.2.3/${f.path}`, bytes: f.bytes, mode: f.mode === "100755" ? 0o775 : 0o664 });
   return tarGz(entries);
 }
 
@@ -1097,6 +1108,31 @@ test("an archive that lacks a file of the tree, or holds one more, or one change
   }
   const outside = tarGz([{ path: "elsewhere.txt", bytes: Buffer.from("x") }]);
   assert.ok(verifyArchive(readTarGz(outside), expected()).some((p) => /elsewhere\.txt is outside/.test(p)));
+});
+
+// SPEC-029 notices_ac_004: the release's commit's tree under cyberguard-X.Y.Z/, its tree ID
+// recomputed; a file changed, missing or converted to CRLF is refused.
+test("an archive whose cyberguard-X.Y.Z/ is not the commit's tree is refused", () => {
+  const lf = OWN_FILES.map((f) => (f.path === "docs/windows.txt" ? { ...f, bytes: Buffer.from("a\nb\n") } : f));
+  const cases = [
+    ["a file converted from CRLF", { own: lf }, /^cyberguard-1\.2\.3\/docs\/windows\.txt is not the blob [0-9a-f]{40} the release's commit's tree holds$/],
+    ["a file missing", { own: OWN_FILES.filter((f) => f.path !== "README.md") }, /^the archive lacks cyberguard-1\.2\.3\/README\.md$/],
+    ["a file added", { own: [...OWN_FILES, { path: "extra.txt", bytes: Buffer.from("x") }] }, /^cyberguard-1\.2\.3\/extra\.txt is not in the release's commit's tree$/],
+    [
+      "a byte changed",
+      { own: OWN_FILES.map((f) => (f.path === "README.md" ? { ...f, bytes: Buffer.from("# CyberGuarD\n") } : f)) },
+      /^cyberguard-1\.2\.3\/README\.md is not the blob/,
+    ],
+    ["an executable bit lost", { own: OWN_FILES.map((f) => (f.path === "deploy/docker/setup.sh" ? { ...f, mode: "100644" } : f)) }, /setup\.sh has mode 100644, not the tree's 100755/],
+  ];
+  for (const [name, change, pattern] of cases) {
+    const problems = verifyArchive(readTarGz(crafted(change)), expected());
+    assert.ok(problems.some((p) => pattern.test(p)), `${name}: ${JSON.stringify(problems)}`);
+    assert.ok(problems.some((p) => /^the archive's cyberguard-1\.2\.3\/ recomputes to tree [0-9a-f]{40}, not the release's commit's tree [0-9a-f]{40}$/.test(p)), `${name}: ${JSON.stringify(problems)}`);
+  }
+  // Without the directory at all.
+  const none = verifyArchive(readTarGz(crafted({ own: [] })), expected());
+  assert.ok(none.some((p) => /recomputes to tree \(nothing\)/.test(p)), JSON.stringify(none));
 });
 
 test("a damaged archive is refused by its reader", () => {
@@ -1185,16 +1221,24 @@ function fixture(dir, { pinTree, tagOther = false, themeLicence = LICENCE } = {}
     { path: "deploy/windows/bundle/theme/CyberGuardTheme.wxl", bytes: Buffer.from("<WixLocalization />\n") },
     { path: "deploy/windows/msi/Package.wxs", bytes: Buffer.from("not the setup's\n") },
     ...(themeLicence ? [{ path: "deploy/windows/bundle/theme/LICENSE.TXT", bytes: themeLicence }] : []),
+    // The rest of the commit's tree, which cyberguard-X.Y.Z/ holds as committed: git archive would
+    // convert, leave out or substitute these but for the attributes the archive overrides.
+    { path: ".gitattributes", bytes: Buffer.from("* text eol=crlf\nREADME.md export-ignore\ndocs/subst.txt export-subst\n") },
+    { path: "README.md", bytes: Buffer.from("# CyberGuard\n") },
+    { path: "docs/subst.txt", bytes: Buffer.from("$Format:%H$\n") },
+    { path: "docs/crlf.txt", bytes: Buffer.from("a\r\nb\r\n") },
+    { path: "deploy/docker/setup.sh", bytes: Buffer.from("#!/bin/sh\n"), mode: "100755" },
+    { path: LONG, bytes: Buffer.from("a long path\n") },
   ];
-  const { commit } = commitFiles(repo, setup);
-  return { repo, ref: commit, remote: pathToFileURL(upstream).href, pinned };
+  const own = commitFiles(repo, setup);
+  return { repo, ref: own.commit, remote: pathToFileURL(upstream).href, pinned, version: "1.2.3", own: { tree: own.tree, files: setup.length } };
 }
 
 test("the archive holds the pinned tree's files as committed and the setup's sources, and is verified", () =>
   withTemp((dir) => {
-    const { repo, ref, remote, pinned } = fixture(dir);
+    const { repo, ref, remote, pinned, version } = fixture(dir);
     const out = join(dir, "out");
-    const result = buildArchive({ repo, ref, out, remote });
+    const result = buildArchive({ repo, ref, out, remote, version });
     assert.equal(result.archive, join(out, "wix-7.0.1-source.tar.gz"));
     const entries = readTarGz(readFileSync(result.archive));
     const file = (p) => entries.find((e) => e.path === p && e.type !== "directory");
@@ -1210,6 +1254,39 @@ test("the archive holds the pinned tree's files as committed and the setup's sou
     assert.equal(file("cyberguard-setup/deploy/windows/pins/pins.json"), undefined);
     assert.equal(result.wixFiles, WIX_FILES.length + 5);
     assert.equal(result.tree, pinned.tree);
+  }));
+
+// SPEC-029 §Data contracts §2, item 5, and notices_ac_004: the tree of the release's commit under
+// cyberguard-X.Y.Z/, every path of it, each blob as committed, no attribute applied.
+test("the archive holds the release's commit's tree under cyberguard-X.Y.Z/, as committed, and is verified", () =>
+  withTemp((dir) => {
+    const { repo, ref, remote, version, own } = fixture(dir);
+    const result = buildArchive({ repo, ref, out: join(dir, "out"), remote, version });
+    const entries = readTarGz(readFileSync(result.archive));
+    const file = (p) => entries.find((e) => e.path === p && e.type !== "directory");
+    const ownPaths = entries.filter((e) => e.type !== "directory" && e.path.startsWith("cyberguard-1.2.3/"));
+    assert.equal(ownPaths.length, own.files);
+    assert.deepEqual(file("cyberguard-1.2.3/docs/crlf.txt").bytes, Buffer.from("a\r\nb\r\n"));
+    assert.deepEqual(file("cyberguard-1.2.3/docs/subst.txt").bytes, Buffer.from("$Format:%H$\n"));
+    assert.ok(file("cyberguard-1.2.3/README.md"), "an export-ignore file is archived");
+    assert.ok(file("cyberguard-1.2.3/deploy/windows/msi/Package.wxs"), "every path of the tree, not the setup's sources alone");
+    assert.ok(file("cyberguard-1.2.3/deploy/windows/pins/pins.json"));
+    assert.equal(file("cyberguard-1.2.3/deploy/docker/setup.sh").mode & 0o111, 0o111 & 0o775);
+    assert.ok(file(`cyberguard-1.2.3/${LONG}`), "a long path, through a pax header");
+    assert.equal(result.ownTree, own.tree);
+    assert.equal(result.ownFiles, own.files);
+    // The setup's sources stay under cyberguard-setup/.
+    assert.ok(file("cyberguard-setup/deploy/windows/bundle/Bundle.wxs"));
+  }));
+
+test("no archive is built without a release version of the form X.Y.Z", () =>
+  withTemp((dir) => {
+    const upstream = fixture(join(dir, "f"));
+    const out = join(dir, "out");
+    for (const version of [undefined, "1.2", "v1.2.3"]) {
+      assert.throws(() => buildArchive({ ...upstream, out, version }), /release version .* is not X\.Y\.Z/, String(version));
+    }
+    assert.ok(!existsSync(join(out, "wix-7.0.1-source.tar.gz")));
   }));
 
 test("no archive is built for a pinned tree the commit does not have, or a tag naming another commit", () =>
@@ -1277,10 +1354,16 @@ test("the archive is built as pinned with a GIT_CONFIG_PARAMETERS, an alternate 
     }
   }));
 
-test("archive names its usage and exits 2 without --out", () => {
+test("archive names its usage and exits 2 without --out or --version", () => {
   const r = spawnSync(process.execPath, [SCRIPT, "archive"], { encoding: "utf8" });
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /usage/);
+  withTemp((dir) => {
+    // A ref that does not exist: the usage comes before anything is read or fetched.
+    const noVersion = spawnSync(process.execPath, [SCRIPT, "archive", "--out", dir, "--ref", "refs/cg-test/none"], { encoding: "utf8" });
+    assert.equal(noVersion.status, 2, noVersion.stdout + noVersion.stderr);
+    assert.match(noVersion.stderr, /usage: release-windows\.mjs archive --out <dir> --version X\.Y\.Z/);
+  });
 });
 
 test("the setup's sources the archive takes are point 3's list, and the fetch checks its objects", () => {
