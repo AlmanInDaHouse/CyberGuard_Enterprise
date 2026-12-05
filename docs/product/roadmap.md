@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-108.md](../handoff-session-108.md)).
+([handoff-session-109.md](../handoff-session-109.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -722,7 +722,9 @@ recommended option:
    (`docs/handoff-session-107.md`). S108: #162's code landed (`f2fc149`),
    closing it; #130's Windows half (`bd4afdc`, `8fd22d5`) and the proxy's
    Go modules' notices (`4559071`) landed; #130's images' half is next
-   (`docs/handoff-session-108.md`).
+   (`docs/handoff-session-108.md`). S109: SPEC-029's Amendment 2026-12-05
+   landed (`0a7a2da`) and #130's images' half (`c4c1203`, `a60d711`,
+   `597d15c`), closing #130 (`docs/handoff-session-109.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
