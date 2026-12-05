@@ -709,6 +709,24 @@ installation criterion.
 - The configuration reference's three passphrases keep their variables and generation. Their rows in `docs/operations/configuration.md` say that each service seals its secrets with them, in its own process, and that Postgres never receives them (SPEC-028 §Operational §9).
 - The decision record is a record and stands.
 
+## Amendment 2026-12-05 (SPEC-029): the images' notices and their base images' source
+
+**Status.** Proposed by Claude Code on 2026-12-05, with SPEC-029: packaging and the licences' readings are Manuel's. Ratified by Manuel on 2026-12-05, in chat: "Ratificó todo".
+
+**What surfaced it.** Debt #130 and Manuel's posture of 2026-12-05, "Conservadora ya + abogado luego", with his choice of the same day for the base images' GPL packages, "Quitar + fuentes".
+
+**The amendment.** The first Amendment 2026-10-26, item 2, reads with SPEC-029 §Data contracts §3 and §4:
+
+- the proxy's notices are generated, with each Go module's texts;
+- the dashboard's name Next's vendored packages;
+- every image's name the operating-system packages it holds and the asset that holds the source of those under GPL, LGPL or MPL;
+- each published image holds none of the packages its process and health check do not use, in any layer: its final stage copies a pruned root filesystem into an image of its own;
+- the release gains the asset `cyberguard-image-sources-X.Y.Z.tar`, attested as the bundle is, which the images job makes before it builds, from the pinned base images less each Dockerfile's removals.
+
+deploy_ac_019 gains SPEC-029's notices_ac_005 to notices_ac_007, and its "names the base image of its Dockerfile's last stage" reads: names the pinned stage whose root filesystem the final image copies. A final stage `FROM scratch` pins no base image of its own; the stage it copies from is pinned by digest, as §Data contracts §2 asks of each Dockerfile's base images. deploy_ac_001's "base images pinned by digest" reads with that final stage: `scratch` is no image and has no digest. The images job makes the image-sources asset before it builds, from the pinned base images less each Dockerfile's removals, and checks each built image against it before it attests (SPEC-029 §Data contracts §4).
+
+**Effect on other sections.** That amendment's *Discarded* record, building Caddy from source among it, stands. The images' labels, `LICENSE` and `NOTICE` are unchanged.
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.

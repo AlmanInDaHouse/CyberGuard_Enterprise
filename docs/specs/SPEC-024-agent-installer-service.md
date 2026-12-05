@@ -5609,6 +5609,22 @@ control §1).
   2026-11-14 says of its points: this lands with his approval of the text, which he gave on
   2026-12-05, in chat: "Ratificó todo".
 
+## Amendment 2026-12-05 (SPEC-029): the Windows notices and the setup's source
+
+**Status.** Proposed by Claude Code on 2026-12-05, with SPEC-029: packaging and the licences' readings are Manuel's. Ratified by Manuel on 2026-12-05, in chat: "Ratificó todo".
+
+**What surfaced it.** Debt #130 and Manuel's posture of 2026-12-05, with his choice of the same day for MS-RL's "source code to that file", "Fuente completo".
+
+**The amendment.**
+
+- The Amendment 2026-11-14, point 2: the MSI's `File` table holds two files, `cg-agent.exe` and `THIRD-PARTY-NOTICES.txt`, the latter byte-identical to the release's notices asset (SPEC-029 §Data contracts §1, notices_ac_002).
+- Point 3: the source archive also holds `cyberguard-X.Y.Z/`, the tree of the tag's commit, checked against its tree ID (SPEC-029 §Data contracts §2, item 5).
+- Point 4: its five open readings are read the most demanding way, as SPEC-029 §Data contracts §2 states each.
+- Points 1, 5 and 6, as the Amendment 2026-11-19, point 11, counts them: the agent job makes and attests a sixth Windows asset, `cyberguard-agent-X.Y.Z-x64-third-party-notices.txt`; `SHA256SUMS` covers eight payload assets, nine with SPEC-023's image sources (SPEC-029 §Data contracts §4); and point 6's static test holds them.
+- The setup carries the notices file inside its MSI, and the theme's `Install` page names it (`thm.wxl`); the `UX` of the Amendment 2026-12-05 (third) on the release's checks keeps its six payloads.
+
+**Effect on other sections.** The MSI's other checks, the setup's chain and its unattended runs are unchanged.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
