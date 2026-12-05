@@ -98,17 +98,28 @@ export function moduleFiles(archive, { path, version, sum }) {
   return files;
 }
 
-/** The base image the proxy's Dockerfile builds on, its last FROM, by reference and digest. */
-function baseImage(dockerfile) {
-  const froms = readFileSync(dockerfile, "utf8")
-    .split(/\r?\n/)
-    .filter((l) => /^\s*FROM\s/i.test(l));
-  return froms
-    .at(-1)
-    .trim()
-    .split(/\s+/)
-    .slice(1)
-    .find((w) => !w.startsWith("--"));
+/**
+ * The base image the proxy's Dockerfile builds on, by reference and digest: its last stage's
+ * FROM, or, for a last stage FROM scratch, the FROM of the stage whose root filesystem it copies
+ * (SPEC-023 Amendment 2026-12-05).
+ */
+export function baseImage(dockerfile) {
+  const stages = [];
+  for (const line of readFileSync(dockerfile, "utf8").split(/\r?\n/)) {
+    if (/^\s*FROM\s/i.test(line)) {
+      const words = line.trim().split(/\s+/).slice(1).filter((w) => !w.startsWith("--"));
+      const as = words.findIndex((w) => w.toLowerCase() === "as");
+      stages.push({ from: words[0], name: as === -1 ? null : words[as + 1], lines: [] });
+    } else if (stages.length > 0) {
+      stages.at(-1).lines.push(line);
+    }
+  }
+  const last = stages.at(-1);
+  if (last.from !== "scratch") return last.from;
+  const copied = last.lines.map((l) => /^\s*COPY\s+--from=(\S+)\s+\/\s+\/\s*$/i.exec(l)?.[1]).find(Boolean);
+  const root = stages.find((s) => s.name === copied);
+  if (!root) throw new Error(`${dockerfile}: its last stage FROM scratch copies no stage's root`);
+  return root.from;
 }
 
 /** The module directory a committed module's files are under. */

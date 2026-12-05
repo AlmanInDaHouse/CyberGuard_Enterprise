@@ -7,11 +7,13 @@
 // list is the committed one is images.test.mjs's.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   MODULE_NOTICE_FILES,
+  baseImage,
   escapePath,
   hash1,
   moduleFiles,
@@ -125,6 +127,21 @@ test("the proxy's notices name the base image, every module with its files and G
   assert.equal(text.split("BSD text").length - 1, 1, "a text given once");
   assert.equal(renderProxyNotices({ ...INPUT, modules: [...INPUT.modules].reverse() }), text, "the same bytes whatever the order given");
   assert.ok(!text.includes(String.fromCharCode(13)));
+});
+
+test("the base image is the last stage's, or, for a last stage FROM scratch, that of the stage whose root it copies", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cg-proxy-base-"));
+  try {
+    const file = join(dir, "Dockerfile");
+    writeFileSync(file, ["FROM caddy:1@sha256:aa AS root", "RUN true", "FROM node:1@sha256:bb AS notices", "FROM scratch", "COPY --from=root / /", ""].join(NL));
+    assert.equal(baseImage(file), "caddy:1@sha256:aa");
+    writeFileSync(file, ["FROM node:1@sha256:bb AS build", "FROM caddy:1@sha256:aa", ""].join(NL));
+    assert.equal(baseImage(file), "caddy:1@sha256:aa");
+    writeFileSync(file, ["FROM caddy:1@sha256:aa AS root", "FROM scratch", "COPY --from=root /etc /etc", ""].join(NL));
+    assert.throws(() => baseImage(file), /copies no stage's root/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a module under MPL names its own published source, its archive on the Go module proxy (SPEC-029 §3, MPL's scope)", () => {

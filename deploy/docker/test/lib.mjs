@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect as tlsConnect } from "node:tls";
+import { gunzipSync } from "node:zlib";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const BUNDLE = join(REPO, "deploy", "docker");
@@ -59,6 +60,87 @@ export function ok(cmd, args, opts = {}) {
   const r = run(cmd, args, opts);
   assert.equal(r.status, 0, `${cmd} ${args.join(" ")}\n${r.stdout}\n${r.stderr}`);
   return r.stdout.trim();
+}
+
+/** A pax header's records, `<length> <key>=<value>` each, as { key: value }. */
+function paxRecords(body) {
+  const out = {};
+  for (let at = 0; at < body.length; ) {
+    const space = body.indexOf(0x20, at);
+    if (space === -1) break;
+    const length = Number(body.subarray(at, space).toString("latin1"));
+    if (!Number.isInteger(length) || length <= 0) break;
+    const record = body.subarray(space + 1, at + length - 1).toString("utf8");
+    const eq = record.indexOf("=");
+    if (eq > 0) out[record.slice(0, eq)] = record.slice(eq + 1);
+    at += length;
+  }
+  return out;
+}
+
+/**
+ * The entries of a tar archive, compressed with gzip or not: { name, type, size, xattrs, data }.
+ * It reads ustar's prefix, pax's extended headers (their paths and SCHILY.xattr records, global
+ * ones too) and GNU's long names.
+ */
+export function tarEntries(archive) {
+  const buf = archive[0] === 0x1f && archive[1] === 0x8b ? gunzipSync(archive) : archive;
+  const out = [];
+  let pax = {};
+  let global = {};
+  let longName = null;
+  for (let at = 0; at + 512 <= buf.length; ) {
+    const header = buf.subarray(at, at + 512);
+    if (header.every((b) => b === 0)) break;
+    const text = (from, length) => {
+      const field = header.subarray(from, from + length);
+      const end = field.indexOf(0);
+      return field.subarray(0, end === -1 ? length : end).toString("utf8");
+    };
+    const size = header[124] & 0x80 ? Number(header.readBigUInt64BE(128)) : Number.parseInt(text(124, 12).trim() || "0", 8);
+    const type = header[156] === 0 ? "0" : String.fromCharCode(header[156]);
+    const data = buf.subarray(at + 512, at + 512 + size);
+    at += 512 + Math.ceil(size / 512) * 512;
+    if (type === "x") {
+      pax = paxRecords(data);
+      continue;
+    }
+    if (type === "g") {
+      global = { ...global, ...paxRecords(data) };
+      continue;
+    }
+    if (type === "L") {
+      const end = data.indexOf(0);
+      longName = data.subarray(0, end === -1 ? data.length : end).toString("utf8");
+      continue;
+    }
+    if (type === "K") continue;
+    const prefix = text(345, 155);
+    const name = pax.path ?? longName ?? (prefix ? `${prefix}/${text(0, 100)}` : text(0, 100));
+    const records = { ...global, ...pax };
+    const xattrs = Object.fromEntries(
+      Object.entries(records)
+        .filter(([k]) => k.startsWith("SCHILY.xattr."))
+        .map(([k, v]) => [k.slice("SCHILY.xattr.".length), v]),
+    );
+    out.push({ name: name.replace(/^\.\//, "").replace(/\/$/, ""), type, size, xattrs, data });
+    pax = {};
+    longName = null;
+  }
+  return out;
+}
+
+/** An image's layers, as `docker save` writes them, in order: each a list of tarEntries. */
+export function imageLayers(image) {
+  const dir = tempDir("cg-save-");
+  const file = join(dir, "image.tar");
+  ok("docker", ["save", "-o", file, image]);
+  const outer = new Map(tarEntries(readFileSync(file)).map((e) => [e.name, e.data]));
+  const manifest = JSON.parse(outer.get("manifest.json").toString("utf8"));
+  assert.equal(manifest.length, 1, "docker save wrote more than one image");
+  const layers = manifest[0].Layers.map((path) => tarEntries(outer.get(path)));
+  rmSync(dir, { recursive: true, force: true });
+  return layers;
 }
 
 /**

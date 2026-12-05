@@ -8,6 +8,7 @@
 // (read-only, every capability dropped, no new privileges) until their health check passes.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { request } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -15,7 +16,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseBuildInfo, readCommitted } from "../../../.github/scripts/proxy-notices.mjs";
-import { copyBundle, makeDashboardTls, tlsHandshake } from "./lib.mjs";
+import { copyBundle, imageLayers, makeDashboardTls, tlsHandshake } from "./lib.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const TAG = process.env.CG_TEST_IMAGE_TAG || "test";
@@ -65,14 +66,68 @@ function inspect(image) {
   return JSON.parse(dockerOk(["image", "inspect", image]))[0];
 }
 
-/** The base image of a Dockerfile's last stage, as its FROM line names it. */
-function lastBase(dockerfile) {
-  const froms = readFileSync(join(REPO, dockerfile), "utf8")
-    .split(/\r?\n/)
-    .filter((l) => /^\s*FROM\s/i.test(l));
-  const words = froms.at(-1).trim().split(/\s+/).slice(1);
-  return words.find((w) => !w.startsWith("--"));
+/** A Dockerfile's stages: { from, name, lines } each, in order. */
+function stages(dockerfile) {
+  const out = [];
+  for (const line of readFileSync(join(REPO, dockerfile), "utf8").split(/\r?\n/)) {
+    if (/^\s*FROM\s/i.test(line)) {
+      const words = line.trim().split(/\s+/).slice(1).filter((w) => !w.startsWith("--"));
+      const as = words.findIndex((w) => w.toLowerCase() === "as");
+      out.push({ from: words[0], name: as === -1 ? null : words[as + 1], lines: [] });
+    } else if (out.length > 0) {
+      out.at(-1).lines.push(line);
+    }
+  }
+  return out;
 }
+
+/**
+ * The base image of a Dockerfile's last stage, as its FROM line names it; for a last stage FROM
+ * scratch, the base of the stage whose root filesystem it copies (SPEC-023 Amendment 2026-12-05).
+ */
+function lastBase(dockerfile) {
+  const all = stages(dockerfile);
+  const last = all.at(-1);
+  if (last.from !== "scratch") return last.from;
+  const copied = last.lines.map((l) => /^\s*COPY\s+--from=(\S+)\s+\/\s+\/\s*$/i.exec(l)?.[1]).find(Boolean);
+  assert.ok(copied, `${dockerfile}: a last stage FROM scratch copies no stage's root`);
+  return all.find((s) => s.name === copied).from;
+}
+
+/**
+ * The packages each image keeps of its base's (SPEC-029 Amendment 2026-12-05, point 1), and
+ * the files of npm, npx, Yarn and Corepack none of the Node images holds (point 2).
+ */
+const KEPT = {
+  node: ["alpine-baselayout", "alpine-baselayout-data", "alpine-keys", "alpine-release", "busybox", "busybox-binsh", "ca-certificates-bundle", "libgcc", "libstdc++", "musl"],
+  proxy: ["alpine-baselayout", "alpine-baselayout-data", "alpine-keys", "alpine-release", "busybox", "busybox-binsh", "ca-certificates-bundle", "mailcap", "musl"],
+};
+const NODE_TOOLS = /^(usr\/local\/lib\/node_modules(\/|$)|opt\/yarn-|usr\/local\/bin\/(npm|npx|yarn|yarnpkg|corepack)$)/;
+
+/** An apk installed database's packages, each with its version, origin, licence and files. */
+function apkPackages(text) {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n/)
+    .filter((b) => b.trim() !== "")
+    .map((block) => {
+      const p = { files: [] };
+      let dir = "";
+      for (const line of block.split("\n")) {
+        const [k, v] = [line.slice(0, 1), line.slice(2)];
+        if (k === "P") p.name = v;
+        else if (k === "V") p.version = v;
+        else if (k === "o") p.origin = v;
+        else if (k === "L") p.licence = v;
+        else if (k === "F") dir = v;
+        else if (k === "R") p.files.push(dir ? `${dir}/${v}` : v);
+      }
+      return p;
+    });
+}
+
+/** An image's package database, read from it. */
+const imageDatabase = (image) => apkPackages(dockerOk(["run", "--rm", "--user", "0", "--entrypoint", "cat", image, "/lib/apk/db/installed"]));
 
 // Reads the manifests whose paths arrive on standard input; prints "<name> <version>" each.
 const READ_MANIFESTS =
@@ -145,8 +200,9 @@ test("deploy_ac_001 (Dockerfiles): every base image is pinned by digest", () => 
       const words = line.trim().split(/\s+/).slice(1);
       const image = words.find((w) => !w.startsWith("--"));
       const as = words.findIndex((w) => w.toLowerCase() === "as");
-      // A stage built from an earlier stage names no base image.
-      if (!stages.has(image)) {
+      // A stage built from an earlier stage names no base image, and scratch is no image
+      // (SPEC-023 Amendment 2026-12-05).
+      if (!stages.has(image) && image !== "scratch") {
         assert.match(image, /^[^\s@]+@sha256:[0-9a-f]{64}$/, `${dockerfile}: ${line.trim()}`);
       }
       if (as !== -1) stages.add(words[as + 1]);
@@ -191,9 +247,12 @@ for (const { name, uid, dockerfile } of IMAGES) {
       if (name === "proxy") {
         assert.ok(lines.has("The image adds no third-party package to its base image."));
         // SPEC-029 notices_ac_005: the image's notices are the committed file, which
-        // proxy-notices.test.mjs holds to the render of the committed texts; the built binary's
-        // modules are the committed list's, and the notices name each.
-        assert.equal(r.stdout, readFileSync(join(REPO, "deploy", "docker", "proxy", "THIRD-PARTY-NOTICES"), "utf8"), "the image's notices are not the committed file");
+        // proxy-notices.test.mjs holds to the render of the committed texts, then the section of
+        // its operating-system packages (notices_ac_007, below); the built binary's modules are
+        // the committed list's, and the notices name each.
+        const committedFile = readFileSync(join(REPO, "deploy", "docker", "proxy", "THIRD-PARTY-NOTICES"), "utf8");
+        assert.ok(r.stdout.startsWith(committedFile), "the image's notices do not begin with the committed file");
+        assert.match(r.stdout.slice(committedFile.length), /^\n={78}\nThe operating-system packages the image holds: \d+,/);
         const info = docker(["run", "--rm", "--entrypoint", "caddy", image, "build-info"]);
         assert.equal(info.status, 0, info.stderr);
         const built = parseBuildInfo(info.stdout);
@@ -247,6 +306,66 @@ for (const { name, uid, dockerfile } of IMAGES) {
       const check = inspect(image).Config.Healthcheck?.Test ?? [];
       assert.ok(["CMD", "CMD-SHELL"].includes(check[0]), `health check: ${JSON.stringify(check)}`);
     });
+
+    // SPEC-029 §Data contracts §3 and §4, its Amendment 2026-12-05 (notices_ac_007).
+    const kept = KEPT[name === "proxy" ? "proxy" : "node"];
+
+    test(`notices_ac_007: holds the ${kept.length} packages it keeps of its base's, and its notices name each with its version, origin and licence, and the image-sources asset for each under GPL, LGPL or MPL`, () => {
+      const packages = imageDatabase(image);
+      assert.deepEqual(packages.map((p) => p.name).sort(), [...kept].sort());
+      const notices = dockerOk(["run", "--rm", "--entrypoint", "cat", image, `${DOC_DIR}/THIRD-PARTY-NOTICES`]).split("\n");
+      const version = inspect(image).Config.Labels["org.opencontainers.image.version"];
+      assert.ok(notices.includes(`The operating-system packages the image holds: ${packages.length}, as its package database,`));
+      for (const p of packages) {
+        const asks = /\b(A|L)?GPL|\bMPL/i.test(p.licence);
+        const line = `${p.name} ${p.version}, origin ${p.origin}, licence ${p.licence}${asks ? `; its source: cyberguard-image-sources-${version}.tar` : ""}`;
+        assert.ok(notices.includes(line), `not in the notices: ${line}`);
+      }
+      // The Node images' line on the base image's software (the Amendment's point 2).
+      if (name !== "proxy") {
+        assert.ok(notices.includes("The base image's software (Node.js and the Alpine Linux packages) is distributed as its publisher distributes"));
+      }
+    });
+
+    test("notices_ac_007: shares no layer with its base image, and no layer holds a file of a removed package, nor npm, npx, Yarn or Corepack", () => {
+      const base = lastBase(dockerfile);
+      // Read first, which pulls the base where it is not yet in the store.
+      const basePackages = imageDatabase(base);
+      // The empty layer (an empty tar's digest, which an instruction that changes no file
+      // leaves) holds nothing of the base's.
+      const empty = `sha256:${createHash("sha256").update(Buffer.alloc(1024)).digest("hex")}`;
+      const baseLayers = new Set(inspect(base).RootFS.Layers.filter((l) => l !== empty));
+      assert.deepEqual(inspect(image).RootFS.Layers.filter((l) => baseLayers.has(l)), [], "a layer of the base image");
+      const ownNames = new Set(imageDatabase(image).map((p) => p.name));
+      const removed = new Map();
+      for (const p of basePackages) {
+        if (!ownNames.has(p.name)) for (const f of p.files) removed.set(f, p.name);
+      }
+      assert.ok(removed.size > 0, "no removed package's file");
+      const layers = imageLayers(image);
+      const names = layers.flatMap((l) => l.map((e) => e.name));
+      // The reader read the layers: the files the image keeps are there.
+      for (const f of ["bin/busybox", "lib/apk/db/installed", name === "proxy" ? "usr/bin/caddy" : "usr/local/bin/node"]) {
+        assert.ok(names.includes(f), `${f} is in no layer`);
+      }
+      const held = names.filter((n) => removed.has(n)).map((n) => `${n} (${removed.get(n)})`);
+      assert.deepEqual(held, [], "a removed package's file in a layer");
+      // And every file of each package it keeps is in its layers (the CA bundle's among them).
+      const present = new Set(names);
+      const lost = imageDatabase(image).flatMap((p) => p.files.filter((f) => !present.has(f)).map((f) => `${f} (${p.name})`));
+      assert.deepEqual(lost, [], "a kept package's file in no layer");
+      if (name !== "proxy") assert.deepEqual(names.filter((n) => NODE_TOOLS.test(n)), [], "npm, Yarn or Corepack in a layer");
+    });
+
+    if (name !== "proxy") {
+      test("its entry point, the base image's, runs node, of the version its environment names", () => {
+        assert.deepEqual(inspect(image).Config.Entrypoint, ["docker-entrypoint.sh"]);
+        const r = docker(["run", "--rm", ...HARDENED, image, "node", "-e", "process.stdout.write(process.version)"]);
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /^v22\./);
+        assert.ok((inspect(image).Config.Env ?? []).includes(`NODE_VERSION=${r.stdout.slice(1)}`), "NODE_VERSION is not node's version");
+      });
+    }
   });
 }
 
@@ -471,7 +590,11 @@ describe("the proxy image", () => {
   }
 
   test("its Caddy binary carries no file capability, and runs with every capability dropped", () => {
-    assert.equal(dockerOk(["run", "--rm", "--entrypoint", "getcap", image, "/usr/bin/caddy"]), "");
+    // The image holds no getcap (SPEC-029 Amendment 2026-12-05): the binary's extended
+    // attributes are read from each layer that holds it.
+    const held = imageLayers(image).flatMap((l) => l.filter((e) => e.name === "usr/bin/caddy"));
+    assert.ok(held.length > 0, "no layer holds usr/bin/caddy");
+    for (const e of held) assert.deepEqual(Object.keys(e.xattrs).filter((k) => k.startsWith("security.capability")), [], "a file capability");
     const r = docker(["run", "--rm", ...HARDENED, image, "caddy", "version"]);
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   });
