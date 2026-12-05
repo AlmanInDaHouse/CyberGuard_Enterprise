@@ -582,6 +582,22 @@ ADR-0014 is not amended: this reads its §Compliance.
 - No change to the api's code. The test that implements apiauth_ac_023 lands after this amendment.
 - Debt #80 closes with this amendment.
 
+## Amendment 2026-12-05 (SPEC-028): the TOTP secret sealed by the api
+
+**What surfaced it.** The threat model's Amendment 2026-12-05 found R10 open: Postgres's superuser, obtained without `.env`, can read the passphrase the api sends with `pgp_sym_encrypt` and `pgp_sym_decrypt`, and so every TOTP secret. Manuel decided on 2026-12-05 to control it before the first release (debt #125).
+
+**The amendment.**
+
+1. **`totp_secret`** (*Scope* item 1, §Data contracts §1 and its column comment, *Security considerations*' *Secrets at rest*) is a sealed value: sealed by the api, in its own process, under a key it derives from `API_DB_ENC_PASSPHRASE`, bound to the user's id (SPEC-028 §Data contracts §2). It is not encrypted with pgcrypto, and the api never sends the passphrase or the key to Postgres. "The pgcrypto passphrase is config, not in the DB" holds, and the passphrase no longer reaches the database at all.
+2. **auth_ac_008** reads: `totp_secret` is a sealed value, not the plaintext base32 secret, and it opens to the user's secret in the api's process.
+3. **The constant work.** The first Amendment 2026-10-15, items 11 and 12, require that a login's and a TOTP confirmation's work not depend on whether an active account was found. The api's code keeps that also for the decrypt a found row costs (`services/api/src/auth/service.ts:197-212`), which becomes an opening in the api's process. A path that found no row or no secret opens a value the api sealed at its start (SPEC-028 §Operational §4).
+4. **A secret that does not open** is answered as a wrong code on its route, and logged with the user's id (SPEC-028 §Operational §3).
+
+**Effect on other sections.**
+
+- *Security considerations*' "A root-level local DB compromise reading the pgcrypto passphrase is outside this boundary" no longer applies: the passphrase is not in the database.
+- The Ratification record's item 3 is a record and stands.
+
 ## References
 
 - [ADR-0014](../adr/0014-human-authentication-model.md) — the human-auth model this SPEC realises (identity §1, session §2, `services/api` §3, RBAC §4); the §Compliance MUSTs (rate-limit, cookies, CI-blocking RBAC, audit) and the §Out of scope CSRF deferral this SPEC closes.

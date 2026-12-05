@@ -687,6 +687,28 @@ release-tag freeze. Neither an unsigned local package nor a negative
 unattested fixture proves positive published provenance or the timed
 installation criterion.
 
+## Amendment 2026-12-05 (SPEC-028): the services' keys and Postgres's logging
+
+**What surfaced it.** SPEC-028 moves the encryption of the CA's key, the forensic key and the TOTP secrets from Postgres into the services, so that no passphrase reaches Postgres (debt #125, the threat model's R10). The services convert, at their start, the keys pgcrypto wrote.
+
+**The amendment.** In §Operational §4, *PostgreSQL*:
+
+1. **The runtime roles' grants on the keys.** `cg_ingest` gains `UPDATE (private_key)` on `ca`, and `cg_api` `UPDATE (private_key)` on `forensic_key`, each by its service's next migration, when the role exists.
+   - A `BEFORE UPDATE` trigger, its function held by the service's owner role, allows an update only from a value pgcrypto wrote, its first byte `0xc3`, to a sealed value, its first byte `0x01`, with the row's other columns unchanged (SPEC-028 §Operational §6).
+   - So neither running service can replace the CA's or the forensic key once sealed. That is the statement "so that neither running service can replace the CA or the forensic key", which stands, and Decision record 19's intent.
+2. **deploy_ac_004** gains SPEC-028's sealed_ac_007:
+   - as `cg_ingest`, an `UPDATE` of `ca.private_key` from a value pgcrypto wrote to a sealed one is allowed;
+   - an `UPDATE` from a sealed value to another, an `UPDATE` of `cert_pem`, and a `DELETE` are refused;
+   - as `cg_api`, the same on `forensic_key`, with `public_key`.
+   - Its "`UPDATE` and `DELETE` on it refused" for `ca`, and "`UPDATE` and `DELETE` on them refused" for `cg_api` on `audit_log` and `forensic_key`, read with that one allowed update of each key.
+3. **The logging settings stay,** and deploy_ac_005 is unchanged. Their reason, "so that a passphrase sent as a parameter (pgp_sym_encrypt's) does not reach the server's log" in `deploy/docker/postgres/30-logging.sql`, reads: what parameters still carry, addresses, hashes and sealed values, stays out of the server's log. No passphrase is sent (SPEC-028 §Operational §1).
+
+**Effect on other sections.**
+
+- The initialisation still creates the extension `pgcrypto`, which the migrations use.
+- The configuration reference's three passphrases keep their variables and generation. Their rows in `docs/operations/configuration.md` say that each service seals its secrets with them, in its own process, and that Postgres never receives them (SPEC-028 §Operational §9).
+- The decision record is a record and stands.
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.

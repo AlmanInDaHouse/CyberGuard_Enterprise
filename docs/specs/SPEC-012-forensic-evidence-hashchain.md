@@ -139,6 +139,18 @@ Two forward-looking statements in the original text are superseded by the implem
 
 **Still out of scope** (unchanged by this amendment): out-of-band trust anchoring of the forensic public key (§Open questions 1), the shared-canonicalization-package extraction, PDF/HTML render, and MinIO physical at-rest.
 
+## Amendment 2026-12-05 (SPEC-028): the forensic key sealed by the api
+
+**What surfaced it.** ADR-0016's Amendment 2026-12-05 (SPEC-028): pgcrypto's passphrase, sent to Postgres as a parameter, is readable by Postgres's superuser obtained without `.env` (the threat model's R10). Manuel decided on 2026-12-05 to control it before the first release (debt #125).
+
+**The amendment.**
+
+1. **The dedicated forensic key** (*Scope* item 3, §Data contracts §4, §Compliance) is stored in `forensic_key` sealed by the api, in its own process, under a key it derives from `API_FORENSIC_PASSPHRASE` (SPEC-028). It is not encrypted with pgcrypto.
+2. At load the api checks that the opened private key is the half of `public_key`. It converts a key pgcrypto wrote (SPEC-028 §Operational §2).
+3. **hashchain_ac_005** and SC-HC-005 read: the forensic private key round-trips seal, open and sign in the api's process; the stored column is a sealed value, never plaintext; another passphrase's key does not open it.
+
+**Effect on other sections.** The table's columns are unchanged. The *Risks* row of the new at-rest secret reads with SPEC-028's sealing as its mitigation, in place of pgcrypto's pattern. The Amendment 2026-06-06's record of what landed then stands.
+
 ## References
 
 - [ADR-0016](../adr/0016-forensic-evidence-hash-chain.md) — the model this SPEC implements (evidence unit, per-event chain, on-demand snapshot, dedicated api key, JCS discipline, RMT threat boundary).

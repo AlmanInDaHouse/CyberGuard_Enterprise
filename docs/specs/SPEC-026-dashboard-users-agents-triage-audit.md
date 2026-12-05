@@ -427,6 +427,18 @@ runbook's sentences on the revocation change with the route's commit and the pag
 pull requests, as the threat model's Amendment 2026-11-30 (SPEC-026) says, and not in the
 runbooks' branch that the item names for the rest, which stays before the release.
 
+## Amendment 2026-12-05 (SPEC-028): the pending TOTP secret sealed by the api
+
+**What surfaced it.** SPEC-028 moves the TOTP secrets' encryption from Postgres into the api (debt #125, the threat model's R10).
+
+**The amendment.**
+
+- §Data contracts §2's `pending_totp_secret` is sealed as `users.totp_secret` is (SPEC-028 §Data contracts §2), bound to the invitation's `user_id`, not `pgp_sym_encrypt` under `API_DB_ENC_PASSPHRASE`.
+- The completion still copies it into the user's row in SQL, since that row is the same user's.
+- A pending secret that does not open is answered at the completion as a wrong code is.
+
+**Effect on other sections.** The column, its clearing and its grant are unchanged.
+
 ## References
 
 - [ADR-0014](../adr/0014-human-authentication-model.md), [ADR-0022](../adr/0022-single-node-production-deployment.md) — their Amendments 2026-11-20.

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-06
-- Last updated: 2026-10-23
+- Last updated: 2026-12-05
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -138,6 +138,24 @@ When this ADR is ratified Proposed→Accepted, the same commit:
 5. **A replaced key is anchored again.** The MVP does not rotate the key. A key the api generates again, for instance after a restore that lost the `forensic_key` row, has a new fingerprint, which the operator records in the same way; exports signed before stay verifiable under the earlier record.
 
 **Effect.** §6: an auditor verifies "without trusting the server" as item 4 bounds it. §Compliance: the public key is exposed, in the export and the report and by the command of item 1. §Out of scope: the trust-distribution bullet is resolved by this amendment; the other bullets stand. SPEC-012's Open question 1 is resolved by SPEC-023, which amends SPEC-012 by scope and specifies the commands. Proposed by Claude Code on 2026-10-19 under Manuel's delegation (ADR-0022 §Decision record), and ratified by Manuel on 2026-10-23 with ADR-0022, in chat: "Sí, ratifico". Status stays `Accepted`.
+
+## Amendment 2026-12-05 (SPEC-028): the forensic key sealed by the api
+
+**Status.** Proposed by Claude Code on 2026-12-05, and ratified by Manuel on 2026-12-05, in chat: "Ratificó todo"; it lands with SPEC-028.
+
+**What surfaced it.** pgcrypto encrypts the forensic key with a passphrase the api sends to Postgres as a SQL parameter. An attacker who obtains Postgres's superuser without the environment file can read that passphrase, and so the key. That is the threat model's R10, as its Amendment 2026-12-05 reads it. Manuel decided on 2026-12-05 to control it before the first release (ADR-0022's Amendment 2026-12-05 (SPEC-028)).
+
+**The amendment.**
+
+- §5's bullet "Key-at-rest mirrors the `ca.ts` pgcrypto pattern" reads: the forensic private key is stored in the api's Postgres, single-row table, sealed by the api in its own process under a key it derives from its passphrase, and opened at load (SPEC-028). The api sends Postgres neither the passphrase nor the key.
+- §Compliance's "encrypted at rest with pgcrypto" reads "sealed at rest by the api, in its process (SPEC-028)".
+- At load, the api checks that the opened private key is the half of the stored public key, and does not start when it is not.
+
+**Effect on other sections.**
+
+- §Consequences' "pgcrypto key-at-rest (`ca.ts:85-88`)" among the disciplines reused reads: the sealing SPEC-028 states for the CA's key and the forensic key alike.
+- §Context and the landing checklist are records and stand.
+- The Amendment 2026-10-19's item 4 stands: the private key still lives on the server, stored in Postgres, under a key from the same host's environment file. A compromise that takes both the database and that file can still sign.
 
 ## References
 

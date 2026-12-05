@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-19
-- Last updated: 2026-11-22
+- Last updated: 2026-12-05
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -204,6 +204,22 @@ Each change the api makes to an ingest table commits in the same transaction as 
 - Read the activity and source addresses of every operator in `audit_log`, and the host name each agent sends.
 
 **Effect on other sections.** §Context 9: the dashboard SPEC adds those pages. *Consequences*: R3 stays closed. The threat model's R7 says that "the api's credentials write no event and no alert" (`docs/security/threat-model.md:322`); the threat model's amendment that comes with SPEC-026 makes it read "write no event, and of an alert its status and the time of its change alone". The same amendment changes §3's "`cg_api` has `INSERT` alone" on `audit_log` (`:302`), and SPEC-026 changes deploy_ac_004's refusals of the api's reads of `audit_log`, `agents` and `enrollment_tokens`, and of its `UPDATE` of `alerts` and `incidents`, which it narrows to item 3's columns, its `INSERT` and `DELETE` on them still refused (SPEC-023). §Compliance and §5 to §10: unchanged. *Out of scope*: the dashboard SPEC is SPEC-026, and takes the triage of alerts and incidents and the audit view besides the pages its list names; the agents' renewal with the rest of debt #89 is SPEC-025. Proposed by Claude Code on 2026-11-20, on Manuel's choices of that day; ratified by Manuel on 2026-11-22, with what a compromised api can then do asked and ratified apart ("Sí, ratifico"). Status stays `Accepted`.
+
+## Amendment 2026-12-05 (SPEC-028): the secrets sealed in the services
+
+**Status.** Proposed by Claude Code on 2026-12-05, and ratified by Manuel on 2026-12-05, in chat: "Ratificó todo"; it lands with SPEC-028.
+
+**What surfaced it.** The threat model's Amendment 2026-12-05 found R10 open against Postgres's superuser. One obtained without the environment file, by a compromise on Postgres's side, can read the passphrases the services send to pgcrypto as SQL parameters, and so decrypt the CA's key, the forensic key and the TOTP secrets. Manuel decided on 2026-12-05, "Controlar antes del release": the encryption moves into the services before the first release, so that no passphrase travels to Postgres (debt #125).
+
+**The amendment.** §5 gains a bullet:
+
+- The passphrases never reach a store. Each service derives a key from each passphrase it reads, and seals and opens in its own process the secrets that key protects. Postgres holds them sealed, and receives no passphrase, no key and no plaintext secret (SPEC-028).
+
+**Effect on other sections.**
+
+- §4: each runtime role's data rights gain the `UPDATE` of its own key's column, `ca.private_key` for ingest's and `forensic_key.private_key` for the api's. A trigger its service's owner role holds limits that `UPDATE` to one conversion, from the format pgcrypto wrote to a sealed value (SPEC-028 §Operational §6).
+- No grant to the api reaches `ca`; the rest of §4 stands.
+- §5's other bullets, §Context 6 (a record of what the services did then) and *Consequences* stand. The environment file still holds the keys to the CA, the TOTP secrets and the forensic key.
 
 ## References
 
