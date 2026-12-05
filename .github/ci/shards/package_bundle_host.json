@@ -1,0 +1,56 @@
+{
+  "target": "package_bundle_host",
+  "basis": "3 shards, longest processing time first, over each scenario's median seconds in runs 47386759319, 47391560611, 47427168151, 47431535839, 47434234826, 47438482152, 47451872964, 47454698269 (21 scenarios); a tie goes to the lower shard. Each shard lists its scenarios in libtest's order. Every test of the target is assigned exactly once: a test added to the target stops every shard until it is assigned here.",
+  "median_seconds": {
+    "package_bundle_a_changed_payload_is_refused_before_preflight": 29,
+    "package_bundle_a_fresh_installation_keeps_the_token_and_survives_a_reinstallation": 257,
+    "package_bundle_a_migration_variable_is_28_on_a_console_layout": 2,
+    "package_bundle_a_repair_restores_the_binary_and_the_service": 9,
+    "package_bundle_a_second_build_of_the_same_version_replaces_the_first": 13,
+    "package_bundle_an_uninstallation_waits_out_a_final_request_that_never_answers": 61,
+    "package_bundle_an_upgrade_and_a_refused_downgrade": 11,
+    "package_bundle_custody_aside_after_a_purge_and_a_re_created_product_root": 9,
+    "package_bundle_custody_aside_after_a_refused_first_installation": 8,
+    "package_bundle_failed_upgrades_restore_the_installed_setup": 79,
+    "package_bundle_only_the_test_msi_carries_a_custom_action": 0,
+    "package_bundle_purge_a_default_uninstallation_keeps_the_data_and_the_identity": 11,
+    "package_bundle_purge_an_installation_s_rollback_purges_nothing": 70,
+    "package_bundle_purge_an_installation_upgrade_repair_or_second_build_never_purges": 17,
+    "package_bundle_purge_another_value_is_40_and_changes_nothing": 7,
+    "package_bundle_purge_leaves_a_planted_junction_then_completes": 6,
+    "package_bundle_purge_removes_the_product_and_its_data": 6,
+    "package_bundle_refusals_pass_through_with_the_reversal": 7,
+    "package_bundle_the_canary_s_registry_scan_reads_every_value_s_data": 56,
+    "package_bundle_the_wizard_installs_and_its_cancellation_is_22": 124,
+    "package_bundle_the_wizard_keeps_or_replaces_a_pending_hosts_configuration": 187
+  },
+  "shards": [
+    [
+      "package_bundle_a_fresh_installation_keeps_the_token_and_survives_a_reinstallation",
+      "package_bundle_purge_another_value_is_40_and_changes_nothing",
+      "package_bundle_purge_removes_the_product_and_its_data",
+      "package_bundle_the_canary_s_registry_scan_reads_every_value_s_data"
+    ],
+    [
+      "package_bundle_a_changed_payload_is_refused_before_preflight",
+      "package_bundle_a_migration_variable_is_28_on_a_console_layout",
+      "package_bundle_an_upgrade_and_a_refused_downgrade",
+      "package_bundle_custody_aside_after_a_purge_and_a_re_created_product_root",
+      "package_bundle_custody_aside_after_a_refused_first_installation",
+      "package_bundle_purge_an_installation_s_rollback_purges_nothing",
+      "package_bundle_purge_leaves_a_planted_junction_then_completes",
+      "package_bundle_the_wizard_keeps_or_replaces_a_pending_hosts_configuration"
+    ],
+    [
+      "package_bundle_a_repair_restores_the_binary_and_the_service",
+      "package_bundle_a_second_build_of_the_same_version_replaces_the_first",
+      "package_bundle_an_uninstallation_waits_out_a_final_request_that_never_answers",
+      "package_bundle_failed_upgrades_restore_the_installed_setup",
+      "package_bundle_only_the_test_msi_carries_a_custom_action",
+      "package_bundle_purge_a_default_uninstallation_keeps_the_data_and_the_identity",
+      "package_bundle_purge_an_installation_upgrade_repair_or_second_build_never_purges",
+      "package_bundle_refusals_pass_through_with_the_reversal",
+      "package_bundle_the_wizard_installs_and_its_cancellation_is_22"
+    ]
+  ]
+}

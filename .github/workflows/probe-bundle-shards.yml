@@ -1,0 +1,566 @@
+name: probe-bundle-shards
+
+# A probe that never lands (the CI line, turn 5): package-ci's bundle job as it is (O), beside its
+# scenarios in three shards that each build the installers (A3), in two such shards (A2), and in
+# three shards that download the installers one job built in the same run and attempt (B3). Each
+# sharded layout has a gate that reads every shard's evidence. The shards run each scenario by its
+# exact name in a cargo invocation of its own, with package-ci's command and inputs.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/probe-bundle-shards.yml"
+      - ".github/ci/test-shards.mjs"
+      - ".github/ci/shard-inputs.mjs"
+      - ".github/ci/shards/**"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  original:
+    name: O, the setup on the host as package-ci runs it
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CG_RELEASE_VERSION: "1.2.3"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        # v1.17.0, by its commit.
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          rustflags: ""
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Set up the pinned .NET SDK
+        # v6.1.0, by its commit.
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: deploy/windows/global.json
+
+      - name: Restore the pinned packages
+        working-directory: deploy/windows
+        run: dotnet restore pins/Pins.csproj
+
+      - name: Check each package against its recorded hash
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs
+
+      - name: Restore the wix tool
+        working-directory: deploy/windows
+        run: dotnet tool restore
+
+      - name: Check the tool's build and EULA ID
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs --tool
+
+      - name: Build the setups
+        run: |
+          $t = $env:RUNNER_TEMP
+          $fixture = $env:CG_RELEASE_VERSION
+          function Build-Setup($v, $tag, $fail) {
+            $env:CG_RELEASE_VERSION = $v
+            cargo build --release -p cg-agent -p cg-setup
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $bin = Join-Path $t "bin-$tag"
+            New-Item -ItemType Directory -Force $bin | Out-Null
+            Copy-Item target/release/cg-agent.exe, target/release/cg-setup.exe $bin
+            Push-Location deploy/windows
+            $msiOut = Join-Path $t "msi-$tag"
+            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$bin\cg-agent.exe" "-p:CgInjectFailure=$fail" "-p:OutputPath=$msiOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $setupOut = Join-Path $t "setup-$tag"
+            dotnet build --no-incremental bundle/CyberGuardSetup.wixproj -c Release "-p:Msi=$msiOut\cyberguard-agent-$v-x64.msi" "-p:SetupExe=$bin\cg-setup.exe" "-p:OutputPath=$setupOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Pop-Location
+          }
+          Build-Setup "1.2.4" "next" ""
+          Build-Setup "1.2.4" "failing" "1"
+          Build-Setup $fixture "rebuilt" ""
+          Build-Setup $fixture "current" ""
+
+      - name: The setup's build refuses another version or its packages' other versions
+        run: node deploy/windows/test/bundle-version-matrix.mjs target/release/cg-agent.exe target/release/cg-setup.exe $env:CG_RELEASE_VERSION
+
+      - name: "cargo test, the setup on the host (host-tests)"
+        run: |
+          $t = $env:RUNNER_TEMP
+          $v = $env:CG_RELEASE_VERSION
+          $env:CG_TEST_SETUP = Join-Path $t "setup-current\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_SETUP_NEXT = Join-Path $t "setup-next\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_FAILING = Join-Path $t "setup-failing\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_REBUILT = Join-Path $t "setup-rebuilt\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_MSI = Join-Path $t "msi-current\cyberguard-agent-$v-x64.msi"
+          $env:CG_TEST_MSI_FAILING = Join-Path $t "msi-failing\cyberguard-agent-1.2.4-x64.msi"
+          $env:CG_TEST_AGENT_EXE = Join-Path $t "bin-current\cg-agent.exe"
+          $env:CG_TEST_SETUP_EXE = Join-Path $t "bin-current\cg-setup.exe"
+          $env:CG_TEST_BURN_LOGS = Join-Path $t "burn-logs"
+          cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host -- --test-threads=1
+          exit $LASTEXITCODE
+
+  a3-shard:
+    name: A3, shard ${{ matrix.shard }} of 3, building its own installers
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1", "2", "3"]
+    env:
+      CG_RELEASE_VERSION: "1.2.3"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        # v1.17.0, by its commit.
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          rustflags: ""
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Set up the pinned .NET SDK
+        # v6.1.0, by its commit.
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: deploy/windows/global.json
+
+      - name: Restore the pinned packages
+        working-directory: deploy/windows
+        run: dotnet restore pins/Pins.csproj
+
+      - name: Check each package against its recorded hash
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs
+
+      - name: Restore the wix tool
+        working-directory: deploy/windows
+        run: dotnet tool restore
+
+      - name: Check the tool's build and EULA ID
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs --tool
+
+      - name: Build the setups
+        run: |
+          $t = $env:RUNNER_TEMP
+          $fixture = $env:CG_RELEASE_VERSION
+          function Build-Setup($v, $tag, $fail) {
+            $env:CG_RELEASE_VERSION = $v
+            cargo build --release -p cg-agent -p cg-setup
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $bin = Join-Path $t "bin-$tag"
+            New-Item -ItemType Directory -Force $bin | Out-Null
+            Copy-Item target/release/cg-agent.exe, target/release/cg-setup.exe $bin
+            Push-Location deploy/windows
+            $msiOut = Join-Path $t "msi-$tag"
+            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$bin\cg-agent.exe" "-p:CgInjectFailure=$fail" "-p:OutputPath=$msiOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $setupOut = Join-Path $t "setup-$tag"
+            dotnet build --no-incremental bundle/CyberGuardSetup.wixproj -c Release "-p:Msi=$msiOut\cyberguard-agent-$v-x64.msi" "-p:SetupExe=$bin\cg-setup.exe" "-p:OutputPath=$setupOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Pop-Location
+          }
+          Build-Setup "1.2.4" "next" ""
+          Build-Setup "1.2.4" "failing" "1"
+          Build-Setup $fixture "rebuilt" ""
+          Build-Setup $fixture "current" ""
+
+      # Whether the shards' builds are the same bytes: recorded, not required.
+      - name: The built inputs' SHA-256
+        run: |
+          Get-ChildItem -Recurse -File (Join-Path $env:RUNNER_TEMP "setup-*"), (Join-Path $env:RUNNER_TEMP "msi-*"), (Join-Path $env:RUNNER_TEMP "bin-*") | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path)" }
+
+      - name: The setup's build refuses another version or its packages' other versions
+        run: node deploy/windows/test/bundle-version-matrix.mjs target/release/cg-agent.exe target/release/cg-setup.exe $env:CG_RELEASE_VERSION
+
+      - name: "The shard's scenarios, the setup on the host (host-tests)"
+        run: |
+          $t = $env:RUNNER_TEMP
+          $v = $env:CG_RELEASE_VERSION
+          $env:CG_TEST_SETUP = Join-Path $t "setup-current\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_SETUP_NEXT = Join-Path $t "setup-next\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_FAILING = Join-Path $t "setup-failing\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_REBUILT = Join-Path $t "setup-rebuilt\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_MSI = Join-Path $t "msi-current\cyberguard-agent-$v-x64.msi"
+          $env:CG_TEST_MSI_FAILING = Join-Path $t "msi-failing\cyberguard-agent-1.2.4-x64.msi"
+          $env:CG_TEST_AGENT_EXE = Join-Path $t "bin-current\cg-agent.exe"
+          $env:CG_TEST_SETUP_EXE = Join-Path $t "bin-current\cg-setup.exe"
+          $env:CG_TEST_BURN_LOGS = Join-Path $t "burn-logs"
+          node .github/ci/test-shards.mjs run --manifest .github/ci/shards/package_bundle_host.json --shard ${{ matrix.shard }} --of ${{ strategy.job-total }} --index ${{ strategy.job-index }} --evidence (Join-Path $t "evidence.json") -- cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host
+          exit $LASTEXITCODE
+
+      - name: The shard's evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a3-evidence-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  a3-gate:
+    name: A3, the gate
+    needs: a3-shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: The shards' evidence of this run and attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: a3-evidence-*-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence
+
+      - name: The gate
+        run: node .github/ci/test-shards.mjs gate --manifest .github/ci/shards/package_bundle_host.json --of 3 --dir "$RUNNER_TEMP/evidence" --needs "${{ needs.a3-shard.result }}" -- cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host
+
+  a2-shard:
+    name: A2, shard ${{ matrix.shard }} of 2, building its own installers
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1", "2"]
+    env:
+      CG_RELEASE_VERSION: "1.2.3"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        # v1.17.0, by its commit.
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          rustflags: ""
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Set up the pinned .NET SDK
+        # v6.1.0, by its commit.
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: deploy/windows/global.json
+
+      - name: Restore the pinned packages
+        working-directory: deploy/windows
+        run: dotnet restore pins/Pins.csproj
+
+      - name: Check each package against its recorded hash
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs
+
+      - name: Restore the wix tool
+        working-directory: deploy/windows
+        run: dotnet tool restore
+
+      - name: Check the tool's build and EULA ID
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs --tool
+
+      - name: Build the setups
+        run: |
+          $t = $env:RUNNER_TEMP
+          $fixture = $env:CG_RELEASE_VERSION
+          function Build-Setup($v, $tag, $fail) {
+            $env:CG_RELEASE_VERSION = $v
+            cargo build --release -p cg-agent -p cg-setup
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $bin = Join-Path $t "bin-$tag"
+            New-Item -ItemType Directory -Force $bin | Out-Null
+            Copy-Item target/release/cg-agent.exe, target/release/cg-setup.exe $bin
+            Push-Location deploy/windows
+            $msiOut = Join-Path $t "msi-$tag"
+            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$bin\cg-agent.exe" "-p:CgInjectFailure=$fail" "-p:OutputPath=$msiOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $setupOut = Join-Path $t "setup-$tag"
+            dotnet build --no-incremental bundle/CyberGuardSetup.wixproj -c Release "-p:Msi=$msiOut\cyberguard-agent-$v-x64.msi" "-p:SetupExe=$bin\cg-setup.exe" "-p:OutputPath=$setupOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Pop-Location
+          }
+          Build-Setup "1.2.4" "next" ""
+          Build-Setup "1.2.4" "failing" "1"
+          Build-Setup $fixture "rebuilt" ""
+          Build-Setup $fixture "current" ""
+
+      - name: The setup's build refuses another version or its packages' other versions
+        run: node deploy/windows/test/bundle-version-matrix.mjs target/release/cg-agent.exe target/release/cg-setup.exe $env:CG_RELEASE_VERSION
+
+      - name: "The shard's scenarios, the setup on the host (host-tests)"
+        run: |
+          $t = $env:RUNNER_TEMP
+          $v = $env:CG_RELEASE_VERSION
+          $env:CG_TEST_SETUP = Join-Path $t "setup-current\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_SETUP_NEXT = Join-Path $t "setup-next\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_FAILING = Join-Path $t "setup-failing\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_REBUILT = Join-Path $t "setup-rebuilt\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_MSI = Join-Path $t "msi-current\cyberguard-agent-$v-x64.msi"
+          $env:CG_TEST_MSI_FAILING = Join-Path $t "msi-failing\cyberguard-agent-1.2.4-x64.msi"
+          $env:CG_TEST_AGENT_EXE = Join-Path $t "bin-current\cg-agent.exe"
+          $env:CG_TEST_SETUP_EXE = Join-Path $t "bin-current\cg-setup.exe"
+          $env:CG_TEST_BURN_LOGS = Join-Path $t "burn-logs"
+          node .github/ci/test-shards.mjs run --manifest .github/ci/shards/probe-package_bundle_host-2.json --shard ${{ matrix.shard }} --of ${{ strategy.job-total }} --index ${{ strategy.job-index }} --evidence (Join-Path $t "evidence.json") -- cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host
+          exit $LASTEXITCODE
+
+      - name: The shard's evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a2-evidence-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  a2-gate:
+    name: A2, the gate
+    needs: a2-shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: The shards' evidence of this run and attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: a2-evidence-*-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence
+
+      - name: The gate
+        run: node .github/ci/test-shards.mjs gate --manifest .github/ci/shards/probe-package_bundle_host-2.json --of 2 --dir "$RUNNER_TEMP/evidence" --needs "${{ needs.a2-shard.result }}" -- cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host
+
+  b3-build:
+    name: B3, the installers built once
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CG_RELEASE_VERSION: "1.2.3"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        # v1.17.0, by its commit.
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          rustflags: ""
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Set up the pinned .NET SDK
+        # v6.1.0, by its commit.
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: deploy/windows/global.json
+
+      - name: Restore the pinned packages
+        working-directory: deploy/windows
+        run: dotnet restore pins/Pins.csproj
+
+      - name: Check each package against its recorded hash
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs
+
+      - name: Restore the wix tool
+        working-directory: deploy/windows
+        run: dotnet tool restore
+
+      - name: Check the tool's build and EULA ID
+        working-directory: deploy/windows
+        run: node pins/verify-pins.mjs --tool
+
+      - name: Build the setups
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP "b\files"
+          New-Item -ItemType Directory -Force $t | Out-Null
+          $fixture = $env:CG_RELEASE_VERSION
+          function Build-Setup($v, $tag, $fail) {
+            $env:CG_RELEASE_VERSION = $v
+            cargo build --release -p cg-agent -p cg-setup
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $bin = Join-Path $t "bin-$tag"
+            New-Item -ItemType Directory -Force $bin | Out-Null
+            Copy-Item target/release/cg-agent.exe, target/release/cg-setup.exe $bin
+            Push-Location deploy/windows
+            $msiOut = Join-Path $t "msi-$tag"
+            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$bin\cg-agent.exe" "-p:CgInjectFailure=$fail" "-p:OutputPath=$msiOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $setupOut = Join-Path $t "setup-$tag"
+            dotnet build --no-incremental bundle/CyberGuardSetup.wixproj -c Release "-p:Msi=$msiOut\cyberguard-agent-$v-x64.msi" "-p:SetupExe=$bin\cg-setup.exe" "-p:OutputPath=$setupOut/"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Pop-Location
+          }
+          Build-Setup "1.2.4" "next" ""
+          Build-Setup "1.2.4" "failing" "1"
+          Build-Setup $fixture "rebuilt" ""
+          Build-Setup $fixture "current" ""
+          # The shards need these alone.
+          foreach ($d in "bin-next", "bin-failing", "bin-rebuilt", "msi-next", "msi-rebuilt") { Remove-Item -Recurse -Force (Join-Path $t $d) }
+
+      - name: The setup's build refuses another version or its packages' other versions
+        run: node deploy/windows/test/bundle-version-matrix.mjs target/release/cg-agent.exe target/release/cg-setup.exe $env:CG_RELEASE_VERSION
+
+      - name: Record the installers
+        run: node .github/ci/shard-inputs.mjs pack --root (Join-Path $env:RUNNER_TEMP "b\files") --out (Join-Path $env:RUNNER_TEMP "b\record.json") setup-current setup-next setup-failing setup-rebuilt msi-current msi-failing bin-current
+
+      - name: The installers, for this run's shards
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: b3-inputs-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b
+          if-no-files-found: error
+          retention-days: 1
+
+  b3-shard:
+    name: B3, shard ${{ matrix.shard }} of 3, on the downloaded installers
+    needs: b3-build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1", "2", "3"]
+    env:
+      CG_RELEASE_VERSION: "1.2.3"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        # v1.17.0, by its commit.
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          rustflags: ""
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: The installers this run and attempt built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: b3-inputs-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b
+
+      - name: Check them against the build job's record
+        run: node .github/ci/shard-inputs.mjs verify --root (Join-Path $env:RUNNER_TEMP "b\files") --record (Join-Path $env:RUNNER_TEMP "b\record.json")
+
+      - name: "The shard's scenarios, the setup on the host (host-tests)"
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP "b\files"
+          $v = $env:CG_RELEASE_VERSION
+          $env:CG_TEST_SETUP = Join-Path $t "setup-current\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_SETUP_NEXT = Join-Path $t "setup-next\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_FAILING = Join-Path $t "setup-failing\cyberguard-agent-1.2.4-x64-setup.exe"
+          $env:CG_TEST_SETUP_REBUILT = Join-Path $t "setup-rebuilt\cyberguard-agent-$v-x64-setup.exe"
+          $env:CG_TEST_MSI = Join-Path $t "msi-current\cyberguard-agent-$v-x64.msi"
+          $env:CG_TEST_MSI_FAILING = Join-Path $t "msi-failing\cyberguard-agent-1.2.4-x64.msi"
+          $env:CG_TEST_AGENT_EXE = Join-Path $t "bin-current\cg-agent.exe"
+          $env:CG_TEST_SETUP_EXE = Join-Path $t "bin-current\cg-setup.exe"
+          $env:CG_TEST_BURN_LOGS = Join-Path $env:RUNNER_TEMP "burn-logs"
+          node .github/ci/test-shards.mjs run --manifest .github/ci/shards/package_bundle_host.json --shard ${{ matrix.shard }} --of ${{ strategy.job-total }} --index ${{ strategy.job-index }} --evidence (Join-Path $env:RUNNER_TEMP "evidence.json") -- cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host
+          exit $LASTEXITCODE
+
+      - name: The shard's evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: b3-evidence-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  b3-gate:
+    name: B3, the gate
+    needs: [b3-build, b3-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: The shards' evidence of this run and attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: b3-evidence-*-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence
+
+      - name: The gate
+        run: node .github/ci/test-shards.mjs gate --manifest .github/ci/shards/package_bundle_host.json --of 3 --dir "$RUNNER_TEMP/evidence" --needs "${{ needs.b3-shard.result }}" -- cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host
