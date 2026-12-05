@@ -21,17 +21,20 @@ COPY dashboard dashboard
 RUN pnpm --filter @cyberguard/dashboard run build
 # The image's third-party notices (SPEC-023 Amendment 2026-10-26, item 2), from the
 # packages it ships.
-COPY .github/scripts/third-party-notices.mjs /notices/
+COPY .github/scripts/third-party-notices.mjs .github/scripts/vendored-licences.json /notices/
 COPY .github/scripts/licence-texts /notices/licence-texts
 # The standalone tree keeps each package's code and manifest, not its licence files, so
 # each is read from the install it was traced from, at the same path; the dashboard's
-# production dependencies, whose code its compiled bundles carry, are named too.
+# production dependencies, whose code its compiled bundles carry, are named too, and so is
+# each package next vendors under its dist/compiled, against the reviewed table (SPEC-029
+# §Data contracts §3).
 RUN pnpm --filter @cyberguard/dashboard licenses list --prod --json > /notices/pnpm-licences.json \
  && node /notices/third-party-notices.mjs --image dashboard \
       --base "node:22.23.4-alpine3.24@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914" \
       --base-software "Node.js, npm, Yarn, Corepack and the Alpine Linux packages" \
       --modules dashboard/.next/standalone/node_modules --sources node_modules \
-      --pnpm /notices/pnpm-licences.json --out /notices/THIRD-PARTY-NOTICES
+      --pnpm /notices/pnpm-licences.json --vendored /notices/vendored-licences.json \
+      --out /notices/THIRD-PARTY-NOTICES
 
 FROM node:22.23.4-alpine3.24@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS runtime
 ARG CG_VERSION=dev

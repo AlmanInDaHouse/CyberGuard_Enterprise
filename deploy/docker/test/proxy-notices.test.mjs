@@ -127,6 +127,16 @@ test("the proxy's notices name the base image, every module with its files and G
   assert.ok(!text.includes(String.fromCharCode(13)));
 });
 
+test("a module under MPL names its own published source, its archive on the Go module proxy (SPEC-029 §3, MPL's scope)", () => {
+  const mpl = { path: "github.com/Some/mpl", version: "v1.0.0", files: [{ name: "LICENSE", text: `Mozilla Public License Version 2.0${NL}The MPL text.${NL}` }] };
+  // Its text anywhere in the file, after a copyright line, as MPL's Exhibit A puts it.
+  const header = { path: "example.test/header", version: "v0.2.0", files: [{ name: "LICENSE", text: `Copyright 2020 Someone.${NL}${NL}This Source Code Form is subject to the terms of the Mozilla Public${NL}License, v. 2.0, and the Mozilla Public License text follows.${NL}` }] };
+  const text = renderProxyNotices({ ...INPUT, modules: [...INPUT.modules, mpl, header] });
+  assert.match(text, /^github\.com\/Some\/mpl v1\.0\.0: LICENSE \[T\d+\]; its source: https:\/\/proxy\.golang\.org\/github\.com\/!some\/mpl\/@v\/v1\.0\.0\.zip$/m);
+  assert.match(text, /^example\.test\/header v0\.2\.0: LICENSE \[T\d+\]; its source: https:\/\/proxy\.golang\.org\/example\.test\/header\/@v\/v0\.2\.0\.zip$/m);
+  assert.equal(text.split("; its source: ").length - 1, 2, "only the MPL modules name their source");
+});
+
 // The committed texts: one directory of files for each module the committed list names, and the
 // committed THIRD-PARTY-NOTICES their render.
 test("the committed texts cover every module of the committed list, and the committed notices are their render", () => {

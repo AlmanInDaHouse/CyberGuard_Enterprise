@@ -164,7 +164,15 @@ export function renderProxyNotices({ base, go, modules, stdlib }) {
     "information records them, each with the licence and notice files at its root; a text carried",
     "by more than one is given once, as [Tn]:",
     "",
-    ...sorted.map((m) => `${m.path} ${m.version}: ${m.files.map((f) => `${f.name} [${ref(f.text)}]`).join(", ")}`),
+    // SPEC-029 §3, MPL's scope: a module under MPL names its own published source, its archive.
+    ...sorted.map(
+      (m) =>
+        `${m.path} ${m.version}: ${m.files.map((f) => `${f.name} [${ref(f.text)}]`).join(", ")}${
+          m.files.some((f) => /Mozilla Public License/i.test(f.text))
+            ? `; its source: ${GOPROXY}/${escapePath(m.path)}/@v/${escapePath(m.version)}.zip`
+            : ""
+        }`,
+    ),
     `Go's standard library, ${go}: LICENSE [${ref(stdlib)}]`,
   ];
   for (const [body, id] of ids) out.push("", `---------- [${id}] ----------`, body);

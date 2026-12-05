@@ -1,0 +1,54 @@
+{
+  "package": "next",
+  "version": "15.5.28",
+  "directory": "dist/compiled",
+  "reviewed": "Next.js v15.5.28's packages/next/package.json and taskfile.js, the npm registry's metadata and packages, and the installed files, read on 2026-12-05 (SPEC-029 §Data contracts §3)",
+  "packages": {
+    "babel-packages": {
+      "name": "babel-packages",
+      "licence": "MIT",
+      "upstream": "Next.js's packages/next/src/bundles/babel/packages-bundle.js at v15.5.28, compiled by its taskfile.js (ncc_babel_bundle_packages) from the Babel packages its package.json pins",
+      "statement": "Next.js's license.md and Babel's LICENSE (next's dist/compiled/babel/LICENSE) each state MIT",
+      "copyright": [
+        "Copyright (c) 2025 Vercel, Inc.",
+        "Copyright (c) 2014-present Sebastian McKenzie and other contributors"
+      ]
+    },
+    "constants-browserify": {
+      "name": "constants-browserify",
+      "licence": "MIT",
+      "upstream": "constants-browserify 1.0.0, the version Next.js v15.5.28's package.json pins, as the npm registry publishes it (https://github.com/juliangruber/constants-browserify)",
+      "statement": "its package.json declares MIT, and its README.md gives the MIT text",
+      "copyright": ["Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>"]
+    },
+    "querystring-es3": {
+      "name": "querystring-es3",
+      "licence": "MIT",
+      "upstream": "querystring-es3 0.2.1, the version Next.js v15.5.28's package.json pins, as the npm registry publishes it (https://github.com/mike-spainhower/querystring)",
+      "statement": "its package.json's licenses declare MIT, and its License.md gives the MIT text",
+      "copyright": ["Copyright 2012 Irakli Gozalishvili. All rights reserved."]
+    }
+  },
+  "sources": {
+    "@vercel/og": {
+      "name": "@vercel/og",
+      "version": "0.7.2",
+      "source": "https://registry.npmjs.org/@vercel/og/-/og-0.7.2.tgz",
+      "integrity": "sha512-yOlbztkWaDtPOrCBsV66SpIZvIwRidAe3DiAYxDOjVj2H7HaJm1PDultH9PQO8J+PeT+mFQaNNSxS9yUTo7i9A=="
+    },
+    "@vercel/og/satori": {
+      "name": "satori",
+      "version": "0.15.2",
+      "source": "https://registry.npmjs.org/satori/-/satori-0.15.2.tgz",
+      "integrity": "sha512-vu/49vdc8MzV5jUchs3TIRDCOkOvMc1iJ11MrZvhg9tE4ziKIEIBjBZvies6a9sfM2vQ2gc3dXeu6rCK7AztHA==",
+      "upstream": "the satori @vercel/og 0.7.2's package.json requires (https://github.com/vercel/satori); Next.js's taskfile.js copies its type declarations and LICENSE here"
+    }
+  },
+  "files": {
+    "@vercel/og/noto-sans-v27-latin-regular.ttf": {
+      "licence": "OFL-1.1",
+      "nameTable": { "13": null, "14": "http://scripts.sil.org/OFL" },
+      "upstream": "Noto Sans Regular, version 2.007, from Google's Noto fonts, which the SIL Open Font License, version 1.1, covers"
+    }
+  }
+}

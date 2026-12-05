@@ -8,7 +8,7 @@
 // (read-only, every capability dropped, no new privileges) until their health check passes.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { request } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname, join } from "node:path";
@@ -43,6 +43,9 @@ const IMAGES = [
 ];
 
 const imageOf = (name) => `cyberguard-${name}:${TAG}`;
+/** Code, styles and media a licence file's name pattern would otherwise match (`license.js`). */
+const CODE_FILE =
+  /\.(c|m)?[jt]sx?$|\.(json|map|node|css|scss|less|html?|sh|py|rb|go|rs|c|h|cc|cpp|hpp|wasm|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|otf|eot|gz|tgz|zip|flow|snap)$/i;
 
 /** Runs `docker <args>`; returns its status and output. */
 function docker(args, encoding = "utf8") {
@@ -291,6 +294,63 @@ describe("the dashboard image", () => {
 
   test("its command is Next's standalone server", () => {
     assert.deepEqual(inspect(image).Config.Cmd, ["node", "dashboard/server.js"]);
+  });
+
+  test("notices_ac_006: its notices name every package next vendors under dist/compiled, each with its texts or its licence's standard text", () => {
+    // SPEC-029 §Data contracts §3. The build's next is the lockfile's, which the workspace's
+    // install holds at the same version: this test walks that install's dist/compiled itself.
+    const notices = docker(["run", "--rm", "--entrypoint", "cat", image, `${DOC_DIR}/THIRD-PARTY-NOTICES`]);
+    assert.equal(notices.status, 0, notices.stderr);
+    const text = notices.stdout;
+    const lines = new Set(text.split("\n"));
+    const version = installedPackages(image).find((p) => p.startsWith("next "))?.slice("next ".length);
+    assert.ok(version, "no next in the image");
+    const next = realpathSync(join(REPO, "dashboard", "node_modules", "next"));
+    assert.equal(JSON.parse(readFileSync(join(next, "package.json"), "utf8")).version, version, "the workspace's next is not the image's");
+    const compiled = join(next, "dist", "compiled");
+    // An entry of the notices: from its header to the next rule.
+    const all = text.split("\n");
+    const entry = (rel) => {
+      const at = all.indexOf(`next ${version}: dist/compiled/${rel}`);
+      const end = all.findIndex((l, i) => i > at && l === "=".repeat(78));
+      return all.slice(at, end === -1 ? undefined : end).join("\n");
+    };
+    let named = 0;
+    const walk = (dir, rel) => {
+      const entries = readdirSync(dir, { withFileTypes: true });
+      const files = entries.filter((e) => e.isFile()).map((e) => e.name);
+      const manifest = files.includes("package.json") ? JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) : null;
+      // A licence or notice file, as SPEC-023 Amendment 2026-10-26, item 2, names them.
+      const licences = files.filter((f) => /licen[cs]e|copying|notice|copyright/i.test(f) && !CODE_FILE.test(f));
+      if (typeof manifest?.name === "string" || (!manifest && licences.length > 0)) {
+        named += 1;
+        assert.ok(lines.has(`next ${version}: dist/compiled/${rel}`), `dist/compiled/${rel} is not named`);
+        const own = entry(rel);
+        for (const f of licences) {
+          const body = readFileSync(join(dir, f), "utf8").replace(/\r\n?/g, "\n").trimEnd();
+          assert.ok(own.includes(`--- ${f} ---\n${body}`), `the text of dist/compiled/${rel}/${f} is not given`);
+          // MPL's scope: the package's own published source is named.
+          if (/Mozilla Public License/i.test(body)) assert.match(own, /^Source: .+, the package's own published source: https:\/\/\S+ \(sha512-\S+\)$/m, `dist/compiled/${rel} names no source`);
+        }
+        if (licences.length === 0) {
+          assert.match(own, /^The directory holds no licence file\. The text of \S+ follows at the end of this file\.$/m, `dist/compiled/${rel} is given no standard text`);
+        }
+      }
+      for (const f of files.filter((n) => /\.(ttf|otf|woff2?|eot)$/i.test(n))) {
+        const at = all.indexOf(`--- ${f}, a font under a licence of its own ---`);
+        assert.ok(at > 0, `the font dist/compiled/${rel}/${f} is not named`);
+        assert.match(all[at + 1], /^Licence: \S+, as its name table states it \(.+\) and the reviewed table records it$/);
+      }
+      for (const e of entries) if (e.isDirectory()) walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name);
+    };
+    walk(compiled, "");
+    assert.ok(named > 100, `only ${named} vendored packages found`);
+    assert.match(text, new RegExp(`^The packages next ${version.replaceAll(".", "\\.")} vendors under its dist/compiled: ${named}\\.$`, "m"));
+    // The standard texts the packages that hold no licence file need, and the font's.
+    for (const id of ["Apache-2.0", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "OFL-1.1"]) {
+      const standard = readFileSync(join(REPO, ".github", "scripts", "licence-texts", `${id}.txt`), "utf8").trimEnd();
+      assert.ok(text.includes(standard), `the standard text of ${id} is not given`);
+    }
   });
 
   test("runs Next's standalone server read-only, and answers its health check", async () => {
