@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-107.md](../handoff-session-107.md)).
+([handoff-session-108.md](../handoff-session-108.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -719,7 +719,10 @@ recommended option:
    the three contracts ("Ratificó todo") and they landed (`56052ce`,
    `bd953bf`, `b6395fe`); #125's code landed (`d02879b`, `e8f2cbb`),
    closing the threat model's R10; #162's and #130's code is next
-   (`docs/handoff-session-107.md`).
+   (`docs/handoff-session-107.md`). S108: #162's code landed (`f2fc149`),
+   closing it; #130's Windows half (`bd4afdc`, `8fd22d5`) and the proxy's
+   Go modules' notices (`4559071`) landed; #130's images' half is next
+   (`docs/handoff-session-108.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
