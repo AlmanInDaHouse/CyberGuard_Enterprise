@@ -6,26 +6,36 @@
 // another executable, a setup of another version (around a copy of cg-setup.exe whose version
 // strings were changed for the test), and, when they are given, a development executable of the
 // agent and a development cg-setup.exe as the cg-setup asset; and a cg-setup asset that is a copy
-// of the one built with one byte appended, a file changed for the test. Then it
+// of the one built with one byte appended, a file changed for the test. The Amendment 2026-12-05
+// (third) adds three cases made from built files (release-fixtures.mjs): a copy of the setup with
+// one byte of its engine's .text changed, a copy of the MSI with an MsiEmbeddedUI row added through
+// msi.dll, with a setup built around it, and a copy of the raw executable whose version resource
+// holds a second string table, with an MSI and a setup built around it. Then it
 // runs `.github/scripts/release-windows.mjs check` on each set, the cg-setup asset being the
-// cg-setup.exe given but in the cases made for it. It needs the pins restored and
-// verified (README.md); building installs nothing, and the check runs neither the MSI nor the
-// setup. From the repository root:
-//   node deploy/windows/test/release-check-matrix.mjs <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe> [<development cg-setup.exe>]]
+// cg-setup.exe given but in the cases made for it, and --packages, when given, passed on: the
+// nuget folder the local gate's own restore used (the Amendment 2026-12-05 (third), point 6). It
+// needs the pins restored and verified (README.md); building installs nothing, and the check runs
+// neither the MSI nor the setup. From the repository root:
+//   node deploy/windows/test/release-check-matrix.mjs [--packages <dir>] <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe> [<development cg-setup.exe>]]
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { EMBEDDED_UI, changeMsi, section, withSecondStringTable } from "./release-fixtures.mjs";
 
 const SCRIPT = resolve(".github/scripts/release-windows.mjs");
-const { CHECKS, readResources } = await import(pathToFileURL(SCRIPT).href);
-if (CHECKS.length !== 16) {
-  console.error(`the script names ${CHECKS.length} checks, not the 16 of point 2 and point 11`);
+const { CHECKS, readResources, readVersionInfo } = await import(pathToFileURL(SCRIPT).href);
+if (CHECKS.length !== 23) {
+  console.error(`the script names ${CHECKS.length} checks, not the 23 of point 2, point 11 and the Amendment 2026-12-05 (third)`);
   process.exit(1);
 }
 
-const [agentArg, setupArg, version, devArg, devSetupArg] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const packagesAt = argv.indexOf("--packages");
+const packages = packagesAt === -1 ? undefined : argv[packagesAt + 1];
+if (packagesAt !== -1) argv.splice(packagesAt, 2);
+const [agentArg, setupArg, version, devArg, devSetupArg] = argv;
 const agentExe = agentArg ? resolve(agentArg) : undefined;
 const setupExe = setupArg ? resolve(setupArg) : undefined;
 const devExe = devArg ? resolve(devArg) : undefined;
@@ -37,10 +47,11 @@ if (
   !existsSync(setupExe) ||
   !/^\d+\.\d+\.\d+$/.test(version ?? "") ||
   (devExe !== undefined && !existsSync(devExe)) ||
-  (devSetupExe !== undefined && !existsSync(devSetupExe))
+  (devSetupExe !== undefined && !existsSync(devSetupExe)) ||
+  (packagesAt !== -1 && (!packages || !existsSync(packages)))
 ) {
   console.error(
-    "usage: node deploy/windows/test/release-check-matrix.mjs <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe> [<development cg-setup.exe>]]",
+    "usage: node deploy/windows/test/release-check-matrix.mjs [--packages <dir>] <cg-agent.exe> <cg-setup.exe> <version> [<development cg-agent.exe> [<development cg-setup.exe>]]",
   );
   process.exit(2);
 }
@@ -99,6 +110,30 @@ function appendedAsset() {
   return file;
 }
 
+/** A copy of a setup with one byte of its engine's .text changed: a file changed for the test. */
+function engineChanged(file) {
+  const buf = Buffer.from(readFileSync(file));
+  buf[section(buf, ".text").raw + 0x100] ^= 1;
+  const out = join(mkdtempSync(join(scratch, "engine-")), `cyberguard-agent-${version}-x64-setup.exe`);
+  writeFileSync(out, buf);
+  return out;
+}
+
+/** A copy of an MSI with an MsiEmbeddedUI row added through msi.dll. */
+function embeddedUi(file) {
+  const out = join(mkdtempSync(join(scratch, "embedded-")), `cyberguard-agent-${version}-x64.msi`);
+  copyFileSync(file, out);
+  changeMsi(out, EMBEDDED_UI);
+  return out;
+}
+
+/** A copy of the raw executable whose version resource holds a second string table. */
+function secondStringTable() {
+  const out = join(mkdtempSync(join(scratch, "tables-")), "cg-agent.exe");
+  writeFileSync(out, withSecondStringTable(readFileSync(agentExe), { readResources, readVersionInfo }));
+  return out;
+}
+
 console.log(`building the MSIs and setups at ${version} (and ${other})`);
 const right = msi(version, agentExe);
 const rightSetup = setup(version, right, setupExe);
@@ -106,6 +141,9 @@ const testBuild = msi(version, agentExe, ["-p:CgInjectFailure=1"]);
 const secondBuild = msi(version, agentExe);
 const aroundOther = msi(version, devExe ?? setupExe);
 const otherMsi = msi(other, agentExe);
+const withEmbeddedUi = embeddedUi(right);
+const twoTables = secondStringTable();
+const aroundTwoTables = msi(version, twoTables);
 
 // [label, --version, --exe, --msi, --setup, --setup-exe, --setup-asset, the checks that must fail (none: all pass)]
 const CASES = [
@@ -143,6 +181,18 @@ const CASES = [
     ["agent --version", "agent version resource", "cg-setup.exe version resource", "msi product version", "setup version resource", "setup registered version"],
   ],
   ["a cg-setup asset that is not the one built (one byte appended)", version, agentExe, right, rightSetup, setupExe, appendedAsset(), ["cg-setup.exe asset"]],
+  ["a setup whose engine's .text has one byte changed", version, agentExe, right, engineChanged(rightSetup), setupExe, setupExe, ["setup engine"]],
+  ["an MSI with an MsiEmbeddedUI row (through msi.dll)", version, agentExe, withEmbeddedUi, setup(version, withEmbeddedUi, setupExe), setupExe, setupExe, ["msi embedded ui and chainer"]],
+  [
+    "a raw executable whose version resource holds a second string table",
+    version,
+    twoTables,
+    aroundTwoTables,
+    setup(version, aroundTwoTables, setupExe),
+    setupExe,
+    setupExe,
+    ["agent string tables"],
+  ],
   ...(devExe ? [["a development executable", version, devExe, right, rightSetup, setupExe, setupExe, ["agent --version", "agent version resource", "msi agent payload"]]] : []),
   ...(devSetupExe
     ? [["a development cg-setup.exe as the cg-setup asset", version, agentExe, right, rightSetup, setupExe, devSetupExe, ["cg-setup.exe version resource", "cg-setup.exe asset"]]]
@@ -154,17 +204,36 @@ const CASES = [
 const REASONS = {
   "a development executable": { "agent version resource": /pre-release/ },
   "a development cg-setup.exe as the cg-setup asset": { "cg-setup.exe version resource": /pre-release/ },
+  "a setup whose engine's .text has one byte changed": { "setup engine": /\.text is not byte-identical to burn\.exe's/ },
+  "an MSI with an MsiEmbeddedUI row (through msi.dll)": { "msi embedded ui and chainer": /MsiEmbeddedUI table holds InjectedUI/ },
+  "a raw executable whose version resource holds a second string table": { "agent string tables": /2 string tables/ },
 };
 
 let failed = 0;
 for (const [label, v, exe, msiFile, setupFile, setupExeFile, setupAssetFile, expected] of CASES) {
   const r = spawnSync(
     process.execPath,
-    [SCRIPT, "check", "--version", v, "--exe", exe, "--msi", msiFile, "--setup", setupFile, "--setup-exe", setupExeFile, "--setup-asset", setupAssetFile],
+    [
+      SCRIPT,
+      "check",
+      "--version",
+      v,
+      "--exe",
+      exe,
+      "--msi",
+      msiFile,
+      "--setup",
+      setupFile,
+      "--setup-exe",
+      setupExeFile,
+      "--setup-asset",
+      setupAssetFile,
+      ...(packages ? ["--packages", packages] : []),
+    ],
     { encoding: "utf8" },
   );
   const lines = (r.stdout ?? "").split(/\r?\n/).filter((l) => /^(PASS|FAIL) /.test(l));
-  // Each of the 16 checks once, in CHECKS's order, PASS unless it is one the case expects to fail.
+  // Each of the checks once, in CHECKS's order, PASS unless it is one the case expects to fail.
   const want = CHECKS.map((c) => `${expected.includes(c) ? "FAIL" : "PASS"} ${c}`);
   const got = lines.map((l) => /^((?:PASS|FAIL) [^:]+)/.exec(l)[1]);
   const problems = expected.filter((c) => !CHECKS.includes(c)).map((c) => `${c} is not a check`);

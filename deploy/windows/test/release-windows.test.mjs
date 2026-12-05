@@ -5,7 +5,15 @@
 // for it: a copy of a built file changed for the test (a foreign import, another message entry,
 // the pre-release flag, another version string, an MSI with a second file, a Binary table or a
 // custom action), crafted archives (a converted LICENSE.TXT, a file missing, a file added, a byte
-// changed), and a local upstream whose tag or tree is not the pinned one. The readers are run on
+// changed), and a local upstream whose tag or tree is not the pinned one. The Amendment 2026-12-05
+// (third)'s checks are seen refusing theirs (release-fixtures.mjs makes the files): a version
+// resource with a second string table, an MsiEmbeddedUI or MsiEmbeddedChainer row, a manifest with
+// an external payload, a DownloadUrl or a seventh UX payload, a theme file, logo.png or the
+// bootstrapper application changed, a second MSI payload, an engine whose code or headers differ
+// from the pinned burn.exe's, a pinned package missing from the folder or not its pinned bytes, a
+// zip library without an x64 wixstdba.exe, and a check run with NUGET_PACKAGES set, which reads the
+// default folder. The tests of the pinned packages read the default nuget folder, and skip when
+// the packages are not restored there, unless CG_REQUIRE_RELEASE_FILES=1. The readers are run on
 // the binaries a build made, given by path:
 //   CG_TEST_AGENT_EXE  cg-agent.exe, a release build
 //   CG_TEST_SETUP_EXE  cg-setup.exe, a release build (the release's cg-setup asset)
@@ -17,48 +25,64 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
+  BURN_ENTRY,
   CHECKS,
+  EXTENSION_ENTRY,
   FETCH_CHECKS,
   SETUP_SOURCES,
   SETUP_SYSTEM_DLLS,
   SYSTEM_DLLS,
+  UX_PAYLOADS,
   WIX_COPYRIGHT_LINE,
   WIX_REMOTE,
   agentVersionProblems,
   blobId,
   buildArchive,
+  containerProblems,
+  defaultPackagesFolder,
+  engineProblems,
   extractSetup,
   foreignImports,
   gitEnvironment,
   importProblems,
   messageIdProblems,
   msiCustomActionProblems,
+  msiEmbeddedProblems,
   msiFileProblems,
   msiVersionProblems,
   parseManifest,
   payloadProblems,
+  readBootstrapperLibrary,
   readImportEntries,
   readImports,
+  readManagedResources,
   readMessageIds,
   readMsi,
+  readPeLayout,
+  readPinnedPackage,
   readResources,
   readTarGz,
   readVersionInfo,
+  readZip,
   registeredVersionProblems,
   setupAssetProblems,
   setupCopyrightProblems,
   setupExeVersionProblems,
   setupVersionProblems,
+  stringTableProblems,
   treeId,
+  uxProblems,
   verifyArchive,
   versionOutputProblems,
+  x64Wixstdba,
 } from "../../../.github/scripts/release-windows.mjs";
+import { EMBEDDED_CHAINER, EMBEDDED_UI, changeMsi, peImage, section, withSecondStringTable, zip } from "./release-fixtures.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const SCRIPT = join(REPO, ".github", "scripts", "release-windows.mjs");
@@ -240,6 +264,8 @@ const MSI = {
   files: [{ key: "cg_agent_exe", name: "cg-agent.exe" }],
   customActions: [],
   binaries: [],
+  embeddedUi: [],
+  embeddedChainers: [],
 };
 
 test("the MSI is version X.Y.Z, holds the agent's file alone, and no custom action", () => {
@@ -316,6 +342,330 @@ test("the payloads the setup carries are compared with the MSI and cg-setup.exe 
   assert.match(payloadProblems(noSetup, digest, { msi: "m", setupExe: "s" }).setupExe.join(), /no cg-setup\.exe/);
   const twoMsis = parseManifest(MANIFEST.replace("</BurnManifest>", '<Payload Id="X" FilePath="x.msi" SourcePath="a4" Container="WixAttachedContainer" /></BurnManifest>'));
   assert.match(payloadProblems(twoMsis, () => "m", { msi: "m", setupExe: "s" }).msi.join(), /2 MSI payloads/);
+});
+
+// --- The Amendment 2026-12-05 (third): the checks beyond point 2, on values made for them -----
+
+test("the checks of the Amendment 2026-12-05 (third) are check lines, and the UX's six payloads and the engine's entry are named", () => {
+  for (const name of [
+    "agent string tables",
+    "cg-setup.exe string tables",
+    "msi embedded ui and chainer",
+    "setup string tables",
+    "setup container",
+    "setup ux",
+    "setup engine",
+  ]) {
+    assert.ok(CHECKS.includes(name), name);
+  }
+  assert.equal(new Set(CHECKS).size, CHECKS.length);
+  assert.deepEqual([...UX_PAYLOADS].sort(), ["BootstrapperApplicationData.xml", "BootstrapperExtensionData.xml", "logo.png", "thm.wxl", "thm.xml", "wixstdba.exe"]);
+  assert.equal(BURN_ENTRY, "tools/net8.0/any/x64/burn.exe");
+  assert.equal(EXTENSION_ENTRY, "wixext7/WixToolset.BootstrapperApplications.wixext.dll");
+});
+
+// Point 1: one string table in each version resource.
+test("a version resource holds exactly one string table", () => {
+  assert.deepEqual(stringTableProblems({ tables: ["040904B0"] }), []);
+  assert.deepEqual(stringTableProblems({ tables: ["040904B0", "040904E4"] }), ["the version resource holds 2 string tables (040904B0, 040904E4), not one"]);
+  assert.deepEqual(stringTableProblems({ tables: ["040904B0", "040904B0"] }), ["the version resource holds 2 string tables (040904B0, 040904B0), not one"]);
+  assert.deepEqual(stringTableProblems({ tables: [] }), ["the version resource holds 0 string tables, not one"]);
+});
+
+// Point 2: no embedded UI and no embedded chainer, or their tables empty.
+test("the MSI has no MsiEmbeddedUI or MsiEmbeddedChainer row", () => {
+  assert.deepEqual(msiEmbeddedProblems(MSI), []);
+  assert.deepEqual(msiEmbeddedProblems({ ...MSI, tables: [...MSI.tables, "MsiEmbeddedUI", "MsiEmbeddedChainer"] }), []);
+  assert.deepEqual(msiEmbeddedProblems({ ...MSI, embeddedUi: ["Ui"] }), ["the MsiEmbeddedUI table holds Ui"]);
+  assert.deepEqual(msiEmbeddedProblems({ ...MSI, embeddedChainers: ["A", "B"] }), ["the MsiEmbeddedChainer table holds A, B"]);
+});
+
+// The manifest as Burn's binder writes it: the UX's six payloads, then the attached container and
+// the four package payloads embedded in it.
+const UX_ELEMENT =
+  '<UX PrimaryPayloadId="Ba"><Payload Id="t" FilePath="thm.xml" SourcePath="u0" /><Payload Id="l" FilePath="thm.wxl" SourcePath="u1" /><Payload Id="g" FilePath="logo.png" SourcePath="u2" /><Payload Id="Ba" FilePath="wixstdba.exe" SourcePath="u3" /><Payload Id="d" FilePath="BootstrapperApplicationData.xml" SourcePath="u4" /><Payload Id="e" FilePath="BootstrapperExtensionData.xml" SourcePath="u5" /></UX>';
+const FULL = MANIFEST.replace(/<UX[^]*<\/UX>/, UX_ELEMENT);
+const PURGE = '<Payload Id="Purge" FilePath="purge\\cg-setup.exe" Packaging="embedded" SourcePath="a2" Container="WixAttachedContainer" />';
+
+test("the manifest's reader keeps the UX's payloads apart and reads the containers, comments and entities aside", () => {
+  const manifest = parseManifest(FULL);
+  assert.deepEqual(
+    manifest.payloads.filter((p) => p.ux).map((p) => p.filePath),
+    ["thm.xml", "thm.wxl", "logo.png", "wixstdba.exe", "BootstrapperApplicationData.xml", "BootstrapperExtensionData.xml"],
+  );
+  assert.deepEqual(
+    manifest.payloads.filter((p) => !p.ux).map((p) => [p.id, p.packaging, p.container]),
+    [
+      ["Preflight", "embedded", "WixAttachedContainer"],
+      ["Agent", "embedded", "WixAttachedContainer"],
+      ["Purge", "embedded", "WixAttachedContainer"],
+      ["Configure", "embedded", "WixAttachedContainer"],
+    ],
+  );
+  assert.deepEqual(manifest.containers, [{ id: "WixAttachedContainer", attached: "yes", filePath: "s.exe", downloadUrl: undefined }]);
+  assert.deepEqual(manifest.ux, [{ primaryPayloadId: "Ba" }]);
+  // A payload inside a comment is no payload, as Burn reads the manifest.
+  const commented = parseManifest(FULL.replace("</BurnManifest>", '<!-- <Payload Id="X" FilePath="x.dll" /> --></BurnManifest>'));
+  assert.equal(commented.payloads.length, manifest.payloads.length);
+  // A numeric character reference is read as its character.
+  assert.equal(parseManifest(FULL.replace('FilePath="s.exe"', 'FilePath="s&#46;exe"')).containers[0].filePath, "s.exe");
+  // What the reader cannot read faithfully, it refuses.
+  assert.throws(() => parseManifest(FULL.replace("</UX>", "")), /not closed|does not close/);
+  assert.throws(() => parseManifest(FULL.replace("<Payload Id=\"Agent\"", "<burn:Payload Id=\"Agent\"")), /prefix/);
+  assert.throws(() => parseManifest(FULL.replace('Id="Agent"', 'Id="Agent" Id="Other"')), /twice/);
+  assert.throws(() => parseManifest(FULL.replace("&amp;", "&nbsp;")), /entity/);
+});
+
+// Point 3: one attached container; every payload outside the UX embedded in it, the MSI or a
+// cg-setup.exe; no DownloadUrl.
+test("the setup's payloads outside the UX are embedded in its one attached container, with no DownloadUrl", () => {
+  assert.deepEqual(containerProblems(parseManifest(FULL)), []);
+  const cases = [
+    [
+      "an external payload",
+      FULL.replace(PURGE, '<Payload Id="Purge" FilePath="purge\\cg-setup.exe" Packaging="external" SourcePath="purge\\cg-setup.exe" />'),
+      /^the payload purge\\cg-setup\.exe is not embedded in the attached container$/,
+    ],
+    ["a payload in no container", FULL.replace(PURGE, '<Payload Id="Purge" FilePath="purge\\cg-setup.exe" SourcePath="a2" />'), /purge\\cg-setup\.exe is not embedded/],
+    ["a payload with a DownloadUrl", FULL.replace(PURGE, PURGE.replace(" />", ' DownloadUrl="https://example.invalid/{2}" />')), /^the payload purge\\cg-setup\.exe has a DownloadUrl$/],
+    ["a container with a DownloadUrl", FULL.replace('Attached="yes" />', 'Attached="yes" DownloadUrl="https://example.invalid/c" />'), /^the container WixAttachedContainer has a DownloadUrl$/],
+    [
+      "a second container",
+      FULL.replace("</BurnManifest>", '<Container Id="Other" FilePath="other.cab" Attached="no" /></BurnManifest>'),
+      /^the manifest has 2 containers, not one$/,
+    ],
+    ["a detached container", FULL.replace('Attached="yes"', 'Attached="no"'), /^the container WixAttachedContainer is not attached$/],
+    [
+      "a payload that is neither the MSI nor cg-setup.exe",
+      FULL.replace("</BurnManifest>", '<Payload Id="X" FilePath="helper.dll" Packaging="embedded" SourcePath="a4" Container="WixAttachedContainer" /></BurnManifest>'),
+      /^the payload helper\.dll is neither the MSI nor a cg-setup\.exe$/,
+    ],
+    ["a UX payload with a DownloadUrl", FULL.replace('SourcePath="u2" />', 'SourcePath="u2" DownloadUrl="https://example.invalid/logo" />'), /^the payload logo\.png has a DownloadUrl$/],
+  ];
+  for (const [name, xml, expected] of cases) {
+    const problems = containerProblems(parseManifest(xml));
+    assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`);
+  }
+  assert.deepEqual(containerProblems(parseManifest(FULL.replace(/<Container[^>]*\/>/, ""))).slice(0, 1), ["the manifest has 0 containers, not one"]);
+});
+
+// Point 3: the payload comparisons read every payload, not only those with a container.
+test("the payload comparisons read every payload, a second MSI or a cg-setup.exe outside the container among them", () => {
+  const digests = { Preflight: "s", Agent: "m", Purge: "s", Configure: "s", X: "m" };
+  const digest = (p) => digests[p.id];
+  const externalMsi = parseManifest(FULL.replace("</BurnManifest>", '<Payload Id="X" FilePath="second.msi" Packaging="external" SourcePath="second.msi" /></BurnManifest>'));
+  assert.deepEqual(payloadProblems(externalMsi, digest, { msi: "m", setupExe: "s" }).msi, ["the setup carries 2 MSI payloads, not one"]);
+  const externalSetup = parseManifest(FULL.replace(PURGE, '<Payload Id="Purge" FilePath="purge\\cg-setup.exe" Packaging="external" SourcePath="purge\\cg-setup.exe" />'));
+  const outside = (p) => (p.container ? digests[p.id] : undefined);
+  assert.deepEqual(payloadProblems(externalSetup, outside, { msi: "m", setupExe: "s" }).setupExe, ["the payload purge\\cg-setup.exe was not extracted"]);
+});
+
+const UX_BYTES = {
+  "wixstdba.exe": Buffer.from("the pinned x64 wixstdba.exe"),
+  "logo.png": Buffer.from("the pinned logo.png"),
+  "thm.xml": Buffer.from("<Theme />"),
+  "thm.wxl": Buffer.from("<WixLocalization />"),
+};
+const extracted =
+  (over = {}) =>
+  (p) =>
+    ({ ...UX_BYTES, "BootstrapperApplicationData.xml": Buffer.from("data"), "BootstrapperExtensionData.xml": Buffer.from("data"), ...over })[p.filePath];
+
+// Point 4: the UX closed to its six payloads, its bootstrapper application and logo the pinned
+// extension's, its theme the repository's.
+test("the UX carries its six payloads alone, wixstdba.exe primary, each compared by its bytes", () => {
+  assert.deepEqual(uxProblems(parseManifest(FULL), extracted(), UX_BYTES), []);
+  const cases = [
+    ["a seventh UX payload", parseManifest(FULL.replace("</UX>", '<Payload Id="x" FilePath="helper.dll" SourcePath="u6" /></UX>')), extracted(), /^the UX carries helper\.dll beside its six payloads$/],
+    ["a UX payload missing", parseManifest(FULL.replace('<Payload Id="g" FilePath="logo.png" SourcePath="u2" />', "")), extracted(), /^the UX lacks logo\.png$/],
+    ["a UX payload twice", parseManifest(FULL.replace("</UX>", '<Payload Id="g2" FilePath="logo.png" SourcePath="u6" /></UX>')), extracted(), /^the UX carries logo\.png twice$/],
+    ["another primary payload", parseManifest(FULL.replace('PrimaryPayloadId="Ba"', 'PrimaryPayloadId="t"')), extracted(), /^the UX's primary payload is thm\.xml, not wixstdba\.exe$/],
+    ["a primary payload that is not there", parseManifest(FULL.replace('PrimaryPayloadId="Ba"', 'PrimaryPayloadId="none"')), extracted(), /^the UX's primary payload is \(none\), not wixstdba\.exe$/],
+    ["the theme changed", parseManifest(FULL), extracted({ "thm.xml": Buffer.from("<Theme changed />") }), /^the UX payload thm\.xml is not the repository's CyberGuardTheme\.xml$/],
+    ["the localization changed", parseManifest(FULL), extracted({ "thm.wxl": Buffer.from("other") }), /^the UX payload thm\.wxl is not the repository's CyberGuardTheme\.wxl$/],
+    ["logo.png changed", parseManifest(FULL), extracted({ "logo.png": Buffer.from("another logo") }), /^the UX payload logo\.png is not the pinned extension's logo\.png$/],
+    ["wixstdba.exe changed", parseManifest(FULL), extracted({ "wixstdba.exe": Buffer.from("MZ another") }), /^the UX payload wixstdba\.exe is not the pinned extension's x64 wixstdba\.exe$/],
+    ["a UX payload not extracted", parseManifest(FULL), extracted({ "thm.wxl": undefined }), /^the UX payload thm\.wxl was not extracted$/],
+    ["two UX elements", parseManifest(FULL.replace("</BurnManifest>", '<UX PrimaryPayloadId="q" /></BurnManifest>')), extracted(), /^the manifest has 2 UX elements, not one$/],
+  ];
+  for (const [name, manifest, read, expected] of cases) {
+    const problems = uxProblems(manifest, read, UX_BYTES);
+    assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`);
+  }
+});
+
+// The zip reader the pinned packages and the extension's library are read with (point 6).
+test("the zip reader reads stored and deflated entries, checking each one's size and CRC-32", () => {
+  const files = [
+    { name: "a.txt", bytes: Buffer.from("stored\n"), method: 0 },
+    { name: "dir/b.bin", bytes: Buffer.alloc(5000, 7) },
+    { name: "empty", bytes: Buffer.alloc(0) },
+  ];
+  const archive = readZip(zip(files));
+  assert.deepEqual(archive.names, ["a.txt", "dir/b.bin", "empty"]);
+  for (const f of files) assert.deepEqual(archive.read(f.name), f.bytes, f.name);
+  assert.throws(() => archive.read("c.txt"), /has no c\.txt/);
+  assert.throws(() => readZip(zip(files, { crcOf: () => 1 })).read("a.txt"), /a\.txt fails its CRC-32/);
+  // A byte of a stored entry's data changed.
+  const damaged = zip(files);
+  damaged[30 + "a.txt".length] ^= 0xff;
+  assert.throws(() => readZip(damaged).read("a.txt"), /CRC-32/);
+});
+
+test("the zip reader refuses what it cannot read faithfully", () => {
+  const files = [{ name: "a.txt", bytes: Buffer.from("a") }];
+  const good = zip(files);
+  assert.throws(() => readZip(Buffer.concat([good, Buffer.from("x")])), /end of central directory/);
+  assert.throws(() => readZip(Buffer.from("not a zip archive at all, longer than its end record")), /end of central directory/);
+  assert.throws(() => readZip(zip([{ name: "a", bytes: Buffer.from("x"), flags: 1 }])), /a is encrypted/);
+  assert.throws(() => readZip(zip([{ name: "a", bytes: Buffer.from("x") }, { name: "a", bytes: Buffer.from("y") }])), /a is in the archive twice/);
+  assert.throws(() => readZip(zip([{ name: "a", bytes: Buffer.from("x"), method: 12 }])), /method 12/);
+  const zip64 = Buffer.from(good);
+  zip64.writeUInt16LE(0xffff, zip64.length - 22 + 10);
+  assert.throws(() => readZip(zip64), /ZIP64/);
+  const disks = Buffer.from(good);
+  disks.writeUInt16LE(1, disks.length - 22 + 4);
+  assert.throws(() => readZip(disks), /disk/);
+});
+
+// The library the extension embeds: a zip archive among its .NET manifest resources (point 4).
+test("the extension's library is the one zip archive among its DLL's manifest resources", () => {
+  const library = zip([{ name: "wix-ir/logo.png", bytes: Buffer.from("png") }]);
+  const text = { name: ".text", va: 0x2000, bytes: Buffer.alloc(16) };
+  const dll = peImage({ machine: 0x14c, sections: [text], resources: [Buffer.from("a resource that is not a zip"), library] });
+  const resources = readManagedResources(dll);
+  assert.equal(resources.length, 2);
+  assert.deepEqual(resources[1], library);
+  assert.deepEqual(readBootstrapperLibrary(dll).names, ["wix-ir/logo.png"]);
+  assert.throws(() => readBootstrapperLibrary(peImage({ sections: [text], resources: [Buffer.from("no zip")] })), /holds 0 zip archives, not one/);
+  assert.throws(() => readBootstrapperLibrary(peImage({ sections: [text], resources: [library, library] })), /holds 2 zip archives, not one/);
+  assert.throws(() => readManagedResources(peImage({ sections: [text] })), /no CLI header/);
+});
+
+const fakePe = (machine) => peImage({ machine, sections: [{ name: ".text", va: 0x1000, bytes: Buffer.from([machine & 0xff, machine >> 8]) }] });
+
+test("the library's x64 wixstdba.exe is the one x64 image among its wixstdba.exe entries", () => {
+  const entries = [
+    ["wix-ir/wixstdba.exe", 0xaa64],
+    ["wix-ir/wixprqba.exe-1", 0x8664],
+    ["wix-ir/wixstdba.exe-1", 0x8664],
+    ["wix-ir/wixstdba.exe-2", 0x14c],
+  ];
+  const library = (list) => readZip(zip(list.map(([name, machine]) => ({ name, bytes: fakePe(machine) }))));
+  assert.deepEqual(x64Wixstdba(library(entries)), fakePe(0x8664));
+  assert.throws(() => x64Wixstdba(library(entries.filter(([n]) => n !== "wix-ir/wixstdba.exe-1"))), /holds 0 x64 wixstdba\.exe, not one/);
+  assert.throws(() => x64Wixstdba(library([...entries, ["wix-ir/wixstdba.exe-3", 0x8664]])), /holds 2 x64 wixstdba\.exe, not one/);
+  // A wixstdba.exe that is not a PE image is not the x64 one.
+  const notPe = readZip(zip([{ name: "wix-ir/wixstdba.exe-1", bytes: Buffer.from("not an image") }]));
+  assert.throws(() => x64Wixstdba(notPe), /holds 0 x64 wixstdba\.exe/);
+});
+
+// Point 5: the setup's engine against burn.exe, on images made for the test.
+const ENGINE_SECTIONS = [
+  { name: ".text", va: 0x1000, bytes: Buffer.from("the engine's code"), characteristics: 0x60000020 },
+  { name: ".rdata", va: 0x2000, bytes: Buffer.from("its read-only data") },
+  { name: ".wixburn", va: 0x3000, bytes: Buffer.from("burn.exe's own bundle data") },
+  { name: ".rsrc", va: 0x4000, bytes: Buffer.from("burn.exe's resources") },
+  { name: ".reloc", va: 0x5000, bytes: Buffer.from("its relocations"), characteristics: 0x42000040 },
+];
+const ENGINE_DIRECTORIES = { 1: [0x2000, 8], 2: [0x4000, 20], 5: [0x5000, 15] };
+const engine = ({ sections = ENGINE_SECTIONS, directories = ENGINE_DIRECTORIES, entryPoint = 0x1004 } = {}) => peImage({ sections, directories, entryPoint });
+const withSection = (name, change) => ENGINE_SECTIONS.map((s) => (s.name === name ? { ...s, ...change } : s));
+
+test("the PE reader reads the section table, the entry point and the data directories", () => {
+  const layout = readPeLayout(engine());
+  assert.equal(layout.machine, 0x8664);
+  assert.equal(layout.entryPoint, 0x1004);
+  assert.deepEqual(
+    layout.sections.map((s) => [s.name, s.va, s.virtualSize, s.rawSize, s.characteristics]),
+    ENGINE_SECTIONS.map((s) => [s.name, s.va, s.bytes.length, 0x200, s.characteristics ?? 0x40000040]),
+  );
+  assert.deepEqual(layout.directories[2], { rva: 0x4000, size: 20 });
+  assert.equal(layout.directories.length, 16);
+});
+
+test("the engine is burn.exe's but for .wixburn, .rsrc and what follows .rsrc", () => {
+  const burn = engine();
+  assert.deepEqual(engineProblems(engine(), burn), []);
+  // The setup's own data and resources, larger resources moving .reloc and its directory.
+  const own = engine({
+    sections: withSection(".wixburn", { bytes: Buffer.from("the bundle's data") })
+      .map((s) => (s.name === ".rsrc" ? { ...s, bytes: Buffer.alloc(0x1200, 1) } : s))
+      .map((s) => (s.name === ".reloc" ? { ...s, va: 0x6000 } : s)),
+    directories: { ...ENGINE_DIRECTORIES, 2: [0x4000, 0x1200], 5: [0x6000, 15] },
+  });
+  assert.deepEqual(engineProblems(own, burn), []);
+
+  const text = Buffer.from(ENGINE_SECTIONS[0].bytes);
+  text[3] ^= 1;
+  const cases = [
+    ["one byte of .text changed", engine({ sections: withSection(".text", { bytes: text }) }), /^\.text is not byte-identical to burn\.exe's$/],
+    ["another .reloc", engine({ sections: withSection(".reloc", { bytes: Buffer.from("other relocation") }) }), /^\.reloc is not byte-identical to burn\.exe's$/],
+    ["a longer .rdata", engine({ sections: withSection(".rdata", { bytes: Buffer.alloc(0x300, 2) }) }), /^\.rdata has 1024 raw bytes, not burn\.exe's 512$/],
+    ["another virtual size", engine({ sections: withSection(".rdata", { virtualSize: 0x100 }) }), /^\.rdata's virtual size is 0x100, not burn\.exe's 0x12$/],
+    ["writable code", engine({ sections: withSection(".text", { characteristics: 0xe0000020 }) }), /^\.text's characteristics are 0xe0000020, not burn\.exe's 0x60000020$/],
+    ["another entry point", engine({ entryPoint: 0x1008 }), /^the entry point is 0x1008, not burn\.exe's 0x1004$/],
+    ["a section added", engine({ sections: [...ENGINE_SECTIONS.slice(0, 2), { name: ".extra", va: 0x2800, bytes: Buffer.from("x") }, ...ENGINE_SECTIONS.slice(2)] }), /^the setup's sections are \.text, \.rdata, \.extra/],
+    ["another .wixburn address", engine({ sections: withSection(".wixburn", { va: 0x3800 }) }), /^\.wixburn is at 0x3800, not burn\.exe's 0x3000$/],
+    ["another import directory", engine({ directories: { ...ENGINE_DIRECTORIES, 1: [0x2004, 8] } }), /^data directory 1 is 0x2004\/8, not burn\.exe's 0x2000\/8$/],
+    ["a TLS directory", engine({ directories: { ...ENGINE_DIRECTORIES, 9: [0x2008, 40] } }), /^data directory 9 is 0x2008\/40, not burn\.exe's 0x0\/0$/],
+    ["a security directory", engine({ directories: { ...ENGINE_DIRECTORIES, 4: [0x9000, 512] } }), /^data directory 4 is 0x9000\/512, not burn\.exe's 0x0\/0$/],
+    ["the resource directory moved before .rsrc", engine({ directories: { ...ENGINE_DIRECTORIES, 2: [0x2000, 20] } }), /^data directory 2 is 0x2000\/20/],
+  ];
+  for (const [name, setup, expected] of cases) {
+    const problems = engineProblems(setup, burn);
+    assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`);
+  }
+});
+
+// Point 6: the pinned packages, from the default folder, by their pinned bytes.
+const PINS = JSON.parse(readFileSync(join(REPO, "deploy", "windows", "pins", "pins.json"), "utf8"));
+
+test("the pinned packages are read from the default nuget folder, whatever NUGET_PACKAGES says", () => {
+  const saved = process.env.NUGET_PACKAGES;
+  process.env.NUGET_PACKAGES = join(tmpdir(), "elsewhere");
+  try {
+    assert.equal(defaultPackagesFolder(), join(homedir(), ".nuget", "packages"));
+  } finally {
+    if (saved === undefined) delete process.env.NUGET_PACKAGES;
+    else process.env.NUGET_PACKAGES = saved;
+  }
+});
+
+test("a pinned package missing from the folder, or not its pinned bytes, is refused", () =>
+  withTemp((dir) => {
+    assert.throws(() => readPinnedPackage("wix", dir), new RegExp(`^Error: wix ${PINS.wixRelease.replaceAll(".", "\\.")} is not found at `));
+    const file = join(dir, "wix", PINS.wixRelease, `wix.${PINS.wixRelease}.nupkg`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, zip([{ name: BURN_ENTRY, bytes: Buffer.from("not the pinned package") }]));
+    assert.throws(() => readPinnedPackage("wix", dir), /is not the pinned package: its SHA-512 is /);
+    assert.throws(() => readPinnedPackage("WixToolset.Unpinned", dir), /pins\.json does not pin WixToolset\.Unpinned/);
+  }));
+
+/** A test of the pinned packages in the default nuget folder: it skips when they are not restored there, or fails if they must be. */
+function pinnedTest(name, fn) {
+  const folder = defaultPackagesFolder();
+  const missing = ["wix", "WixToolset.BootstrapperApplications.wixext"].filter((id) => {
+    const lower = id.toLowerCase();
+    return !existsSync(join(folder, lower, PINS.wixRelease, `${lower}.${PINS.wixRelease}.nupkg`));
+  });
+  const skip = missing.length > 0 && !REQUIRE ? `${missing.join(", ")} not restored in ${folder}` : false;
+  test(name, { skip }, () => {
+    assert.deepEqual(missing, [], `CG_REQUIRE_RELEASE_FILES=1 and ${missing.join(", ")} not restored in ${folder}`);
+    return fn(folder);
+  });
+}
+
+pinnedTest("the pinned extension's library holds an x64 wixstdba.exe and logo.png, and the pinned wix an x64 burn.exe", (folder) => {
+  const library = readBootstrapperLibrary(readPinnedPackage("WixToolset.BootstrapperApplications.wixext", folder).read(EXTENSION_ENTRY));
+  assert.equal(readPeLayout(x64Wixstdba(library)).machine, 0x8664);
+  assert.ok(library.read("wix-ir/logo.png").length > 0);
+  const burn = readPeLayout(readPinnedPackage("wix", folder).read(BURN_ENTRY));
+  assert.equal(burn.machine, 0x8664);
+  assert.deepEqual(
+    burn.sections.map((s) => s.name),
+    [".text", ".rdata", ".data", ".pdata", ".didat", ".wixburn", ".fptable", ".rsrc", ".reloc"],
+  );
 });
 
 // --- The readers on the binaries a build made, and copies changed for the test -------------
@@ -447,35 +797,56 @@ releaseTest("the setup's version resource is read: its ProductVersion and its co
   assert.match(setupCopyrightProblems(readVersionInfo(changed)).join(), /lacks WiX's line/);
 });
 
-/** Runs SQL on a copy of an MSI through msi.dll, the database opened in transaction mode. */
-function changeMsi(path, statements) {
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    "$i = New-Object -ComObject WindowsInstaller.Installer",
-    "$db = $i.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $i, @($env:CG_MSI, 1))",
-    "foreach ($sql in ($env:CG_SQL -split \"`n\")) {",
-    "  $v = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @($sql))",
-    "  [void]$v.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $v, $null)",
-    "  [void]$v.GetType().InvokeMember('Close', 'InvokeMethod', $null, $v, $null)",
-    "}",
-    "[void]$db.GetType().InvokeMember('Commit', 'InvokeMethod', $null, $db, $null)",
-  ].join("\n");
-  const shell = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0 ? "pwsh" : "powershell";
-  const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", script], {
-    encoding: "utf8",
-    env: { ...process.env, CG_MSI: path, CG_SQL: statements.join("\n") },
-  });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-}
+// The Amendment 2026-12-05 (third), point 1.
+releaseTest(
+  "each version resource built holds one string table, and a copy of each with a second fails",
+  ["CG_TEST_AGENT_EXE", "CG_TEST_SETUP_EXE", "CG_TEST_SETUP"],
+  (exe, setupExe, setup) => {
+    // Each file, its first table's key, and point 2's check of its strings.
+    for (const [file, first, point2] of [
+      [exe, "040904B0", (info) => agentVersionProblems(info, VERSION)],
+      [setupExe, "040904B0", (info) => setupExeVersionProblems(info, VERSION)],
+      [setup, "04090000", (info) => [...setupVersionProblems(info, VERSION), ...setupCopyrightProblems(info)]],
+    ]) {
+      const built = readVersionInfo(readFileSync(file));
+      assert.deepEqual(built.tables, [first], file);
+      assert.deepEqual(stringTableProblems(built), [], file);
+      const info = readVersionInfo(withSecondStringTable(readFileSync(file), { readResources, readVersionInfo }));
+      assert.deepEqual(info.tables, [first, "040904E4"], file);
+      // Point 2's strings are still the first table's, which pass.
+      assert.deepEqual(point2(info), [], file);
+      assert.deepEqual(stringTableProblems(info), [`the version resource holds 2 string tables (${first}, 040904E4), not one`], file);
+    }
+  },
+);
 
-releaseTest("the MSI's database is read, and a copy with a second file, a Binary table or a custom action fails", ["CG_TEST_MSI"], (msi) => {
+// The Amendment 2026-12-05 (third), point 5, on the setup built and the pinned burn.exe.
+releaseTest("the setup's engine is the pinned burn.exe's, and a copy with one byte of .text changed fails", ["CG_TEST_SETUP"], (setup) => {
+  const burn = readPinnedPackage("wix", defaultPackagesFolder()).read(BURN_ENTRY);
+  const original = readFileSync(setup);
+  assert.deepEqual(engineProblems(original, burn), []);
+  const copy = Buffer.from(original);
+  copy[section(copy, ".text").raw + 0x100] ^= 1;
+  assert.deepEqual(engineProblems(copy, burn), [".text is not byte-identical to burn.exe's"]);
+});
+
+releaseTest("the MSI's database is read, and a copy with a second file, a Binary table, a custom action, an embedded UI or chainer fails", ["CG_TEST_MSI"], (msi) => {
   const facts = readMsi(msi);
   assert.deepEqual(facts.productVersion, [VERSION]);
   assert.deepEqual(msiVersionProblems(facts, VERSION), []);
   assert.deepEqual(msiFileProblems(facts), []);
   assert.deepEqual(msiCustomActionProblems(facts), []);
+  assert.deepEqual(msiEmbeddedProblems(facts), []);
   assert.ok(!facts.tables.includes("Binary") && facts.customActions.length === 0);
+  assert.deepEqual([facts.embeddedUi, facts.embeddedChainers], [[], []]);
   withTemp((dir) => {
+    // The Amendment 2026-12-05 (third), point 2: either table may be there, empty.
+    const empty = join(dir, "empty-tables.msi");
+    copyFileSync(msi, empty);
+    changeMsi(empty, [EMBEDDED_UI[0], EMBEDDED_CHAINER[0]]);
+    const emptyFacts = readMsi(empty);
+    assert.ok(emptyFacts.tables.includes("MsiEmbeddedUI") && emptyFacts.tables.includes("MsiEmbeddedChainer"), JSON.stringify(emptyFacts.tables));
+    assert.deepEqual(msiEmbeddedProblems(emptyFacts), []);
     const cases = [
       [
         "a second file",
@@ -493,6 +864,8 @@ releaseTest("the MSI's database is read, and a copy with a second file, a Binary
         msiCustomActionProblems,
         /Injected/,
       ],
+      ["an embedded UI", EMBEDDED_UI, msiEmbeddedProblems, /^the MsiEmbeddedUI table holds InjectedUI$/],
+      ["an embedded chainer", EMBEDDED_CHAINER, msiEmbeddedProblems, /^the MsiEmbeddedChainer table holds InjectedChainer$/],
     ];
     for (const [name, statements, problems, expected] of cases) {
       const copy = join(dir, `${name.replaceAll(" ", "-")}.msi`);
@@ -532,9 +905,40 @@ releaseTest(
       assert.ok(lines.some((l) => l.startsWith("FAIL agent message table:") && l.includes("999")), r.stdout);
       // Its payload is no longer the MSI's file, and every check that reads another asset passes.
       assert.ok(lines.some((l) => l.startsWith("FAIL msi agent payload:")), r.stdout);
-      for (const name of ["agent --version", "agent version resource", "agent imports", "cg-setup.exe version resource", "cg-setup.exe imports", "cg-setup.exe asset", "msi product version", "msi file table", "msi custom actions", "setup version resource", "setup copyright", "setup registered version", "setup msi payload", "setup cg-setup.exe payloads"]) {
+      for (const name of CHECKS.filter((c) => c !== "agent message table" && c !== "msi agent payload")) {
         assert.ok(lines.includes(`PASS ${name}`), `${name}: ${r.stdout}`);
       }
+    }),
+);
+
+// The Amendment 2026-12-05 (third), point 6: the check reads the pinned packages from the default
+// nuget folder, whatever NUGET_PACKAGES says, and from --packages when a run of the check alone
+// names a folder; a package not found there fails the lines that read it.
+releaseTest(
+  "check reads the pinned packages from the default folder with NUGET_PACKAGES set, and from --packages when given",
+  ["CG_TEST_AGENT_EXE", "CG_TEST_SETUP_EXE", "CG_TEST_MSI", "CG_TEST_SETUP"],
+  (exe, setupExe, msi, setup) =>
+    withTemp((dir) => {
+      const asset = join(dir, `cg-setup-${VERSION}-x86_64-pc-windows-msvc.exe`);
+      copyFileSync(setupExe, asset);
+      const empty = join(dir, "no-packages");
+      mkdirSync(empty);
+      const args = [SCRIPT, "check", "--version", VERSION, "--exe", exe, "--msi", msi, "--setup", setup, "--setup-exe", setupExe, "--setup-asset", asset];
+      const lines = (r) => r.stdout.split(/\r?\n/).filter((l) => /^(PASS|FAIL) /.test(l));
+
+      const set = spawnSync(process.execPath, args, { encoding: "utf8", env: { ...process.env, NUGET_PACKAGES: empty } });
+      assert.equal(set.status, 0, set.stdout + set.stderr);
+      assert.deepEqual(lines(set), CHECKS.map((c) => `PASS ${c}`), set.stdout);
+
+      const named = spawnSync(process.execPath, [...args, "--packages", empty], { encoding: "utf8" });
+      assert.equal(named.status, 1, named.stdout + named.stderr);
+      const failed = lines(named).filter((l) => l.startsWith("FAIL "));
+      assert.deepEqual(
+        failed.map((l) => /^FAIL ([^:]+)/.exec(l)[1]),
+        ["setup ux", "setup engine"],
+        named.stdout,
+      );
+      for (const l of failed) assert.match(l, /is not found at /, l);
     }),
 );
 

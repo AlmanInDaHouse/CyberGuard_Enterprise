@@ -1,17 +1,22 @@
 #!/usr/bin/env node
-// SPEC-024 Amendment 2026-11-14, points 2, 3 and 6, and the Amendment 2026-11-19, point 11 (the
-// cg-setup asset): the release's Windows assets. release.yml's
+// SPEC-024 Amendment 2026-11-14, points 2, 3 and 6, the Amendment 2026-11-19, point 11 (the
+// cg-setup asset), and the Amendment 2026-12-05 (third) (the checks beyond point 2): the release's
+// Windows assets. release.yml's
 // agent job runs this on the assets it builds from the tag, before it attests them, and
 // package-ci's dry run runs it on the assets it builds at a fixture version (points 1 and 6).
 //
 //   node .github/scripts/release-windows.mjs check --version X.Y.Z --exe <cg-agent.exe> \
 //     --msi <msi> --setup <setup.exe> --setup-exe <cg-setup.exe> \
-//     --setup-asset <cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe>
+//     --setup-asset <cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe> [--packages <dir>]
 //
-// runs every check of point 2 and of point 11 and prints one `PASS <check>` or `FAIL <check>:
-// <reason>` line for each, going on past a failure, and exits 1 if any failed. It installs nothing and runs neither
+// runs every check of point 2, of point 11 and of the Amendment 2026-12-05 (third) and prints one
+// `PASS <check>` or `FAIL <check>: <reason>` line for each, going on past a failure, and exits 1 if
+// any failed. It installs nothing and runs neither
 // the MSI nor the setup: it reads the executables' PE images, opens the MSI's database read-only
-// through msi.dll, and extracts the setup's and the MSI's payloads with the pinned `wix` tool.
+// through msi.dll, and extracts the setup's and the MSI's payloads with the pinned `wix` tool. The
+// setup's engine and its bootstrapper application are compared with the pinned packages, read
+// from the user's default nuget global packages folder (NUGET_PACKAGES is not read), or from
+// --packages, which a run of the check alone names (the Amendment 2026-12-05 (third), point 6).
 //
 //   node .github/scripts/release-windows.mjs archive --out <dir> [--ref <ref>]
 //
@@ -33,34 +38,43 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { crc32, gunzipSync, inflateRawSync } from "node:zlib";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const WINDOWS = join(REPO, "deploy", "windows");
 
 /**
  * The checks of point 2, with the Amendment 2026-11-19, point 11's on the cg-setup asset (its
- * imports, and its bytes those of the cg-setup.exe built), in the order `check` prints them.
+ * imports, and its bytes those of the cg-setup.exe built), and the Amendment 2026-12-05 (third)'s
+ * (one string table per version resource, no embedded UI or chainer, the setup's container, its
+ * UX and its engine), in the order `check` prints them.
  */
 export const CHECKS = [
   "agent --version",
   "agent version resource",
+  "agent string tables",
   "agent imports",
   "agent message table",
   "cg-setup.exe version resource",
+  "cg-setup.exe string tables",
   "cg-setup.exe imports",
   "cg-setup.exe asset",
   "msi product version",
   "msi file table",
   "msi custom actions",
+  "msi embedded ui and chainer",
   "setup version resource",
+  "setup string tables",
   "setup copyright",
   "setup registered version",
+  "setup container",
   "setup msi payload",
   "setup cg-setup.exe payloads",
+  "setup ux",
+  "setup engine",
   "msi agent payload",
 ];
 
@@ -122,41 +136,91 @@ export const SETUP_SOURCES = Object.freeze([
 /** The theme's copy of WiX's LICENSE.TXT, which the licence report reads (point 4). */
 const THEME_LICENCE = "bundle/theme/LICENSE.TXT";
 
+/**
+ * The Amendment 2026-12-05 (third), point 4: the setup's UX, closed to its six payloads by their
+ * FilePath, wixstdba.exe the primary one. A seventh, a DLL for one, would sit beside wixstdba.exe
+ * when it runs, where it could be loaded.
+ */
+export const UX_PAYLOADS = Object.freeze(["wixstdba.exe", "thm.xml", "thm.wxl", "logo.png", "BootstrapperApplicationData.xml", "BootstrapperExtensionData.xml"]);
+
+/** What each UX payload the check compares is compared with (point 4); the two data files are the binder's output. */
+const UX_SOURCES = Object.freeze({
+  "wixstdba.exe": "the pinned extension's x64 wixstdba.exe",
+  "logo.png": "the pinned extension's logo.png",
+  "thm.xml": "the repository's CyberGuardTheme.xml",
+  "thm.wxl": "the repository's CyberGuardTheme.wxl",
+});
+
+/** The repository's theme files the setup's build reads (bundle/Bundle.wxs), which its UX carries as thm.xml and thm.wxl. */
+const THEME_FILES = Object.freeze({ "thm.xml": "bundle/theme/CyberGuardTheme.xml", "thm.wxl": "bundle/theme/CyberGuardTheme.wxl" });
+
+/** The pinned packages the checks read (point 6): the wix tool's, which holds the engine, and the extension's. */
+const WIX_PACKAGE = "wix";
+const EXTENSION_PACKAGE = "WixToolset.BootstrapperApplications.wixext";
+
+/** Point 5: the engine, the pinned wix package's x64 burn.exe (the same file as WixToolset.Sdk's x64 ones). */
+export const BURN_ENTRY = "tools/net8.0/any/x64/burn.exe";
+
+/** Point 4: the pinned extension's DLL, whose embedded library holds the bootstrapper application and logo.png. */
+export const EXTENSION_ENTRY = "wixext7/WixToolset.BootstrapperApplications.wixext.dll";
+
+/** Point 5: the engine's sections the setup holds its own of, its bundle's data and its resources. */
+const OWN_SECTIONS = Object.freeze([".wixburn", ".rsrc"]);
+
+const IMAGE_FILE_MACHINE_AMD64 = 0x8664;
 const RT_MESSAGETABLE = 11;
 const RT_VERSION = 16;
 
 // --- PE images --------------------------------------------------------------------------
 
 function u16(buf, at) {
-  if (at < 0 || at + 2 > buf.length) throw new Error(`the image ends before offset ${at}`);
+  if (at < 0 || at + 2 > buf.length) throw new Error(`the file ends before offset ${at}`);
   return buf.readUInt16LE(at);
 }
 
 function u32(buf, at) {
-  if (at < 0 || at + 4 > buf.length) throw new Error(`the image ends before offset ${at}`);
+  if (at < 0 || at + 4 > buf.length) throw new Error(`the file ends before offset ${at}`);
   return buf.readUInt32LE(at);
 }
 
-/** A PE image's headers: its data directories and the file offset of a relative virtual address. */
+/**
+ * A PE image's headers: its machine, entry point, section table and data directories, and the file
+ * offset of a relative virtual address.
+ */
 function peImage(buf) {
   if (buf.length < 0x40 || buf.toString("latin1", 0, 2) !== "MZ") throw new Error("not an MZ image");
   const pe = u32(buf, 0x3c);
   if (buf.toString("latin1", pe, pe + 4) !== "PE\0\0") throw new Error("no PE signature");
+  const machine = u16(buf, pe + 4);
   const count = u16(buf, pe + 6);
   const optional = pe + 24;
   const magic = u16(buf, optional);
   if (magic !== 0x10b && magic !== 0x20b) throw new Error(`optional header magic ${magic.toString(16)} is neither PE32 nor PE32+`);
   const plus = magic === 0x20b;
+  const entryPoint = u32(buf, optional + 16);
   const imageBase = plus ? Number(buf.readBigUInt64LE(optional + 24)) : u32(buf, optional + 28);
   const directories = u32(buf, optional + (plus ? 108 : 92));
   const sectionTable = optional + u16(buf, pe + 20);
   const sections = [];
   for (let i = 0; i < count; i += 1) {
     const s = sectionTable + i * 40;
-    sections.push({ va: u32(buf, s + 12), size: Math.max(u32(buf, s + 8), u32(buf, s + 16)), raw: u32(buf, s + 20) });
+    const virtualSize = u32(buf, s + 8);
+    const rawSize = u32(buf, s + 16);
+    sections.push({
+      name: buf.toString("latin1", s, s + 8).replace(/\0+$/, ""),
+      va: u32(buf, s + 12),
+      virtualSize,
+      raw: u32(buf, s + 20),
+      rawSize,
+      characteristics: u32(buf, s + 36),
+      size: Math.max(virtualSize, rawSize),
+    });
   }
   return {
     imageBase,
+    machine,
+    entryPoint,
+    sections,
     directory(index) {
       if (index >= directories) return { rva: 0, size: 0 };
       const at = optional + (plus ? 112 : 96) + index * 8;
@@ -277,8 +341,10 @@ function versionBlock(buf, at, base) {
 
 /**
  * The version resource: the numeric file and product versions as [a, b, c, d], the file flags and
- * their mask, the file offset of VS_FIXEDFILEINFO, and the strings of its first string table (all
- * of them under stringTables, by language and code page).
+ * their mask, the file offset of VS_FIXEDFILEINFO, and the strings of its first string table (each
+ * table's under stringTables, by language and code page, the first of a key kept), and the keys of
+ * every string table of every StringFileInfo, in order, under tables (the Amendment 2026-12-05
+ * (third), point 1).
  */
 export function readVersionInfo(buf) {
   const found = readResources(buf).filter((r) => r.type === RT_VERSION);
@@ -290,9 +356,11 @@ export function readVersionInfo(buf) {
   if (root.valueLength < 52 || u32(buf, fixed) !== 0xfeef04bd) throw new Error("the version resource has no VS_FIXEDFILEINFO");
   const version = (ms, ls) => [u32(buf, ms) >>> 16, u32(buf, ms) & 0xffff, u32(buf, ls) >>> 16, u32(buf, ls) & 0xffff];
   const stringTables = {};
+  const tables = [];
   for (const info of root.children.filter((c) => c.key === "StringFileInfo")) {
     for (const table of info.children) {
-      stringTables[table.key] = Object.fromEntries(table.children.map((s) => [s.key, s.text ?? ""]));
+      tables.push(table.key);
+      stringTables[table.key] ??= Object.fromEntries(table.children.map((s) => [s.key, s.text ?? ""]));
     }
   }
   return {
@@ -303,6 +371,7 @@ export function readVersionInfo(buf) {
     fixedOffset: fixed,
     strings: Object.values(stringTables)[0] ?? {},
     stringTables,
+    tables,
   };
 }
 
@@ -320,6 +389,217 @@ export function readMessageIds(buf) {
     }
   }
   return [...ids].sort((a, b) => a - b);
+}
+
+/**
+ * A PE image's layout as the Amendment 2026-12-05 (third), point 5 compares it: its machine, its
+ * entry point, its section table ({ name, va, virtualSize, raw, rawSize, characteristics }) and its
+ * sixteen data directories ({ rva, size }, those the image does not have read as empty).
+ */
+export function readPeLayout(buf) {
+  const image = peImage(buf);
+  return {
+    machine: image.machine,
+    entryPoint: image.entryPoint,
+    sections: image.sections.map(({ name, va, virtualSize, raw, rawSize, characteristics }) => ({ name, va, virtualSize, raw, rawSize, characteristics })),
+    directories: Array.from({ length: 16 }, (_, i) => image.directory(i)),
+  };
+}
+
+const hex = (n) => `0x${n.toString(16)}`;
+
+/** A section's raw bytes; a section that runs past the file is refused. */
+function sectionBytes(buf, section) {
+  if (section.raw + section.rawSize > buf.length) throw new Error(`${section.name} runs past the end of the file`);
+  return buf.subarray(section.raw, section.raw + section.rawSize);
+}
+
+/**
+ * The Amendment 2026-12-05 (third), point 5: the setup's engine is the pinned burn.exe. The
+ * setup's section table names burn.exe's sections, in its order; each section but .wixburn and
+ * .rsrc has burn.exe's raw size and bytes, virtual size and characteristics; each section before
+ * .rsrc is at burn.exe's virtual address; the entry point is burn.exe's; and every data directory
+ * that points before .rsrc, in either image, is burn.exe's. Setup resources that outgrow
+ * burn.exe's .rsrc move .reloc, its directory and the image's size, which this allows.
+ */
+export function engineProblems(setup, burn) {
+  const s = readPeLayout(setup);
+  const b = readPeLayout(burn);
+  const names = (layout) => layout.sections.map((x) => x.name).join(", ");
+  if (names(s) !== names(b)) return [`the setup's sections are ${names(s)}, not burn.exe's ${names(b)}`];
+  const rsrc = b.sections.findIndex((x) => x.name === ".rsrc");
+  if (rsrc === -1) return ["burn.exe has no .rsrc section"];
+  const out = [];
+  if (s.entryPoint !== b.entryPoint) out.push(`the entry point is ${hex(s.entryPoint)}, not burn.exe's ${hex(b.entryPoint)}`);
+  b.sections.forEach((theirs, i) => {
+    const ours = s.sections[i];
+    if (i < rsrc && ours.va !== theirs.va) out.push(`${theirs.name} is at ${hex(ours.va)}, not burn.exe's ${hex(theirs.va)}`);
+    if (OWN_SECTIONS.includes(theirs.name)) return;
+    if (ours.rawSize !== theirs.rawSize) out.push(`${theirs.name} has ${ours.rawSize} raw bytes, not burn.exe's ${theirs.rawSize}`);
+    else if (!sectionBytes(setup, ours).equals(sectionBytes(burn, theirs))) out.push(`${theirs.name} is not byte-identical to burn.exe's`);
+    if (ours.virtualSize !== theirs.virtualSize) out.push(`${theirs.name}'s virtual size is ${hex(ours.virtualSize)}, not burn.exe's ${hex(theirs.virtualSize)}`);
+    if (ours.characteristics !== theirs.characteristics) {
+      out.push(`${theirs.name}'s characteristics are ${hex(ours.characteristics)}, not burn.exe's ${hex(theirs.characteristics)}`);
+    }
+  });
+  const [ourLimit, theirLimit] = [s.sections[rsrc].va, b.sections[rsrc].va];
+  b.directories.forEach((theirs, i) => {
+    const ours = s.directories[i];
+    if (ours.rva === theirs.rva && ours.size === theirs.size) return;
+    if (ours.rva >= ourLimit && theirs.rva >= theirLimit) return;
+    out.push(`data directory ${i} is ${hex(ours.rva)}/${ours.size}, not burn.exe's ${hex(theirs.rva)}/${theirs.size}`);
+  });
+  return out;
+}
+
+// --- Zip archives: the pinned packages and the library the extension embeds ---------------
+
+/**
+ * A zip archive that is the whole of `buf`, read with Node's zlib (the Amendment 2026-12-05
+ * (third), point 4): one disk, no ZIP64, no encryption, each entry stored or deflated and named
+ * once, the central directory ending where the end record starts and the end record ending the
+ * file. `read(name)` returns an entry's bytes, its size and CRC-32 checked.
+ */
+export function readZip(buf) {
+  let end = -1;
+  for (let at = buf.length - 22; at >= 0 && at >= buf.length - 22 - 0xffff; at -= 1) {
+    if (buf.readUInt32LE(at) === 0x06054b50 && at + 22 + buf.readUInt16LE(at + 20) === buf.length) {
+      end = at;
+      break;
+    }
+  }
+  if (end === -1) throw new Error("not a zip archive: no end of central directory record ends it");
+  const total = u16(buf, end + 10);
+  const size = u32(buf, end + 12);
+  const start = u32(buf, end + 16);
+  if (total === 0xffff || size === 0xffffffff || start === 0xffffffff) throw new Error("a ZIP64 archive, which this reader does not read");
+  if (u16(buf, end + 4) !== 0 || u16(buf, end + 6) !== 0 || u16(buf, end + 8) !== total) throw new Error("an archive of several disks");
+  if (start + size !== end) throw new Error("the central directory does not end where its end record starts");
+  const entries = new Map();
+  let at = start;
+  for (let i = 0; i < total; i += 1) {
+    if (at + 46 > end || u32(buf, at) !== 0x02014b50) throw new Error(`no central directory entry at offset ${at}`);
+    const flags = u16(buf, at + 8);
+    const method = u16(buf, at + 10);
+    const nameLength = u16(buf, at + 28);
+    const next = at + 46 + nameLength + u16(buf, at + 30) + u16(buf, at + 32);
+    if (next > end) throw new Error(`the central directory entry at offset ${at} runs past it`);
+    const encoding = flags & 0x800 ? "utf8" : "latin1";
+    const name = buf.toString(encoding, at + 46, at + 46 + nameLength);
+    const entry = { encoding, method, crc: u32(buf, at + 16), compressedSize: u32(buf, at + 20), size: u32(buf, at + 24), local: u32(buf, at + 42) };
+    if (flags & 0x1) throw new Error(`${name} is encrypted`);
+    if (method !== 0 && method !== 8) throw new Error(`${name} uses compression method ${method}, neither stored nor deflated`);
+    if ([entry.compressedSize, entry.size, entry.local].includes(0xffffffff)) throw new Error(`${name} has ZIP64 sizes, which this reader does not read`);
+    if (entries.has(name)) throw new Error(`${name} is in the archive twice`);
+    entries.set(name, entry);
+    at = next;
+  }
+  if (at !== end) throw new Error("the central directory holds more than its entries");
+  return {
+    names: [...entries.keys()],
+    read(name) {
+      const e = entries.get(name);
+      if (!e) throw new Error(`the archive has no ${name}`);
+      if (u32(buf, e.local) !== 0x04034b50) throw new Error(`${name} has no local header`);
+      const nameLength = u16(buf, e.local + 26);
+      if (buf.toString(e.encoding, e.local + 30, e.local + 30 + nameLength) !== name) throw new Error(`${name}'s local header names another file`);
+      const data = e.local + 30 + nameLength + u16(buf, e.local + 28);
+      if (data + e.compressedSize > start) throw new Error(`${name} runs into the central directory`);
+      const raw = buf.subarray(data, data + e.compressedSize);
+      let bytes;
+      if (e.method === 0) {
+        bytes = Buffer.from(raw);
+      } else {
+        try {
+          bytes = inflateRawSync(raw, { maxOutputLength: Math.max(1, e.size) });
+        } catch (error) {
+          throw new Error(`${name} does not inflate to its ${e.size} bytes: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      if (bytes.length !== e.size) throw new Error(`${name} is ${bytes.length} bytes, not its ${e.size}`);
+      if (crc32(bytes) !== e.crc) throw new Error(`${name} fails its CRC-32`);
+      return bytes;
+    },
+  };
+}
+
+/**
+ * The manifest resources a .NET assembly embeds, each one's bytes, in the order its CLI header's
+ * resources directory holds them: each one prefixed by its length, on an 8-byte boundary.
+ */
+export function readManagedResources(buf) {
+  const image = peImage(buf);
+  const cli = image.directory(14);
+  if (cli.rva === 0) throw new Error("the image has no CLI header");
+  const header = image.offset(cli.rva);
+  const rva = u32(buf, header + 24);
+  const size = u32(buf, header + 28);
+  if (rva === 0 || size === 0) return [];
+  const base = image.offset(rva);
+  if (base + size > buf.length) throw new Error("the managed resources run past the image");
+  const out = [];
+  for (let at = 0; at < size; at = Math.ceil(at / 8) * 8) {
+    if (at + 4 > size) throw new Error("a managed resource's length runs past the resources");
+    const length = buf.readUInt32LE(base + at);
+    if (at + 4 + length > size) throw new Error("a managed resource runs past the resources");
+    out.push(buf.subarray(base + at + 4, base + at + 4 + length));
+    at += 4 + length;
+  }
+  return out;
+}
+
+/**
+ * The library the pinned WixToolset.BootstrapperApplications.wixext embeds in its DLL (point 4): the
+ * one zip archive among its manifest resources.
+ */
+export function readBootstrapperLibrary(dll) {
+  const zips = readManagedResources(dll).filter((r) => r.length >= 4 && r.readUInt32LE(0) === 0x04034b50);
+  if (zips.length !== 1) throw new Error(`the extension's DLL holds ${zips.length} zip archives, not one`);
+  return readZip(zips[0]);
+}
+
+/** The library's x64 wixstdba.exe (point 4): among its entries wix-ir/wixstdba.exe and wix-ir/wixstdba.exe-<n>, the one PE image for x64. */
+export function x64Wixstdba(library) {
+  const named = library.names.filter((n) => /^wix-ir\/wixstdba\.exe(-\d+)?$/.test(n));
+  const x64 = [];
+  for (const name of named) {
+    const bytes = library.read(name);
+    let machine;
+    try {
+      machine = peImage(bytes).machine;
+    } catch {
+      machine = undefined;
+    }
+    if (machine === IMAGE_FILE_MACHINE_AMD64) x64.push(bytes);
+  }
+  if (x64.length !== 1) throw new Error(`the library holds ${x64.length} x64 wixstdba.exe, not one, among ${named.join(", ") || "no wixstdba.exe"}`);
+  return x64[0];
+}
+
+/**
+ * The folder the pinned packages are read from (the Amendment 2026-12-05 (third), point 6): the
+ * user's default nuget global packages folder, where the build's restores write once it has
+ * removed NUGET_PACKAGES from their environment (SCRUBBED_VARIABLES). NUGET_PACKAGES is not read.
+ */
+export function defaultPackagesFolder() {
+  return join(homedir(), ".nuget", "packages");
+}
+
+/**
+ * A pinned package's .nupkg in `folder`, as nuget lays it out (<id>/<version>/<id>.<version>.nupkg,
+ * in lower case), read as a zip archive once its SHA-512 is the one pins.json records, the bytes
+ * verify-pins.mjs checks. A package not found there is refused.
+ */
+export function readPinnedPackage(id, folder, pinned = pins()) {
+  const p = pinned.packages.find((x) => x.id === id);
+  if (!p) throw new Error(`pins.json does not pin ${id}`);
+  const lower = id.toLowerCase();
+  const file = join(folder, lower, p.version, `${lower}.${p.version}.nupkg`);
+  if (!existsSync(file)) throw new Error(`${id} ${p.version} is not found at ${file}`);
+  const bytes = readFileSync(file);
+  const digest = createHash("sha512").update(bytes).digest("base64");
+  if (digest !== p.sha512) throw new Error(`${id} ${p.version} at ${file} is not the pinned package: its SHA-512 is ${digest}, not ${p.sha512}`);
+  return readZip(bytes);
 }
 
 // --- Point 2's checks, on what the readers read -----------------------------------------
@@ -379,6 +659,15 @@ export function setupExeVersionProblems(info, version) {
   return [...stringProblems(info, ["ProductVersion"], version), ...prereleaseProblems(info)];
 }
 
+/**
+ * The Amendment 2026-12-05 (third), point 1: the version resource holds exactly one string table,
+ * the one point 2's strings are read from.
+ */
+export function stringTableProblems(info) {
+  const n = info.tables.length;
+  return n === 1 ? [] : [`the version resource holds ${n} string tables${n > 0 ? ` (${info.tables.join(", ")})` : ""}, not one`];
+}
+
 /** The setup's ProductVersion string. */
 export function setupVersionProblems(info, version) {
   return stringProblems(info, ["ProductVersion"], version);
@@ -427,6 +716,18 @@ while ($null -ne ($r = Call $view 'Fetch' $null)) { $tables += [string]$r.GetTyp
 [void](Call $view 'Close' $null)
 if ($tables -contains 'CustomAction') { Rows 'action' 'SELECT \`Action\` FROM \`CustomAction\`' }
 if ($tables -contains 'Binary') { Rows 'binary' 'SELECT \`Name\` FROM \`Binary\`' }
+function Keys($tag, $table) {
+  $view = Call $db 'OpenView' @('SELECT * FROM \`' + $table + '\`')
+  [void](Call $view 'Execute' $null)
+  while ($null -ne ($r = Call $view 'Fetch' $null)) {
+    $key = '(a key that is not text)'
+    try { $key = [string]$r.GetType().InvokeMember('StringData', 'GetProperty', $null, $r, [object[]]@([int]1)) } catch { }
+    [Console]::Out.WriteLine($tag + "\`t" + $key)
+  }
+  [void](Call $view 'Close' $null)
+}
+if ($tables -contains 'MsiEmbeddedUI') { Keys 'embeddedui' 'MsiEmbeddedUI' }
+if ($tables -contains 'MsiEmbeddedChainer') { Keys 'chainer' 'MsiEmbeddedChainer' }
 [Console]::Out.WriteLine('end')
 `;
 
@@ -440,7 +741,10 @@ function powershell() {
   return "powershell";
 }
 
-/** The MSI's tables, ProductVersion, File rows, custom actions and Binary rows, read through msi.dll. */
+/**
+ * The MSI's tables, ProductVersion, File rows, custom actions, Binary rows, and the first field of
+ * each MsiEmbeddedUI and MsiEmbeddedChainer row, read through msi.dll.
+ */
 export function readMsi(path) {
   const r = spawnSync(powershell(), ["-NoProfile", "-NonInteractive", "-Command", MSI_SCRIPT], {
     encoding: "utf8",
@@ -450,7 +754,7 @@ export function readMsi(path) {
   if (r.status !== 0 || lines.at(-1) !== "end") {
     throw new Error(`msi.dll did not read ${path}: exit ${r.status}: ${(r.stderr ?? "").trim().split(/\r?\n/)[0] ?? ""}`);
   }
-  const facts = { tables: [], productVersion: [], files: [], customActions: [], binaries: [] };
+  const facts = { tables: [], productVersion: [], files: [], customActions: [], binaries: [], embeddedUi: [], embeddedChainers: [] };
   for (const line of lines.slice(0, -1)) {
     const [tag, ...fields] = line.split("\t");
     if (tag === "table") facts.tables.push(fields[0]);
@@ -458,6 +762,8 @@ export function readMsi(path) {
     else if (tag === "file") facts.files.push({ key: fields[0], name: fields[1] });
     else if (tag === "action") facts.customActions.push(fields[0]);
     else if (tag === "binary") facts.binaries.push(fields[0]);
+    else if (tag === "embeddedui") facts.embeddedUi.push(fields[0]);
+    else if (tag === "chainer") facts.embeddedChainers.push(fields[0]);
   }
   return facts;
 }
@@ -485,25 +791,126 @@ export function msiCustomActionProblems(facts) {
   return out;
 }
 
+/**
+ * The Amendment 2026-12-05 (third), point 2: no MsiEmbeddedUI and no MsiEmbeddedChainer row, two
+ * other ways Windows Installer runs code of the package; either table may be there, empty.
+ */
+export function msiEmbeddedProblems(facts) {
+  return [
+    ...(facts.embeddedUi.length > 0 ? [`the MsiEmbeddedUI table holds ${facts.embeddedUi.join(", ")}`] : []),
+    ...(facts.embeddedChainers.length > 0 ? [`the MsiEmbeddedChainer table holds ${facts.embeddedChainers.join(", ")}`] : []),
+  ];
+}
+
 // --- The setup's manifest and payloads -------------------------------------------------------
 
-function attributes(text) {
-  const entities = { quot: '"', amp: "&", lt: "<", gt: ">", apos: "'" };
-  const out = {};
-  for (const m of text.matchAll(/([A-Za-z_][\w.-]*)="([^"]*)"/g)) {
-    out[m[1]] = m[2].replace(/&(quot|amp|lt|gt|apos);/g, (_, e) => entities[e]);
+const XML_ENTITIES = Object.freeze({ quot: '"', amp: "&", lt: "<", gt: ">", apos: "'" });
+
+/** An attribute value's text: XML's five entities and its numeric character references read, any other refused. */
+function xmlText(raw) {
+  return raw.replace(/&([^;&]*);|&/g, (_, ref) => {
+    if (ref === undefined) throw new Error(`the manifest has a bare & in ${JSON.stringify(raw)}`);
+    if (Object.hasOwn(XML_ENTITIES, ref)) return XML_ENTITIES[ref];
+    const number = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(ref);
+    if (!number) throw new Error(`the manifest has the entity &${ref}; which XML does not define`);
+    return String.fromCodePoint(Number.parseInt(number[1] ?? number[2], number[1] ? 16 : 10));
+  });
+}
+
+const XML_NAME = /[A-Za-z_][\w.:-]*/y;
+const XML_ATTRIBUTE = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y;
+const XML_SKIPPED = Object.freeze([
+  ["<!--", "-->"],
+  ["<![CDATA[", "]]>"],
+  ["<?", "?>"],
+  ["<!", ">"],
+]);
+
+/**
+ * The elements of an XML document in document order, each { name, attributes, parents }: comments,
+ * CDATA sections, processing instructions and the declaration skipped, as an XML reader skips them.
+ * A tag it cannot read, an element left open or closed out of order, a name with a namespace
+ * prefix, an attribute given twice or an entity XML does not define is refused: what Burn would read
+ * there is not guessed.
+ */
+function xmlElements(xml) {
+  const out = [];
+  const open = [];
+  for (let at = xml.indexOf("<"); at !== -1; at = xml.indexOf("<", at)) {
+    const skipped = XML_SKIPPED.find(([start]) => xml.startsWith(start, at));
+    if (skipped) {
+      const end = xml.indexOf(skipped[1], at + skipped[0].length);
+      if (end === -1) throw new Error(`the manifest's ${skipped[0]} at offset ${at} is not closed`);
+      at = end + skipped[1].length;
+      continue;
+    }
+    const closing = xml[at + 1] === "/";
+    XML_NAME.lastIndex = at + (closing ? 2 : 1);
+    const name = XML_NAME.exec(xml)?.[0];
+    if (!name) throw new Error(`the manifest has a tag this reader cannot read at offset ${at}`);
+    if (name.includes(":")) throw new Error(`the manifest's element ${name} has a namespace prefix, which this reader does not read`);
+    let p = XML_NAME.lastIndex;
+    let selfClosing = false;
+    const attributes = {};
+    for (;;) {
+      while (p < xml.length && /\s/.test(xml[p])) p += 1;
+      if (xml[p] === ">") {
+        p += 1;
+        break;
+      }
+      if (!closing && xml.startsWith("/>", p)) {
+        p += 2;
+        selfClosing = true;
+        break;
+      }
+      if (closing) throw new Error(`the manifest's end tag ${name} at offset ${at} is malformed`);
+      XML_ATTRIBUTE.lastIndex = p;
+      const a = XML_ATTRIBUTE.exec(xml);
+      if (!a) throw new Error(`the manifest's element ${name} at offset ${at} has an attribute this reader cannot read`);
+      if (Object.hasOwn(attributes, a[1])) throw new Error(`the manifest's element ${name} has the attribute ${a[1]} twice`);
+      attributes[a[1]] = xmlText(a[2] ?? a[3]);
+      p = XML_ATTRIBUTE.lastIndex;
+      if (p < xml.length && !/[\s/>]/.test(xml[p])) throw new Error(`the manifest's element ${name} at offset ${at} has attributes this reader cannot separate`);
+    }
+    if (closing) {
+      if (open.at(-1) !== name) throw new Error(`the manifest's end tag ${name} does not close ${open.at(-1) ?? "an element"}`);
+      open.pop();
+    } else {
+      out.push({ name, attributes, parents: [...open] });
+      if (!selfClosing) open.push(name);
+    }
+    at = p;
   }
+  if (open.length > 0) throw new Error(`the manifest's element ${open.at(-1)} is not closed`);
   return out;
 }
 
-/** Burn's manifest.xml: the versions its Registration elements register, and its payloads. */
+/**
+ * Burn's manifest.xml: the versions its Registration elements register, its containers, its UX
+ * elements and its payloads, each payload marked with whether it is inside the UX (the Amendment
+ * 2026-12-05 (third), points 3 and 4).
+ */
 export function parseManifest(xml) {
-  const elements = (name) => [...xml.matchAll(new RegExp(`<${name}\\s([^>]*?)/?>`, "g"))].map((m) => attributes(m[1]));
+  const elements = xmlElements(xml);
+  const named = (name) => elements.filter((e) => e.name === name);
   return {
-    registrations: elements("Registration").map((a) => ({ version: a.Version })),
-    payloads: elements("Payload").map((a) => ({ id: a.Id, filePath: a.FilePath, sourcePath: a.SourcePath, container: a.Container })),
+    registrations: named("Registration").map((e) => ({ version: e.attributes.Version })),
+    containers: named("Container").map(({ attributes: a }) => ({ id: a.Id, attached: a.Attached, filePath: a.FilePath, downloadUrl: a.DownloadUrl })),
+    ux: named("UX").map((e) => ({ primaryPayloadId: e.attributes.PrimaryPayloadId })),
+    payloads: named("Payload").map(({ attributes: a, parents }) => ({
+      id: a.Id,
+      filePath: a.FilePath,
+      sourcePath: a.SourcePath,
+      container: a.Container,
+      packaging: a.Packaging,
+      downloadUrl: a.DownloadUrl,
+      ux: parents.includes("UX"),
+    })),
   };
 }
+
+/** A payload's file name, the last part of its FilePath, in lower case. */
+const payloadName = (p) => String(p.filePath ?? "").split(/[\\/]/).at(-1).toLowerCase();
 
 export function registeredVersionProblems(manifest, version) {
   if (manifest.registrations.length !== 1) return [`the manifest has ${manifest.registrations.length} Registration elements, not one`];
@@ -512,25 +919,76 @@ export function registeredVersionProblems(manifest, version) {
 }
 
 /**
- * The payloads the setup's container carries, by their bytes: its one MSI is the MSI asset, and
- * each cg-setup.exe is the one built. `digestOf(payload)` is the SHA-256 of the extracted file,
+ * The payloads the setup carries, by their bytes: its one MSI is the MSI asset, and each
+ * cg-setup.exe is the one built. Every payload is read, not only those in a container (the
+ * Amendment 2026-12-05 (third), point 3). `digestOf(payload)` is the SHA-256 of the extracted file,
  * or undefined when it was not extracted.
  */
 export function payloadProblems(manifest, digestOf, { msi, setupExe }) {
-  const contained = manifest.payloads.filter((p) => p.container);
-  const base = (p) => p.filePath.split(/[\\/]/).at(-1).toLowerCase();
   const compare = (payloads, digest, what) =>
     payloads.flatMap((p) => {
       const actual = digestOf(p);
       if (actual === undefined) return [`the payload ${p.filePath} was not extracted`];
       return actual === digest ? [] : [`the payload ${p.filePath} is not ${what}`];
     });
-  const msis = contained.filter((p) => base(p).endsWith(".msi"));
-  const setups = contained.filter((p) => base(p) === "cg-setup.exe");
+  const msis = manifest.payloads.filter((p) => payloadName(p).endsWith(".msi"));
+  const setups = manifest.payloads.filter((p) => payloadName(p) === "cg-setup.exe");
   return {
     msi: msis.length !== 1 ? [`the setup carries ${msis.length} MSI payloads, not one`] : compare(msis, msi, "the MSI asset"),
     setupExe: setups.length === 0 ? ["the setup carries no cg-setup.exe"] : compare(setups, setupExe, "cg-setup.exe"),
   };
+}
+
+/**
+ * The Amendment 2026-12-05 (third), point 3: the manifest has one container, attached; each payload
+ * outside the UX is embedded in it and is the MSI or a cg-setup.exe, which payloadProblems compares
+ * by their bytes; and no container and no payload has a DownloadUrl.
+ */
+export function containerProblems(manifest) {
+  const { containers, payloads } = manifest;
+  const out = [];
+  if (containers.length !== 1) out.push(`the manifest has ${containers.length} containers, not one`);
+  for (const c of containers.filter((x) => x.attached !== "yes")) out.push(`the container ${c.id} is not attached`);
+  const attached = containers.length === 1 && containers[0].attached === "yes" ? containers[0] : undefined;
+  for (const p of payloads.filter((x) => !x.ux)) {
+    if (!attached || p.packaging !== "embedded" || p.container !== attached.id) out.push(`the payload ${p.filePath} is not embedded in the attached container`);
+    const name = payloadName(p);
+    if (!name.endsWith(".msi") && name !== "cg-setup.exe") out.push(`the payload ${p.filePath} is neither the MSI nor a cg-setup.exe`);
+  }
+  for (const c of containers.filter((x) => x.downloadUrl !== undefined)) out.push(`the container ${c.id} has a DownloadUrl`);
+  for (const p of payloads.filter((x) => x.downloadUrl !== undefined)) out.push(`the payload ${p.filePath} has a DownloadUrl`);
+  return out;
+}
+
+/**
+ * The Amendment 2026-12-05 (third), point 4: the manifest's one UX carries exactly its six payloads,
+ * wixstdba.exe its primary one, and its wixstdba.exe, logo.png, thm.xml and thm.wxl are
+ * byte-identical to `expected`'s (UX_SOURCES says whose). `read(payload)` is an extracted UX
+ * payload's bytes, or undefined when it was not extracted. Its two data files, the binder's output
+ * from Bundle.wxs, are compared with nothing.
+ */
+export function uxProblems(manifest, read, expected) {
+  if (manifest.ux.length !== 1) return [`the manifest has ${manifest.ux.length} UX elements, not one`];
+  const ux = manifest.payloads.filter((p) => p.ux);
+  const names = ux.map((p) => p.filePath);
+  const out = [];
+  const extra = names.filter((n) => !UX_PAYLOADS.includes(n));
+  if (extra.length > 0) out.push(`the UX carries ${extra.join(", ")} beside its six payloads`);
+  for (const name of UX_PAYLOADS) {
+    const count = names.filter((n) => n === name).length;
+    if (count === 0) out.push(`the UX lacks ${name}`);
+    else if (count > 1) out.push(`the UX carries ${name} ${count === 2 ? "twice" : `${count} times`}`);
+  }
+  const primary = ux.find((p) => p.id === manifest.ux[0].primaryPayloadId);
+  if (primary?.filePath !== "wixstdba.exe") out.push(`the UX's primary payload is ${primary?.filePath ?? "(none)"}, not wixstdba.exe`);
+  for (const [name, what] of Object.entries(UX_SOURCES)) {
+    for (const p of ux.filter((x) => x.filePath === name)) {
+      const bytes = read(p);
+      if (bytes === undefined) out.push(`the UX payload ${name} was not extracted`);
+      else if (!bytes.equals(expected[name])) out.push(`the UX payload ${name} is not ${what}`);
+    }
+  }
+  return out;
 }
 
 // --- The check -------------------------------------------------------------------------------
@@ -561,11 +1019,13 @@ export function extractSetup(setup, dir) {
 }
 
 /**
- * Every check of point 2 and of the Amendment 2026-11-19, point 11, on the assets, each one's
- * problems listed; none stops the others. `setupExe` is the cg-setup.exe built, which the setup
- * carries, and `setupAsset` the release's cg-setup asset, whose version resource and imports are read.
+ * Every check of point 2, of the Amendment 2026-11-19, point 11, and of the Amendment 2026-12-05
+ * (third), on the assets, each one's problems listed; none stops the others. `setupExe` is the
+ * cg-setup.exe built, which the setup carries, and `setupAsset` the release's cg-setup asset, whose
+ * version resource and imports are read. `packages` is the nuget folder the pinned packages are
+ * read from, the default one unless a run of the check alone names another (point 6).
  */
-export function check({ version, exe, msi, setup, setupExe, setupAsset }) {
+export function check({ version, exe, msi, setup, setupExe, setupAsset, packages = defaultPackagesFolder() }) {
   const results = [];
   const run = (name, fn) => {
     let problems;
@@ -595,16 +1055,20 @@ export function check({ version, exe, msi, setup, setupExe, setupAsset }) {
   };
 
   const agent = once(() => readFileSync(exe));
+  const agentInfo = once(() => readVersionInfo(agent()));
   run("agent --version", () => {
     const r = spawnSync(exe, ["--version"], { encoding: "utf8", timeout: 60_000 });
     if (r.error) throw r.error;
     return [...(r.status === 0 ? [] : [`--version exited ${r.status}`]), ...versionOutputProblems(r.stdout ?? "", version)];
   });
-  run("agent version resource", () => agentVersionProblems(readVersionInfo(agent()), version));
+  run("agent version resource", () => agentVersionProblems(agentInfo(), version));
+  run("agent string tables", () => stringTableProblems(agentInfo()));
   run("agent imports", () => importProblems(readImports(agent())));
   run("agent message table", () => messageIdProblems(readMessageIds(agent())));
   const asset = once(() => readFileSync(setupAsset));
-  run("cg-setup.exe version resource", () => setupExeVersionProblems(readVersionInfo(asset()), version));
+  const assetInfo = once(() => readVersionInfo(asset()));
+  run("cg-setup.exe version resource", () => setupExeVersionProblems(assetInfo(), version));
+  run("cg-setup.exe string tables", () => stringTableProblems(assetInfo()));
   run("cg-setup.exe imports", () => importProblems(readImports(asset()), { allowed: SETUP_SYSTEM_DLLS, file: "cg-setup.exe" }));
   run("cg-setup.exe asset", () => setupAssetProblems(asset(), readFileSync(setupExe)));
 
@@ -612,26 +1076,53 @@ export function check({ version, exe, msi, setup, setupExe, setupAsset }) {
   run("msi product version", () => msiVersionProblems(facts(), version));
   run("msi file table", () => msiFileProblems(facts()));
   run("msi custom actions", () => msiCustomActionProblems(facts()));
+  run("msi embedded ui and chainer", () => msiEmbeddedProblems(facts()));
 
-  const setupInfo = once(() => readVersionInfo(readFileSync(setup)));
+  const setupBytes = once(() => readFileSync(setup));
+  const setupInfo = once(() => readVersionInfo(setupBytes()));
   run("setup version resource", () => setupVersionProblems(setupInfo(), version));
+  run("setup string tables", () => stringTableProblems(setupInfo()));
   run("setup copyright", () => setupCopyrightProblems(setupInfo()));
+
+  // The pinned packages, from `packages`, by their pinned bytes (the Amendment 2026-12-05 (third), point 6).
+  const library = once(() => readBootstrapperLibrary(readPinnedPackage(EXTENSION_PACKAGE, packages).read(EXTENSION_ENTRY)));
+  const burn = once(() => readPinnedPackage(WIX_PACKAGE, packages).read(BURN_ENTRY));
 
   const scratch = mkdtempSync(join(tmpdir(), "cg-release-check-"));
   try {
     const extracted = once(() => extractSetup(setup, scratch));
-    // Each payload where the manifest places it, its FilePath under its container's folder.
-    const digestOf = (p) => {
-      for (const name of [p.filePath, p.sourcePath]) {
-        const file = join(scratch, "c", p.container, ...name.split(/[\\/]/));
-        if (existsSync(file)) return sha256(readFileSync(file));
+    // Where wix extracts a payload: a UX payload under ba/ by its FilePath, a container's under
+    // the container's folder by its FilePath or its SourcePath; a path that would leave the
+    // scratch directory is not read.
+    const fileOf = (p) => {
+      const places = p.ux ? [["ba", p.filePath]] : p.container ? [["c", p.container, p.filePath], ["c", p.container, p.sourcePath]] : [];
+      for (const [root, ...names] of places) {
+        const parts = names.flatMap((n) => String(n ?? "").split(/[\\/]/));
+        if (parts.some((s) => s === "" || s === "." || s === ".." || s.includes(":"))) continue;
+        const file = join(scratch, root, ...parts);
+        if (existsSync(file)) return file;
       }
       return undefined;
     };
+    const digestOf = (p) => {
+      const file = fileOf(p);
+      return file === undefined ? undefined : sha256(readFileSync(file));
+    };
     const payloads = once(() => payloadProblems(extracted(), digestOf, { msi: sha256(readFileSync(msi)), setupExe: sha256(readFileSync(setupExe)) }));
     run("setup registered version", () => registeredVersionProblems(extracted(), version));
+    run("setup container", () => containerProblems(extracted()));
     run("setup msi payload", () => payloads().msi);
     run("setup cg-setup.exe payloads", () => payloads().setupExe);
+    run("setup ux", () => {
+      const manifest = extracted();
+      const theme = (name) => readFileSync(join(WINDOWS, ...THEME_FILES[name].split("/")));
+      const expected = { "wixstdba.exe": x64Wixstdba(library()), "logo.png": library().read("wix-ir/logo.png"), "thm.xml": theme("thm.xml"), "thm.wxl": theme("thm.wxl") };
+      return uxProblems(manifest, (p) => {
+        const file = fileOf(p);
+        return file === undefined ? undefined : readFileSync(file);
+      }, expected);
+    });
+    run("setup engine", () => engineProblems(setupBytes(), burn()));
 
     run("msi agent payload", () => {
       const files = facts().files;
@@ -1141,8 +1632,9 @@ function refuse(problems) {
  * Point 1: the five Windows assets made from this checkout in one run, into `out`, and nothing else
  * there. Before anything is built: `out` and `work` are empty, the licence report, when one is
  * given, carries WiX's LICENSE.TXT (point 4), and the build's inputs are clean. Then releaseSteps,
- * point 2's and the Amendment 2026-11-19, point 11's checks, and point 3's archive, whose
- * LICENSE.TXT is the theme's copy; and `out` holds the five assets alone.
+ * point 2's, the Amendment 2026-11-19, point 11's and the Amendment 2026-12-05 (third)'s checks,
+ * the pinned packages read from the default folder its restores wrote, and point 3's archive,
+ * whose LICENSE.TXT is the theme's copy; and `out` holds the five assets alone.
  */
 export function buildRelease({ version, out, work, report }) {
   const plan = releaseSteps({ version, out, work, wixRelease: pins().wixRelease });
@@ -1181,13 +1673,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(resolve(p
       setupExe: arg("--setup-exe"),
       setupAsset: arg("--setup-asset"),
     };
-    if (!/^\d+\.\d+\.\d+$/.test(options.version ?? "") || Object.values(options).some((v) => !v)) {
+    const packages = arg("--packages");
+    if (!/^\d+\.\d+\.\d+$/.test(options.version ?? "") || Object.values(options).some((v) => !v) || (process.argv.includes("--packages") && !packages)) {
       process.stderr.write(
-        "usage: release-windows.mjs check --version X.Y.Z --exe <cg-agent.exe> --msi <msi> --setup <setup.exe> --setup-exe <cg-setup.exe> --setup-asset <cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe>\n",
+        "usage: release-windows.mjs check --version X.Y.Z --exe <cg-agent.exe> --msi <msi> --setup <setup.exe> --setup-exe <cg-setup.exe> --setup-asset <cg-setup-X.Y.Z-x86_64-pc-windows-msvc.exe> [--packages <nuget global packages folder>]\n",
       );
       process.exit(2);
     }
-    const results = check(options);
+    const results = check(packages === undefined ? options : { ...options, packages });
     for (const r of results) process.stdout.write(r.problems.length === 0 ? `PASS ${r.check}\n` : `FAIL ${r.check}: ${r.problems.join("; ")}\n`);
     const failed = results.filter((r) => r.problems.length > 0).length;
     process.stdout.write(failed === 0 ? `release check: all ${results.length} checks passed\n` : `release check: ${failed} of ${results.length} checks failed\n`);

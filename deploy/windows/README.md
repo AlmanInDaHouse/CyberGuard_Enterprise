@@ -99,7 +99,23 @@ and imports and that it is byte-identical to the `cg-setup.exe` built, the MSI's
 file and no
 custom action, the setup's version and copyright, and, with the pinned `wix` tool, that the MSI and
 each of the three `cg-setup.exe` the setup carries, and the agent's file the MSI carries, are
-byte-identical to the assets. Last it builds
+byte-identical to the assets. SPEC-024's Amendment 2026-12-05 (third) adds:
+
+- one string table in each version resource;
+- no `MsiEmbeddedUI` or `MsiEmbeddedChainer` row in the MSI;
+- the setup's one attached container, every payload outside its `UX` embedded in it, and no
+  `DownloadUrl`;
+- the `UX` closed to its six payloads, its `wixstdba.exe` and `logo.png` byte-identical to the pinned
+  `WixToolset.BootstrapperApplications.wixext`'s and its theme to `bundle/theme/`'s;
+- the setup's engine against the pinned `wix` package's x64 `burn.exe`: its section table, every
+  section but `.wixburn` and `.rsrc`, its entry point and the data directories that point before
+  `.rsrc`.
+
+The pinned packages are read from the default nuget folder the build's restores wrote, whatever
+`NUGET_PACKAGES` says, each `.nupkg` checked against `pins/pins.json`'s hash. A run of the check
+alone takes `--packages <dir>`, and `test/release-check-matrix.mjs` passes its own on.
+
+Last it builds
 `wix-<release>-source.tar.gz`, WiX's tree at the commit and tree IDs `pins/pins.json` records,
 fetched from WiX's repository, and the setup's own sources under `cyberguard-setup/deploy/windows/`,
 and reads it back against the pinned tree. `test/release-check-matrix.mjs` sees each check refuse the
