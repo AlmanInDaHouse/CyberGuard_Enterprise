@@ -4,7 +4,7 @@
 
 If you discover a security vulnerability in CyberGuard, please report it privately. **Do not open a public GitHub issue.**
 
-Send the report to **security@\<TBD\>** with:
+Send the report to **<contacto@cyberguard.es>** with:
 
 - A description of the vulnerability.
 - Steps to reproduce.

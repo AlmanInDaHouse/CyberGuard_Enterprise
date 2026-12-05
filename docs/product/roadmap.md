@@ -783,7 +783,15 @@ recommended option:
     readings; the product's commercial licence and terms; the security
     contact; the isolated machines (M3); a penetration test; the
     acceptance or control of #99, #124 and #125, which no delegation
-    accepts; and his approval of the release.
+    accepts; and his approval of the release. Manuel answered on
+    2026-12-05 (`docs/handoff-session-105.md`, *After the close*): #99
+    accepted for the first release, the CA's separation before general
+    availability; #124 and #125 accepted, the threat model's record by an
+    amendment he ratifies; Authenticode bought before the release; #130
+    read conservatively in step 6, then by a lawyer before the sale; the
+    security contact `contacto@cyberguard.es`; the isolated machine a
+    physical one he prepares. Still open: the commercial licence and
+    terms, the penetration test, and his approval of the release.
 
 Manuel delegated §1–§4 to Claude Code on 2026-10-14 ("lo que este
 pendiente de mi decidelo tu en base al beneficio del proyecto"). They are

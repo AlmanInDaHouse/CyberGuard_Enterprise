@@ -340,6 +340,41 @@ Verdict: ALL GREEN
   penetration test; #99, #124 and #125.
 - The CI line's R1 contract, on owner review on `docs/r1-setup-scm-job`.
 
+## After the close
+
+On 2026-12-05, after the close's push, Manuel answered the owner items open since Session 87's
+close (the roadmap's Part (b), §12), in chat, each to a question that gave the options and Claude
+Code's recommendation:
+
+- **#99 (R6), the CA's key in ingest's process:** "Aceptar para 1er release (Recomendado)". The
+  residual is accepted for the first release: a compromised ingest can already write events with its
+  ClickHouse credentials, and the key adds persistence, identities issued during the compromise
+  staying valid after the fix, whose response is a new installation (#173). The CA's separation,
+  an ADR and a component of its own, comes before general availability.
+- **#124 (R7), evidence a compromised ingest rewrites before an export:** "Aceptar y documentar
+  (Recomendado)". `docs/operations/forensic-verification.md`'s *What it does not prove* already
+  states it: the key signs what the stores hold when the export is requested, and what ingest's
+  credentials can write. Agent-signed evidence is after the MVP.
+- **#125 (R10), a session that raises `log_parameter_max_length_on_error`:** "Aceptar
+  (Recomendado)", with no control: only a compromised service or the superuser can raise it, and each
+  already holds the passphrase.
+- **Authenticode (ADR-0022 Open question 1):** "Comprar antes del release (Recomendado)". Manuel
+  buys the certificate before the first public release; Claude Code then proposes ADR-0022's
+  amendment and the signing in the release, for his ratification.
+- **The commercial licence and terms:** "Decidir más adelante". The repository stays Apache-2.0
+  until he decides; it does not block step 6, and it blocks the sale.
+- **#130's legal readings:** "Conservadora ya + abogado luego (Recomendado)". The most demanding
+  reading of each, with the notices inside the package and in the release, is roadmap step 6's;
+  a lawyer reads them before the first sale.
+- **The isolated machines (M3):** "Otra máquina física". Manuel prepares a separate physical
+  machine with Windows, to be installed anew as the validation needs.
+- **`SECURITY.md`'s contact:** `contacto@cyberguard.es`, set by this addition.
+- **The penetration test:** "Decidir más adelante".
+
+The threat model's record of the three acceptances (R6, R7, R10) is a text on Manuel's list: Claude
+Code drafts it as an amendment, on an owner-review branch, for his yes. Debts #124 and #125 close
+by these acceptances, and #99's and #130's destinations change; open debts: 48.
+
 ## How Session 106 resumes
 
 1. **Start.** Run the start protocol. `main` is this close's commit, unless the CI line has landed
