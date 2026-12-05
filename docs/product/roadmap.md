@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-106.md](../handoff-session-106.md)).
+([handoff-session-107.md](../handoff-session-107.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -715,7 +715,11 @@ recommended option:
    for the next detection change (`docs/handoff-session-106.md`). CI line
    5: #113 closed (`c69af78`); the bundle job's and `cg-setup`'s SCM
    tests run in shards with gates (`617bf30`, `3197deb`); #181's design
-   waits on Manuel (`docs/handoff-ci-line-5.md`).
+   waits on Manuel (`docs/handoff-ci-line-5.md`). S107: Manuel ratified
+   the three contracts ("Ratificó todo") and they landed (`56052ce`,
+   `bd953bf`, `b6395fe`); #125's code landed (`d02879b`, `e8f2cbb`),
+   closing the threat model's R10; #162's and #130's code is next
+   (`docs/handoff-session-107.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
