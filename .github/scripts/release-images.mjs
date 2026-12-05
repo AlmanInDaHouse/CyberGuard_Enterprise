@@ -4,19 +4,25 @@
 // is built from the repository's root for linux/amd64, with BuildKit's SBOM and provenance
 // attestations, tagged `<version>` and `sha-<commit>`, in a docker-container builder whose
 // BuildKit image, like the SBOM generator, is pinned by digest. It writes <out>/digests.json,
-// each image's index digest: the one the bundle pins and the attestations name.
+// each image's index digest: the one the bundle pins and the attestations name. After each
+// build, before anything attests it, the image is checked against the image-sources asset
+// image-sources.mjs made, by that script's check command (SPEC-029 §Data contracts §4): its
+// package database holds no package under GPL, LGPL or MPL whose source the asset does not hold;
+// a failure stops the builds.
 //
 //   node .github/scripts/release-images.mjs --version <v> --revision <full sha>
-//     --mode push|oci --out <dir>
+//     --mode push|oci --out <dir> --sources <cyberguard-image-sources-<v>.tar>
 //
-// push: to ghcr.io (the caller has logged in). oci: each image as an OCI layout in
-// <out>/<name>/, pushed nowhere.
+// push: to ghcr.io (the caller has logged in), each image then read back by its digest. oci:
+// each image as an OCI layout in <out>/<name>/, pushed nowhere.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+/** The check's script, which imports this one's list of images. */
+const IMAGE_SOURCES = join(REPO, ".github", "scripts", "image-sources.mjs");
 
 export const REGISTRY = "ghcr.io/almanindahouse";
 export const IMAGES = [
@@ -85,10 +91,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(resolve(p
     const revision = arg("--revision");
     const mode = arg("--mode");
     const out = arg("--out");
+    const sources = arg("--sources");
     if (!version || !VERSION.test(version)) throw new Error(`--version: not a release version: ${version}`);
     if (!revision || !/^[0-9a-f]{40}$/.test(revision)) throw new Error("--revision: not a full commit SHA");
     if (mode !== "push" && mode !== "oci") throw new Error("--mode: push or oci");
     if (!out) throw new Error("--out is required");
+    if (!sources) throw new Error("--sources is required: the image-sources asset each image is checked against");
+    readFileSync(sources);
     mkdirSync(out, { recursive: true });
     try {
       execFileSync("docker", ["buildx", "inspect", BUILDER], { stdio: "ignore" });
@@ -108,6 +117,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(resolve(p
           throw new Error(`${image.name}: the layout's index names ${index.manifests?.[0]?.digest}, not ${digest}`);
         }
       }
+      // SPEC-029 §Data contracts §4: the image as built, against the asset, before any attestation.
+      execFileSync(
+        process.execPath,
+        [
+          IMAGE_SOURCES,
+          "check",
+          "--asset",
+          sources,
+          ...(mode === "oci" ? ["--layout", join(out, image.name)] : ["--image", `${REGISTRY}/cyberguard-${image.name}@${digest}`]),
+        ],
+        { stdio: ["ignore", "inherit", "inherit"] },
+      );
       digests[image.name] = digest;
     }
     writeFileSync(join(out, "digests.json"), `${JSON.stringify(digests, null, 2)}\n`);

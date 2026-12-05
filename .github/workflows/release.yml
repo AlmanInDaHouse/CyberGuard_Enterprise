@@ -9,8 +9,8 @@ name: release
 # then the four images are built for linux/amd64 with BuildKit's SBOM and provenance
 # attestations, pushed to GHCR with the tags <version> and sha-<commit>, and attested
 # (Amendment 2026-11-17, point 2); the bundle names each image by its digest and is attested;
-# and the GitHub Release carries eight payload assets and SHA256SUMS (SPEC-029's Windows notices
-# the eighth). Each job has the permissions
+# and the GitHub Release carries nine payload assets and SHA256SUMS (SPEC-029's Windows notices
+# the eighth, its image-sources asset, which the images job makes and attests, the ninth). Each job has the permissions
 # it uses alone, and every third-party action is pinned by commit SHA, the release it points to
 # in the comment.
 # deploy-ci.yml runs the image builds and the bundle step as a dry run, and package-ci.yml the
@@ -125,12 +125,20 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
+      # SPEC-029 §Data contracts §4: the source of each operating-system package the images hold
+      # under GPL, LGPL or MPL, made from the images' pruned roots before any image is built; each
+      # image is checked against it after its build, before any attestation.
+      - name: Make the image sources
+        run: node .github/scripts/image-sources.mjs make --version "${GITHUB_REF_NAME#v}" --out "$RUNNER_TEMP/release"
+
       - name: Build and push
         id: build
         run: |
           set -eu
-          node .github/scripts/release-images.mjs --version "${GITHUB_REF_NAME#v}" \
-            --revision "$GITHUB_SHA" --mode push --out "$RUNNER_TEMP/release"
+          V="${GITHUB_REF_NAME#v}"
+          node .github/scripts/release-images.mjs --version "$V" \
+            --revision "$GITHUB_SHA" --mode push --out "$RUNNER_TEMP/release" \
+            --sources "$RUNNER_TEMP/release/cyberguard-image-sources-$V.tar"
           {
             printf 'digests='
             node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))))' \
@@ -168,6 +176,18 @@ jobs:
           subject-name: ghcr.io/almanindahouse/cyberguard-proxy
           subject-digest: ${{ steps.build.outputs.proxy }}
           push-to-registry: true
+
+      - name: Attest the image sources
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/cyberguard-image-sources-*.tar
+
+      - name: Keep the image sources
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-sources
+          path: ${{ runner.temp }}/release/cyberguard-image-sources-*.tar
+          if-no-files-found: error
 
   # SPEC-024 Amendment 2026-11-14, points 1 to 5: the six Windows assets made from the tag in one
   # run, by the script package-ci's dry run runs: the pins and the EULA ID checked before WiX runs;
@@ -299,7 +319,7 @@ jobs:
 
       # gh is on the runner; the release is created on the pushed tag alone. SPEC-024 Amendment
       # 2026-11-14, point 5, with the Amendment 2026-11-19, point 11's cg-setup asset and SPEC-029's
-      # notices: eight payload assets, each in SHA256SUMS, and nothing else downloaded is
+      # notices and image sources: nine payload assets, each in SHA256SUMS, and nothing else downloaded is
       # published; WiX's source archive is the one wix-<release>-source.tar.gz the agent job made.
       - name: Create the release
         env:
@@ -313,9 +333,10 @@ jobs:
           test "${#SOURCES[@]}" -eq 1
           ASSETS=("cyberguard-deploy-$V.tar.gz" "cg-agent-$V-x86_64-pc-windows-msvc.exe" \
             "cg-setup-$V-x86_64-pc-windows-msvc.exe" "cyberguard-agent-$V-x64-setup.exe" "cyberguard-agent-$V-x64.msi" \
-            "cyberguard-agent-$V-x64-third-party-notices.txt" "licences-$V.md" "${SOURCES[0]}")
+            "cyberguard-agent-$V-x64-third-party-notices.txt" "licences-$V.md" "${SOURCES[0]}" \
+            "cyberguard-image-sources-$V.tar")
           sha256sum "${ASSETS[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "CyberGuard $V" \
-            --notes "The server bundle, cyberguard-deploy-$V.tar.gz; the agent's setup, cyberguard-agent-$V-x64-setup.exe, its MSI, cyberguard-agent-$V-x64.msi, and its executable, cg-agent-$V-x86_64-pc-windows-msvc.exe; the setup's own executable, cg-setup-$V-x86_64-pc-windows-msvc.exe, byte-identical to each one the setup carries; the third-party notices of the Windows binaries, cyberguard-agent-$V-x64-third-party-notices.txt, which the MSI installs beside the agent; the licence report, licences-$V.md, with WiX's notices and MS-RL's text; the source of the WiX files the setup carries and of everything else it carries, the tag's tree, ${SOURCES[0]}; and their SHA-256 sums, SHA256SUMS. Install: docs/operations/install.md at $GITHUB_REF_NAME." \
+            --notes "The server bundle, cyberguard-deploy-$V.tar.gz; the agent's setup, cyberguard-agent-$V-x64-setup.exe, its MSI, cyberguard-agent-$V-x64.msi, and its executable, cg-agent-$V-x86_64-pc-windows-msvc.exe; the setup's own executable, cg-setup-$V-x86_64-pc-windows-msvc.exe, byte-identical to each one the setup carries; the third-party notices of the Windows binaries, cyberguard-agent-$V-x64-third-party-notices.txt, which the MSI installs beside the agent; the licence report, licences-$V.md, with WiX's notices and MS-RL's text; the source of the WiX files the setup carries and of everything else it carries, the tag's tree, ${SOURCES[0]}; the source of the images' operating-system packages under GPL, LGPL or MPL, cyberguard-image-sources-$V.tar; and their SHA-256 sums, SHA256SUMS. Install: docs/operations/install.md at $GITHUB_REF_NAME." \
             "${ASSETS[@]}" SHA256SUMS

@@ -1,7 +1,7 @@
 // SPEC-024 Amendment 2026-11-14, points 1, 5, 6 and 7, with the Amendment 2026-11-19, point 11
 // (cg-setup.exe an asset of its own) and SPEC-029 §Data contracts §1 (the Windows notices, an
-// asset of their own): what release.yml itself must hold, read
-// from its text. Its eight payload assets in SHA256SUMS and in the publish step; each job's
+// asset of their own) and §4 (the image-sources asset): what release.yml itself must hold, read
+// from its text. Its nine payload assets in SHA256SUMS and in the publish step; each job's
 // permissions; each job that pushes or attests waiting for the licence check, directly or through
 // another job; the images job, and the bundle after it, waiting for the agent job (Amendment
 // 2026-11-17, point 2); no step passing the MSI's test-build define, using an action outside the list it
@@ -121,7 +121,7 @@ test("the agent job makes the Windows assets with the dry run's script, then att
   assert.match(workflow("package-ci.yml"), /node \.github\/scripts\/release-windows\.mjs build --version "\$CG_FIXTURE_VERSION"/);
 });
 
-test("the release publishes eight payload assets, each in SHA256SUMS, and SHA256SUMS", () => {
+test("the release publishes nine payload assets, each in SHA256SUMS, and SHA256SUMS", () => {
   const publish = releaseJobs.get("publish").text.join("\n");
   for (const asset of [
     '"cyberguard-deploy-$V.tar.gz"',
@@ -132,15 +132,16 @@ test("the release publishes eight payload assets, each in SHA256SUMS, and SHA256
     '"cyberguard-agent-$V-x64-third-party-notices.txt"',
     '"licences-$V.md"',
     '"${SOURCES[0]}"',
+    '"cyberguard-image-sources-$V.tar"',
   ]) {
     assert.ok(publish.includes(asset), asset);
   }
   assert.match(publish, /SOURCES=\(wix-\*-source\.tar\.gz\)\n\s+test "\$\{#SOURCES\[@\]\}" -eq 1/, "one source archive");
   assert.match(publish, /sha256sum "\$\{ASSETS\[@\]\}" > SHA256SUMS/);
   assert.match(publish, /"\$\{ASSETS\[@\]\}" SHA256SUMS\s*$/);
-  // Eight names in the ASSETS array.
+  // Nine names in the ASSETS array.
   const array = /ASSETS=\(([\s\S]*?)\)\n/.exec(publish)?.[1] ?? "";
-  assert.equal(array.match(/"[^"]+"/g)?.length, 8, array);
+  assert.equal(array.match(/"[^"]+"/g)?.length, 9, array);
 });
 
 /** The actions a release job may use, each pinned by its commit's SHA. */
@@ -284,7 +285,7 @@ test("the release build cannot mint an OIDC token, and the licence report is fet
   assert.match(licencesPathProblems(agentJob.replace("path: ${{ runner.temp }}/licences", "path: assets/licences")).join(), /downloaded to assets\/licences/);
 });
 
-test("the release's notes name its eight assets and SHA256SUMS, and the dry run builds into the same relative directory", () => {
+test("the release's notes name its nine assets and SHA256SUMS, and the dry run builds into the same relative directory", () => {
   const publish = releaseJobs.get("publish").text.join("\n");
   const notes = /--notes "([^"\\]*(?:\\.[^"\\]*)*)"/.exec(publish)?.[1] ?? "";
   for (const asset of [
@@ -296,6 +297,7 @@ test("the release's notes name its eight assets and SHA256SUMS, and the dry run 
     "cyberguard-agent-$V-x64-third-party-notices.txt",
     "licences-$V.md",
     "${SOURCES[0]}",
+    "cyberguard-image-sources-$V.tar",
     "SHA256SUMS",
   ]) {
     assert.ok(notes.includes(asset), `the notes name ${asset}: ${notes}`);
@@ -335,4 +337,22 @@ test("package-ci runs on a change to release.yml or to a script the release runs
   const on = text.slice(0, text.indexOf("\njobs:"));
   assert.equal(on.match(/- "\.github\/workflows\/release\.yml"/g)?.length, 2, "push and pull_request");
   assert.equal(on.match(/- "\.github\/scripts\/\*\*"/g)?.length, 2, "push and pull_request");
+});
+
+test("the images job makes the image-sources asset before it builds, checks each image against it, then attests and keeps it; deploy-ci's dry run makes and checks it", () => {
+  // SPEC-029 §Data contracts §4 and §Operational 5.
+  const images = releaseJobs.get("images").text.join("\n");
+  const make = images.indexOf('node .github/scripts/image-sources.mjs make --version "${GITHUB_REF_NAME#v}" --out "$RUNNER_TEMP/release"');
+  const build = images.indexOf("node .github/scripts/release-images.mjs");
+  assert.ok(make !== -1 && build > make, "the asset is not made before the images are built");
+  assert.ok(images.includes('--sources "$RUNNER_TEMP/release/cyberguard-image-sources-$V.tar"'), "the images are not checked against the asset");
+  const attest = images.indexOf("- name: Attest the image sources");
+  const keep = images.indexOf("- name: Keep the image sources");
+  assert.ok(attest > images.indexOf("- name: Attest proxy") && keep > attest, "the asset is not attested and kept after the images");
+  assert.ok(images.includes("subject-path: ${{ runner.temp }}/release/cyberguard-image-sources-*.tar"));
+  assert.ok(images.includes("name: image-sources"));
+  const dryRun = jobs(workflow("deploy-ci.yml")).get("release-dry-run").text.join("\n");
+  const dryMake = dryRun.indexOf('node .github/scripts/image-sources.mjs make --version 0.0.0-ci --out "$RUNNER_TEMP/release"');
+  assert.ok(dryMake !== -1 && dryRun.indexOf("node .github/scripts/release-images.mjs") > dryMake, "the dry run does not make the asset first");
+  assert.ok(dryRun.includes('--sources "$RUNNER_TEMP/release/cyberguard-image-sources-0.0.0-ci.tar"'), "the dry run does not check the images against it");
 });

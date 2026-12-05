@@ -15,6 +15,7 @@ import { request as httpsRequest } from "node:https";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { apkbuildSources, imageEntries, rootFacts, sandboxImage } from "../../../.github/scripts/image-sources.mjs";
 import { parseBuildInfo, readCommitted } from "../../../.github/scripts/proxy-notices.mjs";
 import { copyBundle, imageLayers, makeDashboardTls, tlsHandshake } from "./lib.mjs";
 
@@ -665,5 +666,40 @@ describe("the proxy image", () => {
     } finally {
       docker(["rm", "-f", "-v", id]);
     }
+  });
+});
+
+// SPEC-029 §Data contracts §4: the image-sources asset reads each APKBUILD with the pinned base
+// image's shell, abuild's build variables set, in a container with no network.
+describe("the image-sources asset's reading of an APKBUILD", () => {
+  test("gives its source and sha512sums as abuild reads them, with no network", () => {
+    const lines = [
+      "pkgname=x",
+      "pkgver=1.0",
+      "pkgrel=0",
+      'source="https://example.test/x-$pkgver.tar.gz x-$CARCH.patch"',
+      'if wget -q -T 5 -O /dev/null https://example.org/ 2>/dev/null; then source="reached-the-network"; fi',
+      'if touch /aports/written 2>/dev/null; then source="wrote-its-directory"; fi',
+      'sha512sums="',
+      `${"a".repeat(128)}  x-1.0.tar.gz`,
+      `${"b".repeat(128)}  x-x86_64.patch`,
+      '"',
+      "",
+    ];
+    const { sources, sums } = apkbuildSources(lines.join("\n"), sandboxImage());
+    assert.deepEqual(sources, ["https://example.test/x-1.0.tar.gz", "x-x86_64.patch"]);
+    assert.equal(sums.get("x-1.0.tar.gz"), "a".repeat(128));
+    assert.equal(sums.get("x-x86_64.patch"), "b".repeat(128));
+  });
+});
+
+describe("the image-sources check's reading of a pushed image", () => {
+  test("reads each image's package database and Alpine release from a container never started, as the release's check reads a pushed one", () => {
+    for (const { name } of IMAGES) {
+      const read = rootFacts(imageEntries(imageOf(name), { pull: false }));
+      assert.deepEqual(read.packages.map((p) => `${p.name} ${p.version}`).sort(), imageDatabase(imageOf(name)).map((p) => `${p.name} ${p.version}`).sort());
+      assert.match(read.branch, /^3\.2[34]-stable$/);
+    }
+    assert.equal(dockerOk(["ps", "-a", "--filter", `ancestor=${imageOf("api")}`, "--filter", "status=created", "-q"]), "", "a created container was left");
   });
 });

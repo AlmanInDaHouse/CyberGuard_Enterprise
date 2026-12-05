@@ -2,8 +2,9 @@
 // image builds. Its first part tests the bundle step's rewrites on the repository's files.
 // Its second reads the release dry run that deploy-ci.yml writes before this file runs
 // (CG_TEST_RELEASE_DIR, with CG_TEST_RELEASE_VERSION): deploy_ac_019's dry-run half (each
-// image built with BuildKit's SBOM and provenance attached; the bundle) and deploy_ac_001's
-// clause over the published bundle's compose (every image pinned by digest).
+// image built with BuildKit's SBOM and provenance attached; the bundle), deploy_ac_001's
+// clause over the published bundle's compose (every image pinned by digest), and SPEC-029
+// notices_ac_007's last clause (the image-sources asset against the four images' databases).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +13,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { LEFT_OUT, rewriteCompose, rewriteReadme } from "../../../.github/scripts/release-bundle.mjs";
 import { IMAGES, REGISTRY } from "../../../.github/scripts/release-images.mjs";
-import { BUNDLE, ok, REPO, run, SECRETS } from "./lib.mjs";
+import { BUNDLE, ok, REPO, run, SECRETS, tarEntries } from "./lib.mjs";
 
 const DIR = process.env.CG_TEST_RELEASE_DIR;
 const VERSION = process.env.CG_TEST_RELEASE_VERSION;
@@ -129,6 +130,73 @@ describe("the release dry run", { skip: !DIR && "no release dry run (CG_TEST_REL
       }
     });
   }
+
+  test("notices_ac_007: the image-sources asset holds the source of each package under GPL, LGPL or MPL of the four images' databases, each file SOURCES names with its SHA-512", () => {
+    // SPEC-029 §Data contracts §4. Each image's package database and Alpine release, read from
+    // its layout's linux/amd64 image, the last layer holding a file winning.
+    const top = `cyberguard-image-sources-${VERSION}`;
+    const files = new Map(
+      tarEntries(readFileSync(join(DIR, `${top}.tar`)))
+        .filter((e) => e.type === "0")
+        .map((e) => [e.name, e.data]),
+    );
+    const sources = files.get(`${top}/SOURCES`)?.toString("utf8");
+    assert.ok(sources, "no SOURCES in the asset");
+    let needed = 0;
+    for (const { name } of IMAGES) {
+      const layout = join(DIR, name);
+      const index = json(layout, digests[name]);
+      const image = index.manifests.find((m) => m.platform?.os === "linux" && m.platform?.architecture === "amd64");
+      const held = new Map();
+      for (const layer of json(layout, image.digest).layers) {
+        for (const e of tarEntries(blob(layout, layer.digest))) {
+          if (e.name === "lib/apk/db/installed" || e.name === "etc/alpine-release") held.set(e.name, e.data.toString("utf8"));
+        }
+      }
+      const minor = /^(\d+\.\d+)\./.exec(held.get("etc/alpine-release") ?? "")?.[1];
+      assert.ok(minor && held.has("lib/apk/db/installed"), `${name}: no package database or Alpine release`);
+      const branch = `${minor}-stable`;
+      for (const block of held.get("lib/apk/db/installed").split(/\n\s*\n/)) {
+        const field = (k) => new RegExp(`^${k}:(.*)$`, "m").exec(block)?.[1];
+        const [pkg, version, origin, licence] = ["P", "V", "o", "L"].map(field);
+        if (!pkg || !/\b(A|L)?GPL|\bMPL/i.test(licence)) continue;
+        needed += 1;
+        const dir = `${top}/${branch}/${origin}-${version}/aports/`;
+        const apkbuild = [...files.keys()].find((k) => k.startsWith(dir) && k.endsWith("/APKBUILD"));
+        assert.ok(apkbuild, `${name}: no source for ${pkg} ${version} (origin ${origin})`);
+        const text = files.get(apkbuild).toString("utf8");
+        assert.equal(`${/^pkgver=(.*)$/m.exec(text)?.[1]}-r${/^pkgrel=(.*)$/m.exec(text)?.[1]}`, version, `${apkbuild} gives another version`);
+        assert.ok(sources.split("\n").includes(`${branch} ${origin} ${version}`), `SOURCES names no ${branch} ${origin} ${version}`);
+        // Read apart from SOURCES: each file the APKBUILD's sha512sums names is in the asset,
+        // under the origin's distfiles or its aports directory, with that SHA-512.
+        const sumsText = /^sha512sums="([^"]*)"/m.exec(text)?.[1] ?? "";
+        const sums = [...sumsText.matchAll(/^([0-9a-f]{128})\s+(\S+)$/gm)];
+        assert.ok(sums.length > 0, `${apkbuild} names no sha512sums`);
+        const originDir = `${top}/${branch}/${origin}-${version}`;
+        const aportsDir = apkbuild.slice(0, -"/APKBUILD".length);
+        for (const [, sum, file] of sums) {
+          const bytes = files.get(`${originDir}/distfiles/${file}`) ?? files.get(`${aportsDir}/${file}`);
+          assert.ok(bytes, `${originDir}: ${file} is not in the asset`);
+          assert.equal(createHash("sha512").update(bytes).digest("hex"), sum, `${originDir}: ${file}`);
+        }
+      }
+    }
+    assert.ok(needed > 0, "no package under GPL, LGPL or MPL in the four images");
+    // Each file SOURCES names, with its SHA-512, under its origin's directory.
+    let origin = null;
+    let checked = 0;
+    for (const line of sources.split("\n")) {
+      const head = /^(\S+-stable) (\S+) (\S+)$/.exec(line);
+      if (head) origin = `${top}/${head[1]}/${head[2]}-${head[3]}`;
+      const sum = /^ {2}sha512 ([0-9a-f]{128}) (\S+)/.exec(line);
+      if (!sum) continue;
+      const bytes = files.get(`${origin}/${sum[2]}`);
+      assert.ok(bytes, `${origin}/${sum[2]} is not in the asset`);
+      assert.equal(createHash("sha512").update(bytes).digest("hex"), sum[1], `${origin}/${sum[2]}`);
+      checked += 1;
+    }
+    assert.ok(checked > 0, "SOURCES names no file");
+  });
 
   test("deploy_ac_019: the bundle holds the tracked files of deploy/docker/, with their modes, in one directory", () => {
     const top = `cyberguard-deploy-${VERSION}/`;

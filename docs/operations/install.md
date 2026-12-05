@@ -71,7 +71,7 @@ From the release `v<version>` on the repository's releases page, `https://github
 - `cyberguard-deploy-<version>.tar.gz`, the bundle;
 - `cyberguard-agent-<version>-x64-setup.exe`, the agent's setup, which installs it on the endpoint;
 - `cg-agent-<version>-x86_64-pc-windows-msvc.exe`, the agent's executable, which the setup carries: its line in `SHA256SUMS` is the digest the installed agent is checked against;
-- `SHA256SUMS`, the SHA-256 of the release's eight payload assets, in `sha256sum`'s format.
+- `SHA256SUMS`, the SHA-256 of the release's nine payload assets, in `sha256sum`'s format.
 
 The release also carries `licences-<version>.md`, the licence report of its dependencies, with the
 notices and MS-RL's text of the WiX files the setup carries; `cyberguard-agent-<version>-x64.msi`,
@@ -83,7 +83,10 @@ one the setup carries, published as an asset of its own (SPEC-024 Amendment 2026
 binaries, byte-identical to the `THIRD-PARTY-NOTICES.txt` the MSI installs beside the agent
 (SPEC-029); and `wix-<release>-source.tar.gz`, the source of those WiX files, of the setup's own,
 and, under `cyberguard-<version>/`, the tree of the release's commit (SPEC-024 Amendment
-2026-11-14; SPEC-029).
+2026-11-14; SPEC-029); and `cyberguard-image-sources-<version>.tar`, the source of each
+operating-system package the images hold under GPL, LGPL or MPL: for each, Alpine's aports
+directory at the commit that brought its version and the upstream files it names, each with its
+SHA-512 in the archive's `SOURCES` (SPEC-029).
 
 ### Verify the files
 
