@@ -5488,6 +5488,127 @@ unread, as a weak point of its review of the Amendment 2026-12-04 (third) (`docs
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-05 (third): the release's checks beyond point 2 (#162)
+
+**What surfaced it.** Session 72 recorded what the Amendment 2026-11-14's point 2 does not read, as
+debt #162 (`docs/handoff-session-72.md`, the review's *Recorded, not blocking*):
+
+- payloads outside a container;
+- a second string table;
+- an `MsiEmbeddedUI` or `MsiEmbeddedChainer` table;
+- a downloaded package;
+- the engine and `wixstdba.exe` against the nuget content.
+
+The job order it also named was settled by the Amendment 2026-11-17, point 2. A check of the release
+that refuses more than point 2 states narrows what it accepts, so it is stated here first. The
+build has none of these cases today. Read on 2026-12-05, on the release build at `1.2.3` that
+Session 105's local gate made of `cb77d3b`:
+
+- **The setup's manifest** (Burn's `manifest.xml`, extracted with the pinned `wix`) has:
+  - one `Container`, `WixAttachedContainer`, `Attached="yes"`;
+  - four package payloads, the MSI and three `cg-setup.exe`, each `Packaging="embedded"` in it;
+  - under `UX`, six payloads with no `Container`: `thm.xml`, `thm.wxl`, `logo.png`, `wixstdba.exe`
+    (the `UX`'s `PrimaryPayloadId`), `BootstrapperApplicationData.xml` and
+    `BootstrapperExtensionData.xml`.
+  - No element has a `DownloadUrl`.
+- **The engine.** The setup's PE sections `.text`, `.rdata`, `.data`, `.pdata`, `.didat`,
+  `.fptable` and `.reloc`, in that order and of those sizes, are byte-identical to the pinned `wix`
+  package's x64 `burn.exe` (`tools/net8.0/any/x64/burn.exe`, the same file as `WixToolset.Sdk`'s
+  x64 ones). `.wixburn`, the bundle's data, and `.rsrc`, its resources, differ, as they must. After
+  the sections come the attached containers.
+- **The `UX`'s files.**
+  - `wixstdba.exe` is byte-identical to the entry `wix-ir/wixstdba.exe-1`, the x64 one of three, of
+    the library the pinned `WixToolset.BootstrapperApplications.wixext` embeds in its DLL, a zip
+    archive. `logo.png` is identical to its `wix-ir/logo.png`.
+  - `thm.xml` and `thm.wxl` are identical to `deploy/windows/bundle/theme/CyberGuardTheme.xml` and
+    `CyberGuardTheme.wxl`.
+  - The two data files are the binder's output.
+- **The MSI's tables** are neither `MsiEmbeddedUI` nor `MsiEmbeddedChainer`.
+- **The version resources.** The raw executable's, the `cg-setup.exe` asset's and the setup's each
+  hold one string table: `040904B0`, `040904B0` and `04090000`. The readers check the first table
+  only.
+
+**Amendment.** Point 2's checks gain the following. Each is a check line of the job, run before it
+attests, and none installs anything.
+
+1. **One string table.** The raw executable's, the `cg-setup.exe` asset's and the setup's version
+   resources each hold exactly one string table, whose strings point 2 checks.
+2. **No embedded UI or chainer.** The MSI has no `MsiEmbeddedUI` and no `MsiEmbeddedChainer` table,
+   or each is empty. These are two other ways Windows Installer runs code of the package,
+   besides the custom actions #158 refused.
+3. **Every package payload in the attached container.**
+   - The manifest has one `Container`, attached.
+   - Each payload outside `UX` is `Packaging="embedded"` in that container.
+   - No `Container` and no `Payload` has a `DownloadUrl`.
+   - The payloads outside `UX` are the MSI, once, byte-identical to the MSI asset, and copies of
+     the `cg-setup.exe` built, each byte-identical to it. Point 2's payload comparisons read every
+     payload, not only those with a container.
+4. **The `UX`, closed.**
+   - Its payloads are exactly six: `wixstdba.exe`, its primary payload, `thm.xml`, `thm.wxl`,
+     `logo.png`, `BootstrapperApplicationData.xml` and `BootstrapperExtensionData.xml`.
+   - `wixstdba.exe` is byte-identical to the x64 `wixstdba.exe` of the pinned
+     `WixToolset.BootstrapperApplications.wixext`: among its embedded library's entries named
+     `wix-ir/wixstdba.exe` or `wix-ir/wixstdba.exe-<n>`, the one PE image for x64.
+   - `logo.png` is byte-identical to that library's `wix-ir/logo.png`.
+   - `thm.xml` and `thm.wxl` are byte-identical to the repository's theme files the build read.
+   - A seventh `UX` payload, a DLL for one, would sit beside `wixstdba.exe` when it runs, where
+     it could be loaded.
+5. **The engine.** The setup's section table names the pinned `wix` package's x64 `burn.exe`'s
+   sections, in its order.
+   - Each section but `.wixburn` and `.rsrc` has that `burn.exe`'s raw size and is
+     byte-identical to its.
+   - The entry point is that `burn.exe`'s. So are each compared section's virtual size and
+     characteristics, the virtual address of each section before `.rsrc`, and every data
+     directory that points before `.rsrc`. Read on the build above, only `.rsrc`'s virtual size and
+     the resource directory's size differ.
+   - Setup resources that outgrow `burn.exe`'s `.rsrc` move `.reloc` and the image's size, which
+     these lines allow: a longer version string or copyright line is the setup's own change.
+   - A WiX release that lays the engine out otherwise fails these lines, by design: its pin is a
+     reviewed change. Authenticode, when it comes (ADR-0022 Open question 1), adds a security
+     directory and a checksum, and its change amends this point.
+   - The setup's resources stay checked by point 2's version and copyright lines.
+6. **Where the pinned files are read.** The two packages are read from the folder the build's
+   restores and `pins/verify-pins.mjs` used: the user's default nuget global packages folder.
+   - The build removes `NUGET_PACKAGES` from its steps' environment (the Amendment 2026-11-14,
+     point 1, `SCRUBBED_VARIABLES`), so its restores, `pins/Pins.csproj`'s for both packages and
+     `dotnet tool restore`'s for the `wix` tool, write there, and the verification hashes that
+     folder. The checks ignore `NUGET_PACKAGES` likewise.
+   - A run of the check alone, as the local matrix runs it, takes the folder as an option, which
+     the local gate passes: the folder its own restore used.
+   - A package not found there fails the check.
+
+**Tests.** Each check is seen refusing a case made for it locally before its code lands (CLAUDE.md's
+control §1).
+
+- The readers' tests, `deploy/windows/test/release-windows.test.mjs`, take built and synthetic
+  inputs: a manifest with an external payload, one with a `DownloadUrl`, and one with a seventh
+  `UX` payload; a version resource with a second string table; a theme file or `logo.png` changed; a second MSI payload; a pinned package missing from the folder; a check run with `NUGET_PACKAGES` set, which reads the default folder;
+  a zip library without an x64
+  `wixstdba.exe`.
+- `deploy/windows/test/release-check-matrix.mjs` gains cases made from built files, and its count
+  of check lines and its header move with the checks:
+  - a copy of the setup with one byte of `.text` changed, refused by the engine's line alone;
+  - a copy of the MSI with an `MsiEmbeddedUI` table added through `msi.dll`;
+  - a copy of the raw executable whose version resource gains a second string table.
+- Package-ci's release job, the dry run, runs the checks on the hosted runner.
+
+**Effect.**
+
+- Point 2's list grows by this amendment's checks.
+- **Residuals.** The checks read what the manifest lists and the engine's code and headers. They
+  leave the contents of `.wixburn` and of `.rsrc`, beyond point 2's version and copyright lines,
+  an entry of the attached container that the manifest does not list, which Burn does not
+  extract, and bytes after the attached container, which Burn does not read.
+- The `UX`'s two data files are compared with nothing: the binder writes them from
+  `Bundle.wxs`, and they hold the standard bootstrapper application's data, not code.
+- The release's assets, their names and their contents do not change, and nothing is added to
+  the setup, the MSI or the delivery.
+- No dependency is added. The library, a zip archive inside the extension's DLL, is read with Node's `zlib`, through a zip reader the script
+  gains, and the engine through the script's PE reader, extended to the section table.
+- The freeze and Authenticode stay as they are. Packaging is on Manuel's list, as the Amendment
+  2026-11-14 says of its points: this lands with his approval of the text, which he gave on
+  2026-12-05, in chat: "Ratificó todo".
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
