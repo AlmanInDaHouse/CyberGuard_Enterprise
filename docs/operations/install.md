@@ -71,16 +71,19 @@ From the release `v<version>` on the repository's releases page, `https://github
 - `cyberguard-deploy-<version>.tar.gz`, the bundle;
 - `cyberguard-agent-<version>-x64-setup.exe`, the agent's setup, which installs it on the endpoint;
 - `cg-agent-<version>-x86_64-pc-windows-msvc.exe`, the agent's executable, which the setup carries: its line in `SHA256SUMS` is the digest the installed agent is checked against;
-- `SHA256SUMS`, the SHA-256 of the release's seven payload assets, in `sha256sum`'s format.
+- `SHA256SUMS`, the SHA-256 of the release's eight payload assets, in `sha256sum`'s format.
 
 The release also carries `licences-<version>.md`, the licence report of its dependencies, with the
 notices and MS-RL's text of the WiX files the setup carries; `cyberguard-agent-<version>-x64.msi`,
 the MSI the setup carries, published to be verified and not as a way to install: run on its own, it refuses to
 install (1603), and only the setup installs it with the agent's configuration and starts the service;
 `cg-setup-<version>-x86_64-pc-windows-msvc.exe`, the setup's own executable, byte-identical to each
-one the setup carries, published as an asset of its own (SPEC-024 Amendment 2026-11-19, point 11); and
-`wix-<release>-source.tar.gz`, the source of those WiX files and of the setup's own (SPEC-024
-Amendment 2026-11-14).
+one the setup carries, published as an asset of its own (SPEC-024 Amendment 2026-11-19, point 11);
+`cyberguard-agent-<version>-x64-third-party-notices.txt`, the third-party notices of the Windows
+binaries, byte-identical to the `THIRD-PARTY-NOTICES.txt` the MSI installs beside the agent
+(SPEC-029); and `wix-<release>-source.tar.gz`, the source of those WiX files, of the setup's own,
+and, under `cyberguard-<version>/`, the tree of the release's commit (SPEC-024 Amendment
+2026-11-14; SPEC-029).
 
 ### Verify the files
 
@@ -806,7 +809,7 @@ $run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -
 $run.ExitCode
 ```
 
-The setup runs its `Purge` step first, which without `CG_PURGE=yes` checks the platform and the elevation (20, 21), then reads nothing and exits 0. Then Windows Installer stops the service, which ends its capture, tries once to send a last heartbeat and ends within 60 seconds ([The agent's service](#the-agents-service)), and removes the service, the agent's executable with the folders it installed it in, and the Application log's source; then the setup removes its own registration among the installed programs and its copies in Windows' package cache. 0 is the agent uninstalled; [The uninstallation's result](#the-uninstallations-result) gives the other codes.
+The setup runs its `Purge` step first, which without `CG_PURGE=yes` checks the platform and the elevation (20, 21), then reads nothing and exits 0. Then Windows Installer stops the service, which ends its capture, tries once to send a last heartbeat and ends within 60 seconds ([The agent's service](#the-agents-service)), and removes the service, the agent's executable and its third-party notices with the folders it installed them in, and the Application log's source; then the setup removes its own registration among the installed programs and its copies in Windows' package cache. 0 is the agent uninstalled; [The uninstallation's result](#the-uninstallations-result) gives the other codes.
 
 It keeps `C:\ProgramData\CyberGuard` and what the agent wrote in it, with the owner and DACL each object had:
 

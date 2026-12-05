@@ -10,7 +10,10 @@
 // (third) adds three cases made from built files (release-fixtures.mjs): a copy of the setup with
 // one byte of its engine's .text changed, a copy of the MSI with an MsiEmbeddedUI row added through
 // msi.dll, with a setup built around it, and a copy of the raw executable whose version resource
-// holds a second string table, with an MSI and a setup built around it. Then it
+// holds a second string table, with an MSI and a setup built around it. SPEC-029 §Data contracts §1
+// adds the notices: every MSI is built with the notices file the generator writes for its version,
+// the asset the check is given, and two cases: a notices asset that is not the MSI's (one byte
+// appended), and an MSI and a setup around a notices file whose line endings are CRLF. Then it
 // runs `.github/scripts/release-windows.mjs check` on each set, the cg-setup asset being the
 // cg-setup.exe given but in the cases made for it, and --packages, when given, passed on: the
 // nuget folder the local gate's own restore used (the Amendment 2026-12-05 (third), point 6). It
@@ -26,8 +29,8 @@ import { EMBEDDED_UI, changeMsi, section, withSecondStringTable } from "./releas
 
 const SCRIPT = resolve(".github/scripts/release-windows.mjs");
 const { CHECKS, readResources, readVersionInfo } = await import(pathToFileURL(SCRIPT).href);
-if (CHECKS.length !== 23) {
-  console.error(`the script names ${CHECKS.length} checks, not the 23 of point 2, point 11 and the Amendment 2026-12-05 (third)`);
+if (CHECKS.length !== 25) {
+  console.error(`the script names ${CHECKS.length} checks, not the 25 of point 2, point 11, the Amendment 2026-12-05 (third) and SPEC-029`);
   process.exit(1);
 }
 
@@ -81,7 +84,8 @@ function build(project, release, properties, extra = []) {
   }
   return file;
 }
-const msi = (release, exe, extra = []) => build("msi/CyberGuardAgent.wixproj", release, [`-p:AgentExe=${exe}`], extra);
+const msi = (release, exe, extra = [], notices = noticesAt[release]) =>
+  build("msi/CyberGuardAgent.wixproj", release, [`-p:AgentExe=${exe}`, `-p:NoticesFile=${notices}`], extra);
 const setup = (release, msiFile, setupFile) => build("bundle/CyberGuardSetup.wixproj", release, [`-p:Msi=${msiFile}`, `-p:SetupExe=${setupFile}`]);
 
 /** A copy of cg-setup.exe whose FileVersion and ProductVersion strings read `to`: a file changed for the test. */
@@ -134,6 +138,16 @@ function secondStringTable() {
   return out;
 }
 
+// The notices file the generator writes for each version (SPEC-029 §Data contracts §1), and two
+// copies changed for the test: one byte appended, and its line endings CRLF.
+const { writeNotices } = await import(pathToFileURL(resolve(".github/scripts/windows-notices.mjs")).href);
+const noticesAt = {};
+for (const v of [version, other]) noticesAt[v] = writeNotices(v, join(mkdtempSync(join(scratch, "notices-")), `cyberguard-agent-${v}-x64-third-party-notices.txt`));
+const appendedNotices = join(mkdtempSync(join(scratch, "notices-")), `cyberguard-agent-${version}-x64-third-party-notices.txt`);
+writeFileSync(appendedNotices, Buffer.concat([readFileSync(noticesAt[version]), Buffer.from("x")]));
+const crlfNotices = join(mkdtempSync(join(scratch, "notices-")), `cyberguard-agent-${version}-x64-third-party-notices.txt`);
+writeFileSync(crlfNotices, readFileSync(noticesAt[version], "utf8").split(String.fromCharCode(10)).join(String.fromCharCode(13, 10)));
+
 console.log(`building the MSIs and setups at ${version} (and ${other})`);
 const right = msi(version, agentExe);
 const rightSetup = setup(version, right, setupExe);
@@ -144,8 +158,10 @@ const otherMsi = msi(other, agentExe);
 const withEmbeddedUi = embeddedUi(right);
 const twoTables = secondStringTable();
 const aroundTwoTables = msi(version, twoTables);
+const aroundCrlf = msi(version, agentExe, [], crlfNotices);
 
-// [label, --version, --exe, --msi, --setup, --setup-exe, --setup-asset, the checks that must fail (none: all pass)]
+// [label, --version, --exe, --msi, --setup, --setup-exe, --setup-asset, the checks that must fail
+//  (none: all pass), --notices (the notices of <version> by default)]
 const CASES = [
   ["the release's assets", version, agentExe, right, rightSetup, setupExe, setupExe, []],
   ["a test-build MSI (a custom action)", version, agentExe, testBuild, setup(version, testBuild, setupExe), setupExe, setupExe, ["msi custom actions"]],
@@ -178,7 +194,19 @@ const CASES = [
     rightSetup,
     setupExe,
     setupExe,
-    ["agent --version", "agent version resource", "cg-setup.exe version resource", "msi product version", "setup version resource", "setup registered version"],
+    ["agent --version", "agent version resource", "cg-setup.exe version resource", "msi product version", "setup version resource", "setup registered version", "notices file"],
+  ],
+  ["a notices asset that is not the MSI's (one byte appended)", version, agentExe, right, rightSetup, setupExe, setupExe, ["msi notices payload"], appendedNotices],
+  [
+    "an MSI and a setup around a notices file with CRLF line endings",
+    version,
+    agentExe,
+    aroundCrlf,
+    setup(version, aroundCrlf, setupExe),
+    setupExe,
+    setupExe,
+    ["notices file"],
+    crlfNotices,
   ],
   ["a cg-setup asset that is not the one built (one byte appended)", version, agentExe, right, rightSetup, setupExe, appendedAsset(), ["cg-setup.exe asset"]],
   ["a setup whose engine's .text has one byte changed", version, agentExe, right, engineChanged(rightSetup), setupExe, setupExe, ["setup engine"]],
@@ -207,10 +235,12 @@ const REASONS = {
   "a setup whose engine's .text has one byte changed": { "setup engine": /\.text is not byte-identical to burn\.exe's/ },
   "an MSI with an MsiEmbeddedUI row (through msi.dll)": { "msi embedded ui and chainer": /MsiEmbeddedUI table holds InjectedUI/ },
   "a raw executable whose version resource holds a second string table": { "agent string tables": /2 string tables/ },
+  "a notices asset that is not the MSI's (one byte appended)": { "msi notices payload": /is not the notices asset/ },
+  "an MSI and a setup around a notices file with CRLF line endings": { "notices file": /CR line endings/ },
 };
 
 let failed = 0;
-for (const [label, v, exe, msiFile, setupFile, setupExeFile, setupAssetFile, expected] of CASES) {
+for (const [label, v, exe, msiFile, setupFile, setupExeFile, setupAssetFile, expected, notices = noticesAt[version]] of CASES) {
   const r = spawnSync(
     process.execPath,
     [
@@ -228,6 +258,8 @@ for (const [label, v, exe, msiFile, setupFile, setupExeFile, setupAssetFile, exp
       setupExeFile,
       "--setup-asset",
       setupAssetFile,
+      "--notices",
+      notices,
       ...(packages ? ["--packages", packages] : []),
     ],
     { encoding: "utf8" },

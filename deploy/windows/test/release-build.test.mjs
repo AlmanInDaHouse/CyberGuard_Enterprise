@@ -5,7 +5,7 @@
 // given whatever the directories' form, the environment its steps run in, and what it refuses
 // before it builds (an output or work directory not empty, a licence report without WiX's
 // LICENSE.TXT, a change where the build reads the repository) and after (an output directory that
-// is not the five assets).
+// is not the six assets; SPEC-029 §Data contracts §1 adds the notices).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -67,10 +67,11 @@ test("every path the build gives dotnet, node and the copies is absolute, though
   // Each property MSBuild resolves against a project's directory is among them.
   const properties = runs(p)
     .flatMap((s) => s.args)
-    .filter((a) => /^-p:(AgentExe|Msi|SetupExe|OutputPath)=/.test(a));
-  assert.equal(properties.length, 5, JSON.stringify(properties));
+    .filter((a) => /^-p:(AgentExe|NoticesFile|Msi|SetupExe|OutputPath)=/.test(a));
+  assert.equal(properties.length, 6, JSON.stringify(properties));
   for (const a of properties) assert.ok(isAbsolute(a.slice(a.indexOf("=") + 1)), a);
   assert.ok(properties.includes(`-p:AgentExe=${join(p.out, "cg-agent-1.2.3-x86_64-pc-windows-msvc.exe")}`));
+  assert.ok(properties.includes(`-p:NoticesFile=${join(p.out, "cyberguard-agent-1.2.3-x64-third-party-notices.txt")}`));
   assert.ok(properties.includes(`-p:Msi=${join(p.out, "cyberguard-agent-1.2.3-x64.msi")}`));
   assert.ok(properties.includes(`-p:SetupExe=${join(p.work, "cg-setup.exe")}`));
 });
@@ -123,14 +124,32 @@ test("cargo builds the agent alone, whose executable is copied at once, and then
   assert.equal(p.steps.filter((s) => s.copy?.to === p.setupAsset).length, 1);
 });
 
-test("the release's Windows assets are five: the agent's executable, cg-setup's, the MSI, the setup and WiX's source", () => {
+test("the release's Windows assets are six: the agent's executable, cg-setup's, the MSI, the setup, WiX's source and the notices", () => {
   assert.deepEqual(assetNames("1.2.3", "7.0.1"), {
     exe: "cg-agent-1.2.3-x86_64-pc-windows-msvc.exe",
     cgSetup: "cg-setup-1.2.3-x86_64-pc-windows-msvc.exe",
     msi: "cyberguard-agent-1.2.3-x64.msi",
     setup: "cyberguard-agent-1.2.3-x64-setup.exe",
     archive: "wix-7.0.1-source.tar.gz",
+    notices: "cyberguard-agent-1.2.3-x64-third-party-notices.txt",
   });
+});
+
+// SPEC-029 §Data contracts §1: the notices file is written by the generator for the build's
+// version, into the output directory as its asset, after the pins are checked and before the MSI,
+// which takes it as it takes the executable.
+test("the notices are written as an asset after the pins checks and before the MSI, which installs them", () => {
+  const p = plan();
+  const at = p.steps.findIndex((s) => s.name === "the Windows notices");
+  assert.ok(at > 0, "a step writes the notices");
+  const step = p.steps[at];
+  assert.equal(step.command, process.execPath);
+  assert.ok(step.args[0].endsWith(join(".github", "scripts", "windows-notices.mjs")), step.args[0]);
+  assert.deepEqual(step.args.slice(1), ["--version", "1.2.3", "--out", join(p.out, "cyberguard-agent-1.2.3-x64-third-party-notices.txt")]);
+  assert.equal(p.notices, join(p.out, "cyberguard-agent-1.2.3-x64-third-party-notices.txt"));
+  const msi = p.steps.findIndex((s) => isWixBuild(s) && s.args.some((a) => a.endsWith("CyberGuardAgent.wixproj")));
+  assert.ok(at > p.steps.findIndex((s) => s.name === "the tool's build and EULA ID") && at < msi, `${at} < ${msi}`);
+  assert.ok(p.steps[msi].args.includes(`-p:NoticesFile=${p.notices}`));
 });
 
 test("the MSI is built with the test build's define empty, around the agent's asset", () => {
@@ -174,16 +193,17 @@ test("no build step inherits a variable that would change what it builds", () =>
   assert.deepEqual(env, { Path: "C:\\bin", CARGO_HOME: "C:\\cargo", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1", CG_RELEASE_VERSION: "1.2.3" });
 });
 
-test("the build's guards: empty directories before, the five assets after, the report's licence, a clean checkout", () => {
+test("the build's guards: empty directories before, the six assets after, the report's licence, a clean checkout", () => {
   assert.deepEqual(emptyDirectoryProblems("the output directory", "C:\\a", []), []);
   assert.deepEqual(emptyDirectoryProblems("the output directory", "C:\\a", ["old.msi", "cg-agent.exe"]), ["the output directory C:\\a is not empty: cg-agent.exe, old.msi"]);
   const names = assetNames("1.2.3", "7.0.1");
-  const five = Object.values(names);
-  assert.equal(five.length, 5);
-  assert.deepEqual(outputProblems("C:\\a", [...five].reverse(), names), []);
-  assert.deepEqual(outputProblems("C:\\a", [...five, "SHA256SUMS"], names), ["C:\\a holds SHA256SUMS beside the five assets"]);
-  assert.deepEqual(outputProblems("C:\\a", five.slice(1), names), [`C:\\a lacks ${five[0]}`]);
-  assert.deepEqual(outputProblems("C:\\a", five.filter((n) => n !== names.cgSetup), names), [`C:\\a lacks ${names.cgSetup}`]);
+  const six = Object.values(names);
+  assert.equal(six.length, 6);
+  assert.deepEqual(outputProblems("C:\\a", [...six].reverse(), names), []);
+  assert.deepEqual(outputProblems("C:\\a", [...six, "SHA256SUMS"], names), ["C:\\a holds SHA256SUMS beside the six assets"]);
+  assert.deepEqual(outputProblems("C:\\a", six.slice(1), names), [`C:\\a lacks ${six[0]}`]);
+  assert.deepEqual(outputProblems("C:\\a", six.filter((n) => n !== names.cgSetup), names), [`C:\\a lacks ${names.cgSetup}`]);
+  assert.deepEqual(outputProblems("C:\\a", six.filter((n) => n !== names.notices), names), [`C:\\a lacks ${names.notices}`]);
   assert.deepEqual(reportProblems("r.md", `# Licences\n\n${LICENCE}\n`, LICENCE), []);
   assert.deepEqual(reportProblems("r.md", `# Licences\r\n\r\n${LICENCE.replaceAll("\n", "\r\n")}`, LICENCE), []);
   assert.match(reportProblems("C:\\t\\licences-1.2.3.md", "# Licences\n\nMS-RL, in part.\n", LICENCE).join(), /licence report C:\\t\\licences-1\.2\.3\.md does not carry WiX's LICENSE\.TXT/);

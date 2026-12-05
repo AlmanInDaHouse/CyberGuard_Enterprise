@@ -17,7 +17,7 @@
   <String Id="HelpText" Value="/install | /repair | /uninstall - installs, repairs or uninstalls. Install is the default.&#xA;&#xA;/passive | /quiet - displays minimal UI with no prompts or displays no UI and&#xA;   no prompts. By default UI and all prompts are displayed.&#xA;&#xA;/norestart - suppresses any attempt to restart.&#xA;/log log.txt - logs to a specific file. By default a log file is created in the temporary folder." />
   <String Id="HelpCloseButton" Value="&amp;Close" />
   <String Id="InstallHeader" Value="Welcome" />
-  <String Id="InstallMessage" Value="Setup will install [WixBundleName] [WixBundleVersion] on this computer. Click Install to continue or Cancel to exit." />
+  <String Id="InstallMessage" Value="Setup will install [WixBundleName] [WixBundleVersion] on this computer. Its third-party notices are in THIRD-PARTY-NOTICES.txt, installed beside the agent and published with the release. Click Install to continue or Cancel to exit." />
   <String Id="InstallInstallButton" Value="&amp;Install" />
   <String Id="InstallCancelButton" Value="&amp;Cancel" />
   <String Id="ProgressHeader" Value="Setup Progress" />

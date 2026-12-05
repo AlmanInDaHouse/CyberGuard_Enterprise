@@ -19,6 +19,7 @@
 //   CG_TEST_SETUP_EXE  cg-setup.exe, a release build (the release's cg-setup asset)
 //   CG_TEST_MSI        the MSI built around CG_TEST_AGENT_EXE
 //   CG_TEST_SETUP      the setup built around CG_TEST_MSI and CG_TEST_SETUP_EXE
+//   CG_TEST_NOTICES    the notices asset, which CG_TEST_MSI installs (SPEC-029 §Data contracts §1)
 //   CG_TEST_VERSION    the version they were built at (1.2.3 when unset)
 // A test whose files are not given skips, unless CG_REQUIRE_RELEASE_FILES=1, when it fails.
 // Nothing here installs or runs the MSI or the setup; the MSI is opened through msi.dll.
@@ -56,6 +57,7 @@ import {
   msiEmbeddedProblems,
   msiFileProblems,
   msiVersionProblems,
+  noticesFileProblems,
   parseManifest,
   payloadProblems,
   readBootstrapperLibrary,
@@ -261,23 +263,29 @@ test("the agent's --version prints cg-agent X.Y.Z", () => {
 const MSI = {
   tables: ["_Validation", "Component", "File", "Property"],
   productVersion: ["1.2.3"],
-  files: [{ key: "cg_agent_exe", name: "cg-agent.exe" }],
+  files: [
+    { key: "cg_agent_exe", name: "cg-agent.exe" },
+    { key: "third_party_notices", name: "THIRD-P~1.TXT|THIRD-PARTY-NOTICES.txt" },
+  ],
   customActions: [],
   binaries: [],
   embeddedUi: [],
   embeddedChainers: [],
 };
 
-test("the MSI is version X.Y.Z, holds the agent's file alone, and no custom action", () => {
+test("the MSI is version X.Y.Z, holds the agent's file and the notices alone, and no custom action", () => {
   assert.deepEqual(msiVersionProblems(MSI, "1.2.3"), []);
   assert.deepEqual(msiFileProblems(MSI), []);
   assert.deepEqual(msiCustomActionProblems(MSI), []);
-  assert.deepEqual(msiFileProblems({ ...MSI, files: [{ key: "a", name: "CG-AGE~1.EXE|cg-agent.exe" }] }), []);
+  assert.deepEqual(msiFileProblems({ ...MSI, files: [{ key: "a", name: "CG-AGE~1.EXE|cg-agent.exe" }, { key: "b", name: "THIRD-PARTY-NOTICES.txt" }] }), []);
   assert.deepEqual(msiCustomActionProblems({ ...MSI, tables: [...MSI.tables, "CustomAction"] }), []);
   assert.match(msiVersionProblems(MSI, "1.2.4")[0] ?? "", /ProductVersion 1\.2\.3/);
   assert.match(msiVersionProblems({ ...MSI, productVersion: [] }, "1.2.3")[0] ?? "", /ProductVersion/);
-  assert.match(msiFileProblems({ ...MSI, files: [...MSI.files, { key: "b", name: "other.dll" }] })[0] ?? "", /2 files/);
-  assert.match(msiFileProblems({ ...MSI, files: [{ key: "a", name: "cg-setup.exe" }] })[0] ?? "", /cg-setup\.exe/);
+  // SPEC-029 notices_ac_002: the two files, in place of point 2's one.
+  assert.match(msiFileProblems({ ...MSI, files: [...MSI.files, { key: "b", name: "other.dll" }] })[0] ?? "", /^the File table holds 3 files, not two:/);
+  assert.match(msiFileProblems({ ...MSI, files: MSI.files.slice(0, 1) })[0] ?? "", /^the File table holds 1 files, not two: cg_agent_exe \(cg-agent\.exe\)$/);
+  assert.match(msiFileProblems({ ...MSI, files: [{ key: "a", name: "cg-setup.exe" }, MSI.files[1]] })[0] ?? "", /^the File table's files are cg-setup\.exe and THIRD-PARTY-NOTICES\.txt, not cg-agent\.exe and THIRD-PARTY-NOTICES\.txt$/);
+  assert.match(msiFileProblems({ ...MSI, files: [MSI.files[0], { key: "n", name: "NOTICES.txt" }] })[0] ?? "", /NOTICES\.txt, not cg-agent\.exe and THIRD-PARTY-NOTICES\.txt/);
   assert.match(msiFileProblems({ ...MSI, files: [] })[0] ?? "", /0 files/);
   assert.match(msiCustomActionProblems({ ...MSI, tables: [...MSI.tables, "Binary"] }).join(), /Binary table/);
   assert.match(
@@ -355,6 +363,9 @@ test("the checks of the Amendment 2026-12-05 (third) are check lines, and the UX
     "setup container",
     "setup ux",
     "setup engine",
+    // SPEC-029 §Data contracts §1 and notices_ac_002.
+    "msi notices payload",
+    "notices file",
   ]) {
     assert.ok(CHECKS.includes(name), name);
   }
@@ -362,6 +373,17 @@ test("the checks of the Amendment 2026-12-05 (third) are check lines, and the UX
   assert.deepEqual([...UX_PAYLOADS].sort(), ["BootstrapperApplicationData.xml", "BootstrapperExtensionData.xml", "logo.png", "thm.wxl", "thm.xml", "wixstdba.exe"]);
   assert.equal(BURN_ENTRY, "tools/net8.0/any/x64/burn.exe");
   assert.equal(EXTENSION_ENTRY, "wixext7/WixToolset.BootstrapperApplications.wixext.dll");
+});
+
+// SPEC-029 §Data contracts §1 and the Risks' "its size is a check line of the build": the notices
+// asset is the file of the release's version, UTF-8 with LF line endings, under 1 MiB.
+test("the notices file is UTF-8 with LF line endings, of the release's version, under 1 MiB", () => {
+  const header = "CyberGuard 1.2.3: third-party notices for the Windows binaries\n\nThe rest.\n";
+  assert.deepEqual(noticesFileProblems(Buffer.from(header), "1.2.3"), []);
+  assert.match(noticesFileProblems(Buffer.from(header), "1.2.4").join(), /^the notices do not start with "CyberGuard 1\.2\.4: third-party notices for the Windows binaries"/);
+  assert.match(noticesFileProblems(Buffer.from(header.replaceAll("\n", "\r\n")), "1.2.3").join(), /the notices have CR line endings/);
+  assert.match(noticesFileProblems(Buffer.concat([Buffer.from(header), Buffer.from([0xff])]), "1.2.3").join(), /the notices are not valid UTF-8/);
+  assert.match(noticesFileProblems(Buffer.concat([Buffer.from(header), Buffer.alloc(1024 * 1024, 0x61)]), "1.2.3").join(), /^the notices are \d+ bytes, past 1 MiB$/);
 });
 
 // Point 1: one string table in each version resource.
@@ -849,10 +871,10 @@ releaseTest("the MSI's database is read, and a copy with a second file, a Binary
     assert.deepEqual(msiEmbeddedProblems(emptyFacts), []);
     const cases = [
       [
-        "a second file",
-        ["INSERT INTO `File` (`File`, `Component_`, `FileName`, `FileSize`, `Attributes`, `Sequence`) VALUES ('extra', 'AgentExe', 'extra.dll', 1, 0, 2)"],
+        "a third file",
+        ["INSERT INTO `File` (`File`, `Component_`, `FileName`, `FileSize`, `Attributes`, `Sequence`) VALUES ('extra', 'AgentExe', 'extra.dll', 1, 0, 3)"],
         msiFileProblems,
-        /2 files/,
+        /^the File table holds 3 files, not two:/,
       ],
       ["a Binary table", ["CREATE TABLE `Binary` (`Name` CHAR(72) NOT NULL, `Data` OBJECT NOT NULL PRIMARY KEY `Name`)"], msiCustomActionProblems, /Binary table/],
       [
@@ -878,8 +900,8 @@ releaseTest("the MSI's database is read, and a copy with a second file, a Binary
 
 releaseTest(
   "check reads every asset, reports each check once, and goes on past a failure",
-  ["CG_TEST_AGENT_EXE", "CG_TEST_SETUP_EXE", "CG_TEST_MSI", "CG_TEST_SETUP"],
-  (exe, setupExe, msi, setup) =>
+  ["CG_TEST_AGENT_EXE", "CG_TEST_SETUP_EXE", "CG_TEST_MSI", "CG_TEST_SETUP", "CG_TEST_NOTICES"],
+  (exe, setupExe, msi, setup, notices) =>
     withTemp((dir) => {
       // A changed message entry leaves the copy runnable, so its --version is still read.
       const changed = Buffer.from(readFileSync(exe));
@@ -893,7 +915,7 @@ releaseTest(
       // The asset a copy of the cg-setup.exe built, as the release build makes it.
       const asset = join(dir, `cg-setup-${VERSION}-x86_64-pc-windows-msvc.exe`);
       copyFileSync(setupExe, asset);
-      const args = ["--version", VERSION, "--msi", msi, "--setup", setup, "--setup-exe", setupExe, "--setup-asset", asset];
+      const args = ["--version", VERSION, "--msi", msi, "--setup", setup, "--setup-exe", setupExe, "--setup-asset", asset, "--notices", notices];
       const r = spawnSync(process.execPath, [SCRIPT, "check", "--exe", copy, ...args], { encoding: "utf8" });
       const lines = r.stdout.split(/\r?\n/).filter((l) => /^(PASS|FAIL) /.test(l));
       assert.deepEqual(
@@ -916,14 +938,14 @@ releaseTest(
 // names a folder; a package not found there fails the lines that read it.
 releaseTest(
   "check reads the pinned packages from the default folder with NUGET_PACKAGES set, and from --packages when given",
-  ["CG_TEST_AGENT_EXE", "CG_TEST_SETUP_EXE", "CG_TEST_MSI", "CG_TEST_SETUP"],
-  (exe, setupExe, msi, setup) =>
+  ["CG_TEST_AGENT_EXE", "CG_TEST_SETUP_EXE", "CG_TEST_MSI", "CG_TEST_SETUP", "CG_TEST_NOTICES"],
+  (exe, setupExe, msi, setup, notices) =>
     withTemp((dir) => {
       const asset = join(dir, `cg-setup-${VERSION}-x86_64-pc-windows-msvc.exe`);
       copyFileSync(setupExe, asset);
       const empty = join(dir, "no-packages");
       mkdirSync(empty);
-      const args = [SCRIPT, "check", "--version", VERSION, "--exe", exe, "--msi", msi, "--setup", setup, "--setup-exe", setupExe, "--setup-asset", asset];
+      const args = [SCRIPT, "check", "--version", VERSION, "--exe", exe, "--msi", msi, "--setup", setup, "--setup-exe", setupExe, "--setup-asset", asset, "--notices", notices];
       const lines = (r) => r.stdout.split(/\r?\n/).filter((l) => /^(PASS|FAIL) /.test(l));
 
       const set = spawnSync(process.execPath, args, { encoding: "utf8", env: { ...process.env, NUGET_PACKAGES: empty } });
@@ -976,9 +998,13 @@ test("check names its usage and exits 2 when an asset is not given", () => {
   assert.match(r.stderr, /usage/);
   // Every asset but the cg-setup asset given: still the usage, before any file is read.
   const all = ["--exe", "a.exe", "--msi", "a.msi", "--setup", "s.exe", "--setup-exe", "cg-setup.exe"];
-  const noAsset = spawnSync(process.execPath, [SCRIPT, "check", "--version", "1.2.3", ...all], { encoding: "utf8" });
+  const noAsset = spawnSync(process.execPath, [SCRIPT, "check", "--version", "1.2.3", ...all, "--notices", "n.txt"], { encoding: "utf8" });
   assert.equal(noAsset.status, 2, noAsset.stdout + noAsset.stderr);
   assert.match(noAsset.stderr, /usage: .*--setup-asset <cg-setup-X\.Y\.Z-x86_64-pc-windows-msvc\.exe>/);
+  // SPEC-029: every asset but the notices given.
+  const noNotices = spawnSync(process.execPath, [SCRIPT, "check", "--version", "1.2.3", ...all, "--setup-asset", "cg-setup-1.2.3.exe"], { encoding: "utf8" });
+  assert.equal(noNotices.status, 2, noNotices.stdout + noNotices.stderr);
+  assert.match(noNotices.stderr, /usage: .*--notices <cyberguard-agent-X\.Y\.Z-x64-third-party-notices\.txt>/);
 });
 
 // --- The source archive ------------------------------------------------------------------

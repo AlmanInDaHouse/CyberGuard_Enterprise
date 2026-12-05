@@ -1,9 +1,10 @@
 <Project Sdk="WixToolset.Sdk">
   <!--
     The agent's MSI (SPEC-024 §Data contracts §1 and §3, its Amendment 2026-11-09, item 4). Built
-    with CG_RELEASE_VERSION set and AgentExe naming the agent's release executable built with it:
+    with CG_RELEASE_VERSION set, AgentExe naming the agent's release executable built with it, and
+    NoticesFile the third-party notices .github/scripts/windows-notices.mjs writes (SPEC-029):
 
-      dotnet build msi/CyberGuardAgent.wixproj -c Release -p:AgentExe=<cg-agent.exe>
+      dotnet build msi/CyberGuardAgent.wixproj -c Release -p:AgentExe=<cg-agent.exe> -p:NoticesFile=<THIRD-PARTY-NOTICES.txt>
 
     from deploy/windows, after the pins are restored and verified (README.md). It takes no
     extension, so its packages.lock.json locks no package.
@@ -11,7 +12,7 @@
   <PropertyGroup>
     <OutputType>Package</OutputType>
     <OutputName>cyberguard-agent-$(ProductVersion)-x64</OutputName>
-    <DefineConstants>ProductVersion=$(ProductVersion);AgentExe=$(AgentExe);CgInjectFailure=$(CgInjectFailure)</DefineConstants>
+    <DefineConstants>ProductVersion=$(ProductVersion);AgentExe=$(AgentExe);NoticesFile=$(NoticesFile);CgInjectFailure=$(CgInjectFailure)</DefineConstants>
     <!-- ICE61 warns that the upgrade removes a product of the same version: the MSI upgrades a
          second build of its own version as it upgrades a lower one (SPEC-024 Amendment
          2026-11-12 (second), point 9), so this one validation is suppressed, alone. -->

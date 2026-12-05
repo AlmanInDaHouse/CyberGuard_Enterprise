@@ -77,6 +77,39 @@ test("the MSI's targets check the version and the agent before WiX compiles", ()
   assert.match(targets, /<Target Name="CheckProductVersion"\s+BeforeTargets="CoreCompile"\s+Condition=" '\$\(MSBuildProjectExtension\)' == '\.wixproj' ">/);
   assert.match(targets, /\.github\\scripts\\release-version\.mjs/);
   assert.match(targets, /Exists\('\$\(AgentExe\)'\)/);
+  // SPEC-029 §Data contracts §1: the MSI takes the notices file as it takes the executable.
+  assert.match(targets, /<Error Condition=" '\$\(OutputType\)' == 'Package' and \('\$\(NoticesFile\)' == '' or !Exists\('\$\(NoticesFile\)'\)\) "\s+Text="NoticesFile names no file: the package carries the third-party notices\." \/>/);
+});
+
+// SPEC-029 §Data contracts §1 and notices_ac_002: the MSI installs THIRD-PARTY-NOTICES.txt beside
+// cg-agent.exe, as a second component of the same feature, from the file the build is given.
+test("the MSI installs the notices beside the agent, a second component of its one feature", () => {
+  const wxs = read("msi/Package.wxs");
+  const folder = /<Directory Id="AgentFolder" Name="Agent">([\s\S]*?)\n {8}<\/Directory>/.exec(wxs)?.[1] ?? "";
+  const components = [...folder.matchAll(/<Component Id="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(components, ["AgentExe", "Notices"], folder.slice(0, 200));
+  const notices = /<Component Id="Notices"[^>]*>([\s\S]*?)<\/Component>/.exec(folder)?.[1] ?? "";
+  assert.match(notices, /^\s*<File Id="third_party_notices" Source="\$\(var\.NoticesFile\)" Name="THIRD-PARTY-NOTICES\.txt" KeyPath="yes" \/>\s*$/);
+  assert.match(/<Component Id="Notices"([^>]*)>/.exec(folder)?.[1] ?? "", /^ Guid="[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}"$/);
+  const feature = /<Feature Id="Agent">([\s\S]*?)<\/Feature>/.exec(wxs)?.[1] ?? "";
+  assert.deepEqual([...feature.matchAll(/<ComponentRef Id="(\w+)" \/>/g)].map((m) => m[1]), ["AgentExe", "Notices"]);
+  assert.equal((wxs.match(/<Feature\b/g) ?? []).length, 1, "one feature");
+  const project = read("msi/CyberGuardAgent.wixproj");
+  assert.match(project, /<DefineConstants>ProductVersion=\$\(ProductVersion\);AgentExe=\$\(AgentExe\);NoticesFile=\$\(NoticesFile\);CgInjectFailure=\$\(CgInjectFailure\)<\/DefineConstants>/);
+});
+
+// SPEC-029 §Data contracts §1: the setup's first page, the theme's Install page, says where the
+// notices are; no acceptance is asked.
+test("the setup's first page names the third-party notices", () => {
+  const texts = read("bundle/theme/CyberGuardTheme.wxl");
+  const message = /<String Id="InstallMessage" Value="([^"]*)"/.exec(texts)?.[1] ?? "";
+  assert.match(message, /THIRD-PARTY-NOTICES\.txt/);
+  assert.match(message, /installed beside the agent/);
+  assert.match(message, /published with the release/);
+  const theme = read("bundle/theme/CyberGuardTheme.xml");
+  const install = /<Page Name="Install">([\s\S]*?)<\/Page>/.exec(theme)?.[1] ?? "";
+  assert.match(install, /#\(loc\.InstallMessage\)/);
+  assert.doesNotMatch(install, /Checkbox|Eula/, "no acceptance");
 });
 
 // SPEC-024 Amendment 2026-11-12 (second), point 9 and *Tests*: the MSI upgrades a second build of

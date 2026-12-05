@@ -1,6 +1,7 @@
 <!--
   The agent's MSI: SPEC-024 §Data contracts §1 to §3 and its Amendment 2026-11-09, item 4. It
-  installs the agent's release executable and the product service, and creates nothing under
+  installs the agent's release executable, its third-party notices beside it (SPEC-029) and the
+  product service, and creates nothing under
   %ProgramData%\CyberGuard: the setup's cg-setup stages the configuration there, and the service
   adopts it. Its launch conditions admit the setup's chain, an installed product and a per-machine
   installation alone (SPEC-024 Amendment 2026-11-12, point 1).
@@ -59,12 +60,20 @@
               <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
             </RegistryKey>
           </Component>
+
+          <!-- SPEC-029 §Data contracts §1: the third-party notices, beside the agent, a second
+               component of the same feature, removed with the product. The build takes the file
+               as it takes the executable (NoticesFile). -->
+          <Component Id="Notices" Guid="F6128C04-6F62-4958-8631-7158D0ACD055">
+            <File Id="third_party_notices" Source="$(var.NoticesFile)" Name="THIRD-PARTY-NOTICES.txt" KeyPath="yes" />
+          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
 
     <Feature Id="Agent">
       <ComponentRef Id="AgentExe" />
+      <ComponentRef Id="Notices" />
     </Feature>
 
 <?if $(var.CgInjectFailure) = "1" ?>

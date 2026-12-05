@@ -22,16 +22,19 @@ commands run from this directory. `.github/workflows/package-ci.yml` runs them o
 and 2026-11-12). `Directory.Build.props` gives the WiX projects the accepted EULA, a locked restore
 against each project's committed `packages.lock.json`, and their release version, which
 `Directory.Build.targets` checks with the release's own check before WiX compiles. After the pins
-are verified, with the agent's release executable built at the same version:
+are verified, with the agent's release executable built at the same version and the third-party
+notices the generator writes for the tree (SPEC-029 §Data contracts §1):
 
 ```sh
 export CG_RELEASE_VERSION=1.2.3
 cargo build --release -p cg-agent
+node .github/scripts/windows-notices.mjs --version 1.2.3 --out <dir>/THIRD-PARTY-NOTICES.txt
 cd deploy/windows
-dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release -p:AgentExe=<repo>/target/release/cg-agent.exe
+dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release -p:AgentExe=<repo>/target/release/cg-agent.exe -p:NoticesFile=<dir>/THIRD-PARTY-NOTICES.txt
 ```
 
-The MSI is written to `msi/bin/Release/cyberguard-agent-<version>-x64.msi`. Building it installs
+The MSI installs `THIRD-PARTY-NOTICES.txt` beside `cg-agent.exe`, a second component of its one
+feature, and is written to `msi/bin/Release/cyberguard-agent-<version>-x64.msi`. Building it installs
 nothing. Its launch conditions admit an installation only with the setup chain's property
 `CG_SETUP_CHAIN=1`, or on an installed product, and only per machine; `package-ci`'s `msi` job
 installs it on a hosted runner with that property and sees a direct installation, a direct major
@@ -74,8 +77,9 @@ and packages of another version.
 
 ## The release
 
-`.github/scripts/release-windows.mjs` makes the release's five Windows assets (SPEC-024 Amendment
-2026-11-14, with the Amendment 2026-11-19, point 11's `cg-setup-<version>-x86_64-pc-windows-msvc.exe`):
+`.github/scripts/release-windows.mjs` makes the release's six Windows assets (SPEC-024 Amendment
+2026-11-14, with the Amendment 2026-11-19, point 11's `cg-setup-<version>-x86_64-pc-windows-msvc.exe`
+and SPEC-029's `cyberguard-agent-<version>-x64-third-party-notices.txt`):
 `release.yml`'s agent job runs it at the tag's version, and `package-ci`'s `release`
 job at a fixture version, the release's dry run. From the repository root, with the toolchains of
 the gate:
@@ -91,15 +95,17 @@ It refuses to start unless the output and work directories are empty, the report
 the current one. Its steps run without `RUSTFLAGS`, the compiler wrappers, a cargo target or target
 directory, `CgInjectFailure`, MSBuild's `Custom*MicrosoftCommonTargets` or `NUGET_PACKAGES` from the
 environment. It checks the pins and the EULA ID, builds the agent alone and then `cg-setup` at that
-version, copying `cg-setup.exe` both for the setup to carry and as its own asset, the MSI with the
+version, copying `cg-setup.exe` both for the setup to carry and as its own asset, writes the
+third-party notices as their asset with `.github/scripts/windows-notices.mjs`, builds the MSI with the
 test build's define empty and the setup, and then checks them without
 installing anything: the
 executable's version resource, imports and message table, the `cg-setup` asset's version resource
-and imports and that it is byte-identical to the `cg-setup.exe` built, the MSI's version, its one
-file and no
+and imports and that it is byte-identical to the `cg-setup.exe` built, the MSI's version, its two
+files (SPEC-029 notices_ac_002) and no
 custom action, the setup's version and copyright, and, with the pinned `wix` tool, that the MSI and
-each of the three `cg-setup.exe` the setup carries, and the agent's file the MSI carries, are
-byte-identical to the assets. SPEC-024's Amendment 2026-12-05 (third) adds:
+each of the three `cg-setup.exe` the setup carries, and the agent's file and the notices the MSI
+carries, are byte-identical to the assets, and that the notices are UTF-8 with LF line endings,
+under 1 MiB. SPEC-024's Amendment 2026-12-05 (third) adds:
 
 - one string table in each version resource;
 - no `MsiEmbeddedUI` or `MsiEmbeddedChainer` row in the MSI;

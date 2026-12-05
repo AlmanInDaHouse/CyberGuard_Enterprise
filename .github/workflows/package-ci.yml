@@ -181,22 +181,28 @@ jobs:
       - name: The MSI refuses a version outside the release's form
         run: node deploy/windows/test/msi-version-matrix.mjs target/release/cg-agent.exe
 
+      # Each MSI installs the notices the generator writes for its version (SPEC-029 §Data
+      # contracts §1), from the packages restored above.
       - name: Build the MSI, the same package at a higher version, and its test build
         working-directory: deploy/windows
         run: |
           $exe = (Resolve-Path ../../target/release/cg-agent.exe).Path
           $fixture = $env:CG_RELEASE_VERSION
           foreach ($v in $fixture, "1.2.4") {
+            $notices = Join-Path $env:RUNNER_TEMP "notices-$v.txt"
+            node ../../.github/scripts/windows-notices.mjs --version $v --out $notices
+            if ($LASTEXITCODE -ne 0) { exit 1 }
             $env:CG_RELEASE_VERSION = $v
             $out = Join-Path $env:RUNNER_TEMP "msi-$v"
-            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$exe" "-p:OutputPath=$out/"
+            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$exe" "-p:NoticesFile=$notices" "-p:OutputPath=$out/"
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
           # The test build, whose deferred action fails inside the transaction (SPEC-024
           # Amendment 2026-11-12 (second), *Tests*); the test reads that it alone has one.
           $env:CG_RELEASE_VERSION = $fixture
+          $notices = Join-Path $env:RUNNER_TEMP "notices-$fixture.txt"
           $out = Join-Path $env:RUNNER_TEMP "msi-failing"
-          dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$exe" "-p:CgInjectFailure=1" "-p:OutputPath=$out/"
+          dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$exe" "-p:NoticesFile=$notices" "-p:CgInjectFailure=1" "-p:OutputPath=$out/"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: "cargo test, the MSI on the host (host-tests)"
@@ -309,9 +315,13 @@ jobs:
             $bin = Join-Path $t "bin-$tag"
             New-Item -ItemType Directory -Force $bin | Out-Null
             Copy-Item target/release/cg-agent.exe, target/release/cg-setup.exe $bin
+            # The notices the generator writes for this version, which the MSI installs (SPEC-029).
+            $notices = Join-Path $t "notices-$tag.txt"
+            node .github/scripts/windows-notices.mjs --version $v --out $notices
+            if ($LASTEXITCODE -ne 0) { exit 1 }
             Push-Location deploy/windows
             $msiOut = Join-Path $t "msi-$tag"
-            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$bin\cg-agent.exe" "-p:CgInjectFailure=$fail" "-p:OutputPath=$msiOut/"
+            dotnet build --no-incremental msi/CyberGuardAgent.wixproj -c Release "-p:AgentExe=$bin\cg-agent.exe" "-p:NoticesFile=$notices" "-p:CgInjectFailure=$fail" "-p:OutputPath=$msiOut/"
             if ($LASTEXITCODE -ne 0) { exit 1 }
             $setupOut = Join-Path $t "setup-$tag"
             dotnet build --no-incremental bundle/CyberGuardSetup.wixproj -c Release "-p:Msi=$msiOut\cyberguard-agent-$v-x64.msi" "-p:SetupExe=$bin\cg-setup.exe" "-p:OutputPath=$setupOut/"
@@ -461,7 +471,8 @@ jobs:
           export CG_TEST_SETUP_EXE="$GITHUB_WORKSPACE/assets/cg-setup-$V-x86_64-pc-windows-msvc.exe"
           export CG_TEST_MSI="$GITHUB_WORKSPACE/assets/cyberguard-agent-$V-x64.msi"
           export CG_TEST_SETUP="$GITHUB_WORKSPACE/assets/cyberguard-agent-$V-x64-setup.exe"
-          node --test deploy/windows/test/release-windows.test.mjs
+          export CG_TEST_NOTICES="$GITHUB_WORKSPACE/assets/cyberguard-agent-$V-x64-third-party-notices.txt"
+          node --test deploy/windows/test/release-windows.test.mjs deploy/windows/test/windows-notices.test.mjs
 
       # Development executables for the matrix's cases of a development build (SPEC-024 Amendment
       # 2026-11-14, point 8, and the Amendment 2026-11-19, point 11).

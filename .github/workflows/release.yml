@@ -9,7 +9,8 @@ name: release
 # then the four images are built for linux/amd64 with BuildKit's SBOM and provenance
 # attestations, pushed to GHCR with the tags <version> and sha-<commit>, and attested
 # (Amendment 2026-11-17, point 2); the bundle names each image by its digest and is attested;
-# and the GitHub Release carries seven payload assets and SHA256SUMS. Each job has the permissions
+# and the GitHub Release carries eight payload assets and SHA256SUMS (SPEC-029's Windows notices
+# the eighth). Each job has the permissions
 # it uses alone, and every third-party action is pinned by commit SHA, the release it points to
 # in the comment.
 # deploy-ci.yml runs the image builds and the bundle step as a dry run, and package-ci.yml the
@@ -168,15 +169,16 @@ jobs:
           subject-digest: ${{ steps.build.outputs.proxy }}
           push-to-registry: true
 
-  # SPEC-024 Amendment 2026-11-14, points 1 to 5: the five Windows assets made from the tag in one
+  # SPEC-024 Amendment 2026-11-14, points 1 to 5: the six Windows assets made from the tag in one
   # run, by the script package-ci's dry run runs: the pins and the EULA ID checked before WiX runs;
   # the agent and cg-setup at the tag's version (SPEC-024 §Data contracts §1, debt #131), cg-setup's
-  # executable an asset of its own (the Amendment 2026-11-19, point 11); the MSI
-  # without the test build's define (#158); the setup; every check of point 2 and of point 11,
-  # installing nothing;
-  # WiX's source archive, fetched by its pinned commit, whose LICENSE.TXT the licence report must
-  # carry. No cache is restored: Rust through rustup from rust-toolchain.toml, Node and .NET with
-  # their caches off. The five are attested once every check has passed.
+  # executable an asset of its own (the Amendment 2026-11-19, point 11); the third-party notices
+  # (SPEC-029 §Data contracts §1), which the MSI installs; the MSI
+  # without the test build's define (#158); the setup; every check of point 2, of point 11, of the
+  # Amendment 2026-12-05 (third) and of SPEC-029, installing nothing;
+  # WiX's source archive, fetched by its pinned commit, with the tag's tree, whose LICENSE.TXT the
+  # licence report must carry. No cache is restored: Rust through rustup from rust-toolchain.toml,
+  # Node and .NET with their caches off. The six are attested once every check has passed.
   agent:
     name: The agent's and cg-setup's executables, MSI, setup and WiX's source, built, checked and attested
     needs: licences
@@ -296,9 +298,9 @@ jobs:
           merge-multiple: true
 
       # gh is on the runner; the release is created on the pushed tag alone. SPEC-024 Amendment
-      # 2026-11-14, point 5, with the Amendment 2026-11-19, point 11's cg-setup asset: seven payload
-      # assets, each in SHA256SUMS, and nothing else downloaded is published; WiX's source archive
-      # is the one wix-<release>-source.tar.gz the agent job made.
+      # 2026-11-14, point 5, with the Amendment 2026-11-19, point 11's cg-setup asset and SPEC-029's
+      # notices: eight payload assets, each in SHA256SUMS, and nothing else downloaded is
+      # published; WiX's source archive is the one wix-<release>-source.tar.gz the agent job made.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -310,10 +312,10 @@ jobs:
           SOURCES=(wix-*-source.tar.gz)
           test "${#SOURCES[@]}" -eq 1
           ASSETS=("cyberguard-deploy-$V.tar.gz" "cg-agent-$V-x86_64-pc-windows-msvc.exe" \
-            "cg-setup-$V-x86_64-pc-windows-msvc.exe" "cyberguard-agent-$V-x64-setup.exe" "cyberguard-agent-$V-x64.msi" "licences-$V.md" \
-            "${SOURCES[0]}")
+            "cg-setup-$V-x86_64-pc-windows-msvc.exe" "cyberguard-agent-$V-x64-setup.exe" "cyberguard-agent-$V-x64.msi" \
+            "cyberguard-agent-$V-x64-third-party-notices.txt" "licences-$V.md" "${SOURCES[0]}")
           sha256sum "${ASSETS[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "CyberGuard $V" \
-            --notes "The server bundle, cyberguard-deploy-$V.tar.gz; the agent's setup, cyberguard-agent-$V-x64-setup.exe, its MSI, cyberguard-agent-$V-x64.msi, and its executable, cg-agent-$V-x86_64-pc-windows-msvc.exe; the setup's own executable, cg-setup-$V-x86_64-pc-windows-msvc.exe, byte-identical to each one the setup carries; the licence report, licences-$V.md, with WiX's notices and MS-RL's text; the source of the WiX files the setup carries, ${SOURCES[0]}; and their SHA-256 sums, SHA256SUMS. Install: docs/operations/install.md at $GITHUB_REF_NAME." \
+            --notes "The server bundle, cyberguard-deploy-$V.tar.gz; the agent's setup, cyberguard-agent-$V-x64-setup.exe, its MSI, cyberguard-agent-$V-x64.msi, and its executable, cg-agent-$V-x86_64-pc-windows-msvc.exe; the setup's own executable, cg-setup-$V-x86_64-pc-windows-msvc.exe, byte-identical to each one the setup carries; the third-party notices of the Windows binaries, cyberguard-agent-$V-x64-third-party-notices.txt, which the MSI installs beside the agent; the licence report, licences-$V.md, with WiX's notices and MS-RL's text; the source of the WiX files the setup carries and of everything else it carries, the tag's tree, ${SOURCES[0]}; and their SHA-256 sums, SHA256SUMS. Install: docs/operations/install.md at $GITHUB_REF_NAME." \
             "${ASSETS[@]}" SHA256SUMS

@@ -3,13 +3,15 @@
 // setup project once per case and checks that each refusal is the project's own
 // (deploy/windows/Directory.Build.targets) and that the setup builds from packages of its version.
 // It builds the MSIs it needs from the agent's executable, at the version cg-setup.exe was built
-// with and at another. It needs the pins restored and verified (README.md); package-ci runs it.
+// with and at another, each with the notices file the generator writes for the tree (SPEC-029
+// §Data contracts §1). It needs the pins restored and verified (README.md); package-ci runs it.
 // Building installs nothing. From the repository root:
 //   node deploy/windows/test/bundle-version-matrix.mjs <cg-agent.exe> <cg-setup.exe> <version>
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const [agentArg, setupArg, version] = process.argv.slice(2);
 const agentExe = agentArg ? resolve(agentArg) : undefined;
@@ -37,10 +39,12 @@ function build(project, release, properties, extra = []) {
   return { status: r.status, output: `${r.stdout ?? ""}${r.stderr ?? ""}`, out };
 }
 
-// The MSIs, at the setup's version and at another.
+// The MSIs, at the setup's version and at another, each with the notices of its version.
+const { writeNotices } = await import(pathToFileURL(resolve(".github/scripts/windows-notices.mjs")).href);
 const msis = {};
 for (const v of [version, other]) {
-  const r = build("msi/CyberGuardAgent.wixproj", v, [`-p:AgentExe=${agentExe}`]);
+  const notices = writeNotices(v, join(mkdtempSync(join(scratch, "notices-")), "THIRD-PARTY-NOTICES.txt"));
+  const r = build("msi/CyberGuardAgent.wixproj", v, [`-p:AgentExe=${agentExe}`, `-p:NoticesFile=${notices}`]);
   msis[v] = join(r.out, `cyberguard-agent-${v}-x64.msi`);
   if (r.status !== 0 || !existsSync(msis[v])) {
     console.log(r.output);

@@ -23,7 +23,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const AGENT_TARGET = "x86_64-pc-windows-msvc";
+/** The Windows target the agent and cg-setup are released for, whose runtime crates the check reads. */
+export const AGENT_TARGET = "x86_64-pc-windows-msvc";
 /** The workspace's packages whose runtime crates reach an endpoint: the agent, and cg-setup inside the setup. */
 const CARGO_ROOTS = ["cg-agent", "cg-setup"];
 /** WiX's LICENSE.TXT, beside the theme whose MS-RL headers name it (the Amendment 2026-11-14, point 3). */
@@ -101,6 +102,14 @@ export function pnpmPackages(json) {
  * point 4).
  */
 export function cargoPackages(json) {
+  return runtimeCrates(json).map((p) => ({ ecosystem: "crate", name: p.name, version: p.version, licence: p.license ?? "Unknown" }));
+}
+
+/**
+ * The cargo metadata packages cargoPackages reads, as metadata holds them (their manifest paths
+ * among their fields), which SPEC-029's Windows notices take their files from.
+ */
+export function runtimeCrates(json) {
   const byId = new Map(json.packages.map((p) => [p.id, p]));
   const nodes = new Map(json.resolve.nodes.map((n) => [n.id, n]));
   const roots = CARGO_ROOTS.map((name) => {
@@ -122,10 +131,7 @@ export function cargoPackages(json) {
     }
   }
   for (const id of own) seen.delete(id);
-  return [...seen].map((id) => {
-    const p = byId.get(id);
-    return { ecosystem: "crate", name: p.name, version: p.version, licence: p.license ?? "Unknown" };
-  });
+  return [...seen].map((id) => byId.get(id));
 }
 
 /** The nuget pins whose binaries the setup or the MSI carries (SPEC-024 Amendment 2026-11-01, point 1). */
