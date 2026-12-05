@@ -334,6 +334,59 @@ The tool reads every file under `.github/workflows/` at the candidate's tree. Fo
   - The markdownlint engine does not change: v24.2.0 bundles `markdownlint-cli2` 0.23.2, the version CLAUDE.md's *Environment facts* name.
 - Status stays **Accepted**.
 
+## Amendment 2026-12-05 (second): a test target's shards and their gate
+
+**What surfaced it.** *Out of scope*'s first bullet left three things to a later amendment of this SPEC: splitting jobs into shards, gate jobs, and passing built files between jobs. SPEC-024's Amendment 2026-12-05 now splits package-ci's bundle job, the longest job of most changes to the agent, into three shards and a gate. Two probe pull requests, closed without landing, measured and tested the design:
+
+- **#198** (run 47460863008) ran the bundle job beside three layouts of shards. SPEC-024's Amendment 2026-12-05 gives its results.
+- **#199** ran six groups of shards on `ubuntu-24.04` (run 47461345310), with `.github/ci/test/fake-libtest.mjs` standing in for the test binary:
+  - g1 passes, and its gate passed;
+  - g2 fails an assertion on the first attempt alone;
+  - g3 times out in a scenario. GitHub concluded the shard `cancelled`, and the shard still uploaded its incomplete record;
+  - g4 runs two legs of a three-shard manifest;
+  - g5's target holds a test no shard is assigned;
+  - g6's binary ignores the filter.
+  - The gates of g2 to g6 failed, each naming its cause.
+  - **Re-running the failed jobs** (attempt 2) re-ran g2's shard 2, which passed, and its gate, which failed. Shards 1 and 3 had left no record for attempt 2.
+  - **Re-running every job and cancelling the run** (attempt 3) still ran g3's gate under `if: always()`, which failed with the shards' `needs` result `cancelled`.
+
+**The amendment.**
+
+1. **The shards' runner and gate are in scope:** `.github/ci/test-shards.mjs`, a single file importing only Node's built-in modules, with its tests `.github/ci/test/test-shards.test.mjs` and its stand-in `.github/ci/test/fake-libtest.mjs`, which ci-tools runs. A workflow whose job uses it names the tool and the target's manifest in its path filters.
+   - **The manifest,** `.github/ci/shards/<target>.json`, is versioned and static. It holds the target and one list of test names per shard, each name in exactly one list, and may hold fields that only inform, such as the medians the lists came from. Its digest is the SHA-256 of its target and shards, whatever the file's line endings.
+   - **`run`.** It takes the shard, the job's shard count and matrix index, an evidence file, and after `--` the cargo command without its libtest options. First it lists the target's tests (`-- --list`), and stops before running anything unless:
+     - the job's shard count and index are the manifest's, and the command runs `--test <target>` alone;
+     - every listed test is assigned to exactly one shard, and every assigned name is a listed test.
+   - **Then each of the shard's scenarios runs, in the manifest's order,** in a cargo invocation of its own: `-- --exact <name> --test-threads=1`.
+     - A scenario passes only if all of these hold: the invocation exits 0; its output has one `running 1 test` line (`running 1 tests` from a target's own harness that prints it so), one summary `ok. 1 passed; 0 failed; 0 ignored; 0 measured; <N−1> filtered out` with `N` the listed tests, and its own name once with no other test's.
+     - Every scenario runs whatever the others concluded. The shard fails if any scenario fails.
+   - **The evidence** (`cg-test-shard/1`): the repository, commit, ref, workflow, run, attempt and job; the runner; the shard and count; the target, manifest digest and command; the list; the assigned scenarios; each scenario's exit code, seconds, summary and problems; and whether it completed. It is rewritten after each scenario, so a shard stopped midway leaves an incomplete record.
+   - **`gate`.** It reads every record of the run's current attempt and fails unless all of these hold:
+     - the shards' jobs, as `needs` reports them, concluded `success`;
+     - each shard of the manifest left exactly one record, complete and without error, and no record names another shard;
+     - each record's repository, commit, run, attempt and workflow are the gate's own, and its target, shard count, manifest digest and command are the gate's;
+     - every shard listed the same tests, and the manifest assigns each of them to exactly one shard;
+     - each shard recorded exactly its assigned scenarios, in order;
+     - each test of the list passed exactly once across the shards, and nothing else passed.
+   - **The gate job** runs with `needs` on the shards and `if: always()`, so that it runs, and fails, when a shard fails, times out or is cancelled. Its records come from the artifacts of the run's own attempt. A re-run of the failed jobs alone therefore leaves the gate without the other shards' records, and it fails.
+2. **The verdict tool needs no change.**
+   - §4 already requires every job the workflow file names: each shard as GitHub names a matrix job, and the gate.
+   - §4 already makes a skipped or absent job `FAIL`. The gate's `if: always()` means it is never skipped while the run goes on, and a gate that does not run blocks.
+   - §2's log check reads each shard's and the gate's checkout of the candidate's commit.
+   - The tool stays main's copy and the authority. The gate and the runner are the candidate's own code, read in review like any other: the tool never takes the gate's records as evidence in place of the jobs it reads itself.
+3. **Built files are not passed between jobs.** Probe #198's layout B3 built the installers once and passed them to its shards as an artifact checked by SHA-256. It finished later than A3, where each shard builds its own, and it adds an artifact to trust. SPEC-024's Amendment 2026-12-05 keeps each shard's own build. Passing built files stays out of scope.
+4. **No ADR changes.** ADR-0010 decides the agent's privilege model and the CI's assumption about the runner's ETW privilege, and its amendments place the agent's service tests. It decides nothing about `cg-setup`'s package tests, nor about how many runners run them. SPEC-024's Amendment 2026-12-04 (third) found the same for `cg-setup`'s SCM tests.
+
+**Effect.**
+
+- **Scope** gains this amendment's item 1. *Out of scope*'s first bullet is superseded, but for the passing of built files, which stays out (item 3).
+- **§Data contracts §1 to §6 and the acceptance criteria are unchanged.** `test-shards.test.mjs` asserts item 1, among its cases each failure the gate refuses. It also reads package-ci's wiring of the shards and the gate, and the job names the verdict tool derives from it.
+- **Scope item 2's sentence** that a change to the tool does not run package-ci now holds for the
+  verdict tool and its tests alone. A change to `.github/ci/test-shards.mjs` or to a manifest runs
+  every workflow whose path filters name it (item 1).
+- **CLAUDE.md's *CI tools* bullet** runs the new test file too.
+- Status stays **Accepted**.
+
 ## References
 
 - CLAUDE.md *CI monitoring*, *Integration path*, *Session protocol*.

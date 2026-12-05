@@ -5229,6 +5229,151 @@ Status stays **Accepted**.
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-05: the setup's host test in three shards, with a gate
+
+**What surfaced it.** Since the Amendment 2026-12-04 (third), package-ci's bundle job has been the
+longest job of a change to the agent. In the eight runs from `200aba6` to `637ad8c`, all with the
+target's 21 tests, the job took 20.6 to 29.8 minutes:
+
+- **The test step:** its 21 scenarios ran one at a time, about 970 seconds by the sum of each
+  scenario's median (`median_seconds` in `.github/ci/shards/package_bundle_host.json`).
+- **Before the tests:** the job spends about 4.7 minutes on its checkout, toolchain and pins
+  (about 1.5 minutes), the four setups' build (110 to 145 seconds), the setup's version matrix (about
+  27 seconds) and the test target's build (about 35 seconds).
+- **Four scenarios are most of it,** each by its median:
+  - the fresh installation, 257 seconds (223 to 739);
+  - the wizard's pending configuration, 187;
+  - the wizard's installation and cancellation, 124;
+  - the failed upgrades, 79.
+- **Each scenario starts from a host it checks is clean** and leaves it clean on every exit path
+  (`Host`), so none depends on another's state.
+
+**The probes,** pull requests closed without landing:
+
+- **#198** (run 47460863008) ran, on the merge of `5ea897b` into `477e167`, the bundle job as it is (O)
+  beside three layouts of its scenarios:
+  - **A3**, three shards that each build the setups as the job does;
+  - **A2**, the same in two shards;
+  - **B3**, one job that builds the setups and passes them, checked by SHA-256, to three shards.
+- **#199** (run 47461345310) tested the gate's semantics on GitHub with a stand-in test binary
+  (SPEC-027 Amendment 2026-12-05 (second)).
+
+**What the probes showed.**
+
+- **The same scenarios.** In each attempt of #198, the 21 scenarios passed in every layout and in
+  their assigned shards, under the same names as O's, and each layout's gate passed.
+- **The wall time of each layout, in minutes.** The probe's jobs build cold: no push to `main` had
+  saved a cache under their names.
+
+  | Attempt of #198 | O | A3 | A2 | B3 |
+  |---|---|---|---|---|
+  | 1 | 24.1 | 13.6 | 18.3 | 16.0 |
+  | 2 | 19.3 | 14.0 | 16.7 | 17.3 |
+  | 3 | 23.9 | 15.4 | 18.7 | 16.1 |
+
+- **Runner-minutes,** attempt by attempt: O used 24.1, 19.3 and 23.9; A3 39.5, 38.4 and 44.2; A2
+  34.2, 31.1 and 34.6; and B3 32.0, 34.0 and 33.5.
+- **The change itself, PR #202** (run 47463693868), restored the job's cache. Its package-ci took
+  13.7 minutes. Its shards took 9.7, 11.8 and 13.4, and its gate 0.2.
+  - One runner took 124 seconds to set up .NET, against 22 to 35 seconds elsewhere.
+  - In the eight runs above, before the change, package-ci took 20.6 to 29.9 minutes.
+
+**The amendment.**
+
+1. **The venue.** The setup's host test runs in three jobs, the legs of package-ci's `bundle` job's
+   matrix, one per shard, each on a hosted `windows-latest` runner of its own, discarded after the job.
+   - **Each shard runs the job's steps as they were:** the checkout; the toolchain and a Rust cache
+     saved only by a push to `main` whose job succeeded; the pinned .NET SDK; the pins, their hashes
+     and the EULA ID; the four setups' build at the fixture version; and the setup's version matrix.
+   - **Then its scenarios,** with the job's inputs and the Amendment 2026-12-04's build, through
+     `.github/ci/test-shards.mjs` (SPEC-027 Amendment 2026-12-05 (second)), from the command the job
+     ran:
+
+     ```text
+     cargo test --config 'profile.test.package.cg-setup.opt-level=3' -p cg-setup --features host-tests --no-fail-fast --test package_bundle_host
+     ```
+
+     - **The list:** with `-- --list`. Before it runs anything, the shard stops unless every listed
+       test is assigned to exactly one shard by `.github/ci/shards/package_bundle_host.json`, and
+       every assigned name is a listed test.
+     - **The scenarios:** each of the shard's scenarios in a cargo invocation of its own, with
+       `-- --exact <name> --test-threads=1`. A scenario passes only on exit 0, one summary of one
+       test passed among the target's, and its own name alone.
+   - **The fail-fast setting:** `fail-fast: false`, so that every shard runs to its end.
+   - **Burn's logs** are kept as before, in one artifact per shard and attempt.
+   - **Its runner's account:** before its tests, each shard checks that its token is an elevated
+     administrator's and prints its account, and stops otherwise. The tests install the product and
+     create services, which needs that token. Until now no job printed the account: the CI line's
+     fourth record left it as a weak point of its review (`docs/handoff-ci-line-4.md`, *The review*).
+2. **The assignment.** The manifest is versioned and static. Each shard's scenarios are those
+   longest processing time first gives, over the medians of the eight runs above, and they run in
+   the target's own order.
+   - **A test added to the target** stops every shard until the manifest assigns it. A test removed
+     from the target stops them too, until the manifest drops it.
+   - **The assignment changes** in a change of its own, from measured times.
+3. **The gate.** A job `bundle-gate`, named "The setup on the host", the name the single job had,
+   runs on `ubuntu-24.04` with `needs` on the shards and `if: always()`. It fails unless:
+   - the shards concluded `success`;
+   - each left one complete record of this commit, run, attempt, manifest and command;
+   - each test of the target passed exactly once, in its assigned shard (SPEC-027 Amendment
+     2026-12-05 (second), item 1).
+
+   It reads only its own attempt's records. A re-run of the failed shards alone therefore fails it,
+   and only a re-run of every job, or a run of a new commit, can pass it. For the same commit,
+   SPEC-027's tool reads such a pass as `RERUN`, which does not let the commit land: a fix lands as
+   a new commit.
+4. **Each shard builds its own setups.** No job passes them to another, and the release's dry run
+   keeps its own clean build. In #198's three attempts, B3 finished 2.4, 3.3 and 0.7 minutes after A3: its shards wait for the build job, and they still build the test target. It saved 4.4 to 10.7 runner-minutes a run. The repository is public, so those minutes are not billed, and B3 adds an artifact that every shard must trust.
+5. **What does not change:**
+   - the tests, their assertions, their target, their feature and the Amendment 2026-12-04's
+     build;
+   - the canary's scan, every place it reads and its reading of the registry (the Amendment
+     2026-12-04 (second));
+   - each test's refusal to act off a GitHub-hosted runner, its `Host` and its clean-up;
+   - the setups' build and its checks;
+   - package-ci's other jobs, the local gate and the elevated gate.
+6. **Red evidence.** A test added to the target is seen failing on a probe pull request, in the
+   shard the manifest assigns it to, as the Amendment 2026-11-12's *Tests* ask.
+7. **What reverts it.** A scenario that fails in its shard for a reason of the shard, not of the
+   code under test, is a defect of this amendment. For example, it may need a state that another
+   scenario used to leave on the one runner. The scenarios go back to one job while it is
+   diagnosed.
+
+**What the shards change in how the scenarios run.**
+
+- **Each scenario runs in a test process of its own,** where the job ran all 21 in one.
+- **Scenarios of different shards run on different runners.** A scenario's own sequence runs on
+  one runner, as before: installation, upgrade, repair, uninstallation, reinstallation.
+- **The first canary scan of each runner reads its 8.75 GB cold.** On the one runner only the fresh
+  installation paid that. In #198, the two wizard scenarios, each the first scan of its shard in A3 and B3, took 189 to 288 seconds, against 93 to 189 on the one runner. In PR #202 they took 216 and 271 seconds.
+- **Each shard tests the setups it built itself from the commit,** with the same commands. Probe
+  #198 recorded whether two shards' builds have the same bytes. Two builds of one commit never have the same bytes. Each build of the setup takes a new `CgBuildId` (`deploy/windows/bundle/CyberGuardSetup.wixproj`), which names its packages' cache folders, so that a second build of a version replaces the first, as the target tests. A shard's four setups come from one job's builds, as they did in the single job. A build shared by B3 would not be the release's either, since the release builds its own.
+
+**Residuals.**
+
+- **More runners.** A run holds three Windows runners for the setup's test where it held one, and an
+  Ubuntu runner for the gate. During the probes of 2026-12-05 the account ran up to 25 jobs at once,
+  18 of them on Windows, and no job of those runs waited more than 13 seconds to start. GitHub's
+  documented cap is 20, and a busier hour may queue a shard. In PR #202 package-ci used 47.2 runner-minutes, against 35.4 to 39.6 in the runs of `cb77d3b`, `b6dfc87` and `637ad8c`. Each shard repeats the setup, the build and the version matrix, about 5 minutes.
+- **The cache.** The three shards share the job's Rust cache key. On a push to `main` whose key is
+  new, the first shard to save it keeps it, and the cache service refuses the others' saves with a
+  warning that does not fail them.
+- **The timeouts.** Each shard has `timeout-minutes: 40`, and the gate 10. Each shard's timeout
+  comes to twice its measured p95 once about ten runs are measured. package-ci's budget in
+  CLAUDE.md stays 90 minutes until then, by owner review.
+
+**Effect.**
+
+- **The Amendment 2026-11-12 (second)'s *Tests* and the later amendments** that name package-ci's
+  `bundle` job: their test now runs in that job's shards, and their terms stand.
+- **CLAUDE.md** states these facts in *Environment facts* and in the *Local pre-commit gate*'s
+  *Windows package* and *CI tools* bullets. The change that splits the job updates them.
+- **No ADR changes,** for the reason the SPEC-027 Amendment 2026-12-05 (second), item 4, gives.
+- **No criterion, test assertion or test target changes.** The command's form and the venue change
+  as item 1 states: each scenario in a process of its own, on one of three runners.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
