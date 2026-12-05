@@ -171,6 +171,31 @@ Each image's `/usr/share/doc/cyberguard/THIRD-PARTY-NOTICES` keeps what SPEC-023
 - **SPEC-024's Amendment 2026-12-05 (third) on the release's checks** says that nothing is added to the setup, the MSI or the delivery: that holds of its own checks. This SPEC adds the MSI's second file and two assets.
 - **Debt #130** closes with this SPEC's implementation, the lawyer's reading staying before the first sale.
 
+## Amendment 2026-12-05: the images' half, its readings
+
+What surfaced it: the implementation of §3 and §4 (Session 109) and the readings round 7's list B left to it (`docs/handoff-session-106.md`, *The reviews*). Points 1 and 2 are packaging, Manuel's: he chose them on 2026-12-05, in chat, from the options Claude Code gave, "Mantener los de datos (Recomendado)" and "Quitarlos (Recomendado)". Points 3 to 5 are Claude Code's: each carries out a reading §3 already makes, the most demanding way under Manuel's posture (Context item 2), and narrows none.
+
+1. **§4, what the process and the health check do not use.** The removal takes the tools neither runs and the libraries no remaining package needs. The data packages stay: `alpine-baselayout` and `alpine-baselayout-data`; `alpine-release` and `alpine-keys`, whose `/etc/os-release` and `/etc/alpine-release` identify the system, so that a scanner can match the image's packages to Alpine's advisories; `ca-certificates-bundle`; and `mailcap`. Measured on the pinned bases on 2026-12-05:
+   - the Node images keep 10 of their base's 19 packages: `alpine-baselayout`, `alpine-baselayout-data`, `alpine-keys`, `alpine-release`, `busybox`, `busybox-binsh`, `ca-certificates-bundle`, `libgcc`, `libstdc++` and `musl`. `node` links `musl`, `libstdc++` and `libgcc` alone. They remove `apk-tools`, `libapk`, `scanelf`, `ssl_client`, `musl-utils`, `libatomic`, `libcrypto3`, `libssl3` and `zlib`;
+   - the proxy keeps 9 of its base's 32: `alpine-baselayout`, `alpine-baselayout-data`, `alpine-keys`, `alpine-release`, `busybox`, `busybox-binsh`, `ca-certificates-bundle`, `mailcap` and `musl`. Caddy's binary is static. It removes the other 23: §4's list with `curl` and `libcurl`; `libcap`, its tools `libcap-getcap`, `libcap-setcap` and `libcap-utils`, and its library `libcap2`; `ca-certificates`; and the ten libraries only removed packages needed (`brotli-libs`, `c-ares`, `libcrypto3`, `libidn2`, `libpsl`, `libssl3`, `libunistring`, `nghttp2-libs`, `zlib` and `zstd-libs`).
+2. **npm, npx, Yarn and Corepack.** The Node images' pruned root holds none of them: not `/usr/local/lib/node_modules`, `/opt/yarn-v<version>`, or their commands in `/usr/local/bin`. No process, health check or runbook runs them. The notices' line on the base image's software names Node.js and the Alpine Linux packages; §3 names each of those packages.
+3. **§3, the dashboard's vendored packages.**
+   - The reviewed table is `.github/scripts/vendored-licences.json`. It names the version of `next` it was reviewed for. A build whose `next` is another version fails until the table is reviewed again. So does a table entry that no vendored directory matches.
+   - A vendored file under a licence of its own with no licence file beside it is named in the table with its licence. Today that is the font `@vercel/og/noto-sans-v27-latin-regular.ttf`, under OFL-1.1. The font's name table must state the licence description and URL the table records, a description the table records as none being none in the font. The notices give the copyright the name table states, and that licence's standard text, which `.github/scripts/licence-texts/` gains. A font the table does not name fails the build.
+   - A symbolic link under the vendored directory fails the build.
+4. **The texts.** Every licence or notice file an image's notices give is read as UTF-8: a byte order mark is dropped and the line endings made LF. One that is not UTF-8 fails the image's build, as §1's does the Windows file, so that the notices give its text.
+5. **MPL's scope, the source the notices name.** A Node package or a Go module is under MPL when its declared licence names MPL or a licence file's text does, anywhere in the file. For each, the notices name a source:
+   - a Node package: its package as the npm registry publishes it;
+   - a vendored package: the table's source, with its integrity;
+   - a Go module: its archive on the Go module proxy.
+
+Effect:
+
+- §3 and §4 read with these points.
+- The acceptance criteria are unchanged but for notices_ac_007: its "no layer holds a file of a removed package" also covers the files of npm, npx, Yarn and Corepack, which are not packages of the image's package database.
+- Points 3 to 5's failures and lines are the generators' tests' (§Test scenarios), each seen refusing its case; notices_ac_006's test reads the dashboard's MPL sources and its font's line.
+- SPEC-023's first Amendment 2026-10-26, item 2, names the base image's software as "Node.js, npm, Yarn, Corepack and the operating system's packages" (`SPEC-023-production-deployment.md:473`). For the Node images that list reads: Node.js and the operating system's packages. The proxy's list is unchanged.
+
 ## References
 
 - [SPEC-023](SPEC-023-production-deployment.md), [SPEC-024](SPEC-024-agent-installer-service.md) — the images, the Windows package and the release.
