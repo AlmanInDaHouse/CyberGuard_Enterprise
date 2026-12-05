@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-105.md](../handoff-session-105.md)).
+([handoff-session-106.md](../handoff-session-106.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -707,7 +707,12 @@ recommended option:
    Since Manuel's answers of 2026-12-05 (`docs/handoff-session-105.md`,
    *After the close*), also: #125's control, the encryption moved from
    Postgres into the services, its contract first; #130's conservative
-   notices; and the Authenticode signing, which he buys.
+   notices; and the Authenticode signing, which he buys. S106: the
+   contracts of #125 (SPEC-028, with ADR-0022's and ADR-0016's
+   amendments), #162 (a SPEC-024 amendment of 2026-12-05) and #130
+   (SPEC-029) are on owner review, their code after Manuel's
+   ratification; #21's sweep landed (`0192715`), ingest's dead class left
+   for the next detection change (`docs/handoff-session-106.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
