@@ -1,0 +1,5 @@
+{
+  "target": "package_x_host",
+  "basis": "Probe only: the gate's semantics on GitHub, with fake-libtest.mjs standing in for a test binary.",
+  "shards": [["x_a", "x_d"], ["x_b", "x_e"], ["x_c"]]
+}
