@@ -40,3 +40,8 @@ jobs:
 
       - name: The tests
         run: node --test .github/ci/test/ci-verdict.test.mjs
+
+      # SPEC-027 Amendment 2026-12-05 (second): the shards' runner and gate, against a stand-in
+      # for a test binary.
+      - name: The shards' runner and gate
+        run: node --test .github/ci/test/test-shards.test.mjs
