@@ -13,6 +13,8 @@ on:
       # SPEC-022 §Operational §8: soar_ac_001 loads the playbooks against their schema.
       - "playbooks/**"
       - "schemas/playbooks/**"
+      # Debt #39: the ingest suite reads the agent classes' CGES examples against the wire.
+      - "schemas/cges/v0.1/examples/**"
       # SPEC-017: the ingest job builds the agent and launches it (ac-001-marquee).
       - "agent/**"
       # SPEC-023 §Operational §4: deploy_ac_004/005 and the runtime-role tests start
@@ -36,6 +38,8 @@ on:
       # SPEC-022 §Operational §8: soar_ac_001 loads the playbooks against their schema.
       - "playbooks/**"
       - "schemas/playbooks/**"
+      # Debt #39: the ingest suite reads the agent classes' CGES examples against the wire.
+      - "schemas/cges/v0.1/examples/**"
       # SPEC-017: the ingest job builds the agent and launches it (ac-001-marquee).
       - "agent/**"
       # SPEC-023 §Operational §4: deploy_ac_004/005 and the runtime-role tests start

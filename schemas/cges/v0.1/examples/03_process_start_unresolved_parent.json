@@ -18,14 +18,14 @@
     "org_id": "acme",
     "tenant": "default"
   },
-  "message": "Process launched; parent unresolved (PID reused or parent already terminated before child Launch fired)",
   "process": {
     "pid": 8821,
-    "name": "cmd.exe",
     "uid": "01934abc-def0-7000-89ab-000000000001:8821:1779186615412000000",
+    "name": "cmd.exe",
     "created_time": "1779186615412000000",
-    "parent_process": {
-      "pid": 3120
-    }
+    "parent_pid": 3120,
+    "command_line": "",
+    "subject_user_sid": "",
+    "image_file_name": "C:\\Windows\\System32\\cmd.exe"
   }
 }

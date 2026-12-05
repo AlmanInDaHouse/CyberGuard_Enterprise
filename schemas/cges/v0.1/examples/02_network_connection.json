@@ -20,8 +20,7 @@
   },
   "src_endpoint": {
     "ip": "10.0.4.18",
-    "port": 49213,
-    "hostname": "fin-pc-014.acme.local"
+    "port": 49213
   },
   "dst_endpoint": {
     "ip": "185.199.108.153",
@@ -30,5 +29,11 @@
   "connection_info": {
     "protocol_name": "tcp",
     "direction": "outbound"
+  },
+  "actor": {
+    "process": {
+      "pid": 7144,
+      "uid": "01934abc-def0-7000-89ab-000000000001:7144:1779186190901000000"
+    }
   }
 }

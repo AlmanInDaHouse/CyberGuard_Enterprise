@@ -18,15 +18,18 @@
     "org_id": "acme",
     "tenant": "default"
   },
+  "status_id": 1,
   "user": {
-    "name": "j.lopez",
     "uid": "S-1-5-21-1004336348-1177238915-682003330-1013",
-    "type": "User",
-    "domain": "acme.local"
+    "name": "j.lopez",
+    "domain": "ACME"
   },
-  "auth_factor": {
-    "factor_type": "password",
-    "provider": "local"
+  "logon_type_id": 2,
+  "auth_protocol": "Negotiate",
+  "auth_protocol_id": 99,
+  "src_endpoint": {
+    "ip": "127.0.0.1",
+    "hostname": "FIN-PC-014"
   },
-  "status_id": 1
+  "cg_elevated_token": false
 }

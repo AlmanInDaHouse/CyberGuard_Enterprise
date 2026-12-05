@@ -18,27 +18,14 @@
     "org_id": "acme",
     "tenant": "default"
   },
-  "cg_mitre": {
-    "tactics": ["execution", "defense-evasion"],
-    "techniques": ["T1059.001", "T1027"]
-  },
-  "message": "PowerShell encoded command spawned from WinWord",
   "process": {
     "pid": 7144,
+    "uid": "01934abc-def0-7000-89ab-000000000001:7144:1779186190901000000",
     "name": "powershell.exe",
-    "cmd_line": "powershell -enc JABzAD0...",
-    "file": {
-      "name": "powershell.exe",
-      "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-      "hashes": {
-        "sha256": "a7b3c4d5e6f7890123456789abcdef0123456789abcdef0123456789abcdef01"
-      }
-    }
-  },
-  "actor": {
-    "process": {
-      "pid": 4012,
-      "name": "winword.exe"
-    }
+    "created_time": "1779186190901000000",
+    "parent_pid": 4012,
+    "command_line": "",
+    "subject_user_sid": "",
+    "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
   }
 }
