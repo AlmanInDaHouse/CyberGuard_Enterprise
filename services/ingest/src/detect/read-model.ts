@@ -59,10 +59,19 @@ interface LaunchRow {
   event_time: string;
 }
 
+/** A candidate's row as the Launches query names it (resolveParents' note on the names). */
+interface LaunchQueryRow {
+  launch_agent: string;
+  launch_pid: number;
+  launch_uid: string;
+  launch_image: string;
+  event_time: string;
+}
+
 /** A Terminate of one of the batch's pairs, matched to a candidate by process_uid (ADR-0011 §6). */
 interface TerminateRow {
-  agent_id: string;
-  process_uid: string;
+  terminate_agent: string;
+  terminate_uid: string;
   event_time: string;
 }
 
@@ -181,7 +190,9 @@ export async function readNewEvents(
  * pairs across [oldest child - look-back, newest child]: the candidate Launches,
  * and the Terminates, each matched here to a candidate by process_uid (SPEC-016
  * Amendment 2026-12-06). What they send is bounded by the batch, at most one pair
- * per child, never by the rows another query returned. Each child then picks its
+ * per child, never by the rows another query returned. Each collapses a resend's
+ * copies by event with GROUP BY event_id, not FINAL (SPEC-018 Amendment
+ * 2026-12-06, which records what each form read). Each child then picks its
  * own R, so a later reuse of the parent's pid in the same batch never replaces it.
  * A parent that started before the agent's ETW session was never captured and
  * resolves to null (SPEC-006 §Operational §2, unchanged). Returns one entry per
@@ -217,36 +228,57 @@ async function resolveParents(
         AND time >= subtractSeconds(parseDateTime64BestEffort({lo:String}, 9, 'UTC'), {lookback:UInt32})
         AND time <= parseDateTime64BestEffort({hi:String}, 9, 'UTC')`;
 
-  // Neither query needs the other's rows, so they run together. Each selects agent_id
-  // itself, not toString(agent_id) AS agent_id: that alias would stand for the column in
-  // the pairs' filter (the NOTE on aliasing, above), and JSONEachRow writes a UUID as text.
+  // Neither query needs the other's rows, so they run together. Each collapses a resend's
+  // copies by event, GROUP BY event_id with each column it selects taken by
+  // argMax(_, arrived_at), not FINAL (ADR-0012 §2 and its Amendment 2026-12-06, SPEC-018
+  // Amendment 2026-12-06): under FINAL each read every column it selects over the org's
+  // look-back day before its filter, whose columns no part of the table's order holds. The
+  // filter reads the event's own columns, the same in every copy, so it keeps every copy of
+  // an event or none. Each aggregate takes a name of its own (launch_*, terminate_*): an
+  // alias that named a column (agent_id, process_pid, time, process_uid) would stand for that
+  // column in the filter (the NOTE on aliasing, above). JSONEachRow writes a UUID as text.
   const [launchRs, terminateRs] = await Promise.all([
     ch.query({
       query: `
-        SELECT agent_id, process_pid, process_uid, image_file_name, toString(time) AS event_time
-        FROM cges_events FINAL
+        SELECT argMax(agent_id, arrived_at) AS launch_agent,
+               argMax(process_pid, arrived_at) AS launch_pid,
+               argMax(process_uid, arrived_at) AS launch_uid,
+               argMax(image_file_name, arrived_at) AS launch_image,
+               argMax(time, arrived_at) AS launch_time,
+               toString(launch_time) AS event_time
+        FROM cges_events
         WHERE org_id = {org:String}
           AND class_uid = 1007
           AND activity_id = 1${inSpan}
-        ORDER BY time ASC
+        GROUP BY event_id
+        ORDER BY launch_time ASC
       `,
       query_params: span,
       format: "JSONEachRow",
     }),
     ch.query({
       query: `
-        SELECT agent_id, process_uid, toString(time) AS event_time
-        FROM cges_events FINAL
+        SELECT argMax(agent_id, arrived_at) AS terminate_agent,
+               argMax(process_uid, arrived_at) AS terminate_uid,
+               toString(argMax(time, arrived_at)) AS event_time
+        FROM cges_events
         WHERE org_id = {org:String}
           AND class_uid = 1007
           AND activity_id = 2
           AND process_uid != ''${inSpan}
+        GROUP BY event_id
       `,
       query_params: span,
       format: "JSONEachRow",
     }),
   ]);
-  const launches = await launchRs.json<LaunchRow>();
+  const launches: LaunchRow[] = (await launchRs.json<LaunchQueryRow>()).map((r) => ({
+    agent_id: r.launch_agent,
+    process_pid: r.launch_pid,
+    process_uid: r.launch_uid,
+    image_file_name: r.launch_image,
+    event_time: r.event_time,
+  }));
 
   // Candidate Launches per (agent, pid), ascending by time.
   const launchesByProcess = new Map<string, LaunchRow[]>();
@@ -261,7 +293,7 @@ async function resolveParents(
   // processes come back too; no candidate's process_uid matches them.
   const firstTerminate = new Map<string, string>();
   for (const t of await terminateRs.json<TerminateRow>()) {
-    const key = uidKey(t.agent_id, t.process_uid);
+    const key = uidKey(t.terminate_agent, t.terminate_uid);
     const seen = firstTerminate.get(key);
     if (seen === undefined || t.event_time < seen) firstTerminate.set(key, t.event_time);
   }
