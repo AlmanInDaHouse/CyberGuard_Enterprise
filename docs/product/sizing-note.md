@@ -25,9 +25,9 @@ under a contract of its own.
   (class 1007; `services/ingest/src/detect/read-model.ts:131`, `:216`, `:247`), so its cost
   and the drain follow the process rate, and the other classes load the store alone.
 - **The target.** T, the per-org rate of the size the release states: N endpoints times the
-  per-endpoint rate r; and Tp, its process rows, N times r's class 1007 part. N is Manuel's
-  to set (*Open question*). r is measured, not assumed: the mean and the highest 1-second
-  rate of each class on representative hosts.
+  per-endpoint rate r; and Tp, its process rows, N times r's class 1007 part. N is 500
+  (*The size the release states*). r is measured, not assumed: the mean and the highest
+  1-second rate of each class on representative hosts.
 - **A first reading.** On the development host, over Session 110's measurement of debt #42
   (3.9 minutes, elevated), the agent captured 1.07 process events a second (class 1007,
   Launch and Terminate) and 0.10 connection events a second (class 4001), not counting the
@@ -191,8 +191,10 @@ Each step runs 60 s, in rising order, over the host's own background.
 - **The results** go in the handoff of the session that runs them. Each debt then closes, or
   takes the change its threshold decided.
 
-## Open question
+## The size the release states
 
-**N, the size the release states.** The number of endpoints per org one server is sized for,
-which sets T. It is Manuel's: a product-scope decision that depends on information the
-repository does not hold.
+**N is 500 endpoints per org,** the number one server is sized for, which sets T and Tp: a
+product-scope decision, Manuel's on 2026-12-06 ("Te doy el ok y sigo tus recomendaciones", to
+the recommendation of 500 against 250 or 1000). At the development host's first reading of r,
+T would be about 585 rows a second and Tp about 535; the measurements of #25 and #35 run the
+ladder on r measured on representative hosts, not on that reading.
