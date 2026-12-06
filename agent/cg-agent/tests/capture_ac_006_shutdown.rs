@@ -2,6 +2,8 @@
 //!
 //! The final POST has status `going_offline` and carries the remaining
 //! events up to 1024: the batch in flight, or else the next batch.
+//! The next-batch case, which waits for the agent's log, is
+//! `capture_ac_006_next_batch.rs` (debt #148).
 //! Synthetic events against the TLS mock; no ETW. On Windows, elevated
 //! (the elevated gate), the agent's real ETW session is stopped on
 //! shutdown and no session of its name is left behind.
@@ -16,28 +18,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const AGENT_ID: &str = "01934abc-def0-7000-89ab-0000000000aa";
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn capture_ac_006_final_post_carries_the_next_batch() {
-    let pki = common::generate_test_pki(AGENT_ID);
-    let mock = common::TlsMockServer::start(&pki, common::TlsMockMode::Normal).await;
-    let ring = Arc::new(EventRing::new(65536));
-    let agent =
-        common::start_secure_agent(&pki, &mock.base_url, 30, Capture::Ring(Arc::clone(&ring)));
-    assert!(common::wait_until(Duration::from_secs(5), || mock.received_count() >= 1).await);
-
-    // Buffered, not yet due (5000 ms latency, 30 s tick) when shutdown comes.
-    common::enqueue_launches(&ring, 1..=10);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    agent.stop().await.expect("clean stop");
-
-    let received = mock.received();
-    let last = received.last().expect("a final POST");
-    assert_eq!(common::envelope_status(last), "going_offline");
-    assert_eq!(common::envelope_pids(last), (1..=10).collect::<Vec<u64>>());
-    assert_eq!(common::envelope_sequence(last), 2);
-    assert!(ring.is_empty());
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn capture_ac_006_final_post_carries_the_batch_in_flight_up_to_1024() {

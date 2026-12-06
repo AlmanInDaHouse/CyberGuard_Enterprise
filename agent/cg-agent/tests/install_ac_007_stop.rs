@@ -4,7 +4,9 @@
 //! service mode and their responsiveness to a stop (SPEC-002 Amendment
 //! 2026-10-27), and the service's outcomes and Application-log entries
 //! (the second Amendment 2026-11-01, items 3 and 4). The real service, as
-//! SYSTEM under the SCM, is `install_ac_007_service.rs`.
+//! SYSTEM under the SCM, is `install_ac_007_service.rs`; the delivered final
+//! request, which waits for the agent's log, `install_ac_007_delivered_final.rs`
+//! (debt #148).
 
 mod common;
 
@@ -155,37 +157,6 @@ async fn install_ac_007_a_final_request_failing_within_the_budget_completes() {
         "the 30 s budget is not waited out"
     );
     assert_eq!(outcome, StopOutcome::Completed { undelivered: 3 });
-}
-
-/// A delivered final request completes the stop with nothing lost.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn install_ac_007_a_delivered_final_request_completes_with_nothing_lost() {
-    let pki = common::generate_test_pki(AGENT_ID);
-    let mock = common::TlsMockServer::start(&pki, common::TlsMockMode::Normal).await;
-    let mut fixture = common::secure_fixture(&mock.base_url, &pki);
-    // One heartbeat and no other: a stop with a batch in flight sends that
-    // batch and leaves the ring's events undelivered, which is another case.
-    fixture.config.heartbeat.interval_seconds = 3600;
-    let ring = Arc::new(EventRing::new(65536));
-    let (stop, run, _anchor) = start_run(fixture, Arc::clone(&ring), Some(STOP_DEADLINE));
-    assert!(
-        common::wait_until(Duration::from_secs(10), || mock.received_count() >= 1).await,
-        "a first heartbeat"
-    );
-    // The mock counts a request before it answers: let the answer arrive.
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    common::enqueue_launches(&ring, 1..=4);
-    stop.send(()).expect("stop");
-    let outcome = tokio::time::timeout(Duration::from_secs(20), run)
-        .await
-        .expect("the stop ends")
-        .expect("join")
-        .expect("a stop outcome");
-    assert_eq!(outcome, StopOutcome::Completed { undelivered: 0 });
-    let last = mock.received();
-    let last = last.last().expect("a final POST");
-    assert_eq!(common::envelope_status(last), "going_offline");
-    assert_eq!(common::envelope_pids(last), vec![1, 2, 3, 4]);
 }
 
 /// SPEC-002 Amendment 2026-10-27: in service mode an exhausted enrollment
