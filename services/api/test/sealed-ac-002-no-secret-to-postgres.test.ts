@@ -65,6 +65,20 @@ async function post(
   });
 }
 
+// The user's three codes, each used up once accepted (the replay check is one per user and
+// code, services/api/src/auth/service.ts): the confirmation takes the current step's, the
+// login the next step's, the password change the step before's. A step boundary between the
+// first and the third makes the third the first's code, and the change is refused. So the
+// three are taken in one step: with less than TOTP_MARGIN_MS of the current step left, the
+// test waits for the next step to begin.
+const TOTP_STEP_MS = 30_000;
+const TOTP_MARGIN_MS = 10_000;
+
+async function inOneTotpStep(): Promise<void> {
+  const left = TOTP_STEP_MS - (Date.now() % TOTP_STEP_MS);
+  if (left < TOTP_MARGIN_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
+}
+
 test("sealed_ac_002: the server's log holds no passphrase, key or secret of the api", async () => {
   // Two starts: the forensic key made, then loaded.
   const first = await buildServices(config);
@@ -81,6 +95,7 @@ test("sealed_ac_002: the server's log holds no passphrase, key or secret of the 
       role: "admin",
     });
     secrets.push(created.secret);
+    await inOneTotpStep();
     const confirmed = await post(
       app,
       "/v1/auth/totp/confirm",
