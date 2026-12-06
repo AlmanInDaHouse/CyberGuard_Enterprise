@@ -10,8 +10,7 @@ import { isElevatedWindows, prepareAgent } from "./helpers/marquee-agent.js";
 // AC-001 — MARQUEE (end-to-end loop). The real compiled cg-agent enrolls
 // and heartbeats against the real ingest server backed by real
 // Postgres/ClickHouse/Redis, and we assert the actual rows. Nothing here
-// is mocked — agent, TLS, signature, and databases are all real. RED in
-// B4 (startIngest throws); B5 makes it pass without redesigning the test.
+// is mocked — agent, TLS, signature, and databases are all real.
 //
 // On Windows the agent's secure path opens the ETW session first, and an
 // unelevated agent exits with code 9 before any heartbeat (SPEC-017

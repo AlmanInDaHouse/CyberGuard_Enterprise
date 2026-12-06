@@ -1,4 +1,4 @@
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { type ClickHouseClient, TupleParam, createClient } from "@clickhouse/client";
 import pg from "pg";
 import {
   type DetectConfig,
@@ -50,7 +50,7 @@ export interface ReadBatch {
   cursor: DetectCursor | null;
 }
 
-/** A candidate parent: a Launch of one of the batch's parent pids inside the look-back. */
+/** A candidate parent: a Launch of one of the batch's (agent, parent pid) pairs inside the look-back. */
 interface LaunchRow {
   agent_id: string;
   process_pid: number;
@@ -59,7 +59,7 @@ interface LaunchRow {
   event_time: string;
 }
 
-/** A Terminate of a candidate parent, matched by process_uid (ADR-0011 §6). */
+/** A Terminate of one of the batch's pairs, matched to a candidate by process_uid (ADR-0011 §6). */
 interface TerminateRow {
   agent_id: string;
   process_uid: string;
@@ -177,12 +177,15 @@ export async function readNewEvents(
  * than the child. An empty process_uid matches no Terminate. Independent of the
  * watermark: the parent may have launched in an earlier batch.
  *
- * Two queries serve the whole batch — the candidate Launches of its parent pids
- * across [oldest child - look-back, newest child], and the Terminates of their
- * process_uids across the same span — and each child then picks its own R, so a
- * later reuse of the parent's pid in the same batch never replaces it. A parent
- * that started before the agent's ETW session was never captured and resolves to
- * null (SPEC-006 §Operational §2, unchanged). Returns one entry per child, in order.
+ * Two queries serve the whole batch, both selecting by its (agent_id, parent pid)
+ * pairs across [oldest child - look-back, newest child]: the candidate Launches,
+ * and the Terminates, each matched here to a candidate by process_uid (SPEC-016
+ * Amendment 2026-12-06). What they send is bounded by the batch, at most one pair
+ * per child, never by the rows another query returned. Each child then picks its
+ * own R, so a later reuse of the parent's pid in the same batch never replaces it.
+ * A parent that started before the agent's ETW session was never captured and
+ * resolves to null (SPEC-006 §Operational §2, unchanged). Returns one entry per
+ * child, in order.
  */
 async function resolveParents(
   ch: ClickHouseClient,
@@ -192,38 +195,57 @@ async function resolveParents(
   const withParent = children.filter((c) => c.process_parent_pid !== null);
   if (withParent.length === 0) return children.map(() => null);
 
-  const agentIds = [...new Set(withParent.map((c) => c.agent_id))];
-  const parentPids = [
-    ...new Set(withParent.map((c) => c.process_parent_pid).filter((p): p is number => p !== null)),
-  ];
+  // The batch's pairs, each once: the only list either query sends.
+  const pairs = new Map<string, TupleParam>();
+  for (const c of withParent) {
+    if (c.process_parent_pid === null) continue;
+    const key = processKey(c.agent_id, c.process_parent_pid);
+    if (!pairs.has(key)) pairs.set(key, new TupleParam([c.agent_id, c.process_parent_pid]));
+  }
   const times = withParent.map((c) => c.event_time);
   const oldestChild = times.reduce((a, b) => (a < b ? a : b));
   const newestChild = times.reduce((a, b) => (a > b ? a : b));
   const span = {
     org: config.orgId,
-    agents: agentIds,
+    pairs: [...pairs.values()],
     lo: oldestChild,
     hi: newestChild,
     lookback: PARENT_LOOKBACK_SECONDS,
   };
-
-  const launchRs = await ch.query({
-    query: `
-      SELECT toString(agent_id) AS agent_id, process_pid, process_uid, image_file_name,
-             toString(time) AS event_time
-      FROM cges_events FINAL
-      WHERE org_id = {org:String}
-        AND class_uid = 1007
-        AND activity_id = 1
-        AND toString(agent_id) IN ({agents:Array(String)})
-        AND process_pid IN ({pids:Array(UInt32)})
+  const inSpan = `
+        AND (agent_id, process_pid) IN ({pairs:Array(Tuple(UUID, UInt32))})
         AND time >= subtractSeconds(parseDateTime64BestEffort({lo:String}, 9, 'UTC'), {lookback:UInt32})
-        AND time <= parseDateTime64BestEffort({hi:String}, 9, 'UTC')
-      ORDER BY time ASC
-    `,
-    query_params: { ...span, pids: parentPids },
-    format: "JSONEachRow",
-  });
+        AND time <= parseDateTime64BestEffort({hi:String}, 9, 'UTC')`;
+
+  // Neither query needs the other's rows, so they run together. Each selects agent_id
+  // itself, not toString(agent_id) AS agent_id: that alias would stand for the column in
+  // the pairs' filter (the NOTE on aliasing, above), and JSONEachRow writes a UUID as text.
+  const [launchRs, terminateRs] = await Promise.all([
+    ch.query({
+      query: `
+        SELECT agent_id, process_pid, process_uid, image_file_name, toString(time) AS event_time
+        FROM cges_events FINAL
+        WHERE org_id = {org:String}
+          AND class_uid = 1007
+          AND activity_id = 1${inSpan}
+        ORDER BY time ASC
+      `,
+      query_params: span,
+      format: "JSONEachRow",
+    }),
+    ch.query({
+      query: `
+        SELECT agent_id, process_uid, toString(time) AS event_time
+        FROM cges_events FINAL
+        WHERE org_id = {org:String}
+          AND class_uid = 1007
+          AND activity_id = 2
+          AND process_uid != ''${inSpan}
+      `,
+      query_params: span,
+      format: "JSONEachRow",
+    }),
+  ]);
   const launches = await launchRs.json<LaunchRow>();
 
   // Candidate Launches per (agent, pid), ascending by time.
@@ -235,30 +257,13 @@ async function resolveParents(
     else list.push(l);
   }
 
-  // Earliest Terminate per (agent, process_uid) of the candidates.
+  // Earliest Terminate per (agent, process_uid). Terminates of the pairs' other
+  // processes come back too; no candidate's process_uid matches them.
   const firstTerminate = new Map<string, string>();
-  const uids = [...new Set(launches.map((l) => l.process_uid).filter((u) => u !== ""))];
-  if (uids.length > 0) {
-    const terminateRs = await ch.query({
-      query: `
-        SELECT toString(agent_id) AS agent_id, process_uid, toString(time) AS event_time
-        FROM cges_events FINAL
-        WHERE org_id = {org:String}
-          AND class_uid = 1007
-          AND activity_id = 2
-          AND toString(agent_id) IN ({agents:Array(String)})
-          AND process_uid IN ({uids:Array(String)})
-          AND time >= subtractSeconds(parseDateTime64BestEffort({lo:String}, 9, 'UTC'), {lookback:UInt32})
-          AND time <= parseDateTime64BestEffort({hi:String}, 9, 'UTC')
-      `,
-      query_params: { ...span, uids },
-      format: "JSONEachRow",
-    });
-    for (const t of await terminateRs.json<TerminateRow>()) {
-      const key = uidKey(t.agent_id, t.process_uid);
-      const seen = firstTerminate.get(key);
-      if (seen === undefined || t.event_time < seen) firstTerminate.set(key, t.event_time);
-    }
+  for (const t of await terminateRs.json<TerminateRow>()) {
+    const key = uidKey(t.agent_id, t.process_uid);
+    const seen = firstTerminate.get(key);
+    if (seen === undefined || t.event_time < seen) firstTerminate.set(key, t.event_time);
   }
 
   return children.map((c) => {

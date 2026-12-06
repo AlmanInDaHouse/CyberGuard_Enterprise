@@ -19,12 +19,6 @@ import { prepareAgent } from "./helpers/marquee-agent.js";
 // path (SPEC-017 capture_ac_012). The Terminate (ProcessStop) carries
 // only the image's base name: it is logged, and must not be in device
 // form. The agent runs its normal secure path.
-//
-// Three-layer RED expected: (i) agent has no ETW code yet (Phase 3.5
-// closure); (ii) ingest's OuterEnvelopeSchema rejects envelopes with
-// events[] (Phase 3.5 D6 schema acceptance); (iii) cges_events table
-// does not exist (Phase 3.5 D6 literal DDL). All three layers clear
-// in Phase 3.5 as a coordinated implementation phase.
 
 /** A drive-letter (Win32) path: `C:\...` (SPEC-017 §Operational §5). */
 const WIN32_PATH = /^[A-Za-z]:\\/;
