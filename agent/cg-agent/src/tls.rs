@@ -18,8 +18,8 @@ use crate::errors::TlsError;
 use crate::identity::Identity;
 use ed25519_dalek::pkcs8::EncodePrivateKey as _;
 use rustls::pki_types::pem::PemObject as _;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -142,11 +142,30 @@ fn pem_error_text(e: &rustls::pki_types::pem::Error) -> String {
     }
 }
 
+/// The connection a request went over (SPEC-003 Amendment 2026-12-06).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// One kept from an earlier answer.
+    Kept,
+    /// One opened for the request.
+    New,
+}
+
+impl Connection {
+    /// As the agent's `signed heartbeat sent` line names it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Connection::Kept => "kept",
+            Connection::New => "new",
+        }
+    }
+}
+
 /// Outcome of one secure send attempt.
 pub enum SendResult {
     /// Got an HTTP response with this status (2xx accepted, else rejected)
-    /// and its body, at most [`MAX_RESPONSE`] bytes.
-    Status(u16, Vec<u8>),
+    /// and its body, at most [`MAX_RESPONSE`] bytes, over this connection.
+    Status(u16, Vec<u8>, Connection),
     /// Fatal: the server certificate did not validate (exit 6).
     ServerCertFatal(String),
     /// The server refused the client certificate with a TLS alert, in the
@@ -161,19 +180,79 @@ pub enum SendResult {
     NoResponse(String),
     /// Transient failure — retry per the backoff policy.
     Transient(String),
+    /// A kept connection failed before any byte of the answer was read: the
+    /// write failed, or the connection was closed or reset. Never a refusal
+    /// of the certificate: the request is made again at once over a new
+    /// connection, built anew (SPEC-003 Amendment 2026-12-06, item 2).
+    KeptClosed(String),
 }
 
 /// The most bytes of a response kept: a renewal's answer is a certificate
 /// and a few fields.
 pub const MAX_RESPONSE: usize = 64 * 1024;
 
-/// Sends one outer envelope over TLS 1.3 mTLS to a fixed host/port.
+/// How long a connection is kept after its handshake (SPEC-003 Amendment
+/// 2026-12-06, item 1).
+pub const KEEP_MAX_AGE: Duration = Duration::from_secs(600);
+
+/// The longest a kept connection may sit idle, whatever the server says.
+pub const KEEP_MAX_IDLE: Duration = Duration::from_secs(60);
+
+/// How far under the server's `Keep-Alive` `timeout` the keep limit stays.
+pub const KEEP_MARGIN: Duration = Duration::from_secs(2);
+
+/// The keep limit an answer sets: 60 s, or the lesser of 60 s and 2 s less
+/// than the `timeout` its `Keep-Alive` carried.
+pub fn keep_limit(keep_alive_timeout: Option<u64>) -> Duration {
+    match keep_alive_timeout {
+        Some(seconds) => Duration::from_secs(seconds)
+            .saturating_sub(KEEP_MARGIN)
+            .min(KEEP_MAX_IDLE),
+        None => KEEP_MAX_IDLE,
+    }
+}
+
+/// Whether the next request may go over a kept connection: its handshake
+/// less than [`KEEP_MAX_AGE`] ago, idle less than its keep limit, and the
+/// certificate it presented not past its `notAfter` by the agent's clock
+/// (`None`, a `notAfter` that could not be read, is not known to have
+/// passed).
+pub fn may_reuse(
+    age: Duration,
+    idle: Duration,
+    limit: Duration,
+    not_after: Option<chrono::DateTime<chrono::Utc>>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    age < KEEP_MAX_AGE && idle < limit && not_after.is_none_or(|end| now <= end)
+}
+
+/// A connection kept after an answer (SPEC-003 Amendment 2026-12-06, item 1).
+struct Kept {
+    tls: tokio_rustls::client::TlsStream<TcpStream>,
+    handshake_at: Instant,
+    idle_since: Instant,
+    limit: Duration,
+}
+
+/// An answer read whole, and the keep limit it allows its connection, if any.
+struct Answer {
+    status: u16,
+    body: Vec<u8>,
+    keep: Option<Duration>,
+}
+
+/// Sends one outer envelope over TLS 1.3 mTLS to a fixed host/port, over the
+/// connection it kept from the previous answer when item 1 allows.
 pub struct SecureSender {
     connector: TlsConnector,
     server_name: rustls::pki_types::ServerName<'static>,
     host: String,
     port: u16,
     timeout: Duration,
+    /// The presented certificate's `notAfter`; `None` when it cannot be read.
+    not_after: Option<chrono::DateTime<chrono::Utc>>,
+    kept: Mutex<Option<Kept>>,
 }
 
 impl SecureSender {
@@ -205,10 +284,86 @@ impl SecureSender {
             host,
             port,
             timeout,
+            not_after: None,
+            kept: Mutex::new(None),
         })
     }
 
+    /// The `notAfter` of the certificate this sender presents: a connection
+    /// is not used past it (SPEC-003 Amendment 2026-12-06, item 1).
+    pub fn presenting_until(mut self, not_after: Option<chrono::DateTime<chrono::Utc>>) -> Self {
+        self.not_after = not_after;
+        self
+    }
+
+    /// Close the kept connection, if there is one: its pair is no longer
+    /// presented (item 1), or the agent is done with it (item 3).
+    pub fn close_kept(&self) {
+        drop(self.take_kept());
+    }
+
+    fn take_kept(&self) -> Option<Kept> {
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    /// Keep `tls` for the next request when `answer` allows it.
+    fn keep(
+        &self,
+        tls: tokio_rustls::client::TlsStream<TcpStream>,
+        handshake_at: Instant,
+        answer: &Answer,
+    ) {
+        let Some(limit) = answer.keep else {
+            return;
+        };
+        *self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Kept {
+            tls,
+            handshake_at,
+            idle_since: Instant::now(),
+            limit,
+        });
+    }
+
+    /// One request: over the kept connection when item 1 allows it, else
+    /// over a new one.
     pub async fn send(&self, path: &str, body: &[u8]) -> SendResult {
+        let now = Instant::now();
+        let reusable = self.take_kept().filter(|kept| {
+            may_reuse(
+                now.duration_since(kept.handshake_at),
+                now.duration_since(kept.idle_since),
+                kept.limit,
+                self.not_after,
+                chrono::Utc::now(),
+            )
+        });
+        if let Some(Kept {
+            mut tls,
+            handshake_at,
+            ..
+        }) = reusable
+        {
+            // Item 2: before any byte of the answer, the connection's failure
+            // is not the server's word on the certificate, which it accepted
+            // at this connection's handshake.
+            return match self.exchange(&mut tls, path, body).await {
+                Ok(answer) => {
+                    self.keep(tls, handshake_at, &answer);
+                    SendResult::Status(answer.status, answer.body, Connection::Kept)
+                }
+                Err(
+                    ExchangeFail::Unsent(m) | ExchangeFail::Alert(m) | ExchangeFail::NoResponse(m),
+                ) => SendResult::KeptClosed(m),
+                Err(ExchangeFail::Transient(m)) => SendResult::Transient(m),
+            };
+        }
+
         let tcp = match tokio::time::timeout(
             self.timeout,
             TcpStream::connect((self.host.as_str(), self.port)),
@@ -220,10 +375,11 @@ impl SecureSender {
             Err(_) => return SendResult::Transient("connect timed out".to_string()),
         };
 
-        let tls = match self.connector.connect(self.server_name.clone(), tcp).await {
+        let mut tls = match self.connector.connect(self.server_name.clone(), tcp).await {
             Ok(s) => s,
             Err(e) => return classify_handshake_error(&e),
         };
+        let handshake_at = Instant::now();
 
         // The server cert was validated during the handshake above, so any
         // failure now is about *our* identity. In TLS 1.3 the client
@@ -231,39 +387,46 @@ impl SecureSender {
         // the client certificate, so a client-cert rejection surfaces here
         // — as a cert alert, or (less cleanly) as the server tearing down
         // the connection with no HTTP response. Both mean the same thing.
-        match self.exchange(tls, path, body).await {
-            Ok((status, body)) => SendResult::Status(status, body),
+        match self.exchange(&mut tls, path, body).await {
+            Ok(answer) => {
+                self.keep(tls, handshake_at, &answer);
+                SendResult::Status(answer.status, answer.body, Connection::New)
+            }
             Err(ExchangeFail::Alert(m)) => SendResult::CertificateAlert(m),
             Err(ExchangeFail::NoResponse(m)) => SendResult::NoResponse(m),
-            Err(ExchangeFail::Transient(m)) => SendResult::Transient(m),
+            Err(ExchangeFail::Unsent(m) | ExchangeFail::Transient(m)) => SendResult::Transient(m),
         }
     }
 
     async fn exchange(
         &self,
-        mut tls: tokio_rustls::client::TlsStream<TcpStream>,
+        tls: &mut tokio_rustls::client::TlsStream<TcpStream>,
         path: &str,
         body: &[u8],
-    ) -> Result<(u16, Vec<u8>), ExchangeFail> {
+    ) -> Result<Answer, ExchangeFail> {
         let request = format!(
-            "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
             self.host,
             body.len()
         );
         for chunk in [request.as_bytes(), body] {
             tls.write_all(chunk)
                 .await
-                .map_err(|e| ExchangeFail::Transient(format!("write: {e}")))?;
+                .map_err(|e| ExchangeFail::Unsent(format!("write: {e}")))?;
         }
         tls.flush()
             .await
-            .map_err(|e| ExchangeFail::Transient(format!("flush: {e}")))?;
+            .map_err(|e| ExchangeFail::Unsent(format!("flush: {e}")))?;
 
         let mut buf = Vec::new();
         let mut chunk = [0u8; 1024];
+        let mut closed = false;
         loop {
             match tls.read(&mut chunk).await {
-                Ok(0) => break,
+                Ok(0) => {
+                    closed = true;
+                    break;
+                }
                 Ok(n) => {
                     buf.extend_from_slice(&chunk[..n]);
                     if response_complete(&buf) || buf.len() >= MAX_RESPONSE {
@@ -285,7 +448,10 @@ impl SecureSender {
                 }
                 // A close after the headers ends the response, as before the
                 // body was read: the status stands.
-                Err(_) if header_end(&buf).is_some() => break,
+                Err(_) if header_end(&buf).is_some() => {
+                    closed = true;
+                    break;
+                }
                 Err(e) => return Err(ExchangeFail::Transient(format!("read: {e}"))),
             }
         }
@@ -296,7 +462,11 @@ impl SecureSender {
             ));
         }
         match parse_status(&buf) {
-            Some(status) => Ok((status, response_body(&buf))),
+            Some(status) => Ok(Answer {
+                status,
+                body: response_body(&buf),
+                keep: (!closed).then(|| kept_for(&buf)).flatten(),
+            }),
             None => Err(ExchangeFail::Transient(
                 "incomplete HTTP response".to_string(),
             )),
@@ -304,8 +474,56 @@ impl SecureSender {
     }
 }
 
+/// The keep limit an answer read whole allows its open connection (SPEC-003
+/// Amendment 2026-12-06, item 1): none when it had no `Content-Length`, was
+/// not read exactly to its end, or carried `Connection: close`, nor when the
+/// limit is zero.
+fn kept_for(buf: &[u8]) -> Option<Duration> {
+    let end = header_end(buf)?;
+    let length = content_length(&buf[..end])?;
+    let head = String::from_utf8_lossy(&buf[..end]);
+    if buf.len() != end + 4 + length || header_has_token(&head, "connection", "close") {
+        return None;
+    }
+    let limit = keep_limit(keep_alive_timeout(&head));
+    (limit > Duration::ZERO).then_some(limit)
+}
+
+/// The value of each header named `name`, in order.
+fn header_values<'a>(head: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+    head.lines().skip(1).filter_map(move |line| {
+        let (field, value) = line.split_once(':')?;
+        field
+            .trim()
+            .eq_ignore_ascii_case(name)
+            .then_some(value.trim())
+    })
+}
+
+/// Whether a header named `name` lists `token`, by its comma-separated items.
+fn header_has_token(head: &str, name: &str, token: &str) -> bool {
+    header_values(head, name)
+        .flat_map(|value| value.split(','))
+        .any(|item| item.trim().eq_ignore_ascii_case(token))
+}
+
+/// The `timeout` a `Keep-Alive` header gives, in seconds.
+fn keep_alive_timeout(head: &str) -> Option<u64> {
+    header_values(head, "keep-alive")
+        .flat_map(|value| value.split(','))
+        .find_map(|param| {
+            let (key, value) = param.split_once('=')?;
+            key.trim()
+                .eq_ignore_ascii_case("timeout")
+                .then(|| value.trim().parse().ok())
+                .flatten()
+        })
+}
+
 /// Why a post-handshake HTTP exchange failed.
 enum ExchangeFail {
+    /// The request could not be written: nothing of the answer was read.
+    Unsent(String),
     /// The server refused the client certificate with a TLS alert.
     Alert(String),
     /// The connection closed or was reset with no HTTP response.
@@ -436,8 +654,61 @@ fn parse_status(buf: &[u8]) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use super::{certificates_from_pem, untrusted_server_cert};
+    use super::{certificates_from_pem, keep_limit, may_reuse, untrusted_server_cert};
     use crate::errors::TlsError;
+    use std::time::Duration;
+
+    // SPEC-003 Amendment 2026-12-06, AC-014: item 1's decision.
+
+    #[test]
+    fn mtls_ac_014_the_keep_limit_comes_from_keep_alive_less_2_s_capped_at_60_s() {
+        assert_eq!(keep_limit(None), Duration::from_secs(60));
+        assert_eq!(keep_limit(Some(72)), Duration::from_secs(60));
+        assert_eq!(keep_limit(Some(62)), Duration::from_secs(60));
+        assert_eq!(keep_limit(Some(30)), Duration::from_secs(28));
+        assert_eq!(keep_limit(Some(3)), Duration::from_secs(1));
+        assert_eq!(keep_limit(Some(2)), Duration::ZERO);
+        assert_eq!(keep_limit(Some(0)), Duration::ZERO);
+    }
+
+    #[test]
+    fn mtls_ac_014_a_connection_is_reused_inside_every_bound_and_not_past_one() {
+        let now = chrono::Utc::now();
+        let later = Some(now + chrono::Duration::days(30));
+        let limit = Duration::from_secs(60);
+        let s = Duration::from_secs;
+        assert!(
+            may_reuse(s(599), s(59), limit, later, now),
+            "inside every bound"
+        );
+        assert!(
+            may_reuse(s(1), s(1), limit, None, now),
+            "a notAfter not read"
+        );
+        assert!(
+            !may_reuse(s(600), s(1), limit, later, now),
+            "a handshake 10 minutes old"
+        );
+        assert!(!may_reuse(s(900), s(1), limit, later, now), "older still");
+        assert!(
+            !may_reuse(s(10), s(60), limit, later, now),
+            "idle for the limit"
+        );
+        assert!(!may_reuse(s(10), s(61), limit, later, now), "idle past it");
+        assert!(
+            !may_reuse(s(10), s(1), Duration::ZERO, later, now),
+            "a limit of zero keeps nothing"
+        );
+        let passed = Some(now - chrono::Duration::seconds(1));
+        assert!(
+            !may_reuse(s(10), s(1), limit, passed, now),
+            "a notAfter passed"
+        );
+        assert!(
+            may_reuse(s(10), s(1), limit, Some(now), now),
+            "a notAfter reached, not passed: valid through it (RFC 5280)"
+        );
+    }
 
     /// An error as reqwest's connector returns a failed handshake: an
     /// `io::Error` of kind Other around tokio-rustls's, around `err`.

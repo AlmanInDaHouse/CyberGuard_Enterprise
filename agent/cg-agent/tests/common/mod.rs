@@ -510,7 +510,36 @@ pub struct TlsMockServer {
     pub base_url: String,
     received: Arc<Mutex<Vec<Value>>>,
     attempts: Arc<Mutex<Vec<MockAttempt>>>,
+    connections: Arc<AtomicUsize>,
+    dropped: Arc<Mutex<Vec<DroppedRequest>>>,
     _task: JoinHandle<()>,
+}
+
+/// How the mock answers a request (SPEC-003 Amendment 2026-12-06). Without
+/// a plan it answers every request [`AnswerStyle::Close`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnswerStyle {
+    /// `connection: keep-alive`, with `keep-alive: timeout=<s>` when given;
+    /// the next request is read on the same connection.
+    KeepAlive(Option<u64>),
+    /// `connection: close`, then the connection closes.
+    Close,
+    /// No `content-length`: the answer runs to the close, which follows.
+    NoContentLength,
+    /// The connection closes without an answer; the request is recorded as
+    /// dropped, not as an attempt.
+    Drop,
+}
+
+/// The style of the request numbered `nth` across the mock and
+/// `on_connection` on its connection, both from 1.
+pub type AnswerPlan = Arc<dyn Fn(usize, usize) -> AnswerStyle + Send + Sync>;
+
+/// A request the mock closed its connection on without answering.
+#[derive(Clone)]
+pub struct DroppedRequest {
+    pub envelope: Value,
+    pub at: std::time::Instant,
 }
 
 /// A status a [`Responder`] returns to hold the request open and never
@@ -542,6 +571,9 @@ struct TlsMockState {
     /// server-side rejection, e.g. timestamp skew — AC-005).
     reject_status: Option<u16>,
     responder: Option<Responder>,
+    plan: Option<AnswerPlan>,
+    requests_seen: AtomicUsize,
+    dropped: Arc<Mutex<Vec<DroppedRequest>>>,
 }
 
 fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
@@ -675,6 +707,24 @@ impl TlsMockServer {
             port,
             pki.agent_pubkey,
             Some(enroll.last_key.clone()),
+            None,
+        )
+        .await
+    }
+
+    /// A mock that answers each request in the style `plan` gives it
+    /// (SPEC-003 Amendment 2026-12-06), and counts the connections it
+    /// accepts.
+    pub async fn start_with_plan(pki: &TlsTestPki, plan: AnswerPlan) -> Self {
+        Self::start_with_key_source(
+            pki,
+            TlsMockMode::Normal,
+            None,
+            None,
+            0,
+            pki.agent_pubkey,
+            None,
+            Some(plan),
         )
         .await
     }
@@ -705,10 +755,12 @@ impl TlsMockServer {
             port,
             agent_pubkey,
             None,
+            None,
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn start_with_key_source(
         pki: &TlsTestPki,
         mode: TlsMockMode,
@@ -717,9 +769,12 @@ impl TlsMockServer {
         port: u16,
         agent_pubkey: [u8; 32],
         enrolled_key: Option<Arc<Mutex<Option<[u8; 32]>>>>,
+        plan: Option<AnswerPlan>,
     ) -> Self {
         let received: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
         let attempts: Arc<Mutex<Vec<MockAttempt>>> = Arc::new(Mutex::new(Vec::new()));
+        let connections = Arc::new(AtomicUsize::new(0));
+        let dropped: Arc<Mutex<Vec<DroppedRequest>>> = Arc::new(Mutex::new(Vec::new()));
         let acceptor = TlsAcceptor::from(Arc::new(build_server_config(pki, mode)));
         let listener = TcpListener::bind(("127.0.0.1", port))
             .await
@@ -734,8 +789,12 @@ impl TlsMockServer {
             enrolled_key,
             reject_status,
             responder,
+            plan,
+            requests_seen: AtomicUsize::new(0),
+            dropped: dropped.clone(),
         });
 
+        let accepted = connections.clone();
         let task = tokio::spawn(async move {
             loop {
                 let (tcp, _) = match listener.accept().await {
@@ -744,8 +803,10 @@ impl TlsMockServer {
                 };
                 let acceptor = acceptor.clone();
                 let state = state.clone();
+                let accepted = accepted.clone();
                 tokio::spawn(async move {
                     if let Ok(tls) = acceptor.accept(tcp).await {
+                        accepted.fetch_add(1, Ordering::SeqCst);
                         let _ = handle_tls_conn(tls, state).await;
                     }
                 });
@@ -760,8 +821,20 @@ impl TlsMockServer {
             base_url: format!("https://127.0.0.1:{port}"),
             received,
             attempts,
+            connections,
+            dropped,
             _task: task,
         }
+    }
+
+    /// The TLS connections whose handshake completed.
+    pub fn connections(&self) -> usize {
+        self.connections.load(Ordering::SeqCst)
+    }
+
+    /// The requests the mock closed its connection on without answering.
+    pub fn dropped(&self) -> Vec<DroppedRequest> {
+        self.dropped.lock().expect("dropped lock").clone()
     }
 
     pub fn received(&self) -> Vec<Value> {
@@ -784,33 +857,70 @@ async fn handle_tls_conn(
 ) -> std::io::Result<()> {
     let mut buf = [0u8; 8192];
     let mut data: Vec<u8> = Vec::new();
+    let mut on_connection = 0usize;
 
     loop {
-        let n = tls.read(&mut buf).await?;
-        if n == 0 {
-            break;
-        }
-        data.extend_from_slice(&buf[..n]);
-
-        if let Some(hdr_end) = find_subsequence(&data, b"\r\n\r\n") {
-            let content_length = parse_content_length(&data[..hdr_end]);
-            let body_start = hdr_end + 4;
-            if data.len() >= body_start + content_length {
-                let status = process_body(&data[body_start..body_start + content_length], &state);
-                if status == STALL {
-                    std::future::pending::<()>().await;
+        // One request: its head, then its body by `content-length`.
+        let (body_start, body_end) = loop {
+            if let Some(hdr_end) = find_subsequence(&data, b"\r\n\r\n") {
+                let content_length = parse_content_length(&data[..hdr_end]);
+                let body_start = hdr_end + 4;
+                if data.len() >= body_start + content_length {
+                    break (body_start, body_start + content_length);
                 }
-                let resp = format!(
-                    "HTTP/1.1 {status} {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                    status_text(status)
-                );
-                tls.write_all(resp.as_bytes()).await?;
-                let _ = tls.shutdown().await;
-                break;
             }
+            let n = tls.read(&mut buf).await?;
+            if n == 0 {
+                return Ok(());
+            }
+            data.extend_from_slice(&buf[..n]);
+        };
+        on_connection += 1;
+        let nth = state.requests_seen.fetch_add(1, Ordering::SeqCst) + 1;
+        let style = state
+            .plan
+            .as_ref()
+            .map_or(AnswerStyle::Close, |plan| plan(nth, on_connection));
+        if style == AnswerStyle::Drop {
+            let envelope =
+                serde_json::from_slice(&data[body_start..body_end]).unwrap_or(Value::Null);
+            state
+                .dropped
+                .lock()
+                .expect("dropped lock")
+                .push(DroppedRequest {
+                    envelope,
+                    at: std::time::Instant::now(),
+                });
+            return Ok(());
         }
+        let status = process_body(&data[body_start..body_end], &state);
+        if status == STALL {
+            std::future::pending::<()>().await;
+        }
+        let text = status_text(status);
+        let resp = match style {
+            AnswerStyle::KeepAlive(Some(timeout)) => format!(
+                "HTTP/1.1 {status} {text}\r\ncontent-length: 0\r\nconnection: keep-alive\r\nkeep-alive: timeout={timeout}\r\n\r\n"
+            ),
+            AnswerStyle::KeepAlive(None) => format!(
+                "HTTP/1.1 {status} {text}\r\ncontent-length: 0\r\nconnection: keep-alive\r\n\r\n"
+            ),
+            AnswerStyle::NoContentLength => {
+                format!("HTTP/1.1 {status} {text}\r\nconnection: keep-alive\r\n\r\n")
+            }
+            AnswerStyle::Close | AnswerStyle::Drop => format!(
+                "HTTP/1.1 {status} {text}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            ),
+        };
+        tls.write_all(resp.as_bytes()).await?;
+        if !matches!(style, AnswerStyle::KeepAlive(_)) {
+            let _ = tls.shutdown().await;
+            return Ok(());
+        }
+        tls.flush().await?;
+        data.drain(..body_end);
     }
-    Ok(())
 }
 
 /// SPEC-023 §Operational §6 — the enrollment listener over TLS: server

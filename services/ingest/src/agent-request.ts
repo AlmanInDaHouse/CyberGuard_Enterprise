@@ -84,6 +84,28 @@ function peerCertificateDer(socket: TLSSocket): Buffer | null {
   return Buffer.isBuffer(raw) && raw.length > 0 ? raw : null;
 }
 
+/**
+ * SPEC-003 Amendment 2026-12-06, item 5 — the client certificate the connection presented,
+ * when its `notAfter` has passed by `nowMs`: its `CN` and `notAfter`. Null while it is valid,
+ * through its `notAfter` as X.509 reads it, and when no certificate can be read, which the
+ * checks that follow refuse (§Operational §3).
+ */
+export function expiredPresentedCertificate(
+  socket: TLSSocket,
+  nowMs: number,
+): { cn: string | null; notAfter: Date } | null {
+  const der = peerCertificateDer(socket);
+  if (der === null) return null;
+  let notAfter: Date;
+  try {
+    notAfter = new Date(new X509Certificate(der).validTo);
+  } catch {
+    return null;
+  }
+  if (Number.isNaN(notAfter.getTime()) || nowMs <= notAfter.getTime()) return null;
+  return { cn: peerCertificateCn(socket), notAfter };
+}
+
 /** A certificate's serial, as Node prints it. */
 export function serialOf(certPem: string): string {
   return new X509Certificate(certPem).serialNumber;

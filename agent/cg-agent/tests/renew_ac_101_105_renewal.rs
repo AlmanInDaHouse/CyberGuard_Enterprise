@@ -376,6 +376,55 @@ async fn renew_ac_103_the_swap() {
     );
 }
 
+/// SPEC-003 Amendment 2026-12-06, AC-015 — after a renewal's swap, against a
+/// server that keeps connections, the old pair's connection is closed before
+/// the first request under the new pair, which goes over a new connection
+/// that resumes no session of the old pair; the new pair's requests then
+/// share that connection.
+#[tokio::test]
+async fn mtls_ac_015_the_swap_closes_the_old_pairs_connection() {
+    let (_pki, server, endpoint) = setup(40, |plan| plan.keep = true).await;
+    let agent = start(&endpoint).await;
+    let old = der_of(&endpoint.cert_pem);
+    assert!(
+        wait_until(10, || heartbeats(&server)
+            .iter()
+            .filter(|h| h.presented != old && h.status == 200)
+            .count()
+            >= 3)
+        .await,
+        "three heartbeats under the new certificate, accepted"
+    );
+    let renewal = renewals(&server)
+        .into_iter()
+        .find(|r| r.status == 200)
+        .expect("a renewal answered");
+    assert_eq!(renewal.presented, old, "the renewal under the old pair");
+    let under_new: Vec<_> = heartbeats(&server)
+        .into_iter()
+        .filter(|h| h.presented != old)
+        .collect();
+    let first = &under_new[0];
+    assert_ne!(
+        first.connection, renewal.connection,
+        "the new pair's first request goes over a new connection"
+    );
+    assert!(!first.resumed, "no session of the old pair resumed");
+    let closed = server
+        .closed_at(renewal.connection)
+        .expect("the old pair's connection is closed");
+    assert!(
+        closed < first.at,
+        "closed before the new pair's first request arrived"
+    );
+    assert!(
+        under_new.iter().all(|h| h.connection == first.connection),
+        "the new pair's requests share its connection: {:?}",
+        under_new.iter().map(|h| h.connection).collect::<Vec<_>>()
+    );
+    agent.stop().await.expect("ran");
+}
+
 /// A `503` under the new pair leaves both pairs.
 #[tokio::test]
 async fn renew_ac_103_a_503_under_the_new_pair_leaves_both() {

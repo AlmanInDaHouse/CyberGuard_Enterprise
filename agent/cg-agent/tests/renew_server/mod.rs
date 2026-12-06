@@ -146,6 +146,10 @@ pub struct Request {
     pub status: u16,
     pub resumed: bool,
     pub body: Value,
+    /// The connection it came on, numbered from 1 in the order accepted.
+    pub connection: usize,
+    /// When its request was read.
+    pub at: std::time::Instant,
 }
 
 /// The agent's row.
@@ -191,6 +195,10 @@ pub struct Plan {
     pub heartbeat_status: Option<u16>,
     /// Days a renewal's certificate lasts (90 when 0).
     pub renewed_days: i64,
+    /// Answers with `connection: keep-alive` and `keep-alive: timeout=72`,
+    /// and reads the next request on the same connection (SPEC-003
+    /// Amendment 2026-12-06).
+    pub keep: bool,
 }
 
 struct State {
@@ -200,6 +208,9 @@ struct State {
     plan: Mutex<Plan>,
     requests: Mutex<Vec<Request>>,
     nonces: Mutex<HashSet<String>>,
+    connections: std::sync::atomic::AtomicUsize,
+    /// When each connection the client closed was seen closed.
+    closed: Mutex<Vec<(usize, std::time::Instant)>>,
 }
 
 pub struct RenewServer {
@@ -298,6 +309,8 @@ impl RenewServer {
             plan: Mutex::new(Plan::default()),
             requests: Mutex::new(Vec::new()),
             nonces: Mutex::new(HashSet::new()),
+            connections: std::sync::atomic::AtomicUsize::new(0),
+            closed: Mutex::new(Vec::new()),
         });
         let task_state = Arc::clone(&state);
         let task = tokio::spawn(async move {
@@ -331,6 +344,17 @@ impl RenewServer {
 
     pub fn requests(&self) -> Vec<Request> {
         self.state.requests.lock().unwrap().clone()
+    }
+
+    /// When the client closed `connection`, if it has.
+    pub fn closed_at(&self, connection: usize) -> Option<std::time::Instant> {
+        self.state
+            .closed
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(c, _)| *c == connection)
+            .map(|(_, at)| *at)
     }
 
     pub fn row(&self) -> Row {
@@ -375,64 +399,89 @@ async fn handle(
         let resumed = connection.handshake_kind() == Some(rustls::HandshakeKind::Resumed);
         (presented, resumed)
     };
+    let connection = state
+        .connections
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
     let mut data = Vec::new();
     let mut buf = [0u8; 8192];
-    let (path, body) = loop {
-        let n = tls.read(&mut buf).await?;
-        if n == 0 {
-            return Ok(());
-        }
-        data.extend_from_slice(&buf[..n]);
-        let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") else {
-            continue;
+    loop {
+        let (path, body, consumed) = loop {
+            if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&data[..end]).to_string();
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                    })
+                    .unwrap_or(0);
+                if data.len() >= end + 4 + length {
+                    let path = head
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or_default()
+                        .to_string();
+                    let body: Value = serde_json::from_slice(&data[end + 4..end + 4 + length])
+                        .unwrap_or(Value::Null);
+                    break (path, body, end + 4 + length);
+                }
+            }
+            // A read that fails ends the connection as a close does.
+            let n = tls.read(&mut buf).await.unwrap_or_default();
+            if n == 0 {
+                state
+                    .closed
+                    .lock()
+                    .unwrap()
+                    .push((connection, std::time::Instant::now()));
+                return Ok(());
+            }
+            data.extend_from_slice(&buf[..n]);
         };
-        let head = String::from_utf8_lossy(&data[..end]).to_string();
-        let length = head
-            .lines()
-            .find_map(|line| {
-                line.to_ascii_lowercase()
-                    .strip_prefix("content-length:")
-                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-            })
-            .unwrap_or(0);
-        if data.len() >= end + 4 + length {
-            let path = head
-                .lines()
-                .next()
-                .and_then(|line| line.split_whitespace().nth(1))
-                .unwrap_or_default()
-                .to_string();
-            let body: Value =
-                serde_json::from_slice(&data[end + 4..end + 4 + length]).unwrap_or(Value::Null);
-            break (path, body);
-        }
-    };
-    let outcome = match path.as_str() {
-        "/v1/agents/heartbeat" => heartbeat(&state, &presented, &body),
-        "/v1/agents/renew" => renew(&state, &presented, &body),
-        _ => Outcome::Answer(404, json!({ "error": "not_found" })),
-    };
-    let status = match &outcome {
-        Outcome::Answer(status, _) => *status,
-        Outcome::Close => 0,
-    };
-    state.requests.lock().unwrap().push(Request {
-        path,
-        presented,
-        status,
-        resumed,
-        body,
-    });
-    if let Outcome::Answer(status, answer) = outcome {
+        data.drain(..consumed);
+        let at = std::time::Instant::now();
+        let outcome = match path.as_str() {
+            "/v1/agents/heartbeat" => heartbeat(&state, &presented, &body),
+            "/v1/agents/renew" => renew(&state, &presented, &body),
+            _ => Outcome::Answer(404, json!({ "error": "not_found" })),
+        };
+        let status = match &outcome {
+            Outcome::Answer(status, _) => *status,
+            Outcome::Close => 0,
+        };
+        state.requests.lock().unwrap().push(Request {
+            path,
+            presented: presented.clone(),
+            status,
+            resumed,
+            body,
+            connection,
+            at,
+        });
+        let Outcome::Answer(status, answer) = outcome else {
+            return Ok(());
+        };
+        let keep = state.plan.lock().unwrap().keep;
         let text = answer.to_string();
+        let connection_header = if keep {
+            "connection: keep-alive\r\nkeep-alive: timeout=72"
+        } else {
+            "connection: close"
+        };
         let response = format!(
-            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\n{connection_header}\r\n\r\n{text}",
             text.len()
         );
         tls.write_all(response.as_bytes()).await?;
-        let _ = tls.shutdown().await;
+        if !keep {
+            let _ = tls.shutdown().await;
+            return Ok(());
+        }
+        tls.flush().await?;
     }
-    Ok(())
 }
 
 enum Outcome {

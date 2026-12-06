@@ -19,6 +19,11 @@
 //! batch is dropped, counted in the ring's dropped total and logged at
 //! `error`. Fatal TLS and signing failures end the agent (exit 6, 7, 8).
 //!
+//! A POST goes over the connection kept from the previous answer when
+//! SPEC-003 Amendment 2026-12-06 allows it (`crate::tls`). A kept
+//! connection closed before any byte of its answer sends the POST again at
+//! once over a new connection, as a new envelope; that is not a retry.
+//!
 //! On shutdown the caller stops the capture, then `finish` makes one
 //! attempt at a final `going_offline` POST carrying the batch in flight,
 //! or else the next batch, or no events.
@@ -37,7 +42,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 use crate::cges::{
     render_authentication, render_network_activity, render_process_activity, CgesEvent,
@@ -119,10 +124,10 @@ impl Pair {
         timeout: Duration,
     ) -> Result<Self, TlsError> {
         let config = crate::tls::build_client_config(trust_anchor_pem, &identity)?;
-        let sender = SecureSender::new(config, server_url, timeout)?;
         let not_after = crate::x509::certificate_validity(&identity.client_certificate_pem)
             .ok()
             .map(|validity| validity.not_after);
+        let sender = SecureSender::new(config, server_url, timeout)?.presenting_until(not_after);
         Ok(Pair {
             identity,
             sender,
@@ -253,6 +258,9 @@ impl Pairs {
         ) {
             Ok(pair) => {
                 let not_after = pair.not_after.map(|t| t.to_rfc3339()).unwrap_or_default();
+                // SPEC-003 Amendment 2026-12-06, item 1: the pair no longer
+                // presented closes its connection.
+                self.active.sender.close_kept();
                 self.older = Some(std::mem::replace(&mut self.active, pair));
                 self.next_on_disk = true;
                 tracing::info!(not_after = %not_after, "agent certificate renewed");
@@ -483,6 +491,8 @@ impl<'a> Delivery<'a> {
                 .await,
             Ok(Attempt::Delivered)
         );
+        // SPEC-003 Amendment 2026-12-06, item 3: after the final POST.
+        self.pairs.active.sender.close_kept();
         let expired = !delivered
             && bounded
             && deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
@@ -593,38 +603,25 @@ impl<'a> Delivery<'a> {
                 return Ok(());
             }
         };
-        // §9: a failed attempt never ends the process, a request that cannot
-        // be built or serialized included.
-        let bytes = crate::renewal::request(
-            &self.agent_id,
-            self.sequence + 1,
-            &self.pairs.active.identity.keypair,
-            &new,
-            now,
-        )
-        .and_then(|request| {
-            serde_json::to_vec(&request)
-                .map_err(|e| SigningError::Canonical(format!("serialize renewal: {e}")))
-        });
-        let bytes = match bytes {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                tracing::warn!(error = %e, "certificate renewal failed; tried again in an hour");
-                return Ok(());
-            }
-        };
-        let send = self
-            .pairs
-            .active
-            .sender
-            .send(crate::renewal::RENEW_PATH, &bytes);
-        let result = match tokio::time::timeout(self.pairs.timeout, send).await {
-            Ok(result) => result,
-            Err(_) => SendResult::Transient("request timed out".to_string()),
+        // A kept connection closed before the answer: the request is built
+        // again for the same new key and sent at once over a new connection
+        // (SPEC-003 Amendment 2026-12-06, item 2).
+        let mut result = self.send_renewal(&new, now).await;
+        if let Some(SendResult::KeptClosed(m)) = &result {
+            tracing::debug!(
+                error = %m,
+                "the kept connection closed before the renewal's answer; sent again over a new one"
+            );
+            result = self.send_renewal(&new, Utc::now()).await;
+        }
+        let Some(result) = result else {
+            return Ok(());
         };
         match result {
-            SendResult::Status(s, body) if (200..300).contains(&s) => self.pairs.keep(&body, &new),
-            SendResult::Status(s, body) => match crate::renewal::error_of(&body) {
+            SendResult::Status(s, body, _) if (200..300).contains(&s) => {
+                self.pairs.keep(&body, &new)
+            }
+            SendResult::Status(s, body, _) => match crate::renewal::error_of(&body) {
                 Some(reason) => tracing::warn!(
                     response_status = s,
                     reason = %reason,
@@ -635,7 +632,7 @@ impl<'a> Delivery<'a> {
                     "certificate renewal refused; tried again in an hour"
                 ),
             },
-            SendResult::Transient(m) | SendResult::NoResponse(m) => {
+            SendResult::Transient(m) | SendResult::NoResponse(m) | SendResult::KeptClosed(m) => {
                 tracing::warn!(error = %m, "certificate renewal failed; tried again in an hour")
             }
             SendResult::ServerCertFatal(m) => return Err(TlsError::ServerCertUntrusted(m).into()),
@@ -648,13 +645,115 @@ impl<'a> Delivery<'a> {
         Ok(())
     }
 
-    /// [`Self::attempt`], timed out after `timeout`.
+    /// One renewal request for `new`, built at `now` and sent through the
+    /// active pair's sender; `None`, with a line, when it cannot be built
+    /// (§9: a failed attempt never ends the process, a request that cannot
+    /// be built or serialized included).
+    async fn send_renewal(&self, new: &AgentKeypair, now: DateTime<Utc>) -> Option<SendResult> {
+        let bytes = crate::renewal::request(
+            &self.agent_id,
+            self.sequence + 1,
+            &self.pairs.active.identity.keypair,
+            new,
+            now,
+        )
+        .and_then(|request| {
+            serde_json::to_vec(&request)
+                .map_err(|e| SigningError::Canonical(format!("serialize renewal: {e}")))
+        });
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                tracing::warn!(error = %e, "certificate renewal failed; tried again in an hour");
+                return None;
+            }
+        };
+        let send = self
+            .pairs
+            .active
+            .sender
+            .send(crate::renewal::RENEW_PATH, &bytes);
+        Some(match tokio::time::timeout(self.pairs.timeout, send).await {
+            Ok(result) => result,
+            Err(_) => SendResult::Transient("request timed out".to_string()),
+        })
+    }
+
+    /// [`Self::attempt`], timed out after `timeout`. A kept connection closed
+    /// before any byte of the answer sends the POST again at once over a new
+    /// connection, as a new envelope, within what is left of `timeout`, so
+    /// that a stop's deadline holds; it counts toward neither the backoff nor
+    /// `max_retries` (SPEC-003 Amendment 2026-12-06, item 2).
     async fn attempt_within(
         &mut self,
         batch: &Batch,
         status: HeartbeatStatus,
         timeout: Duration,
     ) -> Result<Attempt, AgentError> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        let (mut result, mut sent_at, mut size) = self.send_batch(batch, status, timeout).await?;
+        if let SendResult::KeptClosed(m) = &result {
+            tracing::debug!(
+                sequence_number = batch.sequence,
+                error = %m,
+                "the kept connection closed before the answer; sent again over a new one"
+            );
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            (result, sent_at, size) = self.send_batch(batch, status, left).await?;
+        }
+        Ok(match result {
+            SendResult::Status(s, _, connection) if (200..300).contains(&s) => {
+                self.pairs.accepted();
+                tracing::info!(
+                    sequence_number = batch.sequence,
+                    status = ?status,
+                    sent_at = %sent_at,
+                    events_count = batch.events.len(),
+                    body_size_bytes = size,
+                    response_status = s,
+                    connection = connection.as_str(),
+                    "signed heartbeat sent"
+                );
+                Attempt::Delivered
+            }
+            SendResult::Status(s, _, _) if (500..600).contains(&s) => {
+                Attempt::Transient(format!("server status {s}"))
+            }
+            SendResult::Status(s, body, _) => Attempt::Rejected(s, crate::renewal::error_of(&body)),
+            // A second KeptClosed cannot follow the first, which left the
+            // sender no connection to keep.
+            SendResult::Transient(m) | SendResult::KeptClosed(m) => Attempt::Transient(m),
+            SendResult::ServerCertFatal(m) => return Err(TlsError::ServerCertUntrusted(m).into()),
+            // SPEC-025 §Operational §10: under a renewed pair while the older
+            // one is kept, an alert goes back to the older pair and any other
+            // failure is tried again under the new one; with one pair, both
+            // are SPEC-003 FR-012's exit 7.
+            SendResult::CertificateAlert(m) => {
+                if self.pairs.fall_back(&m) {
+                    Attempt::Transient(m)
+                } else {
+                    return Err(TlsError::ClientCertRejected(m).into());
+                }
+            }
+            SendResult::NoResponse(m) => {
+                if self.pairs.older.is_some() {
+                    Attempt::Transient(m)
+                } else {
+                    return Err(TlsError::ClientCertRejected(m).into());
+                }
+            }
+        })
+    }
+
+    /// One send of `batch` as a new envelope, with a fresh `nonce`, `sent_at`
+    /// and signature (SPEC-017 §Operational §3), timed out after `timeout`:
+    /// its result, its `sent_at` and its size.
+    async fn send_batch(
+        &self,
+        batch: &Batch,
+        status: HeartbeatStatus,
+        timeout: Duration,
+    ) -> Result<(SendResult, String, usize), AgentError> {
         let mut inner = build_envelope(
             &self.agent_block,
             batch.sequence,
@@ -678,45 +777,7 @@ impl<'a> Delivery<'a> {
             Ok(result) => result,
             Err(_) => SendResult::Transient("request timed out".to_string()),
         };
-        Ok(match result {
-            SendResult::Status(s, _) if (200..300).contains(&s) => {
-                self.pairs.accepted();
-                tracing::info!(
-                    sequence_number = batch.sequence,
-                    status = ?status,
-                    sent_at = %sent_at,
-                    events_count = batch.events.len(),
-                    body_size_bytes = bytes.len(),
-                    response_status = s,
-                    "signed heartbeat sent"
-                );
-                Attempt::Delivered
-            }
-            SendResult::Status(s, _) if (500..600).contains(&s) => {
-                Attempt::Transient(format!("server status {s}"))
-            }
-            SendResult::Status(s, body) => Attempt::Rejected(s, crate::renewal::error_of(&body)),
-            SendResult::Transient(m) => Attempt::Transient(m),
-            SendResult::ServerCertFatal(m) => return Err(TlsError::ServerCertUntrusted(m).into()),
-            // SPEC-025 §Operational §10: under a renewed pair while the older
-            // one is kept, an alert goes back to the older pair and any other
-            // failure is tried again under the new one; with one pair, both
-            // are SPEC-003 FR-012's exit 7.
-            SendResult::CertificateAlert(m) => {
-                if self.pairs.fall_back(&m) {
-                    Attempt::Transient(m)
-                } else {
-                    return Err(TlsError::ClientCertRejected(m).into());
-                }
-            }
-            SendResult::NoResponse(m) => {
-                if self.pairs.older.is_some() {
-                    Attempt::Transient(m)
-                } else {
-                    return Err(TlsError::ClientCertRejected(m).into());
-                }
-            }
-        })
+        Ok((result, sent_at, bytes.len()))
     }
 
     /// Drop a batch after its last allowed rejection: its events join
