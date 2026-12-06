@@ -292,9 +292,10 @@ for (const { name, uid, dockerfile } of IMAGES) {
       assert.match(description, /^CyberGuard's /);
       assert.ok(description.toLowerCase().includes(name), `the description names no ${name}: ${description}`);
       assert.equal(labels["org.opencontainers.image.url"], SOURCE);
+      // A build that names no revision points at main's runbooks (debt #132, labels.test.mjs).
       assert.equal(
         labels["org.opencontainers.image.documentation"],
-        `${SOURCE}/tree/${revision}/docs/operations`,
+        `${SOURCE}/tree/${revision === "unknown" ? "main" : revision}/docs/operations`,
       );
       assert.equal(labels["org.opencontainers.image.vendor"], "The CyberGuard Authors");
       // Every label of the prefix is one of these nine, so a base image's label (Caddy's

@@ -50,15 +50,17 @@ RUN node /notices/third-party-notices.mjs --image ingest \
 FROM scratch AS runtime
 COPY --from=root / /
 ARG CG_VERSION=dev
-ARG CG_REVISION=unknown
+# A build that names no revision, a local one, is labelled unknown and its documentation
+# points at main's (debt #132); the release and deploy-ci name the commit.
+ARG CG_REVISION
 LABEL org.opencontainers.image.source="https://github.com/AlmanInDaHouse/CyberGuard_Enterprise" \
-      org.opencontainers.image.revision="${CG_REVISION}" \
+      org.opencontainers.image.revision="${CG_REVISION:-unknown}" \
       org.opencontainers.image.version="${CG_VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.title="CyberGuard ingest" \
       org.opencontainers.image.description="CyberGuard's ingest service: agent enrollment and telemetry, detection and response." \
       org.opencontainers.image.url="https://github.com/AlmanInDaHouse/CyberGuard_Enterprise" \
-      org.opencontainers.image.documentation="https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/tree/${CG_REVISION}/docs/operations" \
+      org.opencontainers.image.documentation="https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/tree/${CG_REVISION:-main}/docs/operations" \
       org.opencontainers.image.vendor="The CyberGuard Authors"
 # What the base image set and the image needs (SPEC-029 §4): its PATH and Node's version; its
 # entry point, below.
