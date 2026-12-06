@@ -514,6 +514,48 @@ This amendment is a document change: until the code that implements it lands, in
 - The code that implements this amendment touches `services/ingest/src/detect/`, so it lands only after a green elevated gate (CLAUDE.md, *Developer-local SPEC-006 marquee validation* §6).
 - Debt #91 closes with that code.
 
+## Amendment 2026-12-06: the parent queries select by the batch's pairs
+
+This amendment is a document change: until the code that implements it lands, ingest behaves as *What surfaced it* says. Status stays **Accepted**.
+
+**What surfaced it.** Debt #183, which Session 111's sizing measurement found (`docs/product/sizing-note.md`, *#25*). One org of 500 endpoints held a day of history at 268 process rows a second (Launch and Terminate), its cursor after it, and every detection cycle failed; the cursor never moved. Session 111's handoff records the run.
+
+- **The queries.** The two queries of §Operational §1 (`services/ingest/src/detect/read-model.ts:187`) select by the batch's agents and its parent pids apart, `toString(agent_id) IN (…)` and `process_pid IN (…)` (`:218`, `:219`): every Launch of any of the batch's agents whose pid is any of its parent pids.
+- **What the Launches query returned.** On the batch every cycle read again (1000 rows, 266 parent pids), 25 785 candidates, in a median of 2970 ms (ClickHouse's query log).
+- **What the Terminates query sent.** Those candidates' `process_uid` values, back as one parameter (`:240`, `:250`): about 550 KB with their quotes and commas, from the measurement's uids of about 18 bytes. ClickHouse 24.8, the bundle's image with its HTTP form limits at their defaults (`http_max_field_value_size`, 131 072 bytes; `deploy/docker/clickhouse/config.d/cyberguard.xml` sets none), refuses a request with a longer field: "HTML Form Exception: Field value too long". The cycle fails, and the next one reads the same batch.
+- **Where it starts.** The list grows with the store, not with the batch. An agent's `process_uid` is about 60 bytes (ADR-0011 §6), so the list outgrows the limit once the batch's agents hold about 2000 Launches of its parent pids within the look-back. At 500 endpoints they held more than ten times that.
+- **The pairs instead.** On the same store, for 1000 of its Launches with 422 pairs between them: the query as it stands returned 59 843 rows; the same query selecting by the pairs returned 147, in about 0.4 s.
+
+**Amendment.**
+
+1. **The pairs.** Each of the two parent queries selects by the batch's `(agent_id, process_parent_pid)` pairs, not by its agents and its parent pids apart.
+   - The Launches query returns the Launches whose `(agent_id, process_pid)` is one of those pairs.
+   - The Terminates query returns the Terminates whose `(agent_id, process_pid)` is one of the same pairs. The service keeps, for each candidate Launch, the earliest of them with the candidate's `process_uid`. Terminates of other processes that held the pid within the span come back too, and that match leaves them out.
+   - §Operational §1's definition of R, `ParentImage` and the termination check are unchanged. A process's Launch and Terminate share its `process_uid` (ADR-0011 §6), which is built from its pid, so the pairs select every Terminate the check can match. A Terminate whose `process_uid` does not match still excludes nothing.
+2. **Bounded by the batch.** What a parent query sends to ClickHouse is bounded by the batch, not by the store: at most one pair per child, so at most 1000 (NFR-018-002), with the org, the span and the look-back. No parent query carries a list built from the rows another query returned.
+3. **Unchanged.** The span of the two queries (SPEC-018 §Operational §5) and their `FINAL` (SPEC-018 §Operational §3).
+
+**Decision.** Claude Code's, inside ADR-0012 and this SPEC: how the read model queries the store is the design of the detection module; what a parent is does not change. Alternatives:
+
+- **Raise ClickHouse's form limit.** That changes the server's configuration, a deployment setting, and leaves a list that grows with the store, so another limit is met later.
+- **A subquery for the Terminates.** ClickHouse would match the candidates itself, with no list sent. With the pairs, the list is already bounded by the batch, and the subquery would read the Launches a second time.
+- **A lookup by `(org_id, agent_id, process_pid)`** (a table or a projection ordered so) and **a parent stamped by the agent** (roadmap §B2). These change the cost of the look-back's scan, which this amendment leaves as it is. Whether that cost needs a change is for the sizing note's measurement of the cycle, its time under debt #25 and its drain under debt #35, which runs again with this amendment's code.
+
+**Acceptance criteria.** CI-able, against the real stores, with no ETW.
+
+- **rules_ac_008 (the pairs).** In one org, 60 agents each hold, within the look-back, a Launch of each of 60 pids. Each Launch's `process_uid` is in ADR-0011 §6's form, so the 3600 candidates their agents and pids cross-match carry more than 131 072 bytes of `process_uid`. A batch of 60 children, one per agent, each with its own agent's parent pid:
+  1. is read by `readNewEvents`, which returns all 60;
+  2. resolves each child to the image of its own agent's Launch of that pid;
+  3. resolves to null the one child whose parent's Terminate, with the parent's `process_uid`, precedes it.
+
+**Effect.**
+
+- §Operational §1's *Cost* bullet: "filtered by org, agent and PID" now means by the batch's pairs. Its estimate gives way to the measurement in *What surfaced it*, which also showed the cost of the look-back's scan, the next question (*Decision*).
+- rules_ac_004 is unchanged and stays green: each of its cases holds under the pairs.
+- SPEC-018: §Operational §5's span and §Operational §3's `FINAL` are unchanged, and so is NFR-018-002, the batch's 1000 rows, which bounds the pairs.
+- The code that implements this amendment touches `services/ingest/src/detect/`, so it lands only after a green elevated gate (CLAUDE.md, *Developer-local SPEC-006 marquee validation* §6). That change also carries debt #21, whose destination is that gate.
+- Debt #183 closes with that code.
+
 ## References
 
 - [SPEC-006](SPEC-006-detection-mvp.md) — the MVP rule, SC001 / SC010, the parent self-join amended here by scope, and the "Full detection bar" realised here.
