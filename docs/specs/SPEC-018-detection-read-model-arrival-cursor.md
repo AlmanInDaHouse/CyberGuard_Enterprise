@@ -212,6 +212,56 @@ Alternatives considered: a `time` watermark per agent (it does not survive a clo
 - The decision was put to Manuel because it changes the default of a variable a deployment reads. He delegated it on 2026-10-14 ("lo que este pendiente de mi decidelo tu en base al beneficio del proyecto"), and Claude Code decided it.
 - Status stays **Accepted**.
 
+## Amendment 2026-12-06: the parent look-back collapses by event
+
+This amendment is a document change: until the code that implements it lands, ingest behaves as *What surfaced it* says. It follows ADR-0012's Amendment 2026-12-06, which Manuel ratified. Status stays **Accepted**.
+
+**What surfaced it.** Debt #184, which Session 111's sizing measurement found (`docs/product/sizing-note.md`, *#25* and *#35*), at 500 endpoints and half the target rate, after SPEC-016's Amendment 2026-12-06 had landed. Session 111's handoff records the run and the experiment of the *Decision record*.
+
+- **The cycle.** Each cycle took 3.4 s (p50). The drain's ceiling was reached on 23 of 25 passes, and an alert's lag had a p95 of 55 s.
+- **The parent queries, under the load.** In `system.query_log`, over the run, the Launches query took 3.6 s (p50). It read the org's whole day, 25.7 M rows and 3.8 GB, and used 570 MB of memory.
+- **The cause.** §Operational §3's last item keeps `FINAL` on the parent look-back. `cges_events` is ordered by `(org_id, time, event_id)` (`services/ingest/src/db/clickhouse-bootstrap.ts:94`), which holds no part of the pairs' filter. So under `FINAL` each query reads every column it selects over the look-back day before it filters (debt #184).
+
+**The amendment.**
+
+1. **§Operational §3, its last item.** The parent look-back collapses duplicates by event. Each of the two parent queries:
+   - reads without `FINAL` and applies its filter;
+   - groups the rows that pass by `event_id`;
+   - takes each column it selects with `argMax(_, arrived_at)` (ADR-0012 §2, as its Amendment 2026-12-06 applies it).
+
+   A resend is byte-identical (SPEC-017 §Operational §3), so the newest arrival's values are the event's. The filter reads only the event's own columns, the same in every copy, so it keeps every copy of an event or none: filtering before the grouping gives what grouping first would.
+2. **Unchanged:**
+   - the pairs and the span (SPEC-016's Amendment 2026-12-06, §Operational §5);
+   - the look-back;
+   - the batch of 1000 rows (NFR-018-002);
+   - the service's choice among the candidates.
+
+**Decision record.**
+
+- **Chosen.** ADR-0012 §2's `GROUP BY` form. On a store of the same day (25.3 M rows), with no load, for the parents of the 500 Launches that arrived last:
+  - the Launches query went from 1.7 s, 3.0 GB read and 440 MB of memory to 0.17 s, 1.0 GB and 9 MB;
+  - the Terminates query went from 0.8 s, 2.5 GB and 280 MB to 0.28 s, 1.7 GB and 9 MB;
+  - both returned the same rows.
+- **Discarded:**
+  - keeping `FINAL`, for its cost, which follows the day's rows;
+  - reading without collapsing: ADR-0012 §2 forbids it for a read that must not see duplicates;
+  - a `bloom_filter` skip index on `(agent_id, process_pid)`, which pruned no granule on that store, with `FINAL` or without;
+  - a table ordered by `(org_id, agent_id, process_pid, time)`. Its cost would follow the batch, not the day. But it is a second copy of process data under retention and erasure, and filling it ran the development host out of memory. It is left for when a measurement on the corrected cycle shows it is needed.
+
+**Acceptance criterion.**
+
+- **late_ac_009 (the parent look-back collapses by event).** Two parents are stored the way a resend stores them: each row twice, with the same `org_id`, `time` and `event_id` and a later `arrived_at`.
+  - The first parent's Launch is stored twice. A child after it resolves to it, with its image, as with one copy.
+  - The second parent's Launch and Terminate are each stored twice. A child after the Terminate resolves to none.
+  - Neither parent query in `system.query_log` reads with `FINAL`; each groups by `event_id`.
+
+**Effect.**
+
+- **SPEC-016's Amendment 2026-12-06, its point 3.** The parent queries' `FINAL` is superseded; their span is unchanged.
+- **Unchanged:** §Operational §5, NFR-018-003 and the other acceptance criteria.
+- **The gate.** The code is a change under `services/ingest/src/detect/`, so it runs the elevated gate.
+- **The debts.** Debt #184 closes with it. Debts #25 and #35 are measured again on the corrected cycle, and their thresholds decide.
+
 ## References
 
 - [SPEC-006](SPEC-006-detection-mvp.md) — the detection MVP this SPEC amends by scope.

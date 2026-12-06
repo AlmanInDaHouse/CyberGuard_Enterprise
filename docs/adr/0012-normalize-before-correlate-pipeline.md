@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-05-30
-- Last updated: 2026-10-13
+- Last updated: 2026-12-06
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -334,6 +334,27 @@ MVP is single-instance. Multi-instance / HA execution (serializing cycles across
 - **§5, revisited.** The user SID does not join the `dedup_key`. The key is stored in `alerts`, which keep no retention, and a SID in it would outlive the 365 days ADR-0020 §3 gives it. It joins the key when alerts have a retention a user identifier can live under (ADR-0020 Open questions 3).
 
 **Effect on other sections.** None on the parent resolution, the bucket, the windows, the scorer or the alert storage.
+
+## Amendment 2026-12-06: the parent look-back collapses by event (SPEC-018)
+
+**Status.** Manuel ratified it on 2026-12-06, choosing "Sí, ratifico (Recommended)" when it was put to him. It supersedes the Amendment 2026-10-09's "the parent look-back keeps `FINAL`" (its *Effect on other sections*, §2 and §Compliance). ADR-0012 remains `Accepted`.
+
+**Context.** `cges_events` is ordered by `(org_id, time, event_id)`. The two parent queries of SPEC-016 §Operational §1 filter on `(agent_id, process_pid)` (SPEC-016's Amendment 2026-12-06), which no part of that key holds. Under `FINAL`, each reads every column it selects over the org's whole look-back day before it filters, so its cost follows the day's rows, not the batch.
+
+- **The measured store.** Session 111's sizing measurement held a day at 500 endpoints and half the target rate: 25.3 M rows. Session 111's handoff records the runs.
+- **The cost on one batch, with no load.** The Launches query took 1.7 s, read 3.0 GB and used 440 MB of memory. The Terminates query took 0.8 s, read 2.5 GB and used 280 MB.
+- **Under the harness's load.** A cycle took 3.4 s (p50), the drain's ceiling was reached on 23 of 25 passes, and an alert's lag had a p95 of 55 s (debt #184).
+
+**Amendment.** The parent look-back collapses at-least-once duplicates with §2's other form: `GROUP BY event_id` with `argMax(_, arrived_at)`, the filter applied before the grouping.
+
+- **The cost on the same batch.** The Launches query took 0.17 s, read 1.0 GB and used 9 MB. The Terminates query took 0.28 s, read 1.7 GB and used 9 MB. Both returned the same rows as under `FINAL`.
+- **The queries.** They are in SPEC-018's Amendment 2026-12-06.
+
+**Effect on other sections.**
+
+- **§2 and §Compliance.** Unchanged: a read that must not see duplicates uses `FINAL` or its `GROUP BY` equivalent, and the parent look-back now uses the second. The forward read keeps its carve-out (Amendment 2026-10-09).
+- **§7.** The parent-child join is unchanged: by event `time`, on `(agent_id, parent_pid) → (agent_id, pid)`.
+- **§Consequences.** Its note that `FINAL` reads cost more than plain scans (`:215`) stands. This amendment is the revisit at scale that note names, for the parent look-back.
 
 ## References
 
