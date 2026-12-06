@@ -68,6 +68,14 @@ jobs:
     # (SPEC-024 Amendment 2026-11-14, point 7).
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # deploy_ac_021 runs install.md's real attestation verifier with this job's token against
+    # an unattested fixture (SPEC-023 Amendment 2026-10-26, point 7). Since 2026-12-06 the
+    # attestations API answers 403, "Resource not accessible by integration", to a token with
+    # contents: read alone (debt #186). Read-only, and this job alone; the dry run below keeps
+    # contents: read alone.
+    permissions:
+      contents: read
+      attestations: read
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

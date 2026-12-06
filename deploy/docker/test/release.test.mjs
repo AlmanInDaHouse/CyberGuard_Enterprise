@@ -62,6 +62,44 @@ describe("the bundle step's rewrites", () => {
     }
   });
 
+  test("deploy-ci.yml's token reads the contents, and the images job's the attestations besides (debt #186)", () => {
+    // Each permissions block of the workflow, by its owner: the workflow itself, or the job
+    // it is written under. deploy_ac_021's real attestation verifier runs in the images job
+    // (SPEC-023 Amendment 2026-10-26, point 7); the dry run inherits the workflow's alone
+    // (§Operational §12, its Amendment 2026-10-26, item 4).
+    const text = readFileSync(join(REPO, ".github", "workflows", "deploy-ci.yml"), "utf8");
+    const blocks = {};
+    let inJobs = false;
+    let job = null;
+    let open = null;
+    for (const line of text.split("\n")) {
+      if (/^\s*(#.*)?$/.test(line)) continue;
+      const indent = line.length - line.trimStart().length;
+      if (open && indent > open.indent) {
+        const entry = /^\s+([a-z-]+):\s*(read|write|none)\s*$/.exec(line);
+        assert.ok(entry, `a permission line: ${line}`);
+        blocks[open.owner].push(`${entry[1]}: ${entry[2]}`);
+        continue;
+      }
+      open = null;
+      if (/^jobs:\s*$/.test(line)) inJobs = true;
+      const name = inJobs ? /^ {2}([A-Za-z_][\w-]*):\s*$/.exec(line) : null;
+      if (name) job = name[1];
+      const permissions = /^(\s*)permissions:\s*$/.exec(line);
+      if (permissions) {
+        const owner = permissions[1].length === 0 ? "workflow" : job;
+        assert.ok(owner && !(owner in blocks), `one permissions block for ${owner}`);
+        blocks[owner] = [];
+        open = { owner, indent: permissions[1].length };
+      }
+      assert.doesNotMatch(line, /^\s*permissions:\s*\S/, "a permissions block, not an inline value");
+    }
+    assert.deepEqual(blocks, {
+      workflow: ["contents: read"],
+      images: ["contents: read", "attestations: read"],
+    });
+  });
+
   test("points the README at the release's tag", () => {
     const out = rewriteReadme(readFileSync(join(BUNDLE, "README.md"), "utf8"), "1.2.3");
     assert.ok(out.includes("/blob/v1.2.3/docs/operations/install.md"));
