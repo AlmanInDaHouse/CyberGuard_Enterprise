@@ -262,6 +262,53 @@ This amendment is a document change: until the code that implements it lands, in
 - **The gate.** The code is a change under `services/ingest/src/detect/`, so it runs the elevated gate.
 - **The debts.** Debt #184 closes with it. Debts #25 and #35 are measured again on the corrected cycle, and their thresholds decide.
 
+## Amendment 2026-12-07: the driver does not wait after a pass that reached its cap
+
+This amendment is a document change: until the code that implements it lands, the driver behaves as *What surfaced it* says. Status stays **Accepted**.
+
+**What surfaced it.** Debt #35, which §Out of scope (`:55`) sends to the S33 handoff. Session 112 measured it with the sizing note's harness (`docs/product/sizing-note.md`, *#35*) at 500 endpoints and the target rate T, 585 rows a second, 535 of them process rows, on the development host. Session 112's handoff records the runs.
+
+- **The pass.** Per tick and per org, the driver runs cycles while each returns a full batch, at most ten, then waits the interval, 5000 ms by default, before the next pass (`services/ingest/src/detect/driver.ts`). With c the time of a full cycle in seconds, one org drains at most 10 000 / (10c + 5) process rows a second.
+- **At T, with 0.1 % of the Launches firing a rule,** c was 1.26 s (p50): the ceiling was about 568 rows a second, and the rows arrived at 94 % of it. The cap was reached on 15 of 55 passes, and an alert's lag from arrival had a p95 of 12.4 s.
+- **At T, with 1 % firing,** c was 1.33 s and the ceiling about 546 rows a second, the rate at which the rows arrived. The cap was reached on 34 of 52 passes. The lag's p95 was 32.9 s, and its median rose from 9.5 s over the first 5 minutes to 26.5 s over the last 5. Both are past the note's threshold for #35, and with the cap logged on most passes the note reads the ceiling as the cause. The note runs #35 at 0.1 %, where neither was past; this amendment reads the threshold at T on the 1 % run, #25's point, because at 0.1 % the drain already ran at 94 % of its ceiling, and 1 % of the Launches firing in place of 0.1 % took it past.
+
+**The amendment.**
+
+1. After a pass in which an org's last cycle returned a full batch at the cap, the driver starts the next pass without waiting the interval. One such org is enough, whatever the others did.
+2. After a pass in which every org drained, its last cycle returning fewer rows than the batch, the driver waits the interval as before. After a pass that failed it waits the interval too, whatever the pass did before it failed.
+3. **Unchanged:**
+   - the cap of ten cycles per org per pass, so that each org has its turn in every pass;
+   - single flight: the next pass is scheduled when the current one ends (ADR-0012's Amendment 2026-06-07);
+   - the interval, its variable `INGEST_DETECT_INTERVAL_MS` and its off-switch, 0;
+   - NFR-018-003: rows that arrive after an org drained wait the interval, as now.
+
+One org then drains at most 1000 / c rows a second: about 750 at T with 1 % firing, 1.38 times the ceiling it replaces. While the rows arrive faster than that, the driver runs its cycles back to back, and ClickHouse and Postgres serve its queries without a pause.
+
+**Decision record.**
+
+- **Chosen:** the wait skipped after a capped pass, the count kept. It takes the 5 s of each capped pass out of the ceiling, and it changes no statement of ADR-0012's Amendment 2026-06-07, which bounds a tick by an iteration cap and schedules the next tick when the current one ends.
+- **Discarded:**
+  - a pass bounded by a time per org instead of a count, which the sizing note named. With one org, as in v0.1 (ADR-0012's Amendment 2026-06-07, *Scope*), it drains no more than the count without the wait, and it would replace the ADR's iteration cap;
+  - a larger cap, which lengthens a pass and keeps the wait;
+  - a shorter default interval, which changes the default of a variable a deployment reads, and polls the store as often when nothing is pending.
+
+**Acceptance criteria.** Each maps to a test named `late_ac_NNN_*` under `services/ingest/test/`, over the driver with a stub cycle; none needs a backend.
+
+The first pass starts after the interval, as now; the tests advance the clock by it.
+
+- **late_ac_010 (a capped pass is followed at once).** With an interval of an hour and a cycle that always returns a full batch, the first pass runs the cap's ten cycles and the driver logs its cap for the org. The second pass then starts without the clock advancing by the interval again.
+- **late_ac_011 (a drained or a failed pass waits).** With the same interval, after a pass whose last cycle returned fewer rows than the batch, no cycle runs until the clock has advanced by the interval again. The same holds after a pass in which one org reached the cap and another's cycle failed.
+
+**Effect.**
+
+- §Out of scope's item on the drain ceiling (`:55`) is resolved.
+- **Unchanged:** §Operational §1 to §7, NFR-018-002, NFR-018-003 and the other acceptance criteria.
+- **The gate.** The code is a change under `services/ingest/src/detect/`, so it runs the elevated gate.
+- **The debts.**
+  - Debt #35 closes with the code.
+  - Debt #25: the same measurement did not meet its threshold (at T with 1 % firing, connections took 6 % of a cycle, and a cycle's p95 was 1.77 s), so its change comes with the next change under `services/ingest/src/detect/`, as the sizing note says: this one.
+  - What remains of c is the parent queries. Each reads the org's whole look-back day on every cycle, 50.5 M rows at T, so c grows with the store's day, not with the batch. This amendment changes that in no way.
+
 ## References
 
 - [SPEC-006](SPEC-006-detection-mvp.md) — the detection MVP this SPEC amends by scope.
