@@ -1,0 +1,68 @@
+# Benchmarks
+
+Measurements that the suite does not run. Each one states what it measures in the document
+that asks for it; this directory holds the instruments.
+
+## `detect-sizing.ts`: the detection cycle and its drain under load
+
+The harness of the sizing note's measurements of debts #25 and #35
+([docs/product/sizing-note.md](../../../docs/product/sizing-note.md)). It runs the
+production detection driver, wired as `startProdDetectionDriver` wires it, over the
+testcontainers backends of the suite, while `detect-load.ts`, in a process of its own,
+inserts the POSTs of N agents into ClickHouse as the heartbeat route inserts them.
+
+From `services/ingest`, with Docker up and the dependencies installed:
+
+```sh
+node --import tsx bench/detect-sizing.ts --launch <r> --terminate <r> --network <r> \
+  --logon <r> --steps 0.5,1,2 --f 0.001 --out <results.jsonl>
+```
+
+- `--launch`, `--terminate`, `--network` and `--logon` are r, each class's mean events a
+  second on one endpoint, as the note's *The load* measures it. They have no default.
+- `--n` (500), `--steps` (multiples of T: `0.5,1,2,4`), `--f` (the fraction of Launch rows
+  that fire a rule, `0.001`), `--step-minutes` (15), `--history-hours` (24),
+  `--canary-every-s` (10; 0 for none), `--drain-wait-s` (180), `--insert` (`post`, one
+  insert per simulated POST, or `second`), `--connection-bench` (200), `--seed` (111).
+- Each step empties the stores, so a run needs the disk for one step's history: about
+  N times r times 86 400 rows, about 62 bytes a row on disk in ClickHouse (Session 111),
+  merges besides. On Docker Desktop the VM's disk file grows by a step's footprint and does
+  not shrink when the step's containers go: the development host runs `--steps 0.5,1,2`.
+- #25's point at f = 0 takes `--canary-every-s 0`: the canaries are alerts too. A canary's
+  `dedup_key` is its own while N is at least the step's seconds over the canary interval (90
+  at the defaults), since the canaries go round the agents.
+- The history is shaped as the agent writes it: each endpoint's long-lived parents launch once,
+  each Launch names one of them, and each Terminate carries its Launch's `process_uid`.
+- The harness and the driver connect to `127.0.0.1`: on Docker Desktop for Windows a new
+  connection to `localhost` that goes to `::1` now and then hangs.
+- It prints one JSON line per step, `sizing_step`, after a `sizing_start` line with the
+  connection costs, and appends them to `--out`.
+- A step places its history and reads `system.query_log` on ClickHouse's clock, the Docker VM's,
+  and records the VM's offset from the host (`clock_offset_ms`).
+- On Docker Desktop a step at T takes the VM to its memory ceiling within two minutes: the page
+  cache of the history's parts, not ClickHouse's own memory. The host needs about 9.5 GB free
+  plus the VM's working set before a run. The VM's disk file grows by the parts ClickHouse keeps
+  for 8 minutes after each merge, several GB at T, and gives nothing back to Windows until it is
+  compacted (Session 112's handoff).
+
+## The experiments
+
+Each answered one question for a session's handoff; no suite runs them.
+
+- `parent-lookup.ts`: what the parent queries cost on a day's store at T/2, under `FINAL`,
+  without it, grouped by event, and with the alternatives (debt #184, Session 111).
+- `chunk-memory.ts`: what one chunk of `detect-sizing.ts`'s history costs in ClickHouse's
+  memory under its settings and three variants (Session 112).
+
+## `measure/`: the elevated measurements
+
+The sizing note's measurements that need the real agent, elevated: `measure-r.test.ts` (r, *The
+load*) and `measure-61.test.ts` (#61). The suite does not run them; each runs alone, from
+`services/ingest`, in an elevated terminal, with Docker up and a release agent built:
+
+```sh
+./node_modules/.bin/vitest run --config bench/vitest.measure.config.ts bench/measure/measure-r.test.ts
+```
+
+They use the suite's backends and helpers. Session 111 ran them copied into `test/`, before they
+had a place here.
