@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-111.md](../handoff-session-111.md)).
+([handoff-session-112.md](../handoff-session-112.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -735,7 +735,12 @@ recommended option:
    contracts (SPEC-016, ADR-0012 and SPEC-018 Amendments 2026-12-06;
    `9847708`, `e11633d`), closing #21 with them; the corrected cycle was
    not measured, the host short of memory; #185, #186, #148 and #132
-   closed (`docs/handoff-session-111.md`).
+   closed (`docs/handoff-session-111.md`). S112: #25 and #35 measured on
+   the development host at T/2 and T (2T stopped on the disk); #35's
+   threshold was met at T with 1 % of the Launches firing, and SPEC-018's
+   Amendment 2026-12-07 (`df56525`) and its code (`4533ebe`), with #25's
+   change, closed both; the harness landed (`f433976`); #187 and #188
+   opened; #133 not reached (`docs/handoff-session-112.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
