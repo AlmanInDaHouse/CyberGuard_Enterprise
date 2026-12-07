@@ -1,6 +1,6 @@
-import pg from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { eventUnixSeconds } from "./alerts.js";
+import { withPool } from "./stores.js";
 import { INCIDENT_CORRELATION_WINDOW_SECONDS } from "./types.js";
 import type { DetectConfig, IncidentGroupingInput } from "./types.js";
 
@@ -106,8 +106,7 @@ export async function upsertIncident(
   const { groupingKey, windowBucket } = buildGroupingKey(alert);
   const windowStartSeconds = windowBucket * INCIDENT_CORRELATION_WINDOW_SECONDS;
   const title = `${canonicalTactics(alert.cgMitre.tactics)} activity on ${alert.agentId}`;
-  const pool = new pg.Pool({ connectionString: config.ingest.INGEST_PG_URL });
-  try {
+  return withPool(config, async (pool) => {
     const result = await pool.query<UpsertIncidentRow>(
       `INSERT INTO incidents
          (incident_id, org_id, agent_id, title, status, cg_mitre, alert_ids, severity_id, grouping_key, window_start)
@@ -159,7 +158,5 @@ export async function upsertIncident(
       severityId: row.severity_id,
       orgId: alert.orgId,
     };
-  } finally {
-    await pool.end();
-  }
+  });
 }

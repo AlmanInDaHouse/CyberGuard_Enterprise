@@ -1,5 +1,5 @@
-import pg from "pg";
 import { v7 as uuidv7 } from "uuid";
+import { withPool } from "./stores.js";
 import type { DetectConfig, RuleMatch, SigmaRule } from "./types.js";
 
 // SPEC-006 5e — alert assembly + persist. Builds a CGES Alert (class_uid 10001)
@@ -47,8 +47,7 @@ export async function upsertAlert(
   rule: SigmaRule,
   finalScore: number,
 ): Promise<string | null> {
-  const pool = new pg.Pool({ connectionString: config.ingest.INGEST_PG_URL });
-  try {
+  return withPool(config, async (pool) => {
     const alertId = uuidv7();
     const result = await pool.query(
       `INSERT INTO alerts
@@ -72,7 +71,5 @@ export async function upsertAlert(
       ],
     );
     return result.rowCount === 1 ? alertId : null;
-  } finally {
-    await pool.end();
-  }
+  });
 }

@@ -1,3 +1,5 @@
+import type { ClickHouseClient } from "@clickhouse/client";
+import type pg from "pg";
 import type { Config } from "../config.js";
 import type { ConditionAst } from "./condition.js";
 
@@ -43,6 +45,19 @@ export interface DetectConfig {
    * production driver leaves it unset (driver.ts buildDetectConfig).
    */
   settleMarginMs?: number;
+  /**
+   * The service's clients, which the production driver passes (ADR-0012 Amendment
+   * 2026-06-07; debt #25): the cycle runs on them and leaves them open. When they are
+   * absent, as in the tests' and the marquee's explicit cycles, each call opens a
+   * client of its own and ends it (stores.ts).
+   */
+  stores?: DetectStores;
+}
+
+/** The service's Postgres pool and ClickHouse client, shared by every cycle. */
+export interface DetectStores {
+  pool: pg.Pool;
+  ch: ClickHouseClient;
 }
 
 /**

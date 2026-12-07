@@ -158,7 +158,7 @@ The idle lifetime is not above the cap. The api reads both when it starts. From 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CG_DETECT_INTERVAL_MS` | `5000` | The detection driver's poll interval in milliseconds, from 0 to 2147483647 (→ `INGEST_DETECT_INTERVAL_MS`). `0` is the kill switch: ingest loads no rule and runs no detection, and its listeners open as usual. |
+| `CG_DETECT_INTERVAL_MS` | `5000` | The detection driver's poll interval in milliseconds, from 0 to 2147483647 (→ `INGEST_DETECT_INTERVAL_MS`): its wait after a pass that drained every org, or that failed. A pass in which an org reached the cap of ten batches is followed at once. `0` is the kill switch: ingest loads no rule and runs no detection, and its listeners open as usual. |
 | `CG_SOAR_PLAYBOOKS_DIR` | empty | The directory, inside ingest's container, that SOAR reads its playbooks from (→ `INGEST_SOAR_PLAYBOOKS_DIR`; [Playbooks and rules](#playbooks-and-rules)). |
 
 ### Log level

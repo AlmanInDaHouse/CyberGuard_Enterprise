@@ -1,6 +1,7 @@
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
@@ -24,6 +25,7 @@ const BROKEN = "title: [this is not a rule\n";
 
 let config: Config;
 let pool: pg.Pool;
+let ch: ClickHouseClient;
 const dirs: string[] = [];
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,9 +47,10 @@ function rulesCopy(): string {
   return dir;
 }
 
-/** What startProdDetectionDriver reads of the services: the pool, and no notifier. */
+/** What startProdDetectionDriver reads of the services: the pool and the ClickHouse client,
+ *  which its cycles run on (debt #25), and no notifier. */
 function services(): Services {
-  return { pool, notify: null, soar: null } as unknown as Services;
+  return { pool, ch, notify: null, soar: null } as unknown as Services;
 }
 
 /** A winword.exe parent and its powershell.exe child, for an agent of its own. */
@@ -93,9 +96,16 @@ async function raised(agentId: string): Promise<boolean> {
 beforeAll(() => {
   config = inject("ingestConfig");
   pool = new pg.Pool({ connectionString: config.INGEST_PG_URL });
+  ch = createClient({
+    url: config.INGEST_CH_URL,
+    username: config.INGEST_CH_USER,
+    password: config.INGEST_CH_PASSWORD,
+    database: config.INGEST_CH_DB,
+  });
 });
 afterAll(async () => {
   await pool?.end();
+  await ch?.close();
 });
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });

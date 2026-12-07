@@ -3,7 +3,7 @@ import type { Config } from "../config.js";
 import type { Services } from "../services.js";
 import { loadRules } from "./engine.js";
 import { BATCH_LIMIT, runDetectionCycle } from "./index.js";
-import type { DetectConfig, DetectCycleResult, SigmaRule } from "./types.js";
+import type { DetectConfig, DetectCycleResult, DetectStores, SigmaRule } from "./types.js";
 
 // ADR-0012 Amendment 2026-06-07 — production detection driver (in-process TS
 // scheduler). Adds a PRODUCTION caller for runDetectionCycle, which it hands the
@@ -24,12 +24,19 @@ export type DriverLog = (event: string, fields?: Record<string, unknown>) => voi
  * from the validated Config. rulesDir comes from INGEST_DETECT_RULES_DIR
  * (config.ts). settleMarginMs is left unset, so production reads with the
  * SETTLE_MARGIN_MS constant (SPEC-018 §Operational §2): there is no env var.
+ * `stores` are the service's clients, which the production driver passes (debt
+ * #25); a caller that passes none has each call open and end its own.
  */
-export function buildDetectConfig(config: Config, orgId: string): DetectConfig {
+export function buildDetectConfig(
+  config: Config,
+  orgId: string,
+  stores?: DetectStores,
+): DetectConfig {
   return {
     ingest: config,
     orgId,
     rulesDir: config.INGEST_DETECT_RULES_DIR,
+    ...(stores === undefined ? {} : { stores }),
   };
 }
 
@@ -46,7 +53,11 @@ export async function listEnrolledOrgs(pool: pg.Pool): Promise<string[]> {
 }
 
 export interface DetectionDriverDeps {
-  /** Delay between the END of one pass and the START of the next (ms). */
+  /**
+   * Delay between the END of one pass and the START of the next (ms), after a pass
+   * in which every org drained or a pass that failed. A pass in which an org reached
+   * the cap is followed at once (SPEC-018 Amendment 2026-12-07).
+   */
   intervalMs: number;
   /** Enumerate the orgs to process this tick. */
   listOrgs: () => Promise<string[]>;
@@ -73,7 +84,9 @@ export interface DetectionDriver {
  * so a pass that runs longer than intervalMs can never overlap the next one.
  * Per tick: for each org, drain forward — re-invoke runCycle while it returns a
  * full batch (eventsEvaluated === BATCH_LIMIT), capped by maxIterationsPerTick,
- * then yield to the next org.
+ * then yield to the next org. After a pass in which an org reached the cap, the
+ * next pass starts at once; after a pass in which every org drained, or a pass that
+ * failed, it waits intervalMs (SPEC-018 Amendment 2026-12-07, debt #35).
  */
 export function startDetectionDriver(deps: DetectionDriverDeps): DetectionDriver {
   // Off-switch (ADR-0012 Amendment 2026-06-07): intervalMs <= 0 ⇒ driver DISABLED.
@@ -90,32 +103,43 @@ export function startDetectionDriver(deps: DetectionDriverDeps): DetectionDriver
   let timer: NodeJS.Timeout | undefined;
   let inFlight: Promise<void> = Promise.resolve();
 
-  async function onePass(): Promise<void> {
+  /** One pass over the orgs; resolves whether an org reached the cap. */
+  async function onePass(): Promise<boolean> {
+    let capped = false;
     const orgs = await deps.listOrgs();
     for (const orgId of orgs) {
-      if (stopped) return;
+      if (stopped) return capped;
       let i = 0;
       for (; i < cap; i++) {
-        if (stopped) return;
+        if (stopped) return capped;
         const result = await deps.runCycle(orgId);
         if (result.eventsEvaluated < BATCH_LIMIT) break; // org drained for this tick
       }
-      if (i === cap) log("detect_driver_drain_cap_reached", { orgId, cap });
+      if (i === cap) {
+        log("detect_driver_drain_cap_reached", { orgId, cap });
+        capped = true;
+      }
     }
+    return capped;
   }
 
-  function scheduleNext(): void {
+  function scheduleNext(delayMs: number): void {
     if (stopped) return;
-    timer = setTimeout(runTick, deps.intervalMs);
+    timer = setTimeout(runTick, delayMs);
   }
 
   function runTick(): void {
+    // A failed pass waits the interval, whatever it did before it failed.
+    let delayMs = deps.intervalMs;
     inFlight = onePass()
+      .then((capped) => {
+        if (capped) delayMs = 0;
+      })
       .catch((err: unknown) => log("detect_driver_pass_error", { error: String(err) }))
-      .finally(scheduleNext);
+      .finally(() => scheduleNext(delayMs));
   }
 
-  scheduleNext();
+  scheduleNext(deps.intervalMs);
 
   return {
     async stop(): Promise<void> {
@@ -183,7 +207,7 @@ export function startProdDetectionDriver(
     listOrgs: () => listEnrolledOrgs(services.pool),
     runCycle: (orgId) =>
       runDetectionCycle(
-        { ...buildDetectConfig(config, orgId), rules },
+        { ...buildDetectConfig(config, orgId, { pool: services.pool, ch: services.ch }), rules },
         services.notify ?? undefined,
         services.soar ?? undefined,
       ),

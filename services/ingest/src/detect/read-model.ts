@@ -1,5 +1,5 @@
-import { type ClickHouseClient, TupleParam, createClient } from "@clickhouse/client";
-import pg from "pg";
+import { type ClickHouseClient, TupleParam } from "@clickhouse/client";
+import { withClickHouse, withPool } from "./stores.js";
 import {
   type DetectConfig,
   type DetectCursor,
@@ -75,15 +75,6 @@ interface TerminateRow {
   event_time: string;
 }
 
-function chClient(config: DetectConfig): ClickHouseClient {
-  return createClient({
-    url: config.ingest.INGEST_CH_URL,
-    username: config.ingest.INGEST_CH_USER,
-    password: config.ingest.INGEST_CH_PASSWORD,
-    database: config.ingest.INGEST_CH_DB,
-  });
-}
-
 function processKey(agentId: string, pid: number): string {
   return `${agentId}:${pid}`;
 }
@@ -128,8 +119,7 @@ export async function readNewEvents(
   cursor: DetectCursor,
   limit: number,
 ): Promise<ReadBatch> {
-  const ch = chClient(config);
-  try {
+  return withClickHouse(config, async (ch) => {
     const childRs = await ch.query({
       query: `
         SELECT event_id, toString(agent_id) AS agent_id, activity_id,
@@ -172,9 +162,7 @@ export async function readNewEvents(
       time: c.event_time,
     }));
     return { events, cursor: { arrivedAt: last.arrived_at, eventId: last.event_id } };
-  } finally {
-    await ch.close();
-  }
+  });
 }
 
 /**
@@ -316,8 +304,7 @@ async function resolveParents(
 
 /** Read the per-org cursor (SPEC-018 §Data contracts); the start when no row exists yet. */
 export async function getCursor(config: DetectConfig): Promise<DetectCursor> {
-  const pool = new pg.Pool({ connectionString: config.ingest.INGEST_PG_URL });
-  try {
+  return withPool(config, async (pool) => {
     const r = await pool.query<{ last_arrived_at: string; last_event_id: string }>(
       "SELECT last_arrived_at, last_event_id FROM detect_watermark WHERE org_id = $1",
       [config.orgId],
@@ -325,15 +312,12 @@ export async function getCursor(config: DetectConfig): Promise<DetectCursor> {
     const row = r.rows[0];
     if (row === undefined) return CURSOR_START;
     return { arrivedAt: row.last_arrived_at, eventId: row.last_event_id };
-  } finally {
-    await pool.end();
-  }
+  });
 }
 
 /** Advance the per-org cursor to `cursor`, the last row of a processed batch. */
 export async function advanceCursor(config: DetectConfig, cursor: DetectCursor): Promise<void> {
-  const pool = new pg.Pool({ connectionString: config.ingest.INGEST_PG_URL });
-  try {
+  return withPool(config, async (pool) => {
     await pool.query(
       `INSERT INTO detect_watermark (org_id, last_arrived_at, last_event_id, updated_at)
        VALUES ($1, $2, $3, now())
@@ -343,7 +327,5 @@ export async function advanceCursor(config: DetectConfig, cursor: DetectCursor):
              updated_at = now()`,
       [config.orgId, cursor.arrivedAt, cursor.eventId],
     );
-  } finally {
-    await pool.end();
-  }
+  });
 }
