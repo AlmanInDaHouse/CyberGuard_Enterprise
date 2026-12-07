@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-110.md](../handoff-session-110.md)).
+([handoff-session-111.md](../handoff-session-111.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -729,7 +729,13 @@ recommended option:
    (`3917900`) landed, closing #42; the sizing note landed (`2510e93`),
    with N = 500 endpoints per org, Manuel's choice; the sweep closed #39
    (`d4d3b89`); #21 waits for the next detection change
-   (`docs/handoff-session-110.md`).
+   (`docs/handoff-session-110.md`). S111: r read and #61 measured on the
+   development host (no loss up to about 4970 events a second; #61 to
+   step 7); #25 and #35's harness found #183 and #184, fixed with their
+   contracts (SPEC-016, ADR-0012 and SPEC-018 Amendments 2026-12-06;
+   `9847708`, `e11633d`), closing #21 with them; the corrected cycle was
+   not measured, the host short of memory; #185, #186, #148 and #132
+   closed (`docs/handoff-session-111.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
