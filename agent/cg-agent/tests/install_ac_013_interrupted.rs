@@ -2309,7 +2309,7 @@ fn timed_start(
         let _ = sender.send((result, began.elapsed()));
     });
     receiver
-        .recv_timeout(WAIT * 20)
+        .recv_timeout(WAIT * 20 + FILTER_HOLD * 2)
         .expect("the start still waits: the operation was not cancelled")
 }
 
@@ -2324,14 +2324,20 @@ fn timed_copies(console: &Console) -> (Result<Copies, String>, Duration) {
         let _ = sender.send((result, began.elapsed()));
     });
     receiver
-        .recv_timeout(WAIT * 20)
+        .recv_timeout(WAIT * 20 + FILTER_HOLD * 2)
         .expect("the pass still waits: the operation was not cancelled")
 }
 
-/// The operation waited `WAIT`, and no longer than the wait explains.
+/// How long a file-system filter may hold one cancellation request, which
+/// the bounds above and below admit (SPEC-024 Amendment 2026-12-08, item 4;
+/// debt 190): Defender's real-time protection held one about 9 seconds.
+const FILTER_HOLD: Duration = Duration::from_secs(15);
+
+/// The operation waited `WAIT`, and no longer than the wait and one
+/// request a filter holds explain.
 fn assert_waited(elapsed: Duration) {
     assert!(elapsed >= WAIT - Duration::from_millis(50), "{elapsed:?}");
-    assert!(elapsed < WAIT * 10, "{elapsed:?}");
+    assert!(elapsed < WAIT * 10 + FILTER_HOLD, "{elapsed:?}");
 }
 
 /// What a hook takes: an oplock, or the code Windows refused it with. The
