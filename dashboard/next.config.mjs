@@ -20,6 +20,15 @@ const nextConfig = {
   // library (sharp is left out of the install, SPEC-023 Amendment 2026-10-26, item 3): the
   // optimiser's route, /_next/image, answers 404.
   images: { unoptimized: true },
+  // The standalone server's trace reaches Next's configuration loader, which can transpile a
+  // next.config.ts and so resolves typescript; this configuration is .mjs, and the standalone
+  // server reads the one its build wrote into server.js. The image carries no TypeScript
+  // compiler (SPEC-023 Amendment 2026-12-08, debt #133): left out of the trace of the server
+  // ("next-server", which "**" names) and of every route, the package and pnpm's link to it.
+  // The build's own install keeps it: `next build` type-checks the dashboard.
+  outputFileTracingExcludes: {
+    "**": ["**/node_modules/typescript", "**/node_modules/typescript/**"],
+  },
 };
 
 export default nextConfig;

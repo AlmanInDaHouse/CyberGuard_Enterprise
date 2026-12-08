@@ -549,6 +549,37 @@ describe("the dashboard image", () => {
     assert.equal(r.stdout.trim(), "");
   });
 
+  test("carries no TypeScript compiler", () => {
+    // SPEC-023 Amendment 2026-12-08 (debt #133): no typescript package below /app/node_modules,
+    // and no directory or link node_modules/typescript anywhere in the image's filesystem, pnpm's
+    // link in .pnpm/node_modules among them. Next's own modules for TypeScript
+    // (next/dist/lib/typescript, next/dist/server/typescript) are code of next, and stay. The run
+    // above, read-only, is the proof that the standalone server works without it.
+    const packages = installedPackages(image);
+    assert.ok(packages.some((p) => p.startsWith("next ")), "Next is not found in /app/node_modules");
+    assert.deepEqual(
+      packages.filter((p) => p.startsWith("typescript ")),
+      [],
+    );
+    // As root, which reads every directory, so that find's exit says it searched them all.
+    const r = docker([
+      "run",
+      "--rm",
+      "--user",
+      "0",
+      "--entrypoint",
+      "find",
+      image,
+      "/",
+      "-xdev",
+      "-path",
+      "*/node_modules/typescript",
+      "-print",
+    ]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "");
+  });
+
   test("refuses an empty API_BASE_URL with one line, exit 1", () => {
     const r = docker(["run", "--rm", ...HARDENED, "-e", "API_BASE_URL=", image]);
     assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
