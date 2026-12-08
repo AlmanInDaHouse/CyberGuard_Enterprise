@@ -330,6 +330,69 @@ rather than replace, the standing elevated capture/detection gate.
 This amendment contracts future implementation. It does not assert that the
 service, instance guard, logs or new tests exist yet.
 
+## Amendment 2026-12-08: the heartbeat's own fields, its text and the spread of its times at ingest
+
+This amendment is a document change: until the code that implements it lands, the server behaves as *What surfaced it* says.
+
+**What surfaced it.** Debts #32 and #114, the cases the Amendment 2026-10-16 left (its *Effect*). Session 114 measured each against the real server, Postgres, Redis and ClickHouse, with signed POSTs from enrolled test identities, at `f769bfb`; the session's handoff records the probe:
+
+- The inner `body.sent_at` is checked only as a non-empty string (`services/ingest/src/schemas.ts`), and converted with JavaScript's `Date` (`services/ingest/src/routes/heartbeat.ts`, `toChDateTime`) for the `heartbeats` row's `DateTime64(3, 'UTC')`. One that `Date` cannot read (`"x"`, a month 13), or that it writes back with a six-digit year (`"+010000-01-01T00:00:00.000Z"`), fails that insert, and the POST is answered `503`. One that `Date` reads is answered `200` and stored converted: an offset, or a time without milliseconds, as the instant it names; but a 30 February as 2 March, `1899-12-31T23:59:59.999Z` as `1900-01-01 23:59:59.999` and `2300-01-01T00:00:00.000Z` as `2299-12-31 00:00:00.000`.
+- The inner `sequence_number` and `uptime_seconds` are checked as non-negative integers. One of 1e21 or more, which JSON writes in exponent form, fails the heartbeat's insert: `503`. Below that a value is stored, but the server's reading of JSON rounds one above 2^53, and the `UInt64` columns wrap one of 2^64 or more (a `sequence_number` of 2^64 was stored as 384).
+- An `uptime_seconds` that puts the process's start, `body.sent_at - body.uptime_seconds` (SPEC-025 §Operational §6), outside the dates JavaScript holds (2^53 seconds did) fails the update of the agent's row. The POST is answered `200` with the row not updated, `last_seen` included; under the agent's pending certificate, a row not updated is answered `503` (SPEC-025 §Operational §3, `heartbeat.ts:290-298`).
+- A lone surrogate (a UTF-16 code unit from U+D800 to U+DFFF without its pair) in a string of an element fails the `cges_events` insert: `500`. In the agent block it is stored as U+FFFD.
+- A U+0000 in a string of the agent block fails the update of the agent's row, since PostgreSQL's text holds no U+0000: `200` with the row not updated, and `503` under the pending certificate. In an element's string it is stored as sent.
+- A POST whose elements' times fall on more than 100 days fails the `cges_events` insert, which ClickHouse refuses beyond 100 partitions (`max_partitions_per_insert_block`; the table is partitioned by `(org_id, toYYYYMMDD(time))`): `500`. Elements on 100 days are stored.
+
+The agent resends a POST answered `5xx` (§Operational §3); one that carries events is resent until it is delivered, and later events wait behind it. An honest agent reaches two of these cases. Its `sent_at` is chrono's `to_rfc3339_opts(SecondsFormat::Millis, true)` (`agent/cg-agent/src/envelope.rs:66`); its `sequence_number` counts one process's POSTs and its `uptime_seconds` that process's life; and its strings are Rust's valid UTF-8, which holds no lone surrogate. But the agent block's hostname is `agent.hostname` of its configuration (`agent/cg-agent/src/config.rs:286`), a TOML string, which can hold U+0000; and its events' times can fall on more than 100 days: a ring that kept rare events through a long time offline (the first Amendment 2026-10-19, point 1), or a batch across a correction of the host's clock. That agent's row then stops being updated, or its delivery stops for good.
+
+**Amendment.**
+
+1. §Operational §7, the server: a POST is also refused, `400 { error: "invalid_request" }` as a whole, storing nothing, when
+   1. its inner `body.sent_at` is not exactly `YYYY-MM-DDTHH:MM:SS.sssZ`, the form the agent writes of SPEC-001's "RFC 3339 / ISO 8601 UTC with milliseconds" (`docs/specs/SPEC-001-agent-heartbeat.md:97`), naming a real date and time from `1900-01-01T00:00:00.000Z` to `2299-12-31T23:59:59.999Z`, the range of the column that keeps it;
+   2. its inner `body.sequence_number` is above 2^53 - 1, the largest integer the server reads exactly from JSON;
+   3. its inner `body.uptime_seconds` puts its process's start before `1900-01-01T00:00:00.000Z`: that is, its seconds exceed the time from that instant to `body.sent_at`;
+   4. a string value anywhere in the heartbeat's request holds a lone surrogate.
+
+   These are structural checks, made with SPEC-004 FR-009's, before the agent's identity, the timestamp, the nonce and the signature: a refused POST spends no nonce and updates no row.
+2. The agent's row is written with each U+0000 of the agent block's `agent_hostname`, `agent_platform` and `agent_version` as U+FFFD, the character a lone surrogate there was stored as before this amendment.
+3. The `cges_events` insert of a POST whose elements' times fall on more than 100 days is made in blocks of at most 100 days, in the order of the days. A block that fails after an earlier one was stored is answered as a failed insert is now: `503` when the error reads like a lost connection, `500` otherwise. The agent's resend then stores the earlier blocks' rows again, as a resend after a lost answer already does, and the readers treat those rows as they treat a resend's (ADR-0009 §1, at-least-once; SPEC-018 late_ac_004).
+
+**What it does not do.**
+
+- The agent is unchanged.
+- An insert failure the server cannot classify is still answered `500` and resent (ADR-0009 §1): debt #32 narrows to it.
+- The outer envelope's `sent_at` keeps SPEC-004 FR-010 step 3's check against the server's clock, which refuses one it cannot read (`422 stale_timestamp`), and its `sequence_number` is stored nowhere. Neither gains a check here.
+
+**Decision.** It breaks a public API contract and sets what the server accepts from an agent, both on Manuel's list (CLAUDE.md *Decision authority*). Manuel approved its shape on 2026-12-08, "Sí, #32/#114 (Recommended)", to a question that proposed "400 para los campos del heartbeat y los surrogates sueltos, el insert partido por partición para más de 100 días; el agente sin cambios". Inside that shape, Claude Code's:
+
+- **SPEC-001's form, not what `Date` reads**, so that the value stored is the one sent, as the Amendment 2026-10-16 chose for an element's `time`. Alternative: any string `Date` reads within the range, which stores a 30 February as 2 March.
+- **The process's start bounds `uptime_seconds`, not 2^53 - 1**: below 2^53 an uptime can still put the start beyond the dates the row's update can write. Alternative: keeping the row's process columns for such a start, which stores an uptime no process had.
+- **U+0000 written as U+FFFD in the agent's row, not refused**: an agent whose configuration puts one in `agent.hostname` would otherwise lose every event after `max_retries`, where today its events are stored and its row alone is not updated. An element's U+0000 is left as it is, since ClickHouse stores it as sent. Alternative: refusing the POST, as for a lone surrogate, which no honest agent sends.
+- **Blocks of 100 days, not the limit lifted for the insert** (`max_partitions_per_insert_block = 0`), which keeps ClickHouse's guard on each block and needs no setting the deployment's ClickHouse user might be refused. Alternative: refusing the POST, which would drop an honest agent's events after `max_retries` (§Operational §3).
+
+**Acceptance criteria.** CI-able, against the real server, Postgres, Redis and ClickHouse, with a signed POST from an enrolled test identity.
+
+- **capture_ac_016 (the heartbeat's fields).** Each of these makes its POST `400 invalid_request`, stores no heartbeat and no element, and leaves the agent's row as it was, `last_seen` included:
+  - an inner `sent_at` of `"x"`, `"2026-13-01T00:00:00.000Z"`, `"2026-02-30T00:00:00.000Z"`, `"2026-12-08T24:00:00.000Z"`, `"2026-12-08T10:00:00Z"`, `"2026-12-08T10:00:00.000+02:00"`, `"1899-12-31T23:59:59.999Z"`, `"2300-01-01T00:00:00.000Z"` or `"+010000-01-01T00:00:00.000Z"`;
+  - an inner `sequence_number` of 2^53, and one of 1e21;
+  - an inner `uptime_seconds` one second beyond its bound, and one of 1e21.
+- **capture_ac_017 (the edges pass).** POSTs whose inner `sent_at` is `"1900-01-01T00:00:00.000Z"` or `"2299-12-31T23:59:59.999Z"`, whose inner `sequence_number` is 2^53 - 1, or whose inner `uptime_seconds` is its bound, are answered `200`; each is stored as sent, and the agent's row is updated.
+- **capture_ac_018 (text).** A lone surrogate in an element's `process.name`, and one in the agent block's `agent_hostname`, make the POST `400` and store nothing. A U+0000 in `agent_hostname`, in `agent_platform` and in `agent_version` is answered `200`, with the agent's row updated and each U+0000 written as U+FFFD; one in an element's `process.name` is answered `200` and stored as sent.
+- **capture_ac_019 (the spread).** A POST of 101 elements, each on a day of its own, and one of 201 elements on 201 days, are answered `200`, and every element is stored.
+
+**Effect.**
+
+- §Operational §7 gains items 1, 2 and 3.
+- SPEC-004 FR-009 by scope: "malformed" covers item 1's checks.
+- SPEC-025 §Operational §2 by scope: the agent's row takes what the agent block carries with item 2's replacement.
+- SPEC-001 (`:97`) and SPEC-003 by scope: the inner envelope's `sent_at`, which they state as RFC 3339 UTC with milliseconds, is narrowed to the one form the agent writes, `YYYY-MM-DDTHH:MM:SS.sssZ` (an offset such as `+00:00` is refused), and checked by the server; the outer's is not (*What it does not do*). The renewal route and its request are outside this amendment.
+- SPEC-025 §Operational §6 by scope: the process's start it computes is never before 1900.
+- SPEC-005, SPEC-019 and SPEC-020 by scope: their elements' strings gain item 1.4, and their elements are stored on however many days their times fall. The first Amendment 2026-10-19's exception, "unless its POST's times spread over more than 100 days, which still fails the insert", no longer holds once the code lands.
+- Existing tests: `services/ingest/test/wire-formats.test.ts` changes. Its reference envelope's inner `sent_at`, `"2026-10-25T00:00:00Z"`, gains its milliseconds, and its table of numbers, which records what zod 3 accepted, expects an inner `sequence_number` or `uptime_seconds` of 2^53 or 2^60 to be refused; the outer `sequence_number` keeps its rows. The other tests' envelopes carry SPEC-001's form (`buildSignedEnvelope` writes `toISOString()`), numbers below 2^53 and well-formed strings.
+- Not backward-compatible for a client that sends such a field: its POST is now `400` where it was stored, stored altered or answered `5xx`. The code runs in the capture path (`heartbeat.ts`, `schemas.ts`), so it lands after the elevated gate (CLAUDE.md, *Developer-local SPEC-005 marquee validation* §5).
+- Debt #114 closes when the code lands. Debt #32 narrows to an insert failure the server cannot classify.
+- Status stays **Accepted**.
+
 ## References
 
 - [SPEC-005](SPEC-005-agent-process-telemetry-windows-etw.md) — the capture specification this SPEC realises and amends by scope.
