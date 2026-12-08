@@ -53,6 +53,10 @@ Each answered one question for a session's handoff; no suite runs them.
   without it, grouped by event, and with the alternatives (debt #184, Session 111).
 - `chunk-memory.ts`: what one chunk of `detect-sizing.ts`'s history costs in ClickHouse's
   memory under its settings and three variants (Session 112).
+- `parent-store.ts`: whether a copy of the process rows ordered by `(org_id, agent_id,
+  process_pid, time)` can serve the parent queries under the store's own retention and
+  deduplication, and what it costs: a projection of `cges_events`, and a table a
+  materialized view fills (debt #187, Session 113).
 
 ## `measure/`: the elevated measurements
 
