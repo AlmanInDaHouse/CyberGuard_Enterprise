@@ -9,7 +9,7 @@ import type { Database } from "./db/schema.js";
 import type { NotifyConfig } from "./notify/index.js";
 import { buildNotifyConfig } from "./notify/transport.js";
 import type { Playbook, SoarConfig } from "./soar/types.js";
-import { watchPool, watchRedis } from "./store-events.js";
+import { clickHouseLogger, watchPool, watchRedis } from "./store-events.js";
 
 /**
  * The shared persistence + crypto layer behind both listeners (FR-002):
@@ -57,6 +57,8 @@ export async function buildServices(
     username: config.INGEST_CH_USER,
     password: config.INGEST_CH_PASSWORD,
     database: config.INGEST_CH_DB,
+    // SPEC-020 §Operational §7: no row of a failed insert in the log.
+    log: { LoggerClass: clickHouseLogger(storeLog) },
   });
 
   // SPEC-028 §Operational §2: the CA's key sealed in this process, a key pgcrypto wrote

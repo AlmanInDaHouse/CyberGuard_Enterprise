@@ -1,3 +1,4 @@
+import type { Logger as ClickHouseLogger } from "@clickhouse/client";
 import type { Redis } from "ioredis";
 import type pg from "pg";
 
@@ -5,6 +6,49 @@ import type pg from "pg";
 export interface StoreLog {
   warn(obj: Record<string, unknown>, msg: string): void;
   info(obj: Record<string, unknown>, msg: string): void;
+}
+
+/** Where the ClickHouse client's warnings and errors are logged (pino's `Logger` satisfies it). */
+export interface ClientLog {
+  warn(obj: Record<string, unknown>, msg: string): void;
+  error(obj: Record<string, unknown>, msg: string): void;
+}
+
+/** An error's name, and ClickHouse's code and name for it: never its message. */
+function errorFields(err: unknown): Record<string, unknown> {
+  const e = (err ?? {}) as { name?: unknown; code?: unknown; type?: unknown };
+  return {
+    err_name: typeof e.name === "string" ? e.name : null,
+    err_code: typeof e.code === "string" || typeof e.code === "number" ? String(e.code) : null,
+    err_type: typeof e.type === "string" ? e.type : null,
+  };
+}
+
+/**
+ * The ClickHouse client's own logger (SPEC-020 §Operational §7): the client's default
+ * writes an error's message to the console, and ClickHouse quotes in it the row an insert
+ * could not take, a logon's user name or a process's command line. This one logs the
+ * client's module and message with the error's name, code and type, and never the error's
+ * message or the call's arguments.
+ */
+export function clickHouseLogger(log: ClientLog): new () => ClickHouseLogger {
+  return class implements ClickHouseLogger {
+    trace(): void {}
+    debug(): void {}
+    info(): void {}
+    warn(params: { module: string; message: string; err?: Error }): void {
+      log.warn(
+        { event: "clickhouse_client", module: params.module, ...errorFields(params.err) },
+        params.message,
+      );
+    }
+    error(params: { module: string; message: string; err: Error }): void {
+      log.error(
+        { event: "clickhouse_client", module: params.module, ...errorFields(params.err) },
+        params.message,
+      );
+    }
+  };
 }
 
 /**
