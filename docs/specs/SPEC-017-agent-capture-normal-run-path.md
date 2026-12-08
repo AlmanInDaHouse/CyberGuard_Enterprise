@@ -393,6 +393,72 @@ The agent resends a POST answered `5xx` (§Operational §3); one that carries ev
 - Debt #114 closes when the code lands. Debt #32 narrows to an insert failure the server cannot classify.
 - Status stays **Accepted**.
 
+## Amendment 2026-12-08 (second): an element ClickHouse refuses, kept apart
+
+This amendment is a document change: until the code that implements it lands, the server behaves as *What surfaced it* says.
+
+**What surfaced it.** Debt #32, as the Amendment 2026-12-08 above left it: a `cges_events` insert failure the server cannot classify is answered `500` (`services/ingest/src/routes/heartbeat.ts:278`), and the agent resends a POST so answered until it is delivered, later events and heartbeats waiting behind it (§Operational §2 and §3; `agent/cg-agent/src/delivery.rs:395-419`). An element whose content ClickHouse refuses thus stops its agent's delivery until the agent restarts, while the ring drops its oldest events (ADR-0009 §3). Session 115 measured against ClickHouse 24.8.14.39, the deployment's image:
+
+- An insert of three rows on three days, one of which breaks a `CHECK` constraint, stores none of them (`469 VIOLATED_CONSTRAINT`); one whose second row's time cannot be read stores none either (`27 CANNOT_PARSE_INPUT_ASSERTION_FAILED`). ClickHouse reads an insert in blocks of up to `max_insert_block_size` rows (1 048 576 by default), more elements than a POST's 4 MiB body holds, and refused the whole block in each case.
+- A lone surrogate's escape in a JSON string is `25 CANNOT_PARSE_ESCAPE_SEQUENCE`. A constraint built on `throwIf` refuses its block with `395 FUNCTION_THROW_IF_VALUE_IS_NON_ZERO`.
+- An insert over more partitions than `max_partitions_per_insert_block`, and one into a table with more active parts than `parts_to_throw_insert`, both fail with `252 TOO_MANY_PARTS`. Since the Amendment 2026-12-08's item 3 no block spans more than 100 days, so a `252` names the table's parts.
+- The error's message quotes the refused row (`Column values: name = 'poison'`); the route logs the error's code and name alone (SPEC-020 §Operational §7, auth_ac_005). `@clickhouse/client` raises a `ClickHouseError` whose `code` is the number, as a string of digits, and whose `type` is the name.
+
+**Amendment.** §Operational §7, the server, for the insert of each block of a POST's elements (the Amendment 2026-12-08, item 3):
+
+1. **ClickHouse's state.** An insert that fails as a lost connection (`isConnectivityError`), or with one of ClickHouse's errors about its own state, `159 TIMEOUT_EXCEEDED`, `202 TOO_MANY_SIMULTANEOUS_QUERIES`, `241 MEMORY_LIMIT_EXCEEDED`, `242 TABLE_IS_READ_ONLY`, `243 NOT_ENOUGH_SPACE` or `252 TOO_MANY_PARTS`, makes the POST `503` with `Retry-After: 5`, as a lost connection does now. Nothing is isolated, and the agent resends.
+2. **The elements isolated.** An insert that fails otherwise is made again as two halves, the block's first ⌈n/2⌉ rows and then the rest, and a half that fails is split the same way, down to one row. A half that is stored stays stored. The isolation ends with the POST answered `500`, as now, when both halves of a split fail with errors that item 3's list does not name, or when the POST has made 128 inserts into `cges_events`; an insert that fails as item 1 says ends it with item 1's answer.
+3. **An element kept apart.** A row whose insert alone failed is kept apart when its error is one of ClickHouse's errors about the data it was given, `6 CANNOT_PARSE_TEXT`, `25 CANNOT_PARSE_ESCAPE_SEQUENCE`, `26 CANNOT_PARSE_QUOTED_STRING`, `27 CANNOT_PARSE_INPUT_ASSERTION_FAILED`, `38 CANNOT_PARSE_DATE`, `41 CANNOT_PARSE_DATETIME`, `53 TYPE_MISMATCH`, `70 CANNOT_CONVERT_TYPE`, `72 CANNOT_PARSE_NUMBER`, `117 INCORRECT_DATA`, `131 TOO_LARGE_STRING_SIZE`, `321 VALUE_IS_OUT_OF_RANGE_OF_DATA_TYPE`, `376 CANNOT_PARSE_UUID` or `469 VIOLATED_CONSTRAINT`, or, with any other error, when an insert of the same POST has stored rows by the time the isolation ends. When a row whose insert alone failed is neither, the POST is answered `500` once the isolation has ended.
+4. **The quarantine.** Once every block's isolation has ended, the elements kept apart are written in one insert into `cges_quarantine`, a ClickHouse table of the database `cyberguard`, one row each:
+   - `org_id String` and `agent_id UUID`, as the POST's rows of `cges_events` carry them; `sequence_number UInt64`, the POST's inner one;
+   - `event_id UUID` and `class_uid UInt32`, the element's, which FR-009's checks have passed;
+   - `error_code String` and `error_type String`, the number and the name of the error its insert alone failed with;
+   - `element String`, the element's JSON text in base64, so that what made ClickHouse refuse it cannot make this insert fail;
+   - `arrived_at DateTime64(3, 'UTC') DEFAULT now64(3)`.
+
+   It is a `MergeTree`, `PARTITION BY (org_id, toYYYYMMDD(arrived_at))` and `ORDER BY (org_id, arrived_at, event_id)` (ADR-0003 Rule 2, with the arrival for the time). Ingest's migration step creates it and gives it `cges_events`' time-to-live, per class from `arrived_at` (SPEC-023 §Operational §9). `cg_ingest` inserts and reads it by its grant on the database, and `cg_api`, which reads `cges_events` alone, has none on it; the backup holds it (`BACKUP DATABASE cyberguard`). An insert into it that fails ends the POST as a failed `cges_events` insert would: item 1's answer, or `500`. No element is kept apart from a POST that ends with `5xx`.
+5. **The answer and the lines.** A POST each of whose elements is stored or kept apart goes on as a stored one: the agent's row is updated, and the answer is `200`. Each element kept apart writes one `error` line naming the agent, the org, the inner `sequence_number`, the element's `event_id` and `class_uid`, and the error's code and name, and nothing else of the element (SPEC-020 §Operational §7).
+
+**What it does not do.**
+
+- The agent is unchanged: it takes the `200` as a delivery.
+- An element kept apart is not in `cges_events`: detection does not evaluate it, and the api's drill, export and report do not read it (SPEC-010, SPEC-012, SPEC-013). Its line and its row are the evidence. An element made so that ClickHouse refuses it thus hides itself from detection, where before this amendment it stopped its agent's delivery. No route or page reads the quarantine; the administrator reads it with `clickhouse-client` (`base64Decode(element)`), and nothing puts an element back into `cges_events`.
+- A POST is still answered `500` and resent, its agent's delivery stopped behind it, when one of its elements fails alone with an error outside item 3's list and no other insert of the POST stored rows (an element alone in its POST included), when both halves of a split fail with errors outside that list, or when it has made 128 inserts into `cges_events` before its isolation ends. Debt #32 narrows to these.
+- The quarantine is not deduplicated: a resend after a lost answer keeps its elements apart again.
+
+**Decision.** Manuel chose the shape on 2026-12-08, "Ingest isolates the row (Recommended)", to a question whose option read: "On an unclassified failure, ingest retries the POST's rows in halves down to single rows: it stores what goes in, keeps each row that fails on its own in a quarantine table (the raw element, agent, org, error code, under the same retention), and answers 2xx. If no row goes in, it is the server's failure: 500 as today, and the agent resends. ADR-0009 and the agent are unchanged; a SPEC-017 amendment, a migration and ingest code, with the elevated gate (heartbeat.ts)." Two points of this text go beyond that option; put to him before the landing, he approved both on 2026-12-08, "Yes, both points (Recommended)":
+
+- **A row refused for its data is kept apart even when no row of its POST goes in** (item 3), where the option answered such a POST `500`: an element alone in its POST, which an endpoint with few events sends, would otherwise stop its agent's delivery as before. ClickHouse's own name for the error is the evidence that the element, not the server, is refused.
+- **ClickHouse's errors about its own state are not isolated** (item 1): under an overload, such as the parts debt #188 describes, isolating would multiply a POST's inserts and keep honest elements apart. They are answered `503`, as a lost connection is, where they were `500`.
+
+Inside the shape, Claude Code's:
+
+- **A row whose error is not ClickHouse's about its data is kept apart only when another row of its POST was stored.** Alternative: any row whose insert alone failed, which, under a failure of ClickHouse's that neither list names, would keep apart every element of a POST small enough for the bound.
+- **The isolation ends when both halves of a split fail with errors outside item 3's list.** Under such a failure of the server's, a POST of 1024 elements then costs three inserts, not 128. Alternative: halving until the bound, which also isolates two such elements that fall in different halves, at that cost on every resend.
+- **128 inserts.** A block of 1024 rows with one refused element takes 21, with two about 40, with three about 55. Alternative: no bound, up to 2n - 1 inserts and n parts for one POST.
+- **The element in base64.** Alternative: its JSON text as a `String`, which ClickHouse's JSON reader parses again (a lone surrogate's escape failed so).
+- **The table in ClickHouse, beside `cges_events` and under its retention.** Alternative: Postgres, outside ADR-0003's store of telemetry and SPEC-023's retention per class.
+- **The elements written once the isolation has ended**, so that a POST answered `5xx` keeps nothing apart and its resend does not duplicate the quarantine. Alternative: each one as it is found.
+
+**Acceptance criteria.** CI-able, against the real server, Postgres, Redis and ClickHouse, with a signed POST from an enrolled test identity. A test makes ClickHouse refuse the elements it chooses with a constraint it adds to `cges_events`: a `CHECK` on a value of the element (`469`, in item 3's list), or one built on `throwIf` (`395`, in neither list); and with `parts_to_throw_insert` (`252`). Each POST's elements fall on one day, so that it is one block, and the test counts the server's inserts into `cges_events`.
+
+- **capture_ac_020 (kept apart).** A POST of 10 elements, two of which a `CHECK` refuses, is answered `200`; the other 8 are in `cges_events`, and the two in `cges_quarantine`, each with its org, agent, inner `sequence_number`, `event_id` and `class_uid`, `error_code` `"469"`, `error_type` `"VIOLATED_CONSTRAINT"`, and an `element` that decodes to the element sent; the agent's row is updated; the server's log has one `error` line for each, naming its `event_id`, and no text of its content. A POST of one element the `CHECK` refuses is answered `200`, and the element is kept apart the same way.
+- **capture_ac_021 (an error outside the lists).** With a `throwIf` constraint refusing one named element: a POST of 10 elements holding it is answered `200`, with the 9 others stored and the one kept apart, `error_code` `"395"`; a POST of that element alone is answered `500`, and nothing is stored or kept apart. With one refusing two named elements, a POST of 10 elements holding one of them among its first 5 and the other among its last 5 is answered `500` after three inserts, and nothing is stored or kept apart. With one refusing every element, a POST of 1024 elements is answered `500` after three inserts, and nothing is stored or kept apart.
+- **capture_ac_022 (ClickHouse's state).** With `parts_to_throw_insert` making the insert fail with `252`, a POST of 10 elements is answered `503` with `Retry-After: 5` after one insert, and nothing is stored or kept apart.
+- **capture_ac_023 (the bound).** A POST of 100 elements, each of which the `CHECK` refuses, is answered `500` after 128 inserts, and nothing is kept apart.
+- **capture_ac_024 (the retention).** After the migration step, `cges_quarantine`'s time-to-live is `cges_events`' for the same periods.
+
+**Effect.**
+
+- §Operational §7 gains items 1 to 5.
+- SPEC-023 §Operational §9 by scope: the retention per class covers `cges_quarantine`. Its §Operational §4's grants are unchanged.
+- SPEC-005, SPEC-019 and SPEC-020 by scope: an element ClickHouse refuses is kept apart, as items 3 and 4 say, and its POST answered `200`.
+- `docs/operations/data-protection.md` and `docs/operations/backup-and-restore.md`, which name ClickHouse's tables, name `cges_quarantine` with the code, in its pull request. The data-protection document also says that the isolation's failed inserts each leave their error's message, which quotes a refused row, in ClickHouse's query log for its seven days (SPEC-023 §Operational §4), up to one per split on that row's path.
+- The code runs in the capture path (`heartbeat.ts`), so it lands after the elevated gate (CLAUDE.md, *Developer-local SPEC-005 marquee validation* §5).
+- Backward-compatible for the agent, which reads any `2xx` as delivered and any `5xx` as transient: a POST it resent without bound is answered `200`, and a state error `503` where it was `500`.
+- Debt #32 narrows, when the code lands, to the POSTs *What it does not do* names.
+- Status stays **Accepted**.
+
 ## References
 
 - [SPEC-005](SPEC-005-agent-process-telemetry-windows-etw.md) — the capture specification this SPEC realises and amends by scope.
