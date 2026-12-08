@@ -6,7 +6,9 @@ import { IpTextSchema, OuterEnvelopeSchema } from "../src/schemas.js";
 // answered for the input, recorded when the upgrade was made. Each format is read where
 // the heartbeat carries it: the event ids of the three kinds of event, the addresses of a
 // connection's two endpoints and of a logon's source, the outer and the inner sequence
-// numbers and the uptime.
+// numbers and the uptime. SPEC-017's Amendment 2026-12-08 since narrowed the inner ones: the
+// inner `sent_at` takes the agent's form, with milliseconds, and the inner sequence number
+// and the uptime are refused from 2^53 on, where zod 3 took them.
 
 /** A well-formed outer envelope, with the numbers and the events given. */
 function envelope(over: {
@@ -30,7 +32,7 @@ function envelope(over: {
         agent_hostname: "HOST",
       },
       sequence_number: over.sequence_number ?? 1,
-      sent_at: "2026-10-25T00:00:00Z",
+      sent_at: "2026-10-25T00:00:00.000Z",
       status: "online",
       uptime_seconds: over.uptime_seconds ?? 1,
       events: over.events ?? [],
@@ -157,17 +159,23 @@ test.each<[string, boolean]>([
   expect(accepts([logonEvent(input)])).toBe(accepted);
 });
 
-test.each<[number, boolean]>([
-  [0, true],
-  [1, true],
-  [2 ** 53, true],
-  [2 ** 60, true],
-  [-1, false],
-  [1.5, false],
-])("an outer or inner sequence number, or an uptime, of %d is accepted: %s", (n, accepted) => {
-  expect(OuterEnvelopeSchema.safeParse(envelope({ outer_sequence_number: n })).success).toBe(
-    accepted,
-  );
-  expect(OuterEnvelopeSchema.safeParse(envelope({ sequence_number: n })).success).toBe(accepted);
-  expect(OuterEnvelopeSchema.safeParse(envelope({ uptime_seconds: n })).success).toBe(accepted);
-});
+// Each row: the number, then whether the outer sequence number, the inner one and the uptime
+// accept it. An uptime of 2^53 - 1 seconds puts its process's start before 1900.
+test.each<[number, boolean, boolean, boolean]>([
+  [0, true, true, true],
+  [1, true, true, true],
+  [2 ** 53 - 1, true, true, false],
+  [2 ** 53, true, false, false],
+  [2 ** 60, true, false, false],
+  [-1, false, false, false],
+  [1.5, false, false, false],
+])(
+  "a number of %d: the outer sequence number %s, the inner %s, the uptime %s",
+  (n, outer, inner, uptime) => {
+    expect(OuterEnvelopeSchema.safeParse(envelope({ outer_sequence_number: n })).success).toBe(
+      outer,
+    );
+    expect(OuterEnvelopeSchema.safeParse(envelope({ sequence_number: n })).success).toBe(inner);
+    expect(OuterEnvelopeSchema.safeParse(envelope({ uptime_seconds: n })).success).toBe(uptime);
+  },
+);

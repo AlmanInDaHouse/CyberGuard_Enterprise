@@ -48,6 +48,11 @@ export interface EnvelopeOptions {
   /** `body.uptime_seconds`, from which the server computes the process's start (SPEC-025
    *  §Operational §6); 0 by default. */
   uptimeSeconds?: number;
+  /** Members of the agent block that replace or add to the defaults (SPEC-017 capture_ac_018). */
+  agent?: Record<string, unknown>;
+  /** Members of the inner body that replace the defaults, after `events` (SPEC-017
+   *  capture_ac_016 and 017): the inner `sent_at`, for one, then differs from the outer's. */
+  body?: Record<string, unknown>;
 }
 
 export interface HeartbeatResult {
@@ -134,12 +139,14 @@ export async function buildSignedEnvelope(
         agent_version: "0.1.0",
         agent_platform: "linux",
         agent_hostname: opts.hostname ?? "TEST-PC",
+        ...opts.agent,
       },
       sequence_number: sequence,
       sent_at: sentAt,
       status: opts.status ?? "online",
       uptime_seconds: opts.uptimeSeconds ?? 0,
       ...(opts.events === undefined ? {} : { events: opts.events }),
+      ...opts.body,
     },
   };
   const canonical = canonicalize(signedRegion);

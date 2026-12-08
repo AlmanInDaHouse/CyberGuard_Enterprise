@@ -180,22 +180,88 @@ const CgesEventSchema = z.union([
 ]);
 export type CgesEvent = z.infer<typeof CgesEventSchema>;
 
-const InnerEnvelopeSchema = z.object({
-  envelope_version: z.string().min(1),
-  agent: AgentBlockSchema,
-  sequence_number: NonNegativeIntegerSchema,
-  sent_at: z.string().min(1),
-  status: z.enum(["online", "going_offline"]),
-  uptime_seconds: NonNegativeIntegerSchema,
-  /**
-   * SPEC-005 events extension. Optional + default([]) for backward
-   * compat with SPEC-001/002/003 envelopes that do not carry events
-   * per SPEC-001 amendment 2026-05-23 narrowing-not-overriding semantics.
-   * Each element is Process Activity, Network Activity (SPEC-019) or
-   * Authentication (SPEC-020).
-   */
-  events: z.array(CgesEventSchema).optional().default([]),
+/** The earliest and the latest inner `sent_at`, the range of the `DateTime64(3)` column. */
+const SENT_AT_MIN_MS = Date.parse("1900-01-01T00:00:00.000Z");
+const SENT_AT_MAX_MS = Date.parse("2299-12-31T23:59:59.999Z");
+
+/**
+ * The inner `sent_at` (SPEC-017 Amendment 2026-12-08, item 1.1): exactly the form the agent
+ * writes, `YYYY-MM-DDTHH:MM:SS.sssZ`, naming a real time, which `toISOString` writes back the
+ * same (a 30 February or an hour 24 does not), from 1900 to 2299.
+ */
+const SentAtSchema = z.string().refine((v) => {
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$/.test(v)) {
+    return false;
+  }
+  const ms = Date.parse(v);
+  return ms >= SENT_AT_MIN_MS && ms <= SENT_AT_MAX_MS && new Date(ms).toISOString() === v;
 });
+
+/** An integer the server reads exactly from JSON (SPEC-017 Amendment 2026-12-08, item 1.2). */
+const SafeNonNegativeIntegerSchema = NonNegativeIntegerSchema.refine(
+  (v) => v <= Number.MAX_SAFE_INTEGER,
+);
+
+/**
+ * The inner envelope. Its `uptime_seconds` may not put its process's start before 1900, the
+ * earliest `sent_at` (SPEC-017 Amendment 2026-12-08, item 1.3).
+ */
+const InnerEnvelopeSchema = z
+  .object({
+    envelope_version: z.string().min(1),
+    agent: AgentBlockSchema,
+    sequence_number: SafeNonNegativeIntegerSchema,
+    sent_at: SentAtSchema,
+    status: z.enum(["online", "going_offline"]),
+    uptime_seconds: NonNegativeIntegerSchema,
+    /**
+     * SPEC-005 events extension. Optional + default([]) for backward
+     * compat with SPEC-001/002/003 envelopes that do not carry events
+     * per SPEC-001 amendment 2026-05-23 narrowing-not-overriding semantics.
+     * Each element is Process Activity, Network Activity (SPEC-019) or
+     * Authentication (SPEC-020).
+     */
+    events: z.array(CgesEventSchema).optional().default([]),
+  })
+  .refine((b) => b.uptime_seconds * 1000 <= Date.parse(b.sent_at) - SENT_AT_MIN_MS);
+
+/**
+ * Whether every string value in `value` is well-formed UTF-16, with no lone surrogate (SPEC-017
+ * Amendment 2026-12-08, item 1.4), which ClickHouse refuses. Iterative, so that the depth of a
+ * request is no concern.
+ */
+export function wellFormedStrings(value: unknown): boolean {
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const v = pending.pop();
+    if (typeof v === "string") {
+      if (!wellFormed(v)) {
+        return false;
+      }
+    } else if (v !== null && typeof v === "object") {
+      for (const member of Object.values(v)) {
+        pending.push(member);
+      }
+    }
+  }
+  return true;
+}
+
+function wellFormed(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        return false;
+      }
+      i++;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** SPEC-003 outer signed envelope (SPEC-004 FR-009). */
 export const OuterEnvelopeSchema = z.object({

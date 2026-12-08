@@ -6,8 +6,47 @@ import {
   raiseCopySignal,
   serialOf,
 } from "../agent-request.js";
-import { type CgesEvent, OuterEnvelopeSchema } from "../schemas.js";
+import { type CgesEvent, OuterEnvelopeSchema, wellFormedStrings } from "../schemas.js";
 import type { Services } from "../services.js";
+
+const NUL = String.fromCharCode(0);
+const REPLACEMENT = String.fromCharCode(0xfffd);
+
+/**
+ * The agent block's text as the agent's row keeps it: cut, and each U+0000, which
+ * PostgreSQL's text cannot hold, written as U+FFFD (SPEC-017 Amendment 2026-12-08, item 2).
+ */
+function rowText(text: string): string {
+  return cutAgentText(text).replaceAll(NUL, REPLACEMENT);
+}
+
+const DAY_NS = 86_400_000_000_000n;
+const DAYS_PER_INSERT = 100;
+
+/**
+ * The rows of `events`, in blocks of at most 100 days of `time`, in the order of the days
+ * (SPEC-017 Amendment 2026-12-08, item 3): ClickHouse refuses an insert into more than 100
+ * partitions, and `cges_events` is partitioned by the org and the day.
+ */
+function blocksOfDays<T>(events: CgesEvent[], rows: T[]): T[][] {
+  const days = new Map<bigint, T[]>();
+  events.forEach((cgesEvent, i) => {
+    const day = BigInt(cgesEvent.time) / DAY_NS;
+    const row = rows[i] as T;
+    const list = days.get(day);
+    if (list === undefined) {
+      days.set(day, [row]);
+    } else {
+      list.push(row);
+    }
+  });
+  const ordered = [...days.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const blocks: T[][] = [];
+  for (let i = 0; i < ordered.length; i += DAYS_PER_INSERT) {
+    blocks.push(ordered.slice(i, i + DAYS_PER_INSERT).flatMap((day) => days.get(day) ?? []));
+  }
+  return blocks;
+}
 
 /** RFC3339 (`...T...Z`) → ClickHouse DateTime64 input (`YYYY-MM-DD HH:MM:SS.fff`). */
 function toChDateTime(iso: string): string {
@@ -161,7 +200,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
   app.post("/v1/agents/heartbeat", async (req, reply) => {
     // FR-009: structural validation.
     const parsed = OuterEnvelopeSchema.safeParse(req.body);
-    if (!parsed.success) {
+    if (!parsed.success || !wellFormedStrings(req.body)) {
       req.log.warn({ reason: "invalid_request", response_status: 400 }, "heartbeat rejected");
       return reply.code(400).send({ error: "invalid_request" });
     }
@@ -222,13 +261,12 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     // existing cross-store policy).
     if (env.body.events.length > 0) {
       try {
-        await ch.insert({
-          table: "cges_events",
-          format: "JSONEachRow",
-          values: env.body.events.map((cgesEvent) =>
-            cgesEventRow(env.agent_id, row.org_id, cgesEvent),
-          ),
-        });
+        const rows = env.body.events.map((cgesEvent) =>
+          cgesEventRow(env.agent_id, row.org_id, cgesEvent),
+        );
+        for (const values of blocksOfDays(env.body.events, rows)) {
+          await ch.insert({ table: "cges_events", format: "JSONEachRow", values });
+        }
       } catch (e) {
         if (isConnectivityError(e)) {
           reply.header("Retry-After", "5");
@@ -260,9 +298,9 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     try {
       const params: unknown[] = [
         env.agent_id,
-        cutAgentText(agent.agent_hostname),
-        cutAgentText(agent.agent_platform),
-        cutAgentText(agent.agent_version),
+        rowText(agent.agent_hostname),
+        rowText(agent.agent_platform),
+        rowText(agent.agent_version),
         starts.processStartedAt,
         starts.previousProcessStartedAt,
       ];
