@@ -727,6 +727,29 @@ deploy_ac_019 gains SPEC-029's notices_ac_005 to notices_ac_007, and its "names 
 
 **Effect on other sections.** That amendment's *Discarded* record, building Caddy from source among it, stands. The images' labels, `LICENSE` and `NOTICE` are unchanged.
 
+## Amendment 2026-12-08: the dashboard image without TypeScript
+
+**What surfaced it.** Debt #133 (`docs/handoff-session-47.md:560`). Its destination, which Manuel delegated in Session 48 (`docs/handoff-session-48.md:266`), is to leave the traced TypeScript out of the image once the standalone runtime is shown to work without it. Session 113 measured the dashboard image built from `716728b`:
+
+- It ships the TypeScript compiler, `typescript` 5.9.3, at `/app/node_modules/.pnpm/typescript@5.9.3/node_modules/typescript`: 8.7 MB of the 47.5 MB under `/app`. pnpm's link to it is at `/app/node_modules/.pnpm/node_modules/typescript`, and the image's third-party notices name it.
+- Next's output tracing carries it. With `output: "standalone"`, Next traces its server's start, `next/dist/server/next.js` among it. That module's configuration loader can transpile a `next.config.ts`, so the trace resolves `typescript` (Next 15.5.28's `dist/build/next-config-ts/transpile-config.js`).
+- The dashboard's configuration is `next.config.mjs`, and the standalone server reads the configuration its build wrote into `server.js`, not a file (`dist/server/config.js`, `__NEXT_PRIVATE_STANDALONE_CONFIG`). So the image's process never loads TypeScript.
+
+**The amendment.** §Data contracts §2, the dashboard, beside the first Amendment 2026-10-26's item 3:
+
+1. The dashboard image carries no TypeScript compiler: no `typescript` package below `/app/node_modules`, and no directory or link `node_modules/typescript` anywhere in its filesystem. Next's own modules for TypeScript (`next/dist/lib/typescript`, `next/dist/server/typescript`) are code of `next`, and stay.
+2. The build leaves the package out of what Next traces. It does not delete files after Next has traced them, so the standalone tree, the image's notices (generated from that tree) and its SBOM follow what Next traced.
+3. The build's own install keeps `typescript`: `next build` type-checks the dashboard.
+4. deploy_ac_019's image test also asserts item 1 of the dashboard image. Its run of that image is the proof that the standalone runtime works without the package: read-only, with every capability dropped, its health check passing, `/login` answered with its nonce and `/_next/image` answered `404`.
+
+**Effect.**
+
+- Additive. The image loses a package its process does not load. Its third-party notices stop naming it, under the first Amendment 2026-10-26's item 2 as it stands.
+- Decided by Claude Code under Manuel's delegation of Session 48 (#133's destination) and his request for Session 113, and recorded in `docs/handoff-session-113.md`. No other section changes.
+- Discarded:
+  - deleting the package from the standalone tree after the build: a step outside Next's tracing, which the notices' generation would have to follow by hand;
+  - keeping it: a compiler the process never runs, in the internet-facing image (#133).
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.
