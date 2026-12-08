@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-113.md](../handoff-session-113.md)).
+([handoff-session-114.md](../handoff-session-114.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -745,7 +745,12 @@ recommended option:
    debt #133 closed (SPEC-023 Amendment 2026-12-08, `a79d68c`; `f44e246`);
    debt #187 measured, a projection ruled out and a table not following
    the batch, left for the Linux baseline with #188 (`9afcf84`); debts #189
-   and #190 opened (`docs/handoff-session-113.md`).
+   and #190 opened (`docs/handoff-session-113.md`). S114: #190's cause
+   confirmed (Defender's real-time protection holds the cancellation of a
+   waited rename), and #191 opened for SPEC-024's 30 s cancellation on the
+   live custody paths; #189 closed (`9d23e32`); #114 closed and #32 narrowed
+   to the unclassified 500 (SPEC-017 Amendment 2026-12-08, `d2d6ea8`;
+   `97ab1ba`) (`docs/handoff-session-114.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
