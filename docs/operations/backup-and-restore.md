@@ -19,7 +19,7 @@ Both scripts read `.env` and run a plain `docker compose` in the directory they 
 
 `<stamp>` is the date and time of the backup run in UTC, written `YYYYMMDDTHHMMSSZ`. The two files of one backup carry the same one.
 
-The Postgres dump holds ingest's and the api's schemas: the CA, the enrollment tokens, the agents, the alerts, the incidents, the playbook records, the detection cursor, the users, the audit log and the forensic key. The private keys of the CA and of the forensic key, and the users' TOTP secrets, are in it encrypted under passphrases that `.env` holds (`CG_INGEST_CA_PASSPHRASE`, `CG_API_FORENSIC_PASSPHRASE` and `CG_API_DB_ENC_PASSPHRASE`). The ClickHouse archive holds the events of the process, network and logon classes (`cges_events`) and the agents' heartbeats (`heartbeats`). Both files hold personal data, which [data-protection.md](data-protection.md) lists.
+The Postgres dump holds ingest's and the api's schemas: the CA, the enrollment tokens, the agents, the alerts, the incidents, the playbook records, the detection cursor, the users, the audit log and the forensic key. The private keys of the CA and of the forensic key, and the users' TOTP secrets, are in it encrypted under passphrases that `.env` holds (`CG_INGEST_CA_PASSPHRASE`, `CG_API_FORENSIC_PASSPHRASE` and `CG_API_DB_ENC_PASSPHRASE`). The ClickHouse archive holds the events of the process, network and logon classes (`cges_events`), the events ingest kept apart when ClickHouse refused them (`cges_quarantine`), and the agents' heartbeats (`heartbeats`). Both files hold personal data, which [data-protection.md](data-protection.md) lists.
 
 ## The passphrase and `.env`
 

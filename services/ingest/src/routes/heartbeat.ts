@@ -8,6 +8,7 @@ import {
 } from "../agent-request.js";
 import { type CgesEvent, OuterEnvelopeSchema, wellFormedStrings } from "../schemas.js";
 import type { Services } from "../services.js";
+import { type Isolation, insertIsolating, isStateError } from "./isolate.js";
 
 const NUL = String.fromCharCode(0);
 const REPLACEMENT = String.fromCharCode(0xfffd);
@@ -46,6 +47,13 @@ function blocksOfDays<T>(events: CgesEvent[], rows: T[]): T[][] {
     blocks.push(ordered.slice(i, i + DAYS_PER_INSERT).flatMap((day) => days.get(day) ?? []));
   }
   return blocks;
+}
+
+/** The request's `body.events` as sent, before the schema's parse: what an element kept apart
+ *  is kept as (SPEC-017 Amendment 2026-12-08, the second, item 4). */
+function rawElements(requestBody: unknown): unknown[] {
+  const events = (requestBody as { body?: { events?: unknown } } | null)?.body?.events;
+  return Array.isArray(events) ? events : [];
 }
 
 /** RFC3339 (`...T...Z`) → ClickHouse DateTime64 input (`YYYY-MM-DD HH:MM:SS.fff`). */
@@ -253,28 +261,82 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     // agent's org, read from its row (SPEC-025 §Operational §2).
     //
     // Empty events[] (SPEC-001/002/003 backward-compat envelopes) short-
-    // circuits; no ClickHouse round-trip. Otherwise the insert is wrapped
-    // in try-catch; isConnectivityError(e) true → 503 with Retry-After: 5;
-    // false → 500 with the error logged. Failure here returns BEFORE the
-    // agent's row is updated, so a pending certificate is not promoted; the
-    // nonce in Redis is already burned (accepted data loss on retry per the
-    // existing cross-store policy).
+    // circuits; no ClickHouse round-trip. Otherwise a lost connection or one of
+    // ClickHouse's errors about its own state → 503 with Retry-After: 5; another
+    // failure isolates the elements ClickHouse refuses and keeps them apart, or
+    // ends with 500 and the error logged (SPEC-017 Amendment 2026-12-08, the
+    // second). Failure here returns BEFORE the agent's row is updated, so a
+    // pending certificate is not promoted; the nonce in Redis is already burned
+    // (accepted data loss on retry per the existing cross-store policy).
     if (env.body.events.length > 0) {
+      let isolation: Isolation<number>;
       try {
         const rows = env.body.events.map((cgesEvent) =>
           cgesEventRow(env.agent_id, row.org_id, cgesEvent),
         );
-        for (const values of blocksOfDays(env.body.events, rows)) {
-          await ch.insert({ table: "cges_events", format: "JSONEachRow", values });
-        }
+        const indexes = env.body.events.map((_, i) => i);
+        isolation = await insertIsolating(
+          blocksOfDays(env.body.events, indexes),
+          (block) =>
+            ch
+              .insert({
+                table: "cges_events",
+                format: "JSONEachRow",
+                values: block.map((i) => rows[i]),
+              })
+              .then(() => undefined),
+          isConnectivityError,
+        );
       } catch (e) {
-        if (isConnectivityError(e)) {
-          reply.header("Retry-After", "5");
-          return reply.code(503).send({
-            error: "cges_events persistence unavailable; retry",
-          });
+        isolation = { kind: "failed", error: e };
+      }
+      if (isolation.kind === "settled" && isolation.keptApart.length > 0) {
+        const sent = rawElements(req.body);
+        const keptApart = isolation.keptApart.map(({ row: i, error }) => {
+          const cgesEvent = env.body.events[i] as CgesEvent;
+          const fields = insertFailureLogFields(error);
+          return {
+            org_id: row.org_id,
+            agent_id: env.agent_id,
+            sequence_number: env.body.sequence_number,
+            event_id: cgesEvent.event_id,
+            class_uid: cgesEvent.class_uid,
+            error_code: fields.err_code ?? "",
+            error_type: fields.err_type ?? "",
+            element: Buffer.from(JSON.stringify(sent[i]), "utf8").toString("base64"),
+          };
+        });
+        try {
+          await ch.insert({ table: "cges_quarantine", format: "JSONEachRow", values: keptApart });
+          for (const kept of keptApart) {
+            req.log.error(
+              {
+                agent_id: kept.agent_id,
+                org_id: kept.org_id,
+                sequence_number: kept.sequence_number,
+                event_id: kept.event_id,
+                class_uid: kept.class_uid,
+                err_code: kept.error_code,
+                err_type: kept.error_type,
+              },
+              "cges_events element kept apart",
+            );
+          }
+        } catch (e) {
+          isolation =
+            isConnectivityError(e) || isStateError(e)
+              ? { kind: "unavailable", error: e }
+              : { kind: "failed", error: e };
         }
-        req.log.error(insertFailureLogFields(e), "cges_events insert failed");
+      }
+      if (isolation.kind === "unavailable") {
+        reply.header("Retry-After", "5");
+        return reply.code(503).send({
+          error: "cges_events persistence unavailable; retry",
+        });
+      }
+      if (isolation.kind === "failed") {
+        req.log.error(insertFailureLogFields(isolation.error), "cges_events insert failed");
         return reply.code(500).send({
           error: "cges_events insert failed",
         });

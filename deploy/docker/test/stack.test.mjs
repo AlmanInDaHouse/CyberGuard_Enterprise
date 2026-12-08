@@ -333,6 +333,10 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     const heartbeats = clickhouse("cg_api", apiPw, "SELECT count() FROM cyberguard.heartbeats");
     assert.notEqual(heartbeats.status, 0, "cg_api read heartbeats");
     assert.match(heartbeats.stderr, /ACCESS_DENIED/, heartbeats.stderr);
+    // SPEC-017 Amendment 2026-12-08 (the second), item 4: no grant on the events kept apart.
+    const quarantine = clickhouse("cg_api", apiPw, "SELECT count() FROM cyberguard.cges_quarantine");
+    assert.notEqual(quarantine.status, 0, "cg_api read cges_quarantine");
+    assert.match(quarantine.stderr, /ACCESS_DENIED/, quarantine.stderr);
     // cges_events alone: not the system log tables, which hold other users' queries, and
     // which the administrator reads. (ClickHouse leaves system.tables, columns and databases
     // to every user, filtered to what that user may see.)
@@ -634,6 +638,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       assert.equal(r.status, 0, r.stderr);
       return (/\nTTL (.*)\n/.exec(r.stdout)?.[1] ?? "").replace(/ DELETE/g, "");
     };
+    const ttls = () => ({ cges_events: ttlOf("cges_events"), heartbeats: ttlOf("heartbeats"), cges_quarantine: ttlOf("cges_quarantine") });
     const expected = (p, n, l, h) => ({
       cges_events: [
         `toDateTime(arrived_at) + toIntervalDay(${p}) WHERE class_uid = 1007`,
@@ -642,6 +647,13 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
         `toDateTime(arrived_at) + toIntervalDay(${Math.max(p, n, l)}) WHERE class_uid NOT IN (1007, 4001, 3002)`,
       ].join(", "),
       heartbeats: `toDateTime(arrived_at) + toIntervalDay(${h})`,
+      // SPEC-017 Amendment 2026-12-08 (the second), item 4: as cges_events keeps each class.
+      cges_quarantine: [
+        `toDateTime(arrived_at) + toIntervalDay(${p}) WHERE class_uid = 1007`,
+        `toDateTime(arrived_at) + toIntervalDay(${n}) WHERE class_uid = 4001`,
+        `toDateTime(arrived_at) + toIntervalDay(${l}) WHERE class_uid = 3002`,
+        `toDateTime(arrived_at) + toIntervalDay(${Math.max(p, n, l)}) WHERE class_uid NOT IN (1007, 4001, 3002)`,
+      ].join(", "),
     });
     const set = (p, n, l, h) =>
       setEnv(dir, { CG_RETENTION_PROCESS_DAYS: String(p), CG_RETENTION_NETWORK_DAYS: String(n), CG_RETENTION_LOGON_DAYS: String(l), CG_RETENTION_HEARTBEAT_DAYS: String(h) });
@@ -665,7 +677,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
 
       set(7, 8, 9, 10);
       up();
-      assert.deepEqual({ cges_events: ttlOf("cges_events"), heartbeats: ttlOf("heartbeats") }, expected(7, 8, 9, 10));
+      assert.deepEqual(ttls(), expected(7, 8, 9, 10));
       // Past its new period of 7 days: deleted once the table has merged.
       const merged = clickhouse("cg_admin", env.get("CG_CH_ADMIN_PASSWORD"), "OPTIMIZE TABLE cyberguard.cges_events FINAL");
       assert.equal(merged.status, 0, merged.stderr);
@@ -673,11 +685,11 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
 
       set(20, 21, 22, 23);
       up();
-      assert.deepEqual({ cges_events: ttlOf("cges_events"), heartbeats: ttlOf("heartbeats") }, expected(20, 21, 22, 23));
+      assert.deepEqual(ttls(), expected(20, 21, 22, 23));
     });
 
     test("a period of 6 or 3651 days stops ingest-migrate before it sets a time-to-live, and stops ingest, each naming the variable", () => {
-      const before = { cges_events: ttlOf("cges_events"), heartbeats: ttlOf("heartbeats") };
+      const before = ttls();
       for (const [name, value] of [["CG_RETENTION_PROCESS_DAYS", "6"], ["CG_RETENTION_HEARTBEAT_DAYS", "3651"]]) {
         const variable = name.replace(/^CG_/, "INGEST_");
         const previous = readEnv(dir).get(name);
@@ -687,7 +699,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
           assert.equal(r.status, 1, `${service} with ${name}=${value}: ${r.stdout}${r.stderr}`);
           assert.match(r.stderr, new RegExp(`fatal: invalid configuration: ${variable}: `), `${service}: ${r.stderr}`);
         }
-        assert.deepEqual({ cges_events: ttlOf("cges_events"), heartbeats: ttlOf("heartbeats") }, before);
+        assert.deepEqual(ttls(), before);
         setEnv(dir, { [name]: previous });
       }
     });

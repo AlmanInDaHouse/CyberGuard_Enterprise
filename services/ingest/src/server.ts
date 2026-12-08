@@ -60,6 +60,11 @@ export interface StartOptions {
    * item 10): the clock they and item 7 read, and the running check's interval (24 h).
    */
   serverCert?: { now?: () => number; checkIntervalMs?: number };
+  /**
+   * A test seam: where the listeners' logs go, one JSON line each, instead of stdout
+   * (SPEC-017 capture_ac_020 reads the lines of the elements kept apart).
+   */
+  appLogStream?: { write(line: string): void };
 }
 
 /** Run `check` every `intervalMs`, one at a time, until `stop()`, which awaits a run in flight. */
@@ -140,7 +145,10 @@ export async function startIngest(
     // clear, for the test suites that post to it so.
     const enrollTls = config.INGEST_ENROLL_TLS;
 
-    const logger = { level: config.INGEST_LOG_LEVEL };
+    const logger =
+      options.appLogStream === undefined
+        ? { level: config.INGEST_LOG_LEVEL }
+        : { level: config.INGEST_LOG_LEVEL, stream: options.appLogStream };
     const enrollApp = buildEnrollApp(
       services,
       logger,

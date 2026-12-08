@@ -58,6 +58,8 @@ export interface EnvelopeOptions {
 export interface HeartbeatResult {
   status: number;
   bodyText: string;
+  /** The answer's `Retry-After`, when it has one (SPEC-017 capture_ac_022). */
+  retryAfter?: string;
 }
 
 function b64url(buf: ArrayBuffer | Uint8Array): string {
@@ -208,12 +210,14 @@ export function postMtls(
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", () =>
+        res.on("end", () => {
+          const retryAfter = res.headers["retry-after"];
           resolve({
             status: res.statusCode ?? 0,
             bodyText: Buffer.concat(chunks).toString("utf8"),
-          }),
-        );
+            ...(retryAfter === undefined ? {} : { retryAfter }),
+          });
+        });
       },
     );
     req.on("error", reject);

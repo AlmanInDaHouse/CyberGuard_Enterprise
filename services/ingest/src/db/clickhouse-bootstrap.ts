@@ -22,8 +22,9 @@ export const RETENTION_DEFAULTS: Readonly<Retention> = Object.freeze({
 
 /**
  * The ClickHouse tables ingest writes and the statements that create them, in the
- * order they run: `heartbeats` (SPEC-004) and `cges_events` (SPEC-005, with the
- * ALTERs of SPEC-018, SPEC-019, SPEC-020 and ADR-0019 §9). Idempotent. Ingest's
+ * order they run: `heartbeats` (SPEC-004), `cges_events` (SPEC-005, with the
+ * ALTERs of SPEC-018, SPEC-019, SPEC-020 and ADR-0019 §9) and `cges_quarantine` (SPEC-017
+ * Amendment 2026-12-08, the second). Idempotent. Ingest's
  * bootstrap (`migrate.ts`) runs it, and so does the api test harness, which reads
  * `cges_events` (SPEC-010) and keeps no copy of this DDL (debt #6).
  */
@@ -144,6 +145,27 @@ export async function bootstrapClickHouseTables(
     `,
   });
 
+  // SPEC-017 Amendment 2026-12-08 (the second), item 4: the elements ClickHouse refused
+  // alone, kept apart, each as its JSON text in base64; partitioned and ordered by the
+  // arrival (ADR-0003 Rule 2), and kept as long as cges_events keeps its class.
+  await ch.command({
+    query: `
+      CREATE TABLE IF NOT EXISTS cges_quarantine (
+        org_id           String,
+        agent_id         UUID,
+        sequence_number  UInt64,
+        event_id         UUID,
+        class_uid        UInt32,
+        error_code       String,
+        error_type       String,
+        element          String,
+        arrived_at       DateTime64(3, 'UTC') DEFAULT now64(3)
+      ) ENGINE = MergeTree
+      PARTITION BY (org_id, toYYYYMMDD(arrived_at))
+      ORDER BY (org_id, arrived_at, event_id)
+    `,
+  });
+
   await applyRetention(ch, retention);
 }
 
@@ -161,17 +183,25 @@ function checkRetention(retention: Retention): void {
 }
 
 /** The time-to-live rules of each table, as `MODIFY TTL` takes them. */
-function retentionTtl(r: Retention): { cges_events: string; heartbeats: string } {
+function retentionTtl(r: Retention): {
+  cges_events: string;
+  heartbeats: string;
+  cges_quarantine: string;
+} {
   const at = "toDateTime(arrived_at)";
   const longest = Math.max(r.processDays, r.networkDays, r.logonDays);
+  const events = [
+    `${at} + toIntervalDay(${r.processDays}) DELETE WHERE class_uid = 1007`,
+    `${at} + toIntervalDay(${r.networkDays}) DELETE WHERE class_uid = 4001`,
+    `${at} + toIntervalDay(${r.logonDays}) DELETE WHERE class_uid = 3002`,
+    `${at} + toIntervalDay(${longest}) DELETE WHERE class_uid NOT IN (1007, 4001, 3002)`,
+  ].join(", ");
   return {
-    cges_events: [
-      `${at} + toIntervalDay(${r.processDays}) DELETE WHERE class_uid = 1007`,
-      `${at} + toIntervalDay(${r.networkDays}) DELETE WHERE class_uid = 4001`,
-      `${at} + toIntervalDay(${r.logonDays}) DELETE WHERE class_uid = 3002`,
-      `${at} + toIntervalDay(${longest}) DELETE WHERE class_uid NOT IN (1007, 4001, 3002)`,
-    ].join(", "),
+    cges_events: events,
     heartbeats: `${at} + toIntervalDay(${r.heartbeatDays})`,
+    // An element kept apart is kept as long as its class's rows are (SPEC-017 Amendment
+    // 2026-12-08, the second, item 4).
+    cges_quarantine: events,
   };
 }
 
@@ -194,7 +224,7 @@ async function currentTtl(ch: ClickHouseClient, table: string): Promise<string> 
  */
 async function applyRetention(ch: ClickHouseClient, retention: Retention): Promise<void> {
   const ttl = retentionTtl(retention);
-  for (const table of ["cges_events", "heartbeats"] as const) {
+  for (const table of ["cges_events", "heartbeats", "cges_quarantine"] as const) {
     if ((await currentTtl(ch, table)) === ttl[table].replace(/ DELETE/g, "")) continue;
     await ch.command({
       query: `ALTER TABLE ${table} MODIFY TTL ${ttl[table]}`,
