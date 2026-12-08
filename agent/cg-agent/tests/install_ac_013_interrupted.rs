@@ -40,6 +40,28 @@ use migration_fixtures::{
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::CertificateDer;
 
+/// Opens `path` for reading with no sharing, so that the start cannot read
+/// it. The file was written moments before, and another process may still
+/// hold it open (a real-time scanner's scan after the write, debt #189), so
+/// a sharing violation (32) is retried every 50 ms for up to 5 s; any other
+/// failure, or the last one, fails the test.
+fn hold_exclusive(path: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let open = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(path)
+    };
+    for _ in 0..100 {
+        match open() {
+            Err(e) if e.raw_os_error() == Some(32) => std::thread::sleep(Duration::from_millis(50)),
+            held => return held.expect("hold the record"),
+        }
+    }
+    open().expect("hold the record")
+}
+
 /// The names of the legacy directory after a commit with a leftover
 /// temporary.
 const COPIES: [&str; 6] = [
@@ -625,14 +647,9 @@ fn install_ac_013_a_retry_after_a_refusal_names_what_is_restricted() {
 /// start, which names both directories.
 #[test]
 fn install_ac_013_a_record_held_open_between_the_renames_names_both_directories() {
-    use std::os::windows::fs::OpenOptionsExt as _;
     let (console, request) = between_the_renames(Choice::Remove);
     let record = console.paths.staging().join("migration.json");
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(&record)
-        .expect("hold the record");
+    let held = hold_exclusive(&record);
     let line = identity_refusal(console.start(Some(&request), &Script::new()));
     drop(held);
     assert!(line.contains("agent.migrating"), "{line}");
@@ -855,17 +872,12 @@ fn install_ac_013_a_pending_entry_stops_the_first_rename_with_code_5() {
 /// there: the start stops, and the staging directory and its record stay.
 #[test]
 fn install_ac_013_a_record_held_open_is_not_taken_for_absent() {
-    use std::os::windows::fs::OpenOptionsExt as _;
     let console = Console::new();
     let request = console.request(Choice::Remove);
     console.crash_at(Point::Stage("agent.toml"), &request);
     let before = console.whole();
     let record = console.paths.staging().join("migration.json");
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(&record)
-        .expect("hold the record");
+    let held = hold_exclusive(&record);
     let script = Script::new();
     let line = identity_refusal(console.start(Some(&request), &script));
     drop(held);

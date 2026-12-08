@@ -23,6 +23,29 @@ use cg_setup::preflight::{assess, decide, parse_migration, Decision, Host, Plan,
 
 use fixtures::{assert_clean, bootstrap_text, certificate, open_directory_sddl, set, Root};
 
+/// Opens `path` for reading with no sharing, so that any open of it by
+/// preflight fails. The file was written moments before, and another process
+/// may still hold it open (a real-time scanner's scan after the write, debt
+/// #189), so a sharing violation (32) is retried every 50 ms for up to 5 s;
+/// any other failure, or the last one, fails the test.
+fn hold_exclusive(path: &std::path::Path) -> std::fs::File {
+    let open = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(path)
+    };
+    for _ in 0..100 {
+        match open() {
+            Err(e) if e.raw_os_error() == Some(32) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            held => return held.expect("held"),
+        }
+    }
+    open().expect("held")
+}
+
 /// A fingerprint whose digits hold letters: `sha256:` and `a<n>` 32 times.
 fn fingerprint(n: u8) -> String {
     format!("sha256:{}", format!("{:02x}", 0xa0 | (n & 0x0f)).repeat(32))
@@ -319,11 +342,7 @@ fn package_preflight_an_enrolled_host_refuses_a_bootstrap_without_reading_it() {
         &[&ca.fingerprint],
     ));
     // Held with no sharing: any open of it by preflight would fail.
-    let _held = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(&bootstrap)
-        .expect("held");
+    let _held = hold_exclusive(&bootstrap);
     let request = Request {
         bootstrap: Some(bootstrap),
         ..Request::default()
@@ -419,13 +438,7 @@ fn package_preflight_a_migration_variable_is_28_before_any_other_input() {
                         .map(|name| root.paths.data_root.join(name))
                         .filter(|path| path.is_file()),
                 )
-                .map(|path| {
-                    std::fs::OpenOptions::new()
-                        .read(true)
-                        .share_mode(0)
-                        .open(&path)
-                        .expect("held")
-                })
+                .map(|path| hold_exclusive(&path))
                 .collect();
             let request = Request {
                 bootstrap: Some(bootstrap),
