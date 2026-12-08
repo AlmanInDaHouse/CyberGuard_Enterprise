@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-112.md](../handoff-session-112.md)).
+([handoff-session-113.md](../handoff-session-113.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -740,7 +740,12 @@ recommended option:
    threshold was met at T with 1 % of the Launches firing, and SPEC-018's
    Amendment 2026-12-07 (`df56525`) and its code (`4533ebe`), with #25's
    change, closed both; the harness landed (`f433976`); #187 and #188
-   opened; #133 not reached (`docs/handoff-session-112.md`).
+   opened; #133 not reached (`docs/handoff-session-112.md`). S113: the
+   weekly `dependency-audit`'s `serde_json` advisories fixed (`716728b`);
+   debt #133 closed (SPEC-023 Amendment 2026-12-08, `a79d68c`; `f44e246`);
+   debt #187 measured, a projection ruled out and a table not following
+   the batch, left for the Linux baseline with #188 (`9afcf84`); debts #189
+   and #190 opened (`docs/handoff-session-113.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
