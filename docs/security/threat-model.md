@@ -983,6 +983,54 @@ R10 is closed. §8 Storage layer and R3 read as quoted above; the rest of each s
 threats and R6's acceptance stand: a compromise of a service's process or host still holds the
 keys in memory, and a leak of `.env` still yields every key.
 
+## Amendment 2026-12-08 (SPEC-024): a file-system filter's hold of a cancellation
+
+**Status.** Proposed by Claude Code on 2026-12-08 with SPEC-024's Amendment 2026-12-08 (debt #191),
+and ratified by Manuel with it on 2026-12-08, in chat, at `ead55b7`: "Sí, apruebo ead55b7". It
+adds to §1 and to the accepted threats. The threat model remains `Accepted`.
+
+**Context.** SPEC-024's Amendments 2026-11-05, 2026-11-15 and 2026-11-19 cancel an operation that
+Windows makes wait on another process once 30 seconds have passed. The entries above on the data
+directory rely on that cancellation; the Amendment 2026-11-05 (SPEC-024)'s entry reads "the
+service cancelling any operation that waits on it after 30 seconds rather than hanging". Session
+114 found Microsoft Defender's real-time protection holding such a cancellation (debt #190).
+SPEC-024's Amendment 2026-12-08 records which paths that reaches and what was measured.
+
+**Amendment.**
+
+- **§1 Agent, Denial of Service**, add to the entry on the data directory: *a filter's hold of a
+  cancellation.*
+  - At 30 seconds the product asks Windows to cancel the waiting operation, and asks again every
+    100 milliseconds for 5 seconds; an operation those requests do not end is left to its thread
+    and fails as in use. A file-system filter can hold one of those requests, the call itself not
+    returning. With Defender's real-time protection a request was held about 9 seconds for the
+    rename or move of a directory one of whose entries was just written and is held under another
+    process's read-handle opportunistic lock, and no other shape measured was held; the operation
+    then failed with an access denial.
+  - The custody verb's moves have that shape. An ordinary user who created a directory the verb
+    moves, `%ProgramData%\CyberGuard` whole or a foreign entry in it, can add about 9 seconds to a
+    stop (49) that the same user can already cause at 30 seconds, within R17's accepted residual.
+  - The service's purge and adoption rename no directory, and their cancellations were not held.
+  - An ordinary user can hold a read-handle opportunistic lock on `%ProgramData%\CyberGuard` itself
+    whatever its DACL, through a handle opened for its attributes alone, which `%ProgramData%`'s
+    list right grants. Its effects are those the Amendments 2026-11-07, 2026-11-11 and 2026-11-15
+    (SPEC-024) above name: the closing's code 13, a reversal that changes nothing, and a purge that
+    leaves names.
+- **Threats explicitly accepted in MVP**, add: **A filter that holds a cancellation longer.**
+  Another vendor's file-system filter, or another version of Defender's, may hold a cancellation
+  request longer, or for as long as the lock the operation waits on is held. The product sets no
+  bound of its own on a request so held: the operation, and the step it belongs to, last as long as
+  the filter holds that request.
+  - The setup ends its own waits and reports its failure: it observes a start for 60 seconds, and
+    waits 300 seconds for a purge.
+  - The service's stop keeps its 60-second deadline.
+  - The custody verb, an operator's command, waits.
+  - Manuel's ratification of SPEC-024's Amendment 2026-12-08 is the acceptance.
+
+**Effect on other sections.** None is restated. The Amendment 2026-11-05 (SPEC-024)'s "the service
+cancelling any operation that waits on it after 30 seconds rather than hanging" reads with the
+filter's hold above.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

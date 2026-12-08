@@ -5625,6 +5625,102 @@ control §1).
 
 **Effect on other sections.** The MSI's other checks, the setup's chain and its unattended runs are unchanged.
 
+## Amendment 2026-12-08: a file-system filter's hold of the 30-second cancellation
+
+**Status.** Proposed by Claude Code on 2026-12-08 for debt #191, with the threat model's Amendment
+2026-12-08 (SPEC-024), whose accepted threat it adds. Ratified by Manuel on 2026-12-08, in chat, at
+`ead55b7`: "Sí, apruebo ead55b7".
+
+**What surfaced it.**
+
+- **The debt.** Debt #190's diagnosis (Session 114) found that Microsoft Defender's real-time
+  protection can make `CancelSynchronousIo`, the call that cancels an operation still waiting after
+  its 30 seconds, block for about 9.2 seconds on the migration's rename in install_ac_013's tests.
+  The service's purge and adoption and the custody verb cancel the same way (`cg-agent`'s
+  `custody::bounded`, `cg-setup`'s `custody::nt`), so it was not known whether the Amendment
+  2026-11-05's "cancelled after 30 seconds" held for them: debt #191.
+- **The reading.** On 2026-12-08 Session 115 read which objects those paths wait on and who can
+  hold an opportunistic lock on them. It measured each shape with a probe of its own, outside the
+  repository, unelevated, on Windows 11 with Defender's real-time protection on, asking for the
+  cancellation after 1 second:
+  1. **Who reaches them.** An ordinary user can open a directory or a file whose own DACL grants
+     it nothing, in a directory it may list, with `NtCreateFile` for `FILE_READ_ATTRIBUTES` alone.
+     Through that handle it takes a read or a read-handle opportunistic lock, and on a file a batch
+     one too. `%ProgramData%` lets every user list it, so this reaches `<P>` itself, closed or not.
+     Nothing beneath a closed `<P>` is reached so (`STATUS_ACCESS_DENIED`), and the setup creates
+     `<P>` and the data root closed.
+  2. **What such a lock makes wait.** A read-handle lock on a directory, taken through a handle for
+     its attributes alone, makes a security change, a rename and a deletion of that directory wait.
+     An open of it, and the creation or deletion of an entry in it, do not wait.
+  3. **Which cancellations a filter held.** The probe renamed or moved a directory 60 times, while
+     another handle held one of its entries, written just before, under a read-handle lock. In 11
+     of the 60 the cancellation was held for 8.99 to 9.02 seconds, though the holder still held its
+     lock when each hold ended, and each of the 11 then failed with an access denial, not as
+     cancelled.
+     With the entry 3 seconds old, 0 of 15 were held; under concurrent writes of other files, 0 of
+     10. The probe also ran 50 operations of the shapes the service's live paths wait in, each under
+     a read-handle lock, the directories' locks taken through a handle for attributes alone:
+     - a file renamed under its own lock, 20;
+     - a file's deletion, 10;
+     - a directory's security change, 10;
+     - an empty directory's deletion, 10.
+
+     None of the 50 was held: each ended cancelled at the first cancellation. Session 114's one
+     wait of about 20 seconds was not reproduced.
+  4. **Which paths have that shape.** The service's purge renames nothing, and its adoption renames
+     two files. The migration's renames of directories run only in its tests since the Amendment
+     2026-11-20, point 2. The custody verb moves `<P>` whole (`aside`) and moves foreign entries,
+     which may be directories. An ordinary user who created such a directory can write an entry in
+     it just before the move and hold that entry under a read-handle lock.
+
+**The amendment.**
+
+1. **What "cancelled after 30 seconds" states.** This item reads the Amendment 2026-11-05's
+   sentence and every text that applies it: the Amendment 2026-11-15, point 4, for the purge; the
+   Amendment 2026-11-19, point 3, for the custody verb; and the Amendment 2026-11-20, item 4. An
+   operation that Windows makes wait on another process runs on a thread of its own, and is
+   cancelled when 30 seconds have passed: the thread that started it then asks Windows to cancel
+   that thread's I/O, and asks again every 100 milliseconds for 5 seconds; an operation those
+   requests do not end is left to its thread. A file-system filter can hold one of those requests,
+   the call itself not returning, and the product sets no bound on a request so held: no further
+   request is made, and the operation is not left to its thread, until the call returns. With
+   Defender's real-time protection the measured hold of a request was about 9 seconds, and only
+   for the rename or move of a directory one of whose entries was just written and is held under
+   another process's read-handle lock.
+2. **How such an operation fails.**
+   - One a request ended fails as one the object's sharing refuses.
+   - One left to its thread fails as in use, whether it acted unknown: `cg-agent`'s line says that
+     the object is in use by another process, and the custody verb's that the call did not finish,
+     48 before any act and 49 after one (point 3).
+   - One that ended otherwise while a request was held, with the access denial measured above
+     among those ends, fails with the status it ended with, and its line is the one that operation
+     gives for that status. A move of the custody verb's that so ends is 49, its line saying that
+     the entry cannot be moved, with the NT status.
+3. **What bounds a longer hold.** A step whose cancellation request a filter holds longer lasts as
+   long as the filter holds it. The bounds that already end a wait for any long step end the wait
+   for it, not the held request:
+   - the setup observes a start for up to 60 seconds (the Amendment 2026-11-09, item 5);
+   - the setup waits up to 300 seconds for a purge start's `STOPPED` (the Amendment 2026-11-15,
+     point 3.5);
+   - the service's stop keeps its 60-second deadline (§Operational §3);
+   - the custody verb, an operator's command, waits.
+4. **Tests.** install_ac_013's tests bound how long a cancelled wait took by ten times their
+   1-second wait, and their harness waits for a start or a pass to return for twenty times that
+   wait. The first bound gains one held request, of up to 15 seconds, and the harness's wait gains
+   two (debt #190). No test asserts that a filter holds a request or does not: the host's filters
+   decide it.
+
+**Effect.**
+
+- The texts item 1 names read with it. No exit code, line, setting, dependency, privilege, ADR or
+  product code changes.
+- The threat model's §1 gains the filter's hold, and its accepted threats gain a filter that holds
+  longer (its Amendment 2026-12-08 (SPEC-024)).
+- Debt #191 is closed by this amendment, with that accepted threat as its residual. Debt #190
+  closes with item 4's change to the tests, which lands after this amendment.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
