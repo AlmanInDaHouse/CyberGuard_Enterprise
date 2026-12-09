@@ -33,9 +33,9 @@ const NUL = String.fromCharCode(0);
 const REPLACEMENT = String.fromCharCode(0xfffd);
 
 /**
- * What the agent sends as the agent's row keeps it at enrollment: cut, and each U+0000,
- * which PostgreSQL's text cannot hold, written as U+FFFD (SPEC-004 Amendment 2026-12-09), the
- * rule the heartbeat's `rowText` applies (SPEC-017 Amendment 2026-12-08, item 2).
+ * What the agent sends as the agent's row keeps it, at enrollment and at each heartbeat: cut,
+ * and each U+0000, which PostgreSQL's text cannot hold, written as U+FFFD (SPEC-004 Amendment
+ * 2026-12-09; SPEC-017 Amendment 2026-12-08, item 2).
  */
 export function agentRowText(text: string): string {
   return cutAgentText(text).replaceAll(NUL, REPLACEMENT);

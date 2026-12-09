@@ -22,7 +22,7 @@ use cg_agent::enrollment::EnrolledIdentity;
 use cg_agent::errors::AgentError;
 use cg_agent::renewal::Schedule;
 use chrono::{DateTime, Utc};
-use renew_server::{der_of, Plan, RenewPki, RenewServer, Variant};
+use renew_server::{der_of, Plan, RenewPki, RenewServer, Restore, Variant};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tracing_subscriber::fmt::MakeWriter;
@@ -554,6 +554,174 @@ async fn renew_ac_103_a_close_after_the_promotion_is_retried_under_the_new_pair(
     assert!(!server.row().copy_flag, "no copy signal");
 }
 
+/// The `reason` of the line that goes back to the older pair.
+fn fall_back_reason(logs: &Logs) -> String {
+    let line = logs
+        .has(
+            "WARN",
+            "the renewed certificate was refused; going on with the older one",
+        )
+        .unwrap_or_else(|| panic!("no line going back: {:?}", logs.lines()));
+    line["fields"]["reason"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// SPEC-025 Amendment 2026-12-09, point 1: a new certificate the server
+/// refuses with `403 agent_superseded`, its database restored to the row
+/// before the renewal, leaves the agent on the old pair, running, with the
+/// next set withdrawn and the batch delivered under the old pair, a transient
+/// failure of the batch, not a rejection. The copy flag the refusal raised
+/// stays, and no renewal is asked for again within the hour.
+#[tokio::test]
+async fn renew_ac_103_a_superseded_new_certificate_returns_to_the_old_pair() {
+    let logs = Logs::default();
+    let _guard = subscriber(&logs);
+    let (_pki, server, endpoint) = setup(40, |plan| {
+        plan.restore_after_renewal = Some(Restore::HoldingOlder);
+    })
+    .await;
+    let agent = start(&endpoint).await;
+    let old = der_of(&endpoint.cert_pem);
+    assert!(
+        wait_until(8, || heartbeats(&server)
+            .iter()
+            .any(|h| h.presented == old && h.status == 200))
+        .await,
+        "accepted under the old pair: {:?}",
+        logs.lines()
+    );
+    let after = heartbeats(&server).len();
+    assert!(
+        wait_until(4, || heartbeats(&server).len() > after + 1).await,
+        "running"
+    );
+    agent.stop().await.expect("ran, no exit");
+    let all = heartbeats(&server);
+    let under_new: Vec<_> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| h.presented != old)
+        .collect();
+    assert_eq!(under_new.len(), 1, "the new pair presented once");
+    let (at, refused) = under_new[0];
+    assert_eq!(refused.status, 403, "refused as superseded");
+    let retried = &all[at + 1];
+    assert_eq!(retried.presented, old, "tried again under the old pair");
+    assert_eq!(retried.status, 200);
+    assert_eq!(
+        retried.body["sequence_number"], refused.body["sequence_number"],
+        "the same batch delivered"
+    );
+    assert!(endpoint.next_files().is_empty(), "the next set withdrawn");
+    assert_eq!(endpoint.cert_on_disk(), old);
+    assert!(server.row().copy_flag, "the copy signal stays");
+    assert_eq!(
+        renewals(&server).len(),
+        1,
+        "not asked again within the hour"
+    );
+    assert!(
+        fall_back_reason(&logs).contains("agent_superseded"),
+        "{:?}",
+        logs.lines()
+    );
+    assert!(
+        logs.has("WARN", "signed envelope rejected by server")
+            .is_none(),
+        "not a rejection: {:?}",
+        logs.lines()
+    );
+    assert!(logs.has("WARN", "secure heartbeat retry").is_some());
+}
+
+/// SPEC-025 Amendment 2026-12-09, point 1: a `403 agent_revoked` under the
+/// new pair is §11's; the agent does not go back, and keeps both pairs.
+#[tokio::test]
+async fn renew_ac_103_a_revoked_agent_under_the_new_pair_does_not_go_back() {
+    let logs = Logs::default();
+    let _guard = subscriber(&logs);
+    let (_pki, server, endpoint) = setup(40, |plan| plan.heartbeat_status = Some(503)).await;
+    let agent = start(&endpoint).await;
+    let old = der_of(&endpoint.cert_pem);
+    assert!(
+        wait_until(8, || heartbeats(&server).iter().any(|h| h.presented != old)).await,
+        "a heartbeat under the new certificate"
+    );
+    server.revoke();
+    server.plan(|plan| plan.heartbeat_status = None);
+    let before = heartbeats(&server).len();
+    assert!(
+        wait_until(6, || heartbeats(&server)[before..]
+            .iter()
+            .filter(|h| h.status == 403)
+            .count()
+            >= 3)
+        .await,
+        "refused as revoked, retried"
+    );
+    agent.stop().await.expect("ran, no exit");
+    assert!(
+        heartbeats(&server)[before..]
+            .iter()
+            .all(|h| h.presented != old),
+        "the agent does not go back"
+    );
+    assert_eq!(endpoint.next_files().len(), 3, "the next set kept");
+    assert_eq!(endpoint.cert_on_disk(), old, "the current set kept");
+    assert!(logs
+        .has(
+            "WARN",
+            "the renewed certificate was refused; going on with the older one"
+        )
+        .is_none());
+    let line = logs
+        .has("WARN", "signed envelope rejected by server")
+        .unwrap_or_else(|| panic!("{:?}", logs.lines()));
+    assert_eq!(line["fields"]["reason"], "agent_revoked", "{line}");
+}
+
+/// SPEC-025 Amendment 2026-12-09, point 1: the agent goes back once per swap.
+/// Its database restored from a backup that predates the older certificate
+/// too, the server refuses the new one, and the agent goes back to the older,
+/// whose own refusal as superseded is §11's: retried, the batch dropped, and
+/// no exit.
+#[tokio::test]
+async fn renew_ac_103_refused_under_both_pairs_goes_back_once() {
+    let logs = Logs::default();
+    let _guard = subscriber(&logs);
+    let (_pki, server, endpoint) = setup(40, |plan| {
+        plan.restore_after_renewal = Some(Restore::HoldingNeither);
+    })
+    .await;
+    let agent = start(&endpoint).await;
+    let old = der_of(&endpoint.cert_pem);
+    assert!(
+        wait_until(8, || logs
+            .has("ERROR", "batch dropped after repeated rejections")
+            .is_some())
+        .await,
+        "{:?}",
+        logs.lines()
+    );
+    agent.stop().await.expect("ran, no exit 7");
+    let all = heartbeats(&server);
+    assert_eq!(
+        all.iter().filter(|h| h.presented != old).count(),
+        1,
+        "the new pair presented once"
+    );
+    assert!(all.iter().all(|h| h.status == 403), "refused under both");
+    assert!(endpoint.next_files().is_empty(), "the next set withdrawn");
+    assert_eq!(endpoint.cert_on_disk(), old);
+    assert!(fall_back_reason(&logs).contains("agent_superseded"));
+    let line = logs
+        .has("WARN", "signed envelope rejected by server")
+        .unwrap_or_else(|| panic!("{:?}", logs.lines()));
+    assert_eq!(line["fields"]["reason"], "agent_superseded", "{line}");
+}
+
 // renew_ac_104: an interrupted swap, read by the next start against the
 // server (the storage half's states: renew_ac_104_identity_sets.rs).
 
@@ -700,6 +868,47 @@ async fn renew_ac_104_a_start_holding_both_pairs_goes_back_on_an_alert() {
             "the renewed certificate was refused; going on with the older one"
         )
         .is_some());
+}
+
+/// SPEC-025 Amendment 2026-12-09, point 1: a start that holds both pairs,
+/// whose newer certificate the server refuses with `403 agent_superseded`
+/// (its database restored to the row before the renewal), goes on with the
+/// older one, the next set withdrawn.
+#[tokio::test]
+async fn renew_ac_104_a_start_holding_both_pairs_goes_back_when_superseded() {
+    let logs = Logs::default();
+    let _guard = subscriber(&logs);
+    let (_pki, server, endpoint) = setup(40, |plan| plan.heartbeat_status = Some(503)).await;
+    let agent = start(&endpoint).await;
+    assert!(
+        wait_until(8, || endpoint.next_files().len() == 3).await,
+        "both pairs on disk"
+    );
+    agent.stop().await.expect("ran");
+    server.reset_row(&endpoint.cert_pem, endpoint.pubkey);
+    server.plan(|plan| {
+        plan.heartbeat_status = None;
+        plan.renew_status = Some((409, "renewal_not_due"));
+    });
+    let old = der_of(&endpoint.cert_pem);
+    let before = heartbeats(&server).len();
+    let agent = start(&endpoint).await;
+    assert!(
+        wait_until(6, || heartbeats(&server)[before..]
+            .iter()
+            .any(|h| h.presented == old && h.status == 200))
+        .await,
+        "the older pair accepted: {:?}",
+        logs.lines()
+    );
+    agent.stop().await.expect("ran, no exit");
+    let first = &heartbeats(&server)[before];
+    assert_ne!(first.presented, old, "the newer presented first");
+    assert_eq!(first.status, 403, "refused as superseded");
+    assert!(server.row().copy_flag, "flagged");
+    assert!(endpoint.next_files().is_empty(), "the next set withdrawn");
+    assert_eq!(endpoint.cert_on_disk(), old);
+    assert!(fall_back_reason(&logs).contains("agent_superseded"));
 }
 
 /// renew_ac_102: the renewal goes to `server.heartbeat_url`, not `server.url`.

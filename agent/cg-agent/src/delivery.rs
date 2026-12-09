@@ -35,7 +35,8 @@
 //! (SPEC-024 Amendment 2026-11-30) and presents it through a sender of its
 //! own, keeping the older pair until a request under the new one is
 //! answered `2xx`, which promotes the next set on disk; a TLS alert that
-//! refuses the new certificate withdraws it and goes back to the older pair.
+//! refuses the new certificate, or a `403 agent_superseded` under it (SPEC-025
+//! Amendment 2026-12-09), withdraws it and goes back to the older pair.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -68,6 +69,11 @@ pub const MAX_BATCH_LATENCY: Duration = Duration::from_millis(5000);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 const HEARTBEAT_PATH: &str = "/v1/agents/heartbeat";
+
+/// The `error` of a `403` that refuses a certificate the agent's row holds
+/// neither as its certificate nor as its pending one (SPEC-025 §Operational
+/// §3).
+const SUPERSEDED: &str = "agent_superseded";
 
 /// One POST: its sequence number and its events, rendered once.
 pub(crate) struct Batch {
@@ -197,9 +203,11 @@ impl Pairs {
         }
     }
 
-    /// A TLS alert refused the active certificate. With an older pair, the
-    /// next set is withdrawn and the older pair presented again (`true`);
-    /// without one, the refusal is SPEC-003 FR-012's (`false`).
+    /// A TLS alert refused the active certificate, or the server refused it
+    /// as superseded (SPEC-025 Amendment 2026-12-09, point 1). With an older
+    /// pair, the next set is withdrawn and the older pair presented again
+    /// (`true`); without one, the alert is SPEC-003 FR-012's and the refusal
+    /// §11's (`false`).
     fn fall_back(&mut self, reason: &str) -> bool {
         let Some(older) = self.older.take() else {
             return false;
@@ -719,15 +727,32 @@ impl<'a> Delivery<'a> {
             SendResult::Status(s, _, _) if (500..600).contains(&s) => {
                 Attempt::Transient(format!("server status {s}"))
             }
-            SendResult::Status(s, body, _) => Attempt::Rejected(s, crate::renewal::error_of(&body)),
+            // SPEC-025 Amendment 2026-12-09, point 1: under a renewed pair
+            // while the older one is kept, a refusal as superseded goes back
+            // to the older pair, as an alert does, and the batch is tried
+            // again under it, a transient failure; any other refusal, and
+            // this one with one pair, is §11's.
+            SendResult::Status(s, body, _) => {
+                let reason = crate::renewal::error_of(&body);
+                if s == 403
+                    && reason.as_deref() == Some(SUPERSEDED)
+                    && self.pairs.fall_back("403 agent_superseded")
+                {
+                    Attempt::Transient(format!(
+                        "server status {s} {SUPERSEDED} under the renewed certificate"
+                    ))
+                } else {
+                    Attempt::Rejected(s, reason)
+                }
+            }
             // A second KeptClosed cannot follow the first, which left the
             // sender no connection to keep.
             SendResult::Transient(m) | SendResult::KeptClosed(m) => Attempt::Transient(m),
             SendResult::ServerCertFatal(m) => return Err(TlsError::ServerCertUntrusted(m).into()),
             // SPEC-025 §Operational §10: under a renewed pair while the older
             // one is kept, an alert goes back to the older pair and any other
-            // failure is tried again under the new one; with one pair, both
-            // are SPEC-003 FR-012's exit 7.
+            // failure but the refusal above is tried again under the new one;
+            // with one pair, both are SPEC-003 FR-012's exit 7.
             SendResult::CertificateAlert(m) => {
                 if self.pairs.fall_back(&m) {
                     Attempt::Transient(m)

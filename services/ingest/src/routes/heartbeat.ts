@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import {
+  agentRowText,
   authenticateAgentRequest,
-  cutAgentText,
   nextProcessStarts,
   raiseCopySignal,
   serialOf,
@@ -9,17 +9,6 @@ import {
 import { type CgesEvent, OuterEnvelopeSchema, wellFormedStrings } from "../schemas.js";
 import type { Services } from "../services.js";
 import { type Isolation, insertIsolating, isStateError } from "./isolate.js";
-
-const NUL = String.fromCharCode(0);
-const REPLACEMENT = String.fromCharCode(0xfffd);
-
-/**
- * The agent block's text as the agent's row keeps it: cut, and each U+0000, which
- * PostgreSQL's text cannot hold, written as U+FFFD (SPEC-017 Amendment 2026-12-08, item 2).
- */
-function rowText(text: string): string {
-  return cutAgentText(text).replaceAll(NUL, REPLACEMENT);
-}
 
 const DAY_NS = 86_400_000_000_000n;
 const DAYS_PER_INSERT = 100;
@@ -360,9 +349,9 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     try {
       const params: unknown[] = [
         env.agent_id,
-        rowText(agent.agent_hostname),
-        rowText(agent.agent_platform),
-        rowText(agent.agent_version),
+        agentRowText(agent.agent_hostname),
+        agentRowText(agent.agent_platform),
+        agentRowText(agent.agent_version),
         starts.processStartedAt,
         starts.previousProcessStartedAt,
       ];

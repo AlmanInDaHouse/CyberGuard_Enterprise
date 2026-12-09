@@ -13,7 +13,8 @@
 //! - A revoked row answers `403 agent_revoked`.
 //! - Knobs: a certificate refused in the handshake with a TLS alert, a
 //!   renewal's status or answer forced, a renewal or a promotion followed by
-//!   a close without an HTTP response, a heartbeat's status forced.
+//!   a close without an HTTP response, a heartbeat's status forced, the row
+//!   restored after a renewal's answer.
 //!
 //! Each request is recorded with the certificate it presented and whether
 //! its TLS session was resumed.
@@ -175,6 +176,17 @@ pub enum Variant {
     Earlier,
 }
 
+/// A database restored, right after a renewal's answer, from a backup taken
+/// before the renewal (SPEC-025 Amendment 2026-12-09): the row holds no
+/// pending certificate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restore {
+    /// The backup holds the certificate the renewal was made under.
+    HoldingOlder,
+    /// The backup predates that certificate too: the row holds another.
+    HoldingNeither,
+}
+
 /// What the server does besides the routes' rules.
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
@@ -188,6 +200,8 @@ pub struct Plan {
     /// Renewals whose pending certificate is stored, then the connection
     /// closed without a response.
     pub drop_renewals: u32,
+    /// After each renewal's answer, the row restored as this says.
+    pub restore_after_renewal: Option<Restore>,
     /// Heartbeats that promote the pending certificate, then close without
     /// a response.
     pub drop_promotions: u32,
@@ -647,6 +661,14 @@ fn renew(state: &State, der: &[u8], envelope: &Value) -> Outcome {
             row.pubkey = key;
         }
         row.pending = Some((der_of(&issued), new_key));
+        if let Some(restore) = plan.restore_after_renewal {
+            row.pending = None;
+            if restore == Restore::HoldingNeither {
+                let other = cg_agent::crypto::AgentKeypair::generate().expect("key");
+                row.cert = der_of(&pki.agent_cert(other.public_key_bytes(), 90));
+                row.pubkey = other.public_key_bytes();
+            }
+        }
     }
     if plan.drop_renewals > 0 {
         plan.drop_renewals -= 1;
