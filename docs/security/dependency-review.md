@@ -13,10 +13,12 @@ in Session 41.
 [`dependency-audit.yml`](../../.github/workflows/dependency-audit.yml) runs five
 jobs:
 
-- `pnpm audit --prod --audit-level=high` reads `pnpm-lock.yaml`. It audits the
-  production dependencies of the three workspaces. A high or critical advisory
-  fails the run; a moderate or low one is counted in the summary line and
-  passes.
+- `pnpm audit --prod --audit-level=moderate` reads `pnpm-lock.yaml`. It audits the
+  production dependencies of the three workspaces. A moderate, high or critical
+  advisory fails the run; a low one is counted in the summary line and passes.
+  The threshold was high until Session 118, when debt #195's moderates had reached
+  `main` unflagged; Manuel delegated the choice that day, for a product its buyer
+  scans.
 - `pnpm audit --audit-level=critical` reads it too, over every dependency,
   development ones included: a critical advisory fails the run (debt #110).
 - `cargo audit` (cargo-audit 0.22.2) reads `Cargo.lock`, every crate the
