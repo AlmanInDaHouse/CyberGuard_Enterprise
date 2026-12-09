@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-116.md](../handoff-session-116.md)).
+([handoff-session-117.md](../handoff-session-117.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -762,7 +762,12 @@ recommended option:
    no longer read as a row by the drill, the export, the report or
    detection; debt #180's contract, ADR-0004's and SPEC-025's Amendments
    2026-12-09 (a swap refused as superseded goes back to the older pair),
-   on owner review (`docs/handoff-session-116.md`).
+   on owner review (`docs/handoff-session-116.md`). S117: debt #194 opened and
+   closed (SPEC-004 Amendment 2026-12-09, `3ebf7fc`; `444765c`), an
+   enrollment's U+0000 written as U+FFFD instead of a `500`; debt #154's
+   query records `logman`'s answer and retries WMI's transient (`df4c86d`),
+   its cause still open; #180's amendments still on owner review
+   (`docs/handoff-session-117.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
