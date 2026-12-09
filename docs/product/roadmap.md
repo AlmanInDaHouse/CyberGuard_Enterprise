@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-119.md](../handoff-session-119.md)).
+([handoff-session-120.md](../handoff-session-120.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -779,12 +779,18 @@ recommended option:
    `c063cda`), a renewed certificate refused as superseded during a swap
    sending the agent back to its older pair, at a start too, with
    renew_ac_014 and the two runbooks; #172 and #66's remainder not yet due
-   (`docs/handoff-session-119.md`).
+   (`docs/handoff-session-119.md`). S120: none of the items came due; the
+   release sizing on SPEC-023's Linux baseline is E1 of step 7's plan,
+   on its server host (`docs/handoff-session-120.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
    of R18 (#170), of a policy that re-applies `%ProgramData%`'s ACLs, and
-   of a changed service account.
+   of a changed service account. S120: its plan,
+   [`docs/product/validation-plan.md`](validation-plan.md) (`a5da56f`):
+   the lab, the build under test, the experiments E1 to E12 and their
+   evidence; the lab waits on Manuel's D1 to D7
+   (`docs/handoff-session-120.md`).
 8. **Manuel's approval, the freeze lifted** as
    `docs/security/release-protection.md` says, the first release,
    deploy_ac_019's release half and deploy_ac_020 from the published
