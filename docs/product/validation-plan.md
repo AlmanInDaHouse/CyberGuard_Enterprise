@@ -579,16 +579,21 @@ load and the same arithmetic:
     window, after the run, opening each file and closing it: a reader that holds `agent.jsonl` open
     stops its rotation (`install.md:691`).
   - It changes nothing of the agent.
-- **P2.4 The server's part** reads S's `cges_events` for that agent and window alone, as the api's
-  ClickHouse user `cg_api`, which may only read `cges_events`
-  (`deploy/docker/clickhouse/initdb/10-users.sh:24-25`; ADR-0015). No password appears in a
-  process's arguments on S.
+- **P2.4 The server's part** reads S's `cges_events` for that agent and window alone, every class,
+  as the bundle's ClickHouse administrator `cg_admin`, which reads every row (`:27`), in a read-only session (`readonly = 1`).
+  The api's user `cg_api` cannot serve it: its row policy admits process rows alone
+  (`deploy/docker/clickhouse/initdb/10-users.sh:10-11`, `:26`), and the measurement counts
+  connections too. The administrator's name and password are the clickhouse container's
+  environment, which `clickhouse-client` reads, as the bundle's own initialisation does
+  (`10-users.sh:19-20`): no password appears in a process's arguments on S.
 - **P2.5 r's mode,** for E12's P: an hour's window and the same per-class rates as
   `measure-r.test.ts`, the agent's own connections to S counted apart, as that test counts the
-  harness's.
+  harness's: by S's ports in `agent.toml`, 8444 and 8443 by default (`install.md:50-51`). A port
+  that web traffic shares, 80 or 443, is not set apart, and the result says so.
 - **P2.6 Nothing stays on the endpoint.** Node.js and the instrument sit in one folder of their own,
-  removed after the run. The record gives Node.js's version and SHA-256, checked against
-  nodejs.org's `SHASUMS256.txt`, and the generators' SHA-256.
+  which the run's script removes after the run. The record gives Node.js's version and SHA-256,
+  and the generators' SHA-256; the analysis checks Node.js's SHA-256 against nodejs.org's
+  `SHASUMS256.txt` for that version.
 - **P2.7 A dry mode** runs the endpoint's part unelevated, with no agent, over two short steps, so
   that the generators and the records are checked on the development host.
 
