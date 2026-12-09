@@ -1,13 +1,13 @@
 {
   "package": "next",
-  "version": "15.5.28",
+  "version": "15.5.29",
   "directory": "dist/compiled",
-  "reviewed": "Next.js v15.5.28's packages/next/package.json and taskfile.js, the npm registry's metadata and packages, and the installed files, read on 2026-12-05 (SPEC-029 §Data contracts §3)",
+  "reviewed": "Next.js v15.5.28's packages/next/package.json and taskfile.js, the npm registry's metadata and packages, and the installed files, read on 2026-12-05 (SPEC-029 §Data contracts §3); for v15.5.29, read on 2026-12-09 against v15.5.28's: its package.json differs only in Next.js's own version and its @next packages', its taskfile.js and Babel bundle are identical, and its published dist/compiled holds the same files, only next-server's runtime bundles, Next.js's own code, changed",
   "packages": {
     "babel-packages": {
       "name": "babel-packages",
       "licence": "MIT",
-      "upstream": "Next.js's packages/next/src/bundles/babel/packages-bundle.js at v15.5.28, compiled by its taskfile.js (ncc_babel_bundle_packages) from the Babel packages its package.json pins",
+      "upstream": "Next.js's packages/next/src/bundles/babel/packages-bundle.js at v15.5.29, compiled by its taskfile.js (ncc_babel_bundle_packages) from the Babel packages its package.json pins",
       "statement": "Next.js's license.md and Babel's LICENSE (next's dist/compiled/babel/LICENSE) each state MIT",
       "copyright": [
         "Copyright (c) 2025 Vercel, Inc.",
@@ -17,14 +17,14 @@
     "constants-browserify": {
       "name": "constants-browserify",
       "licence": "MIT",
-      "upstream": "constants-browserify 1.0.0, the version Next.js v15.5.28's package.json pins, as the npm registry publishes it (https://github.com/juliangruber/constants-browserify)",
+      "upstream": "constants-browserify 1.0.0, the version Next.js v15.5.29's package.json pins, as the npm registry publishes it (https://github.com/juliangruber/constants-browserify)",
       "statement": "its package.json declares MIT, and its README.md gives the MIT text",
       "copyright": ["Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>"]
     },
     "querystring-es3": {
       "name": "querystring-es3",
       "licence": "MIT",
-      "upstream": "querystring-es3 0.2.1, the version Next.js v15.5.28's package.json pins, as the npm registry publishes it (https://github.com/mike-spainhower/querystring)",
+      "upstream": "querystring-es3 0.2.1, the version Next.js v15.5.29's package.json pins, as the npm registry publishes it (https://github.com/mike-spainhower/querystring)",
       "statement": "its package.json's licenses declare MIT, and its License.md gives the MIT text",
       "copyright": ["Copyright 2012 Irakli Gozalishvili. All rights reserved."]
     }
