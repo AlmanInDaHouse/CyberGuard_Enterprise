@@ -1,5 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import type { Pool, PoolClient } from "pg";
+import { EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
 import { BadRequestError } from "../errors.js";
 import { fromStore } from "../stores.js";
 import type {
@@ -393,9 +394,12 @@ export async function eventTimelineOf(
     `,
       query_params: { org: orgId, ids: eventIds },
       format: "JSONEachRow",
+      clickhouse_settings: EXCEPTION_AS_ROW,
     }),
   );
-  const rows = await fromStore(() => rs.json<TimelineRow>());
+  // An exception ClickHouse raised after the first rows fails the read: a timeline cut short
+  // is never answered, nor sealed by the export and the report (debt #193).
+  const rows = await fromStore(() => clickHouseRows<TimelineRow>(rs));
   return { incident_id: id, events: rows.map(mapTimelineEvent) };
 }
 

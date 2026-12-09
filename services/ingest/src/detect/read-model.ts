@@ -1,4 +1,5 @@
 import { type ClickHouseClient, TupleParam } from "@clickhouse/client";
+import { EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
 import { withClickHouse, withPool } from "./stores.js";
 import {
   type DetectConfig,
@@ -142,8 +143,11 @@ export async function readNewEvents(
         batch: limit,
       },
       format: "JSONEachRow",
+      clickhouse_settings: EXCEPTION_AS_ROW,
     });
-    const children = await childRs.json<ChildRow>();
+    // An exception ClickHouse raised after the first rows fails the read, and the cycle with
+    // it: neither the cursor nor a parent is taken from a result cut short (debt #193).
+    const children = await clickHouseRows<ChildRow>(childRs);
     const last = children.at(-1);
     if (last === undefined) return { events: [], cursor: null };
 
@@ -243,6 +247,7 @@ async function resolveParents(
       `,
       query_params: span,
       format: "JSONEachRow",
+      clickhouse_settings: EXCEPTION_AS_ROW,
     }),
     ch.query({
       query: `
@@ -258,9 +263,17 @@ async function resolveParents(
       `,
       query_params: span,
       format: "JSONEachRow",
+      clickhouse_settings: EXCEPTION_AS_ROW,
     }),
   ]);
-  const launches: LaunchRow[] = (await launchRs.json<LaunchQueryRow>()).map((r) => ({
+  // Both results are read whole, together: a candidate list cut short by an exception
+  // ClickHouse raised after its first rows fails the read rather than resolving a child to
+  // another parent (debt #193), and the other result is still consumed.
+  const [launchRows, terminateRows] = await Promise.all([
+    clickHouseRows<LaunchQueryRow>(launchRs),
+    clickHouseRows<TerminateRow>(terminateRs),
+  ]);
+  const launches: LaunchRow[] = launchRows.map((r) => ({
     agent_id: r.launch_agent,
     process_pid: r.launch_pid,
     process_uid: r.launch_uid,
@@ -280,7 +293,7 @@ async function resolveParents(
   // Earliest Terminate per (agent, process_uid). Terminates of the pairs' other
   // processes come back too; no candidate's process_uid matches them.
   const firstTerminate = new Map<string, string>();
-  for (const t of await terminateRs.json<TerminateRow>()) {
+  for (const t of terminateRows) {
     const key = uidKey(t.terminate_agent, t.terminate_uid);
     const seen = firstTerminate.get(key);
     if (seen === undefined || t.event_time < seen) firstTerminate.set(key, t.event_time);
