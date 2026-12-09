@@ -60,6 +60,11 @@ export interface HeartbeatResult {
   bodyText: string;
   /** The answer's `Retry-After`, when it has one (SPEC-017 capture_ac_022). */
   retryAfter?: string;
+  /** The answer's `Content-Length` and `Transfer-Encoding`, when it has them, and its body's
+   *  length in bytes as received (SPEC-025 renew_ac_014). */
+  contentLength?: string;
+  transferEncoding?: string;
+  bodyBytes: number;
 }
 
 function b64url(buf: ArrayBuffer | Uint8Array): string {
@@ -212,10 +217,16 @@ export function postMtls(
         res.on("data", (c: Buffer) => chunks.push(c));
         res.on("end", () => {
           const retryAfter = res.headers["retry-after"];
+          const contentLength = res.headers["content-length"];
+          const transferEncoding = res.headers["transfer-encoding"];
+          const body = Buffer.concat(chunks);
           resolve({
             status: res.statusCode ?? 0,
-            bodyText: Buffer.concat(chunks).toString("utf8"),
+            bodyText: body.toString("utf8"),
+            bodyBytes: body.length,
             ...(retryAfter === undefined ? {} : { retryAfter }),
+            ...(contentLength === undefined ? {} : { contentLength }),
+            ...(transferEncoding === undefined ? {} : { transferEncoding }),
           });
         });
       },
