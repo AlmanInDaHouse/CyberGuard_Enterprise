@@ -373,6 +373,33 @@ SPEC-004 could stand up a minimal user/RBAC model so token issuance and (future)
 
 **Effect on other sections.** *Ratification record*, item 1, is a record and stands; its proposal is superseded here. The `ca` table's columns are unchanged.
 
+## Amendment 2026-12-09: U+0000 in an enrollment's text
+
+**What surfaced it.** Debt #194. Session 116 observed it and Session 117 measured it against the real server and Postgres. An enrollment request is answered `500 { error: "internal" }` when its `agent_hostname`, `agent_platform` or `agent_version` holds a U+0000, with a valid token. FR-003's schema admits the request, but the `agents` insert of FR-007 fails, since PostgreSQL's `text` holds no U+0000 (`services/ingest/src/routes/enroll.ts:106-121`). The transaction rolls back and the token stays unused, against FR-005's `200` for a valid token. A lone surrogate in the same fields is answered `200` and stored as U+FFFD, by the server's encoding to UTF-8.
+
+The agent sends its configuration's `agent.hostname` (`agent/cg-agent/src/enrollment.rs:83`), a TOML string that can hold U+0000 (`agent/cg-agent/src/config.rs:286-296`), with its platform and version as constants of its build (`:84-85`). The setup writes Windows' host name there (`agent/cg-setup/src/staged.rs:47`, from `agent/cg-setup/src/preflight.rs:321-324`), read with `GetComputerNameExW` (`agent/cg-agent/src/custody.rs:1362-1366`), which holds none, so only a configuration written by hand reaches the case. A heartbeat carrying the same text has had each U+0000 written as U+FFFD in the agent's row since SPEC-017's Amendment 2026-12-08, item 2.
+
+**Amendment.** At enrollment, the agent's row is written with each U+0000 of `agent_hostname`, `agent_platform` and `agent_version` as U+FFFD, beside SPEC-025 §Data contracts §1's cut to 255 code points, as SPEC-017's Amendment 2026-12-08 item 2 writes them from a heartbeat. The request is otherwise unchanged: FR-005's answer and FR-007's row and transaction.
+
+**What it does not do.**
+
+- A lone surrogate in those fields stays as it was: `200`, stored as U+FFFD. A heartbeat refuses one (SPEC-017's Amendment 2026-12-08, item 1.4); enrollment gains no refusal.
+- The agent is unchanged.
+
+**Acceptance criterion.**
+
+- **AC-008 — U+0000 in an enrollment's text.** An enrollment with a valid token whose `agent_hostname`, `agent_platform` and `agent_version` each hold a U+0000 is answered `200` with a client certificate. Its `agents` row holds each of the three with U+FFFD in place of U+0000, and its token is consumed. The test is `services/ingest/test/ac-008-enroll-text.test.ts`.
+
+**Decision.** Claude Code's, inside the accepted ADRs: the server's handling of text it cannot store, as SPEC-017's Amendment 2026-12-08 chose for the heartbeat's agent block, where that choice was Claude Code's inside the shape Manuel approved. Alternative: refusing the request with `400`. That narrows FR-003's schema, a public API change on Manuel's list, and would refuse at enrollment a U+0000 that the heartbeat stores as U+FFFD.
+
+**Effect.**
+
+- FR-005 and FR-007: a request FR-003's schema admits, with a U+0000 in those fields, is enrolled where it was answered `500`.
+- SPEC-025 §Data contracts §1, by scope: the `hostname`, `platform` and `agent_version` columns hold, from an enrollment as from a heartbeat, what the agent sent with each U+0000 as U+FFFD. Its renew_ac_011 is unchanged.
+- §Acceptance criteria gains AC-008.
+- Backward-compatible: only a request that was answered `500` changes.
+- Debt #194 closes when the code lands. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0002](../adr/0002-language-per-component.md) — Language per component (TypeScript for API/BFF-style untrusted-input validation; §A3).
