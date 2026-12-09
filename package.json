@@ -17,7 +17,7 @@
       "browserslist": "^4.28.7",
       "baseline-browser-mapping": "^2.11.0",
       "markdownlint-cli2>js-yaml": "5.4.1",
-      "markdownlint-cli2>markdown-it": "14.3.1",
+      "markdownlint-cli2>markdown-it": "14.3.3",
       "markdownlint-cli2>smol-toml": "1.9.0"
     }
   }

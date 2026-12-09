@@ -129,18 +129,21 @@ test asserts that release (nodemailer, soar_ac_006, debt #75).
   pins.
 - **The pnpm development dependencies** (the test tooling, the linters) fail
   CI only on a critical advisory; `pnpm audit` without `--prod` lists the
-  rest (debt #110). Since Session 43 it lists three:
-  - braces, high, with no fixed release, through the micromatch of
-    markdownlint-cli2 and of the dashboard's tailwindcss 3 (its chokidar and
-    fast-glob); it expands globs this repository writes;
+  rest (debt #110). Since Session 118, which moved vite to 7.3.8, vitest to
+  4.1.12, ws to 8.23.1 and markdown-it's override to 14.3.3 past their
+  advisories, it lists these, none with a fixed release inside its parents'
+  ranges:
   - katex, low, which markdownlint loads through micromark's math extension
     and whose renderer it never calls;
   - tailwindcss 3's postcss-selector-parser, moderate, fixed in tailwindcss's
-    next major.
+    next major;
+  - glob and minimatch, moderate, through testcontainers' archiver:
+    archiver-utils 5.0.2, its latest release, requires glob 10, and glob 10
+    minimatch 9; they are fixed in glob 14.0.6 and minimatch 11.0.8.
 
   markdownlint-cli2 follows the engine of CI's markdownlint action (0.23.2,
   under `markdownlint-cli2-action@v24`). Three of the children it pins
-  exactly are overridden in the lock (js-yaml 5.4.1, markdown-it 14.3.1,
+  exactly are overridden in the lock (js-yaml 5.4.1, markdown-it 14.3.3,
   smol-toml 1.9.0), which the root devDependency runs; CI's action bundles
   its own copies of them, unpatched, and so does a fresh `npx`. They parse
   only this repository's Markdown and configuration.
