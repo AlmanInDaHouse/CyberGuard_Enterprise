@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-114.md](../handoff-session-114.md)).
+([handoff-session-115.md](../handoff-session-115.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -750,7 +750,14 @@ recommended option:
    waited rename), and #191 opened for SPEC-024's 30 s cancellation on the
    live custody paths; #189 closed (`9d23e32`); #114 closed and #32 narrowed
    to the unclassified 500 (SPEC-017 Amendment 2026-12-08, `d2d6ea8`;
-   `97ab1ba`) (`docs/handoff-session-114.md`).
+   `97ab1ba`) (`docs/handoff-session-114.md`). S115: debt #191 closed by
+   SPEC-024's and the threat model's Amendments 2026-12-08 (`b3926aa`,
+   ratified by Manuel), a filter's hold of the 30 s cancellation measured
+   on the custody verb's moves alone and declared; debt #190 closed
+   (`70070a6`); debt #32 narrowed by SPEC-017's second Amendment 2026-12-08
+   (`49be128`) and its code (`7b04161`), an element ClickHouse refuses kept
+   apart; debt #192 opened and closed (`f054002`)
+   (`docs/handoff-session-115.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
