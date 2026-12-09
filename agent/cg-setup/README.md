@@ -15,6 +15,8 @@ The setup's elevated code, `cg-setup.exe` ([SPEC-024](../../docs/specs/SPEC-024-
 
 The executable runs preflight, configure and `reverse` as its verbs (SPEC-024 Amendment 2026-11-10, items 8 and 9), as the setup's chain runs them (`deploy/windows/bundle/`), and `purge` (its Amendment 2026-11-15, point 3): unconfirmed it exits 0 having read nothing under `<P>`, and `--confirm=yes` with an `--action=` other than Burn's uninstallation, 4, is unconfirmed (its Amendment 2026-11-16, item 2); confirmed it starts the product service with `--purge` and maps its end to 0, 46 or 47. Its tests that run it, the MSI or the setup against the host run only in `package-ci`, never on a development host; `tests/package_host/` holds what the MSI's and the setup's share.
 
+`examples/lab_key_observer.rs` is not part of the product: it is E4's key observer, a lab instrument of roadmap step 7 (`docs/product/validation-plan.md`, *What Claude Code prepares*, P3), which reads whether a process of lower integrity in the administrator's session observes the keys typed into the wizard's dialog. `cargo test` compiles it and runs its unit tests; no release builds it. Built with `cargo build -p cg-setup --example lab_key_observer`, it runs in the lab alone, with a marker of the lab's own, never a real token.
+
 ## Test
 
 ```sh

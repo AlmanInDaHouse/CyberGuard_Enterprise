@@ -117,12 +117,26 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 
 # The tests' standard user (NetUserAdd), the message table FormatMessageW
 # renders, the MSI's tables read through msi.dll, and the clipboard's
-# sequence number the dialog's test reads; features of the existing binding.
+# sequence number the dialog's test reads; and the lab's key observer's
+# window, keyboard hook, raw input, key state, console handles and mandatory
+# label (examples/lab_key_observer.rs, step 7's plan, P3). Features of the
+# existing binding; a dev-dependency's features reach no release build.
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.59", features = [
+    "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_NetManagement",
     "Win32_Security_Authorization",
     "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_Console",
     "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Debug",
+    "Win32_System_SystemServices",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }
+
+# E4's key observer, a lab instrument and not part of the product (step 7's
+# plan, P3): `cargo test` runs its unit tests; no release builds it.
+[[example]]
+name = "lab_key_observer"
+test = true
