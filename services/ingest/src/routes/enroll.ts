@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { v7 as uuidv7 } from "uuid";
-import { cutAgentText } from "../agent-request.js";
+import { agentRowText } from "../agent-request.js";
 import { issueClientCert } from "../cert.js";
 import { EnrollmentLimiter } from "../rate-limit.js";
 import { EnrollRequestSchema } from "../schemas.js";
@@ -114,9 +114,9 @@ export function registerEnrollRoutes(app: FastifyInstance, services: Services): 
           issued.certPem,
           issued.notAfter,
           token.token_id,
-          cutAgentText(body.agent_hostname),
-          cutAgentText(body.agent_platform),
-          cutAgentText(body.agent_version),
+          agentRowText(body.agent_hostname),
+          agentRowText(body.agent_platform),
+          agentRowText(body.agent_version),
         ],
       );
       await client.query(
