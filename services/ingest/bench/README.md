@@ -69,4 +69,33 @@ load*) and `measure-61.test.ts` (#61). The suite does not run them; each runs al
 ```
 
 They use the suite's backends and helpers. Session 111 ran them copied into `test/`, before they
-had a place here.
+had a place here. Their ladder is `measure/ladder.json`, their generators the scripts of
+`measure/generators/`, and their counts `measure/analysis.ts`'s, which the lab's measurements
+share.
+
+## The lab's measurements
+
+The same two measurements against the agent a setup installed on an endpoint of step 7's lab,
+which reports to the lab's server (`docs/product/validation-plan.md`, E12 and *What Claude Code
+prepares*, P2). Three parts, each where it runs:
+
+1. **On the endpoint,** elevated, with Node.js alone and the folder `measure/` copied beside it
+   (`lab-endpoint.mjs`, `ladder.json`, `generators/`): `node lab-endpoint.mjs 61 --out <dir>`
+   runs the ladder, and `node lab-endpoint.mjs r --minutes 60 --out <dir>` marks an hour of
+   ordinary work. It refuses to start unless it is elevated, the service runs and its session
+   exists, and it changes nothing of the agent. `--dry` runs it unelevated, with no agent, over
+   two short steps. Its folder holds `run.json` (the window, the host, Node.js's and the files'
+   SHA-256), `steps.jsonl`, `logman`'s readings and the agent's log lines of the window. E12's
+   script, written in the session that runs it (the plan's P1.4), removes Node.js and the folder
+   from the endpoint afterwards.
+2. **On the server,** from the bundle's directory: `measure/lab-export.sh --project-dir <dir>
+   --agent-id <id> --from <startMs> --to <endMs> > rows.jsonl`, the agent's rows of
+   `cges_events` in the window, every class, read as the bundle's ClickHouse administrator in a
+   read-only session (`cg_api` reads process rows alone).
+3. **On the development host,** from `services/ingest`: `node --import tsx
+   bench/measure/lab-analyze.ts 61|r --run <dir> --rows <rows.jsonl> [--node-shasums
+   <SHASUMS256.txt>]` prints the lines `measure-61.test.ts` and `measure-r.test.ts` print, with
+   `venue: "lab"`, and names the file nodejs.org's list gives the endpoint's `node.exe`'s SHA-256.
+
+`test/bench-measure.test.ts` checks the shared ladder and counts, the endpoint's dry mode and the
+export's reading, in the suite.

@@ -1,0 +1,23 @@
+{
+  "note": "The sizing note's #61 ladder (docs/product/sizing-note.md, *The load*), shared by measure-61.test.ts and lab-endpoint.mjs. Rates are processes or connections a second; each makes two events.",
+  "stepMs": 60000,
+  "quietMs": 15000,
+  "tailMs": 90000,
+  "settleMs": 30000,
+  "perWorker": { "proc": 40, "tcp": 500 },
+  "steps": [
+    { "name": "proc_25", "proc": 25, "tcp": 0 },
+    { "name": "proc_50", "proc": 50, "tcp": 0 },
+    { "name": "proc_100", "proc": 100, "tcp": 0 },
+    { "name": "proc_200", "proc": 200, "tcp": 0 },
+    { "name": "tcp_250", "proc": 0, "tcp": 250 },
+    { "name": "tcp_500", "proc": 0, "tcp": 500 },
+    { "name": "tcp_1000", "proc": 0, "tcp": 1000 },
+    { "name": "tcp_2000", "proc": 0, "tcp": 2000 },
+    { "name": "tcp_4000", "proc": 0, "tcp": 4000 },
+    { "name": "both_25_250", "proc": 25, "tcp": 250 },
+    { "name": "both_50_500", "proc": 50, "tcp": 500 },
+    { "name": "both_100_1000", "proc": 100, "tcp": 1000 },
+    { "name": "both_200_2000", "proc": 200, "tcp": 2000 }
+  ]
+}
