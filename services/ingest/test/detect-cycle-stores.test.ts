@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { buildDetectConfig } from "../src/detect/driver.js";
 import { runDetectionCycle } from "../src/detect/index.js";
-import { clickHousePresent, enrollTestAgent, getAlerts, insertCgesEvent } from "./helpers/db.js";
+import { enrollTestAgent, getAlerts, insertCgesEvents } from "./helpers/db.js";
 
 // Debt #25 (docs/debts.md; docs/product/sizing-note.md, *#25*): the production driver hands each
 // detection cycle the service's Postgres pool and ClickHouse client, as ADR-0012's Amendment
@@ -53,32 +53,36 @@ async function sessions(): Promise<number> {
   return Number(r.rows[0]?.sessions ?? Number.NaN);
 }
 
-/** An Office parent and its script-host child, which the office_spawns rule matches. */
+/**
+ * An Office parent and its script-host child, which the office_spawns rule matches, in one insert
+ * the helpers stamp before ClickHouse's present (debt #41). Each case reads them about 1.5 s after
+ * they are stored, with no settle margin: rows stamped at the present would be read only if
+ * ClickHouse's clock had not stepped back past their stamp in between (debt #196).
+ */
 async function storeOfficeSpawn(orgId: string, agentId: string, seq: number): Promise<void> {
-  const arrivedAt = await clickHousePresent(config);
-  await insertCgesEvent(config, {
-    agentId,
-    orgId,
-    eventId: `${ID_PREFIX}-5700-4000-89ab-${String(seq).padStart(12, "0")}`,
-    activityId: 1,
-    processPid: 7100,
-    processName: "winword.exe",
-    imageFileName: WINWORD,
-    time: "2026-12-07 08:00:00.000000000",
-    arrivedAt,
-  });
-  await insertCgesEvent(config, {
-    agentId,
-    orgId,
-    eventId: `${ID_PREFIX}-5700-4000-89ab-${String(seq + 1).padStart(12, "0")}`,
-    activityId: 1,
-    processPid: 7101,
-    processName: "powershell.exe",
-    imageFileName: POWERSHELL,
-    processParentPid: 7100,
-    time: "2026-12-07 08:00:01.000000000",
-    arrivedAt,
-  });
+  await insertCgesEvents(config, [
+    {
+      agentId,
+      orgId,
+      eventId: `${ID_PREFIX}-5700-4000-89ab-${String(seq).padStart(12, "0")}`,
+      activityId: 1,
+      processPid: 7100,
+      processName: "winword.exe",
+      imageFileName: WINWORD,
+      time: "2026-12-07 08:00:00.000000000",
+    },
+    {
+      agentId,
+      orgId,
+      eventId: `${ID_PREFIX}-5700-4000-89ab-${String(seq + 1).padStart(12, "0")}`,
+      activityId: 1,
+      processPid: 7101,
+      processName: "powershell.exe",
+      imageFileName: POWERSHELL,
+      processParentPid: 7100,
+      time: "2026-12-07 08:00:01.000000000",
+    },
+  ]);
   await enrollTestAgent(config, agentId);
 }
 
