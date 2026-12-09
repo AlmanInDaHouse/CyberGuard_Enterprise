@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-117.md](../handoff-session-117.md)).
+([handoff-session-118.md](../handoff-session-118.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -767,7 +767,13 @@ recommended option:
    enrollment's U+0000 written as U+FFFD instead of a `500`; debt #154's
    query records `logman`'s answer and retries WMI's transient (`df4c86d`),
    its cause still open; #180's amendments still on owner review
-   (`docs/handoff-session-117.md`).
+   (`docs/handoff-session-117.md`). S118: debt #138 closed (SPEC-006
+   Amendment 2026-12-09, `dcf203f`; `f42db8b`), detect_ac_001 proving its
+   drain and probe; the dependency sweep moved the development packages
+   past their advisories (`dcb5524`, #110 narrowed) and the production ones
+   past theirs (debt #195 opened and closed, `cdfd947`); debt #196 opened
+   and closed (`0a26eec`); #180's amendments still on owner review
+   (`docs/handoff-session-118.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
