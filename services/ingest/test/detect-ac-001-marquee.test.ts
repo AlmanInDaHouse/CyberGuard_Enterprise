@@ -1,13 +1,14 @@
 import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { afterAll, beforeAll, expect, inject, test } from "vitest";
+import { afterAll, beforeAll, expect, inject, onTestFinished, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { eventUnixSeconds } from "../src/detect/alerts.js";
 import { buildDetectConfig } from "../src/detect/driver.js";
 import { BATCH_LIMIT, runDetectionCycle } from "../src/detect/index.js";
-import { SETTLE_MARGIN_MS } from "../src/detect/types.js";
+import { getCursor } from "../src/detect/read-model.js";
+import { type DetectCursor, SETTLE_MARGIN_MS } from "../src/detect/types.js";
 import { type IngestServer, startIngest } from "../src/server.js";
 import { getAlerts, issueToken } from "./helpers/db.js";
 import { prepareAgent } from "./helpers/marquee-agent.js";
@@ -31,8 +32,15 @@ import { prepareAgent } from "./helpers/marquee-agent.js";
 // window, and its Launches must be in cges_events, before any detection
 // assertion, so a capture failure is never read as a detection one. Detection
 // then waits out the settle margin on ClickHouse's clock and drains the org
-// with the driver's stop condition: the suite's other marquees wrote to the
-// same org earlier in the run, so the agent's rows can lie past one batch.
+// with the driver's stop condition: the suite's other files write to the same
+// org too, in the order vitest picks for its files, so the agent's rows can lie
+// past one batch.
+//
+// SPEC-006 Amendment 2026-12-09 (debt #138): the probe is the Launch with its
+// PID and its own image; after the drain, the org's cursor must have passed
+// the child's row before the alert criteria, so a drain that ended early is
+// not read as a detection failure; and the elapsed line is written once on
+// every run vitest ends, a timeout included.
 //
 // IMPORTANT: a green run here does NOT imply production coverage of the
 // already-running-Office case — the probe spawns the parent AFTER the agent
@@ -133,6 +141,35 @@ async function waitForSettle(config: Config, agentId: string): Promise<number | 
   }
 }
 
+/**
+ * Whether `cursor` has passed a row of `eventId`, any of its copies: ClickHouse,
+ * which orders the pair (SPEC-018 §Data contracts), finds one whose
+ * `(arrived_at, event_id)` is not after the cursor. A row after it is unread.
+ */
+async function cursorPassed(
+  config: Config,
+  eventId: string,
+  cursor: DetectCursor,
+): Promise<boolean> {
+  const ch = clickhouse(config);
+  try {
+    const rs = await ch.query({
+      query: `
+        SELECT toString(count()) AS copies_passed
+        FROM cges_events
+        WHERE event_id = {event_id:UUID}
+          AND (arrived_at, event_id) <= ({cursorAt:DateTime64(3, 'UTC')}, {cursorId:UUID})
+      `,
+      query_params: { event_id: eventId, cursorAt: cursor.arrivedAt, cursorId: cursor.eventId },
+      format: "JSONEachRow",
+    });
+    const [row] = await rs.json<{ copies_passed: string }>();
+    return Number(row?.copies_passed) > 0;
+  } finally {
+    await ch.close();
+  }
+}
+
 let config: Config;
 let server: IngestServer;
 
@@ -154,6 +191,24 @@ afterAll(async () => {
 test.skipIf(process.platform !== "win32")(
   "detect_ac_001 marquee: real agent winword->powershell yields exactly 1 office_spawns_script_host alert in Postgres",
   async () => {
+    // NFR-006-005 (SPEC-006 Amendments 2026-10-31 and 2026-12-09): logged at info
+    // once on every run vitest ends, a failed one included, by this hook, which
+    // vitest also runs when its timeout abandons the body. From the probe's spawn:
+    // the measured value once the alerts were read, else the time to the failure;
+    // null before the probe's spawn, when there is no interval to measure.
+    const run: { probeSpawnedAt?: number; elapsedSeconds?: number } = {};
+    onTestFinished(() => {
+      const toEnd =
+        run.probeSpawnedAt === undefined ? null : (Date.now() - run.probeSpawnedAt) / 1000;
+      console.log(
+        JSON.stringify({
+          level: "info",
+          detect_marquee_elapsed_seconds: run.elapsedSeconds ?? toEnd,
+          alerts_read: run.elapsedSeconds !== undefined,
+        }),
+      );
+    });
+
     const token = await issueToken(config);
     const agent = prepareAgent({
       enrollUrl: server.enrollUrl,
@@ -173,118 +228,124 @@ test.skipIf(process.platform !== "win32")(
     const probeDir = mkdtempSync(join(tmpdir(), "cg-detect-probe-"));
     const winword = join(probeDir, "winword.exe");
     copyFileSync(`${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\cmd.exe`, winword);
+    // The probe's own image (SPEC-006 Amendment 2026-12-09, item 1): the
+    // winword.exe in the directory this run created, named by its own name, not by
+    // the path before it, whose form (long or short names) can differ.
+    const probeImageEnd = `\\${basename(probeDir)}\\winword.exe`.toLowerCase();
     const { spawn } = await import("node:child_process");
-    const probeSpawnedAt = Date.now();
-    const seconds = () => (Date.now() - probeSpawnedAt) / 1000;
-    let elapsedSeconds: number | undefined;
-    try {
-      const probe = spawn(winword, ["/c", "powershell -Command exit 0"], { stdio: "ignore" });
-      const probePid = probe.pid;
-      await new Promise<void>((resolve) => probe.on("exit", () => resolve()));
+    const spawnedAt = Date.now();
+    run.probeSpawnedAt = spawnedAt;
+    const seconds = () => (Date.now() - spawnedAt) / 1000;
+    const probe = spawn(winword, ["/c", "powershell -Command exit 0"], { stdio: "ignore" });
+    const probePid = probe.pid;
+    await new Promise<void>((resolve) => probe.on("exit", () => resolve()));
 
-      const result = await runPromise;
-      // (1) The agent ran its window; one that exited on its own captured nothing after.
-      expect(
-        result.endedByHarness,
-        `the agent exited on its own before its window ended, exit code ${result.exitCode} (9: a capture source refused for privilege at startup, as for an unelevated agent)`,
-      ).toBe(true);
-      // The agent's output is not printed: the marquees keep it redacted (SPEC-020 §Operational §11).
-      expect(result.stderr.includes("panic"), "the agent panicked (its stderr is withheld)").toBe(
-        false,
-      );
+    const result = await runPromise;
+    // (1) The agent ran its window; one that exited on its own captured nothing after.
+    expect(
+      result.endedByHarness,
+      `the agent exited on its own before its window ended, exit code ${result.exitCode} (9: a capture source refused for privilege at startup, as for an unelevated agent)`,
+    ).toBe(true);
+    // The agent's output is not printed: the marquees keep it redacted (SPEC-020 §Operational §11).
+    expect(result.stderr.includes("panic"), "the agent panicked (its stderr is withheld)").toBe(
+      false,
+    );
 
-      const identity = JSON.parse(
-        readFileSync(join(agent.identityDir, "identity.json"), "utf-8"),
-      ) as { agent_id: string };
-      const agentId = identity.agent_id;
+    const identity = JSON.parse(
+      readFileSync(join(agent.identityDir, "identity.json"), "utf-8"),
+    ) as { agent_id: string };
+    const agentId = identity.agent_id;
 
-      // (2) Capture evidence, before the settle wait and any detection
-      // assertion: the probe (winword.exe stand-in) and its powershell.exe
-      // child, as captured, with their image paths in Win32 form.
-      const launches = await capturedLaunches(config, agentId);
-      const probeLaunch = launches.find((l) => l.process_pid === probePid);
-      const child = launches.find(
-        (l) =>
-          l.process_parent_pid === probePid &&
-          l.image_file_name.toLowerCase().endsWith("\\powershell.exe"),
-      );
-      console.log(
-        `detect_ac_001 captured image_file_name — probe: ${probeLaunch?.image_file_name ?? "(not captured)"}; child: ${child?.image_file_name ?? "(not captured)"}`,
-      );
-      expect(
-        launches.length,
-        `no Launch event of agent ${agentId} in cges_events: ${CAPTURE_CAUSES}`,
-      ).toBeGreaterThan(0);
-      expect(probePid, "probe pid").toBeDefined();
-      expect(probeLaunch, `the probe's Launch in cges_events: ${CAPTURE_CAUSES}`).toBeDefined();
-      expect(
-        child,
-        `the probe's powershell.exe child in cges_events: ${CAPTURE_CAUSES}`,
-      ).toBeDefined();
-      if (probeLaunch === undefined || child === undefined) return;
-      // SPEC-017 capture_ac_012: the captured image paths are in Win32 form.
-      expect(probeLaunch.image_file_name, "probe image path").toMatch(WIN32_PATH);
-      expect(child.image_file_name, "child image path").toMatch(WIN32_PATH);
-      const capturedAt = seconds();
+    // (2) Capture evidence, before the settle wait and any detection
+    // assertion: the probe (winword.exe stand-in), by its PID and its own image,
+    // and its powershell.exe child, as captured, with their image paths in Win32 form.
+    const launches = await capturedLaunches(config, agentId);
+    const probeLaunch = launches.find(
+      (l) => l.process_pid === probePid && l.image_file_name.toLowerCase().endsWith(probeImageEnd),
+    );
+    const child = launches.find(
+      (l) =>
+        l.process_parent_pid === probePid &&
+        l.image_file_name.toLowerCase().endsWith("\\powershell.exe"),
+    );
+    console.log(
+      `detect_ac_001 captured image_file_name — probe: ${probeLaunch?.image_file_name ?? "(not captured)"}; child: ${child?.image_file_name ?? "(not captured)"}`,
+    );
+    expect(
+      launches.length,
+      `no Launch event of agent ${agentId} in cges_events: ${CAPTURE_CAUSES}`,
+    ).toBeGreaterThan(0);
+    expect(probePid, "probe pid").toBeDefined();
+    expect(
+      probeLaunch,
+      `the probe's Launch (pid ${probePid}, image ${winword}) in cges_events: ${CAPTURE_CAUSES}`,
+    ).toBeDefined();
+    expect(
+      child,
+      `the probe's powershell.exe child in cges_events: ${CAPTURE_CAUSES}`,
+    ).toBeDefined();
+    if (probeLaunch === undefined || child === undefined) return;
+    // SPEC-017 capture_ac_012: the captured image paths are in Win32 form.
+    expect(probeLaunch.image_file_name, "probe image path").toMatch(WIN32_PATH);
+    expect(child.image_file_name, "child image path").toMatch(WIN32_PATH);
+    const capturedAt = seconds();
 
-      // (3) The settle margin (SPEC-018 §Operational §2, late_ac_008), on
-      // ClickHouse's clock; then drain with the driver's stop condition, each
-      // cycle on buildDetectConfig with no carrier, the cycle loading the rule
-      // set itself, and the driver off.
-      const lag = await waitForSettle(config, agentId);
-      expect(
-        lag,
-        `the settle margin did not pass on ClickHouse's clock within ${SETTLE_WAIT_LIMIT_MS} ms`,
-      ).not.toBeNull();
-      const detectConfig = buildDetectConfig(config, "default");
-      let cycles = 0;
-      let rows = 0;
-      let drained = false;
-      while (!drained && cycles < MAX_DRAIN_CYCLES) {
-        const cycle = await runDetectionCycle(detectConfig);
-        cycles += 1;
-        rows += cycle.eventsEvaluated;
-        drained = cycle.eventsEvaluated < BATCH_LIMIT;
-      }
-      console.log(
-        `detect_ac_001 drained ${rows} rows in ${cycles} cycles; capture checked at ${capturedAt} s, drained at ${seconds()} s`,
-      );
-      expect(drained, `org default not drained after ${MAX_DRAIN_CYCLES} cycles`).toBe(true);
-
-      const alerts = await getAlerts(config, { agentId });
-      elapsedSeconds = seconds();
-      const others = alerts.filter((a) => a.rule_id !== OFFICE_RULE);
-      console.log(
-        `detect_ac_001 alerts from other rules (logged, not asserted): ${others.length}${others
-          .map((a) => `\n  ${a.rule_id} ${a.dedup_key}`)
-          .join("")}`,
-      );
-
-      // (4) The alert criteria (detect_ac_001; SPEC-016 §Operational §3), unchanged.
-      const office = alerts.filter((a) => a.rule_id === OFFICE_RULE);
-      expect(office).toHaveLength(1);
-      const alert = office[0];
-      expect(alert?.cg_detection_source).toBe("rule");
-      expect(alert?.final_score).toBe(0.9);
-      expect(alert?.status).toBe("new");
-      expect(alert?.source_events).toContain(child.event_id);
-      // dedup_key = <agent_id>::<rule_id>::<process_name>::<5-min bucket> (ADR-0012 §5),
-      // built from the child's event.
-      const bucket = Math.floor(eventUnixSeconds(child.time) / DEDUP_BUCKET_SECONDS);
-      expect(alert?.dedup_key).toBe(`${agentId}::${OFFICE_RULE}::${child.process_name}::${bucket}`);
-      // NFR-006-005: probe spawn to alert readable in Postgres.
-      expect(elapsedSeconds, "NFR-006-005 budget").toBeLessThanOrEqual(MARQUEE_BUDGET_SECONDS);
-    } finally {
-      // NFR-006-005: logged at info on every run, a failed one included; the
-      // measured value once the alerts were read, else the time to the failure.
-      console.log(
-        JSON.stringify({
-          level: "info",
-          detect_marquee_elapsed_seconds: elapsedSeconds ?? seconds(),
-          alerts_read: elapsedSeconds !== undefined,
-        }),
-      );
+    // (3) The settle margin (SPEC-018 §Operational §2, late_ac_008), on
+    // ClickHouse's clock; then drain with the driver's stop condition, each
+    // cycle on buildDetectConfig with no carrier, the cycle loading the rule
+    // set itself, and the driver off.
+    const lag = await waitForSettle(config, agentId);
+    expect(
+      lag,
+      `the settle margin did not pass on ClickHouse's clock within ${SETTLE_WAIT_LIMIT_MS} ms`,
+    ).not.toBeNull();
+    const detectConfig = buildDetectConfig(config, "default");
+    let cycles = 0;
+    let rows = 0;
+    let drained = false;
+    while (!drained && cycles < MAX_DRAIN_CYCLES) {
+      const cycle = await runDetectionCycle(detectConfig);
+      cycles += 1;
+      rows += cycle.eventsEvaluated;
+      drained = cycle.eventsEvaluated < BATCH_LIMIT;
     }
+    console.log(
+      `detect_ac_001 drained ${rows} rows in ${cycles} cycles; capture checked at ${capturedAt} s, drained at ${seconds()} s`,
+    );
+    expect(drained, `org default not drained after ${MAX_DRAIN_CYCLES} cycles`).toBe(true);
+    // The drain read the child (SPEC-006 Amendment 2026-12-09, item 2), before the
+    // alert criteria: a cycle reads only rows the settle margin old on ClickHouse's
+    // clock, so a step back of that clock after the wait can end the drain early.
+    const cursor = await getCursor(detectConfig);
+    expect(
+      await cursorPassed(config, child.event_id, cursor),
+      `the drain ended before org default's cursor (${cursor.arrivedAt}, ${cursor.eventId}) passed the child's row: the drain ended early (a step back of ClickHouse's clock after the settle wait among its causes), not a detection failure`,
+    ).toBe(true);
+
+    const alerts = await getAlerts(config, { agentId });
+    const elapsedSeconds = seconds();
+    run.elapsedSeconds = elapsedSeconds;
+    const others = alerts.filter((a) => a.rule_id !== OFFICE_RULE);
+    console.log(
+      `detect_ac_001 alerts from other rules (logged, not asserted): ${others.length}${others
+        .map((a) => `\n  ${a.rule_id} ${a.dedup_key}`)
+        .join("")}`,
+    );
+
+    // (4) The alert criteria (detect_ac_001; SPEC-016 §Operational §3), unchanged.
+    const office = alerts.filter((a) => a.rule_id === OFFICE_RULE);
+    expect(office).toHaveLength(1);
+    const alert = office[0];
+    expect(alert?.cg_detection_source).toBe("rule");
+    expect(alert?.final_score).toBe(0.9);
+    expect(alert?.status).toBe("new");
+    expect(alert?.source_events).toContain(child.event_id);
+    // dedup_key = <agent_id>::<rule_id>::<process_name>::<5-min bucket> (ADR-0012 §5),
+    // built from the child's event.
+    const bucket = Math.floor(eventUnixSeconds(child.time) / DEDUP_BUCKET_SECONDS);
+    expect(alert?.dedup_key).toBe(`${agentId}::${OFFICE_RULE}::${child.process_name}::${bucket}`);
+    // NFR-006-005: probe spawn to alert readable in Postgres.
+    expect(elapsedSeconds, "NFR-006-005 budget").toBeLessThanOrEqual(MARQUEE_BUDGET_SECONDS);
   },
   // NFR-006-005's 60 s run from the probe's spawn, asserted above; this also
   // covers enrollment and the 5 s before the probe.
