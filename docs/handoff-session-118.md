@@ -14,7 +14,7 @@ amendments, so the session took roadmap step 6's items whose destination it coul
 - **#196,** opened and closed (`0a26eec`, PR #235's first commit): detect-cycle-stores failed in
   the full local suite, on a step back of ClickHouse's clock. This host's Docker VM clock steps back
   0.6 to 2.5 s about every 27 s (*The measurements*).
-- **#180:** still on owner review, its branch unchanged.
+- **#180:** on owner review at the close; Manuel ratified it after the close, and its amendments landed (`1b5867e`, *After the close*).
 
 The CI line had no live session at any push to `main` (`ListAgents` before each), so there was
 nobody to message; `main` was read again before each landing.
@@ -53,7 +53,7 @@ nobody to message; `main` was read again before each landing.
 
 - **Branches at the close:**
   - `main`;
-  - the owner-review branch `docs/s116-180-superseded-fallback` (`86eeea1`), unchanged;
+  - the owner-review branch `docs/s116-180-superseded-fallback` (`86eeea1`), unchanged at the close, deleted after it (*After the close*);
   - the CI line's `cg-ci-land`, detached at `a0214a5`.
 
   The branches of PR #233, #234 and #235 are deleted, local and on origin, and GitHub records the
@@ -165,7 +165,7 @@ nobody to message; `main` was read again before each landing.
 
 ### Manuel's
 
-- **#180:** not ratified this session; its branch waits.
+- **#180:** ratified after the close ("ratifico", *After the close*).
 - **The production change's ingest suite** (2026-12-09). Its local gate had one failure more than
   the four capture marquees, and the full rerun was stopped by the host's memory. Asked how to go
   on, Manuel chose "Repetir suite y seguir (Recomendado)": rerun the full suite, then push, CI and
@@ -371,26 +371,88 @@ last change (`716728b`), and cargo found it fresh.
 
 ## Waiting on Manuel
 
-1. **#180's two amendments,** unchanged since Session 116: read them on GitHub
-   (`https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/compare/main...docs/s116-180-superseded-fallback`),
-   and ratify or ask for changes. The branch's base is `1f59224`. This session's changes touch
-   neither document, so a landing rebases cleanly.
-2. **The Docker VM's clock.** On this host it runs about 10 % fast (`tick: 11000 us`) and is stepped
-   back 0.6 to 2.5 s about every 27 s. It is behind #196 and probably the known `ac_003` flake.
-   Restoring it is WSL2 configuration (a `wsl --shutdown`, or a restart of Docker Desktop, may),
-   which is Manuel's to do or to approve.
-3. **The production audit's threshold.** `dependency-audit` fails on a high or critical production
-   advisory alone, so #195's moderates reached the release branch unflagged. Should it fail on a
-   moderate one too? That would turn a weekly run red on any new moderate. It is a change of the
-   CI rules, by owner review.
-4. **Docker's data disk:** C: had 15.5 GB free at the start. The compaction is
+1. **The threat model's R12** (`:327`): its text predates #113's close, `dcb5524` and the
+   production audit's moderate threshold (*After the close*). A threat-model amendment restating it
+   is Manuel's to read and ratify.
+2. **The Docker VM's clock.** It runs fast (`tick` 10833 to 11000 us) and is stepped back up to
+   2.5 s about every 27 s, after a WSL shutdown too (*After the close*). The Windows Time service
+   is stopped. Starting it, updating WSL or changing its configuration is a system change, which
+   Manuel confirms first; the tests no longer depend on the clock (#196).
+3. **Docker's data disk:** C: had 15.5 GB free at the start. The compaction is
    `C:\tmp\s112-compact.ps1`, elevated, with Docker Desktop quit.
-5. **Unchanged from Session 117:**
+4. **Unchanged from Session 117:**
    - notices_ac_003's "`OSMFEULA.txt` byte-identical" against §1's LF;
    - the engine header fields point 5 does not list;
    - the CI line's #181 and its other items;
    - the Authenticode purchase, the commercial licence, a penetration test, the isolated machine
      (M3), the Windows assets' SBOM, and the lawyer's reading before the first sale.
+
+## After the close
+
+On 2026-12-09, after the close's push (`a3331a7`), Manuel answered its three points in chat, each
+on a line of its own: "1- ratifico 2- arreglalo tu 3-decide tu lo mas beneficioso para el futuro".
+Claude Code stated its reading back before acting on each.
+
+- **#180, "ratifico":** his explicit ratification of the two amendments on
+  `docs/s116-180-superseded-fallback` (`86eeea1`).
+  - They landed squashed in `1b5867e`, the marker stripped. The change of each of the four files
+    is the branch's, line for line.
+  - His word is recorded in ADR-0004's amendment, SPEC-025's, both catalogs' rows and #180's
+    register row, whose destination is now the agent's code.
+  - The owner-review branch is deleted, local and on origin, its change landed.
+- **The Docker VM's clock, "arreglalo tu":**
+  - `adjtimex -t 10000` from a privileged container set the tick back. Something outside the
+    container's view raised it again within 90 s, and the steps went on (up to −2493 ms).
+  - Asked about `wsl --shutdown`, which also stops his Ubuntu distribution and the `aura_*`
+    containers, Manuel chose "Hazlo ya (Recomendado)". Both containers carry `restart=always`.
+  - WSL was shut down and Docker Desktop restarted. Its backend of 12:11 did not raise the VM
+    again, and was stopped and started. The `aura_*` containers came back.
+  - The tick read 10000 just after, then 10833 two minutes later, with 3 steps back in 120 s (to
+    −1766 ms). The clock is not fixed.
+  - The Windows Time service is stopped (manual start), and WSL is 2.6.3 with kernel 6.6.87.2.
+  - The next steps touch a system service or WSL's configuration, which Manuel confirms first.
+    The tests no longer depend on the clock (#196).
+- **The production audit's threshold, "decide tu lo mas beneficioso para el futuro":**
+  - Claude Code's decision: `pnpm audit --prod` fails from a moderate advisory (PR #236,
+    `9001899`). A low one is counted and passes, and the development audit stays at critical.
+  - The workflow, its README row, `dependency-review.md` and CLAUDE.md's local gate (*Dependencies*)
+    say so.
+  - Against `dcb5524`'s lockfile, before #195's fix, the new audit fails (10 moderate, 4 low)
+    where the old one passed. Against `9001899`'s it finds none.
+  - Discarded: a report that does not block, which no session reads; and failing on a low
+    advisory, which is mostly noise.
+  - The threat model's R12 (`:327`) has drifted. It names #113 as open and a high development
+    advisory that `dcb5524` removed, and it predates this threshold. It is Manuel's text, and
+    waits for a threat-model amendment he reads (*Waiting on Manuel*).
+- **#180's code** is Session 119's. Discarded: starting it at the end of this session, under an
+  elevated gate and rust-ci's and package-ci's cycles.
+
+### The review of the threshold (code)
+
+- **Claude Code's matrix:**
+
+  | Claim | Evidence | Verdict |
+  |---|---|---|
+  | Production fails from a moderate advisory | `dependency-audit.yml:79-80`; red on `dcb5524`'s lockfile | covered |
+  | A low one passes | pnpm's `--audit-level` semantics | covered by its documentation, not a test |
+  | The development audit unchanged | `:99-100` untouched | covered |
+  | Every statement of the threshold says the new one | `git grep audit-level` | covered |
+
+- **The reviewer** found no contradiction. Dispositions:
+  - no test asserts the threshold: recorded, the local runs and PR #236's run are the evidence;
+  - the reason's sentence in `dependency-review.md` ("for a product its buyer scans") read badly:
+    fixed in the close's commit;
+  - a moderate with no fixed release turns `main` red: recorded, since `dependency-review.md` has
+    Manuel accept it as debt before any ignore.
+
+### CI after the close
+
+| SHA | Branch | Event | `--before` | Verdict |
+|---|---|---|---|---|
+| a3331a7 | main (close, docs) | push | cdfd947 | ALL GREEN (markdown-lint 48341499534) |
+| 1b5867e | main (#180 amendments, docs) | push | a3331a7 | ALL GREEN (markdown-lint 48342520046) |
+| 9001899 | ci/s118-prod-audit-moderate (PR #236) | pull_request | - | ALL GREEN (ci-tools 48345994718, dependency-audit 48345993985, markdown-lint 48345994045; merge ad817d1, tree 15210f4) |
+| 9001899 | main (PR #236 by fast-forward) | push | 1b5867e | ALL GREEN (ci-tools 48346321096, dependency-audit 48346321389, markdown-lint 48346321397) |
 
 ## How Session 119 resumes
 
@@ -399,9 +461,8 @@ last change (`716728b`), and cargo found it fresh.
      any push to `main`.
    - The Monday weekly runs of 2026-12-14 (`dependency-audit`, `deploy-ci`): read them, on
      whatever SHA they carry, with step 4.
-2. **#180, if Manuel has ratified its amendments:**
-   - land them, squashed, the marker stripped, with his words;
-   - then the agent's code, on a branch:
+2. **#180's code.** Its amendments landed ratified (`1b5867e`).
+   - The agent's code, on a branch:
      - `agent/cg-agent/src/delivery.rs`: `attempt_within`'s `403` with `agent_superseded` while
        an older pair is kept goes through `fall_back`, and the start's choice between two pairs
        goes back on that refusal too;
@@ -412,8 +473,7 @@ last change (`716728b`), and cargo found it fresh.
      its list); rust-ci, package-ci, ts-ci and deploy-ci.
    - `heartbeat.ts`'s move to `agentRowText` can ride that gate only inside a commit whose tree it
      runs on.
-3. **If he has not ratified them,** roadmap step 6's remaining items, none of which this session
-   found due:
+3. **Then** roadmap step 6's remaining items, none of which this session found due:
    - #172, when the bundle's tests change or the race recurs;
    - #66's remainder, at the next change to `etw_reclaim.rs`.
 4. **#187 and #188** wait for the Linux baseline; #32's remainder stays as narrowed; #154 waits for

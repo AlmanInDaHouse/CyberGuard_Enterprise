@@ -772,7 +772,9 @@ recommended option:
    drain and probe; the dependency sweep moved the development packages
    past their advisories (`dcb5524`, #110 narrowed) and the production ones
    past theirs (debt #195 opened and closed, `cdfd947`); debt #196 opened
-   and closed (`0a26eec`); #180's amendments still on owner review
+   and closed (`0a26eec`); after the close, #180's amendments ratified by
+   Manuel and landed (`1b5867e`), its code next, and the production audit
+   failing from a moderate advisory (`9001899`)
    (`docs/handoff-session-118.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
