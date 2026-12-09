@@ -310,9 +310,106 @@ does not state:
 - Backward-compatible: no data contract and no deployment configuration changes, and the
   constants stay in the code (§Operational §12).
 
+## Amendment 2026-12-09: a swap refused as superseded, a promotion that keeps failing, an answer's framing (debt #180)
+
+**What surfaced it.** Debt #180 (`docs/handoff-session-100.md`), which names two ways a swap can
+stall while the agent runs, and a renewal's answer the agent cannot read:
+
+- During a swap, a request under the new pair that the server refuses with `403
+  agent_superseded` is tried again under the new pair (§Operational §10), and the agent asks for
+  no certificate while it keeps two pairs, so it renews nothing until it restarts, and its restart
+  presents the newer pair again (renew_ac_104): the certificate runs to its end, and the agent
+  exits `7` (§Operational §8). ADR-0004's Amendment 2026-12-09, which Manuel's choice of
+  2026-12-09 ("Fall back to the older pair (Recommended)") makes, gives the agent its older pair
+  back.
+- A promotion whose rename keeps failing (SPEC-024's Amendment 2026-11-30, item 3) leaves the next
+  set on disk, and the agent asks for no certificate while it is there.
+- A renewal answered with a chunked body, which the agent does not decode, is discarded. Ingest
+  answers with a `Content-Length`.
+
+**The amendment.**
+
+1. **Superseded during a swap** (§Operational §10 and §11). While the agent keeps its older pair,
+   a request under the new pair that the server answers `403` with the `error` `agent_superseded`
+   makes the agent remove the new pair and go on with the older one, as a TLS alert that refuses
+   the new certificate does: it withdraws the next set as SPEC-024's Amendment 2026-11-30, item 4,
+   withdraws it, and logs a `warn` line naming the reason. The request is then made again under the
+   older pair: for a heartbeat, the refusal is one of the batch's transient failures, under
+   SPEC-001's backoff, not one of the rejections that §11 counts toward the batch's drop. It
+   happens once per swap, since the new pair is gone after it: a refusal under the older pair is
+   §11's, counted and, at the limit, dropped. A start that finds both pairs presents the newer,
+   and goes back to the older on that refusal as on the alert. A `403` with `agent_revoked` under
+   the new pair is §11's, whichever pair is presented, and the agent does not go back. Without an
+   older pair, `agent_superseded` is §11's, as before. From the older pair, the agent asks for a
+   certificate when §8 says: its last attempt is the renewal that brought the new pair. The server
+   is unchanged: it raises the copy signal at the refusal (§Operational §6), and accepts the older
+   pair only while the agent's row holds it.
+2. **A promotion that keeps failing** (§Operational §10). Stated, not changed. While a rename of
+   the promotion fails, the next set stays on disk, the agent presents the new pair, and it tries
+   the renames again after each accepted request (SPEC-024's Amendment 2026-11-30, item 3), with a
+   `warn` line for each failure. It asks for no certificate meanwhile: a new next set would replace
+   the files of the pair it presents, the only pair the server accepts, before they hold the
+   current names. A rename that fails from then until the new certificate's `notAfter` leaves the
+   agent without a renewal, and it exits `7` at that `notAfter`, as §8 states for any certificate
+   past its end. One rename must succeed before that `notAfter`, 90 days after the certificate's
+   `notBefore`; the renewal it holds back would have been asked for from 45 days before it.
+3. **An answer's framing** (§Data contracts §2). The server answers every request on the agents'
+   listener, a heartbeat, a renewal and each refusal, with a `Content-Length` equal to its body's
+   length and no `Transfer-Encoding`, as Fastify writes a serialised reply. Ingest terminates the
+   agents' TLS itself, on its own published port, and no proxy stands in the agents' path (ADR-0022,
+   `docs/adr/0022-single-node-production-deployment.md:38`; `deploy/docker/docker-compose.yml`, the
+   `ingest` service), so no layer between them frames an answer anew: a proxy that relays TCP
+   reads no HTTP, and one that ended TLS would end the agent's mTLS with it. The agent decodes no
+   chunked body. It reads an answer by its `Content-Length`, or to the connection's close without one
+   (`response_complete`, `agent/cg-agent/src/tls.rs`), and keeps no connection whose answer had no
+   `Content-Length` (SPEC-003's Amendment 2026-12-06, item 1). A renewal's answer it cannot read
+   is a failed attempt (§Operational §9), tried again after an hour.
+
+**Its effect.**
+
+- §Operational §7: an agent still in its swap when it first meets the restored database goes back
+  to its older pair. When the backup was taken after that older certificate became the agent's,
+  the restored row holds it, and the agent's requests are accepted again without the operator;
+  the copy signal that the refusal of its new certificate raised stays on its row, and the
+  operator reads it and decides (§Operational §6). One whose swap completed after the backup, or
+  whose older certificate the backup predates, is refused as before. §Risks' restore line reads
+  the same way.
+- §Operational §10: its alert rule gains point 1. Its sentence "any other failure of a request
+  under the new pair … leaves both pairs and is tried again under the new one" no longer covers a
+  `403 agent_superseded`, nor does the sentence of the scope this SPEC amends SPEC-003 by
+  (the header's *Depends on*) that a failure under a renewed pair other than the alert is tried
+  again under it. §Operational §11 is unchanged for an agent with one pair.
+- SPEC-024's Amendment 2026-11-30: its item 4's withdrawal runs on point 1's refusal as on the
+  alert, with the same steps; its item 5's start, which withdraws the next set "only on a TLS
+  alert that refuses its certificate", withdraws it on point 1's refusal too.
+- §Risks' line on a copy holds once either holder's renewed certificate is the agent's: a
+  superseded certificate then refuses the other. Before that, a holder still in its swap goes
+  back to the older pair (point 1).
+- renew_ac_103 gains: a new certificate the server refuses with `403 agent_superseded` leaves the
+  agent on the old pair, running, with the next set withdrawn, and the batch delivered under the
+  old pair; a `403 agent_revoked` under the new pair leaves both pairs, and the agent does not go
+  back.
+- renew_ac_104 gains: a start that holds both pairs, whose newer certificate the server refuses
+  with `403 agent_superseded`, goes on with the older one, the next set withdrawn.
+- **renew_ac_014 (an answer's framing) [server]**, new: a renewal's `200`, a renewal's `409
+  renewal_not_due`, a heartbeat's `200` and a heartbeat's `403 agent_superseded` each carry a
+  `Content-Length` equal to the body's length and no `Transfer-Encoding`. It belongs to this amendment's change, not to the server half's done
+  line, which stays renew_ac_001 to 013.
+- SC-F4-005 gains: a database restored while the agent is in its swap, from a backup that holds
+  the agent's older certificate, accepts the agent again on its older pair, flagged. Realised by renew_ac_103 and 104.
+- Point 2 changes no criterion: it states what the agent does today.
+- The runbooks `docs/operations/agent-identity.md` and `docs/operations/backup-and-restore.md`
+  state point 1's restore, and change with the agent's code.
+- The code is the agent's, in `agent/cg-agent/src/delivery.rs`, with the elevated gate; renew_ac_014
+  is a test of ingest's, which changes no server code. Backward-compatible: the server and the data
+  contracts are unchanged, and an agent without this amendment keeps trying the new pair, as
+  before.
+- Point 1 rests on ADR-0004's Amendment 2026-12-09. Manuel ratified both on 2026-12-09
+  ("ratifico").
+
 ## References
 
-- [ADR-0004](../adr/0004-agent-server-protocol.md) — the protocol; its Amendment 2026-11-20.
+- [ADR-0004](../adr/0004-agent-server-protocol.md) — the protocol; its Amendments 2026-11-20 and 2026-12-09.
 - [ADR-0003](../adr/0003-polyglot-storage.md) — the rate limits' backend, from which §Operational §5 departs under its §Compliance.
 - [ADR-0022](../adr/0022-single-node-production-deployment.md) — the runtime roles' grants; its Amendment 2026-11-20.
 - [SPEC-002](SPEC-002-agent-enrollment.md), [SPEC-003](SPEC-003-mtls-signed-envelope.md), [SPEC-004](SPEC-004-server-ingest-minimal.md) — enrollment, the envelope, the server.
