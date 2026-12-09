@@ -286,6 +286,22 @@ The marquee logs `detect_marquee_elapsed_seconds` on every run from the probe's 
 
 **Effect.** detect_ac_001's alert criteria, its gate and NFR-006-005 are unchanged. By scope, SPEC-018 late_ac_008's "detect_ac_001 runs its cycle with the production margin" (`SPEC-018:164`) reads as its cycles, each with that margin and the driver off; the words "detect_ac_001 runs its cycle" in SPEC-018's Amendment 2026-10-14 (`:211`) record that amendment's effect and are not reread. No change to the detection slice. Taken by Claude Code under CLAUDE.md §SPEC amendment workflow (delegated destinations of #4 and #37, `docs/handoff-session-48.md#debts`). Status stays **Accepted**.
 
+## Amendment 2026-12-09: detect_ac_001 proves the drain and the probe, and logs on every run
+
+**What surfaced it.** Debt #138, recorded by the review of the Amendment 2026-10-31's code (`docs/handoff-session-50.md#debts`). Three of its residuals bear on that amendment's text:
+
+- **The drain can end before the child.** A cycle reads only the rows at least the settle margin older than ClickHouse's `now64(3)` (SPEC-018 §Operational §2). If ClickHouse's clock steps back after the settle wait, a cycle can return fewer than `BATCH_LIMIT` rows while the agent's rows are not yet that old. The drain then ends with the child unread, and the missing alert fails item 4 as a detection failure.
+- **The probe is found by its PID alone.** Another process's Launch with the same PID would stand for the probe.
+- **The elapsed line is not written on every run.** The test writes it in a `finally`, which does not run when vitest's timeout abandons the test's body. A run that fails before the probe's spawn writes nothing.
+
+**Amendment.** The Amendment 2026-10-31 reads with these additions:
+
+1. **Item 2, the probe.** The probe's Launch is the one with the probe's PID whose image path is the probe's own: the `winword.exe` in the directory the run created for it. The comparison names that directory by its own name, which the run chose, and not by the path before it, whose form (long or short names) can differ; it ignores case. A Launch with that PID and another image does not stand for it, and the probe is then missing, a capture failure as item 2 says.
+2. **Item 3, the drain.** After the drain, the cursor of the org `default` (SPEC-018 §Data contracts), the one the drain read, must have passed the child's row. ClickHouse, which orders the pair, finds a row with the child's `event_id`, any of its copies, whose `(arrived_at, event_id)` is not after the cursor. A drain that ended before it fails with that cause, before item 4: the drain ended early, a step back of ClickHouse's clock after the settle wait among its causes, not a detection failure.
+3. **The line.** The marquee writes `detect_marquee_elapsed_seconds` once on every run vitest ends, when the test ends. That includes a failed run and a run whose body vitest's timeout abandoned. Its value is the one the Amendment 2026-10-31 states, from the probe's spawn: the time to the alerts read when they were read, else the time to the failure, a timeout included. A run that ends before the probe's spawn writes the line with `null`, since there is no interval to measure. A run whose process is killed writes none.
+
+**Effect.** detect_ac_001's alert criteria, its gate, its 90 s timeout and NFR-006-005 are unchanged. The two checks add no alert criterion: each names a cause before item 4 does. No change to the detection slice. The test passes only elevated, so the commit that implements this amendment lands with a green elevated gate on its tree (CLAUDE.md *Developer-local SPEC-006 marquee validation*). Until it lands, the marquee runs as before. Taken by Claude Code under CLAUDE.md §SPEC amendment workflow: debt #138's destination, the next change to the marquee. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0012](../adr/0012-normalize-before-correlate-pipeline.md) — the contract this SPEC realises (event source, normalize, scoring renorm, dedup, alert storage, the Go-vs-TS seam, the two flagged contradictions). SPEC-006 re-decides none of it.
