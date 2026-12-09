@@ -1,14 +1,18 @@
 # Validation plan: roadmap step 7, the isolated machines
 
-Session 120 wrote this plan for roadmap step 7 (`docs/product/roadmap.md:783`): the validation
+Session 120 wrote this plan for roadmap step 7 (`docs/product/roadmap.md:785`): the validation
 on isolated machines, "with the release's dry-run setup installed as a client installs it". It
 states what the step must show, the lab it runs in, the build under test, each experiment with the
 criterion or debt it serves and the evidence it records, the order of the campaign, and what waits
 on Manuel. It changes no code and no contract. Where an experiment needs an instrument the
 repository does not hold, it says so (*What Claude Code prepares*).
 
-The lab also serves steps 8 and 9: deploy_ac_020 from the published bundle, the client-simulation
-run and the penetration test can run in it.
+Session 121 rewrote the lab with Manuel's answers to D1 to D7 of 2026-12-09 (*What waits on
+Manuel*): two machines of his, H3 and H2, the phone's hotspot as the lab's network, Microsoft's
+evaluations as its licences. It also set the contracts of the instruments Claude Code prepares.
+
+The lab also serves steps 8 and 9: deploy_ac_020 from the published bundle and the client-simulation
+run can run in it; the penetration test needs a network of its own (*The network*).
 
 ## What step 7 must show
 
@@ -26,9 +30,10 @@ run and the penetration test can run in it.
 | #50 | What `EvtNext` returns, and what the agent does, after the Event Log service restarts | `docs/debts.md` #50; `docs/specs/SPEC-020-agent-logon-telemetry-windows-security-log.md:292` | E7 |
 | The setup's readings with a real elevation prompt | The wizard's dialog visible, in the foreground, taking the keyboard; its scaling; closing the setup's window while it shows; a cancellation; the unelevated start's duration; whether a process of lower integrity observes the keys typed; Burn's log when started as SYSTEM on the floor's build | SPEC-024 `:1533-1536`, `:1703-1705`, `:2438-2441`, `:2645-2646`, `:2663-2672`, `:2716-2718` | E4; E3 for Burn's log as SYSTEM |
 | R18 (#170) | An enrolled endpoint imaged or cloned: what the copy carries, what the server sees, the runbook's lines, the volume's encryption as the control | `docs/debts.md` #170; `docs/operations/agent-identity.md:54` | E9 |
-| A policy that re-applies `%ProgramData%`'s ACLs | A reading: what the setup, the service and the custody verb do after it | `docs/handoff-session-85.md:50-51`; roadmap `:786` | E10 |
-| A changed service account | A reading: what the service and the setup do when an administrator changes the account | `docs/handoff-session-85.md:50-51`; roadmap `:787` | E11 |
+| A policy that re-applies `%ProgramData%`'s ACLs | A reading: what the setup, the service and the custody verb do after it | `docs/handoff-session-85.md:50-51`; roadmap `:788` | E10 |
+| A changed service account | A reading: what the service and the setup do when an administrator changes the account | `docs/handoff-session-85.md:50-51`; roadmap `:789` | E11 |
 | #61 | The ETW ladder, elevated, on a Windows host with four or more logical processors, against a server; P read on representative hosts | `docs/product/sizing-note.md:222-251`, `:276-277` | E12 |
+| D6's readings | The agent on the domain controller, sleep and resume, WDAC, a pre-created `C:\CyberGuardSetup` | Manuel's D6 (*What waits on Manuel*) | E13; E2 for the pre-created directory |
 
 Not in the lab:
 
@@ -48,28 +53,33 @@ Not in the lab:
 
 | Role | Platform | Why |
 |---|---|---|
-| S, the server | Linux x86-64, Ubuntu Server 24.04 LTS, rootful Docker Engine 29.1.2 or later, Compose 2.40.3 or later | SPEC-023's supported baseline (`docs/specs/SPEC-023-production-deployment.md:585`); deploy-ci's runner is `ubuntu-24.04`. The real ingest of E3, and step 6's release sizing (#187, #188) |
-| DC | Windows Server 2019, domain controller, DNS, an enterprise certification authority | The domain: Group Policy's audit policy (SPEC-024 `:641`), E10's policy, the dashboard's certificate |
-| V-2019 | Windows Server 2019 Standard, Desktop Experience, member server | #59's Server 2019; build 17763, the setup's floor (`install.md:57`) |
-| V-10 | Windows 10 22H2 (build 19045), Pro or Enterprise, or Enterprise LTSC 2021 (19044) under D5's evaluation; member | #59's Windows 10; the disposable twin of P-10 |
-| V-11 | Windows 11 24H2 or later, Pro or Enterprise, member, virtual TPM and Secure Boot | The disposable twin of P-11 |
-| P-11 | Windows 11 on a physical laptop, member, TPM 2.0, BitLocker | Real hardware: E12's numbers, the volume's encryption for E9, a real power loss |
-| P-10 | Windows 10, as V-10, on a physical computer, member | Real hardware for #59's Windows 10; a low-memory endpoint (8 GB) |
+| S, the server | Ubuntu Server 24.04 LTS on H3, bare metal, rootful Docker Engine 29.1.2 or later, Compose 2.40.3 or later | SPEC-023's supported baseline (`docs/specs/SPEC-023-production-deployment.md:585`); deploy-ci's runner is `ubuntu-24.04`. The real ingest of E3, and step 6's release sizing (#187, #188) |
+| DC | Windows Server 2019 Standard evaluation, Desktop Experience, a KVM guest on H3: domain controller, DNS, an enterprise certification authority | The domain: Group Policy's audit policy (SPEC-024 `:641`), E10's policy, the dashboard's certificate; the agent on a controller (E13) |
+| V-2019 | Windows Server 2019 Standard evaluation, Desktop Experience, member server, a KVM guest on H3 | #59's Server 2019; build 17763, the setup's floor (`install.md:57`) |
+| V-10 | A Windows 10 Enterprise evaluation, 22H2 (build 19045) or LTSC 2021 (19044), whichever Microsoft's Evaluation Center offers; member; a KVM guest on H3 | #59's Windows 10, disposable. Without an evaluation, *Licences* gives the rule |
+| V-11 | A Windows 11 Enterprise evaluation, 24H2 or later, member, a KVM guest on H3 with a virtual TPM 2.0 (swtpm) and Secure Boot (OVMF) | The disposable Windows 11 |
+| PE, the physical endpoint | Windows 11 or Windows 10 on H2 (*Licences*), a member when its edition joins a domain | Real hardware: E12's numbers, the volume's encryption for E9, a real power loss, a low-memory endpoint (8 GB) |
 
 The virtual machines carry the destructive experiments (E5, E6, E8) and the clone (E9), each from a
-checkpoint taken before it: SPEC-024's *Disposable Windows VM* line. The physical machines carry
-E2, E3, E4 and E12 as a client's computers run them. Every endpoint is a domain member, its user a
-standard domain user, Microsoft Defender's real-time protection on as Windows installs it, and
-Windows Update applied as far as the edition's servicing reaches. The build recorded for #59 is the
-one each machine runs.
+checkpoint taken before it: SPEC-024's *Disposable Windows VM* line. They use the emulated SATA
+disk and e1000e network adapter, so that no third-party driver runs in a guest. PE carries E2, E3,
+E4 and E12, E6's and E9's physical parts and E13's sleep and resume, as a client's computer runs
+them. Every endpoint whose edition joins a domain is a
+member, its user a standard domain user; an edition that cannot join one runs as a workgroup
+computer, as a small client's does, its user a standard local user. On every endpoint Microsoft
+Defender's real-time protection is on as Windows installs it, and Windows Update is applied as far
+as the edition's servicing reaches. The build recorded for #59 is the one each machine runs.
 
-The checkpoints are Hyper-V's production checkpoints, its default, which boot the machine anew when
-it is reverted. A checkpoint that saves the running state resumes the agent's process, and can
-raise the server's `interleaved_process` copy signal on that agent
-(`docs/specs/SPEC-025-agent-certificate-renewal-revocation.md:169`, `:241`). A copy signal after a revert is
-recorded, not read as E9's.
+The checkpoints are powered-off disk states. Each virtual machine's disk is a qcow2 image. Before
+an experiment the machine is shut down and an overlay is created on the state it starts from, with
+copies of its UEFI variables and its TPM state; the experiment runs on the overlay, and a revert
+discards it and restores the copies. A machine reverted always boots anew. A checkpoint that saves
+the running state would resume the agent's process, and can raise the server's
+`interleaved_process` copy signal on that agent
+(`docs/specs/SPEC-025-agent-certificate-renewal-revocation.md:167`, `:241`). A copy signal after a
+revert is recorded, not read as E9's.
 
-### The hardware (D1, for Manuel to choose)
+### The hardware (D1, Manuel's choice)
 
 Manuel's machines on 2026-12-09:
 
@@ -80,43 +90,75 @@ Manuel's machines on 2026-12-09:
 
 No part of the product or of its tests uses a GPU.
 
-**Recommended allocation:**
+Two of them are out of the lab:
+
+- **M** is the institution's, and cannot leave it (Manuel's D2).
+- **H1 is the development host.** Session 121 read it on 2026-12-09: AMD Ryzen 5 5500, 15.8 GB,
+  AMD Radeon RX 6600, one disk (WD Blue SN580, 1 TB) with 9.0 GB free on C:, Windows 11 Home
+  (EditionID `Core`), build 26300. Session 120's recommendation made it S, with Ubuntu installed on
+  it, which would have erased the development environment; Home has no Hyper-V either. It builds
+  the assets (P4) and reads the evidence, and runs nothing of the lab.
+
+**The allocation (Manuel's choice of 2026-12-09):**
 
 | Machine | Role | Load |
 |---|---|---|
-| H1 | S, bare metal | The stack; step 6's sizing harness before the stack's installation |
-| M | Hyper-V host: DC, V-2019, V-10, V-11 | About 14 to 16 GB of virtual machines (DC 2 to 4 GB, each other 4 GB, 2 virtual processors each) and about 300 GB of disk for them and their checkpoints |
-| H3 | P-11 | A clean installation |
-| H2 | P-10 | A clean installation |
+| H3 | S, bare metal, and the KVM host (libvirt) of DC, V-2019, V-10 and V-11 | S's stack; beside it at most DC and one endpoint VM (DC about 3 GB, an endpoint 4 GB, 2 virtual processors each); DC runs throughout, since every member and PE resolve S through it; E9's two copies run with 3 GB each, and E12 with no other endpoint VM. About 400 GB of disk or more: Docker's data, and the VMs, their overlays and E9's copy |
+| H2 | PE | A clean installation |
+
+H3's free memory is read before each experiment, and recorded with it.
 
 **Discarded:**
 
-- **The three endpoints on M alone.** It gives the functional matrix and the checkpoints. But it gives
-  no physical endpoint (no TPM-backed BitLocker, no power loss, no hardware a client runs), its
-  four shared cores make E12's numbers worthless, and the server would still need a host of its
-  own.
-- **The three home computers alone, bare metal.** H1 is the only one fit for the server, which
-  leaves two physical machines for four Windows roles, with no checkpoints for the destructive
-  experiments and a disk image for each reset.
-- **The server as a virtual machine on M.** It shares M's cores with the endpoints, so step 6's sizing
-  numbers would not be the host's.
+- **H3 keeping Windows, with Hyper-V.** S would be a virtual machine, so step 6's numbers would not
+  be the host's; Hyper-V needs Pro, or a Server evaluation as the host, which expires; the host's
+  own memory comes out of the 16 GB; and routing PE to the virtual machines is harder.
+- **H3 as S alone,** with no domain controller or virtual machines: no Server 2019 for #59, and no
+  checkpoints for the destructive experiments, which a disk image per reset would replace.
+
+**What one physical endpoint loses.** Session 120 placed two physical endpoints, a Windows 11 and
+a Windows 10. The lab now has one: the other Windows version runs virtual only, and E12 reads one
+physical host, with a virtual reading beside it.
 
 This keeps Manuel's answer of 2026-12-05, "Otra máquina física" (`docs/handoff-session-105.md:374`),
-for the endpoints a client runs, and adds the virtual machines SPEC-024's *Disposable Windows VM* line
+for the endpoint a client runs, and adds the virtual machines SPEC-024's *Disposable Windows VM* line
 asks for. Server 2019, which enterprises mostly run virtualized, is a virtual machine.
 
-### The network
+### The network (D4, Manuel's choice)
 
-- **A segment of its own.** The lab sits behind a router of its own: NAT to the internet, outbound
-  traffic to the home network's range blocked, and every machine wired. On M, Hyper-V's external
-  switch is bound to a wired adapter (USB, if M has no port).
+The lab has no router of its own (D4). It uses the home network while it is prepared, and the
+phone's Wi-Fi hotspot once the domain exists.
+
+- **Preparation, on the home network.** Before the domain exists, H3 and H2 use the home network's
+  Wi-Fi: Ubuntu's installation, the ISOs, the virtual machines' installation and first Windows
+  Update, PE's installation, the images' build and E1's sizing. Every large download happens here.
+  No credential of the domain exists yet.
+- **The campaign, on the phone's hotspot.** Before the domain is created, H3 and PE join the
+  phone's hotspot, whose only clients they are. No machine of the lab is on the home network again.
+- **H3 routes the virtual machines.** They sit on a libvirt network of H3's own, in a private range
+  of its own:
+  - H3 forwards it to the internet with NAT;
+  - forwarding from it to the rest of the hotspot's subnet is dropped, except to PE;
+  - from the hotspot's subnet, PE alone reaches it.
+- **PE** has a static address in the hotspot's subnet, set again if the phone changes the subnet
+  when the hotspot is turned on, a route to the lab's network through H3, and DC as its DNS server.
+- **S's published ports** take a `DOCKER-USER` rule that admits the lab's network and PE alone.
+- **The hotspot's checks.**
+  - PE and H3 reach each other. Some phones isolate their hotspot's clients from each other, which
+    rules this mode out.
+  - The hotspot's automatic switch-off is disabled, and the phone is charging.
+  - A loss of the link between PE and S during E3 or E6 is recorded, and the run repeated. The
+    virtual machines reach S inside H3, without the phone.
+- **Mobile data.** Only the traffic to the internet counts: Windows Update and Defender's updates,
+  activation, SmartScreen, DC's NTP. The large downloads stay in the preparation.
 - **Its own credentials.** The test domain, its certification authority, the clones and the broken
   states of E5 to E11 stay in the lab. No personal account or password is used in it.
 - **Internet.**
-  - Windows activation, Windows Update and the image builds need it. A Server 2019 evaluation
-    activates online within its first 10 days.
+  - Windows activation and Windows Update need it. A Server 2019 evaluation activates online within
+    its first 10 days.
   - SmartScreen's reputation check, part of a client's installation, needs it too.
-- **Static addresses** for S and DC. DHCP from the router for the rest, with DNS pointing at DC.
+- **Static addresses** for S, H3's address on the lab's network, and DC. DHCP from H3's network for
+  the virtual endpoints, with DNS pointing at DC.
 - **Names.** The domain is `cglab.internal` (`.internal` is reserved for private use). S is
   `cyberguard.cglab.internal` in DC's zone, both for `CG_DASHBOARD_HOSTNAME` and in
   `CG_AGENT_SERVER_NAMES` (`install.md:41-42`).
@@ -125,40 +167,65 @@ asks for. Server 2019, which enterprises mostly run virtualized, is a virtual ma
 - **The dashboard's certificate.** `CG_TLS_MODE=provided` with a certificate DC's enterprise CA
   issues, whose root the members trust through the domain. Production uses `provided`; `internal`
   is for an evaluation (`install.md:145-146`).
+- **Step 9's penetration test** needs a network separated from any personal device, the phone's
+  included. The choice is reopened then.
+
+### Licences (D5)
+
+Nothing is bought (Manuel's D5).
+
+- **DC and V-2019:** Windows Server 2019's evaluation, 180 days.
+- **V-11:** Windows 11 Enterprise's evaluation, 90 days.
+- **V-10:** a Windows 10 Enterprise evaluation, if Microsoft's Evaluation Center still offers one.
+- **PE:** H2's own licence, installed anew with the edition it holds.
+  - Without a Windows 10 evaluation, PE runs Windows 10 and there is no V-10: V-11 takes V-10's
+    place in E5 to E8, E10 and E11, and #59's Windows 10 evidence is PE's.
+  - Otherwise PE runs Windows 11, if H2's hardware runs it: Pro under its own licence if it holds
+    Pro, or Windows 11 Enterprise's evaluation, so that it joins the domain and has BitLocker.
+  - A Home edition cannot join a domain. PE then runs as a workgroup computer: E3's trigger is a
+    startup task that runs the setup as SYSTEM, in place of a Group Policy script, and E9's
+    encrypted reading moves to V-11 and its virtual TPM, recorded as such.
+- **Each evaluation is installed when the experiments that use it begin,** and its window must
+  cover that use. The windows are the evaluation pages' own, which Manuel confirms when he
+  downloads them. A window that ends before its experiments do, the signed run's included, is met
+  by installing that evaluation again, recorded.
 
 ### Preparation checks
 
-Manuel runs these on each Windows machine, in an elevated Windows PowerShell, and returns the
-output:
+Manuel runs these on each Windows machine (H3 before Ubuntu replaces its Windows, H2 before and
+after its installation, each virtual machine after its own), in an elevated Windows PowerShell, and
+returns the output:
 
 ```powershell
 Get-ComputerInfo | Select-Object WindowsProductName, WindowsEditionId, OsBuildNumber, OsHardwareAbstractionLayer, CsNumberOfLogicalProcessors, CsTotalPhysicalMemory
 (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR
 Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors
 Get-PSDrive C | Select-Object Used, Free
+Get-PhysicalDisk | Select-Object FriendlyName, MediaType, Size
 Get-Tpm | Select-Object TpmPresent, TpmReady
 Get-BitLockerVolume -MountPoint C: | Select-Object VolumeStatus, ProtectionStatus
 Get-MpComputerStatus | Select-Object AMProductVersion, RealTimeProtectionEnabled, IsTamperProtected
 Get-NetAdapter | Select-Object Name, InterfaceDescription, Status, LinkSpeed
+cscript //nologo "$env:SystemRoot\System32\slmgr.vbs" /dli
 ```
 
-On M also:
+On H2, before its installation, the last line gives the edition and the channel of the licence it
+holds.
 
-- `Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All`. Hyper-V needs Pro,
-  Education or Enterprise; Home has none.
-- Task Manager's *Memory* page, its *Hardware reserved* line: the memory the GPU holds back from
-  the 32 GB.
-
-On H1, before Ubuntu's installation: its disk, an SSD with about 250 GB for Docker's data, read
-from Windows' `Get-PhysicalDisk | Select-Object FriendlyName, MediaType, Size` or the firmware.
-After it:
+On H3, after Ubuntu's installation and Docker's:
 
 ```sh
+lscpu | grep -i -E 'model name|virtualization|^cpu\(s\)'
+kvm-ok
+nproc; free -g; lsblk; df -h / /var/lib/docker /var/lib/libvirt/images
+ip -br link
+timedatectl show-timesync --all
 docker version --format 'Docker Engine {{.Server.Version}}'
 docker compose version
-nproc; free -g; df -h /var/lib/docker
-timedatectl show-timesync --all
 ```
+
+On the hotspot, once H3 and PE have joined it: each one's address, and a ping from PE to H3 and
+back.
 
 ## The build under test
 
@@ -179,8 +246,8 @@ timedatectl show-timesync --all
 - **The server's bundle,** `deploy/docker/` from the same archive, installed as `install.md` gives
   it from *Unpack the bundle* (`:108`) on.
 - **The endpoint's copy of the setup.** Each endpoint downloads it in its browser from a lab web
-  server reached by a dotted name, which Windows places in the Internet zone, so the file carries
-  the Mark of the Web as a client's download does.
+  server on H3 reached by a dotted name, which Windows places in the Internet zone, so the file
+  carries the Mark of the Web as a client's download does.
 
 ## The evidence
 
@@ -194,10 +261,12 @@ Each experiment's evidence, on each machine:
   needs.
 - **The cleanup** and the state left.
 
-Claude Code writes each run as a script, `C:\tmp\s<N>-e<k>-<machine>.ps1`, each command's output
-saved by `Tee-Object` under the machine's `C:\cg-evidence\` (as CLAUDE.md's *Environment facts*
-gives the elevated gate), and gives Manuel the one line that runs it. Manuel copies the logs to the
-development host's `C:\tmp\`, and Claude Code reads them.
+Claude Code writes each run as a script, `C:\tmp\s<N>-e<k>-<machine>.ps1` (`.sh` on S), each
+command's output saved by `Tee-Object` under the machine's `C:\cg-evidence\` (as CLAUDE.md's
+*Environment facts* gives the elevated gate), and gives Manuel the one line that runs it. The
+development host is not on the lab's network: the scripts, the assets and the instruments reach H3
+and PE, and the logs come back to the development host's `C:\tmp\`, on a removable drive. Claude
+Code reads them there.
 
 The session's handoff records the literal result lines; raw logs are not committed. A debt closes
 with the evidence that meets its row, or takes the change its reading decided, under a contract of
@@ -205,25 +274,32 @@ its own.
 
 ## The experiments
 
-Each names its machines, what it runs and what it records.
+Each names its machines, what it runs and what it records. Where V-10 does not exist, V-11 takes
+its place (*Licences*).
 
 ### E1: the server
 
 On S:
 
-1. **The sizing.** Step 6's release sizing first, on the empty host, before the stack is installed:
-   the harness of `services/ingest/bench/README.md` at N = 500, at T and 2T with the 2026-12-07
-   driver (Manuel's choice of 2026-12-08, `docs/debts.md` #187), the parts, merges and disk read
-   for #188. It decides #187 and #188 and gives the release's numbers. This is roadmap step 6's
-   item, "Roadmap step 6's release sizing on SPEC-023's Linux baseline" (`docs/debts.md` #188), run
-   here because S is its host; step 7's experiments follow it.
+1. **The sizing.** Step 6's release sizing first, on the empty host, on the home network, before
+   the stack is installed: the harness of `services/ingest/bench/README.md` at N = 500, at T and
+   2T with the 2026-12-07 driver (Manuel's choice of 2026-12-08, `docs/debts.md` #187), the
+   parts, merges and disk read for #188, run by P1's script. It decides #187 and #188 and gives
+   the release's numbers. This is roadmap step 6's item, "Roadmap step 6's release sizing on
+   SPEC-023's Linux baseline" (`docs/debts.md` #188), run here because S is its host; step 7's
+   experiments follow it.
+   - Its T rests on Session 110's r, the development host's higher reading: Launch and Terminate
+     0.535 a second each, network 0.10, logon 0, so T about 585 rows a second
+     (`docs/product/sizing-note.md:33`, `:47`).
+   - E12 reads r on PE. If that r gives a T above E1's 2T, E1's sizing runs again at the lab's T
+     and 2T, with the stack stopped, before the release.
 2. **The installation.** `install.md` from *Unpack the bundle* to *Create the first admin*
-   (`:108` to `:279`), with `provided` TLS.
+   (`:108` to `:279`), with `provided` TLS, once the domain exists, on the hotspot.
 3. **The record.** Docker's and Compose's versions, and the forensic key's fingerprint (`:260`).
 
 ### E2: the endpoint runbook (install_ac_016, #59, Open questions 4 and 5, #167)
 
-On V-2019, V-10, V-11, P-10 and P-11, each from a clean state.
+On V-2019, V-10, V-11 and PE, each from a clean state.
 
 **The installation:**
 
@@ -231,13 +307,14 @@ On V-2019, V-10, V-11, P-10 and P-11, each from a clean state.
 - *Check that the agent reports* (`:643`): each of the three capture classes seen on the dashboard;
 - *Record the endpoint's audit and dump settings* (`:703`), with `LocalDumps` for `cg-setup.exe`
   too (SPEC-024 `:2661-2663`). It records each subcategory's success and failure apart, and
-  coverage absent or unknown. DC's policy is the one Group Policy applies.
+  coverage absent or unknown. DC's policy is the one Group Policy applies; on a workgroup PE, the
+  local policy.
 
 **Service and upgrade:**
 
 - *The agent's service* (`:742`) and *The agent's exit codes* (`:754`);
 - the setup run again on an enrolled endpoint;
-- the upgrade from `0.9.0` to `0.9.1` (`upgrade.md:184` to `:304`), then `0.9.0` refused (`:294`).
+- the upgrade from `0.9.0` to `0.9.1` (`upgrade.md:184` to `:307`), then `0.9.0` refused (`:294`).
 
 **Uninstallation and purge:**
 
@@ -253,23 +330,25 @@ On V-2019, V-10, V-11, P-10 and P-11, each from a clean state.
 - an `http://` URL;
 - a bootstrap file another account can write;
 - a pre-created `C:\CyberGuardSetup` (`install.md:338`);
-- a token another endpoint has used.
+
+and a token another endpoint has used, which the server refuses at the enrollment itself.
 
 **#167's subject:** a hand-made `C:\ProgramData\CyberGuard` whose DACL is changed, on an endpoint
 where the agent never enrolled, read against the setup's 27.
 
 **Records:** SPEC-024 `:348`'s list. install_ac_001 and install_ac_004 are read on the installed
-service: the service's account and path, and a standard domain user's effective access to the
-identity, configuration and staging. That reading is the run that confirms #87's evidence, and R1
-reopens if it does not (SPEC-024 `:4318-4322`).
+service: the service's account and path, and a standard user's effective access to the identity,
+configuration and staging. That reading is the run that confirms #87's evidence, and R1 reopens if
+it does not (SPEC-024 `:4318-4322`).
 
 ### E3: the first heartbeat within 60 s (install_ac_003)
 
-On V-11, V-10 and V-2019, each from a clean checkpoint, and on P-11 and P-10 as their first
-installation, from which E2 goes on:
+On V-11, V-10 and V-2019, each from a clean checkpoint, and on PE as its first installation, from
+which E2 goes on:
 
-- **The trigger.** The setup is run as SYSTEM by a computer-startup script that a Group Policy
-  object assigns, as a deployment tool runs it (SPEC-024 `:2434`), with no user logged on.
+- **The trigger.** The setup is run as SYSTEM with no user logged on, as a deployment tool runs it
+  (SPEC-024 `:2434`): by a computer-startup script that a Group Policy object assigns, or, on a
+  workgroup PE, by a startup task that runs as SYSTEM.
 - **On V-2019, build 17763:** where Burn writes its log when started so, SYSTEM's
   `%SystemRoot%\SystemTemp` or another folder (SPEC-024 `:2438-2441`).
 - **The timing.**
@@ -281,7 +360,7 @@ installation, from which E2 goes on:
 
 ### E4: the setup with a real elevation prompt (SPEC-024's isolated-machine readings)
 
-On P-11 and V-2019, from an administrator's desktop, the setup downloaded with the Mark of the Web:
+On PE and V-2019, from an administrator's desktop, the setup downloaded with the Mark of the Web:
 
 - **SmartScreen's prompt** for the unsigned setup, recorded as a client meets it.
 - **The wizard started without elevation**, then the UAC prompt.
@@ -298,7 +377,8 @@ On P-11 and V-2019, from an administrator's desktop, the setup downloaded with t
 - **The wizard's first heartbeat** within 60 s of the configuration's commit, timed as E3 times it
   (`:1703-1705`).
 - **The dialog's keys.** Does a process of medium or low integrity in the session observe the keys
-  typed into the dialog (`:2663-2664`)? Read with the observer of *What Claude Code prepares*.
+  typed into the dialog (`:2663-2664`)? Read with P3's observer, a string of the lab's own typed
+  into the token field, never a real token.
 
 ### E5: crash recovery (install_ac_008)
 
@@ -332,8 +412,8 @@ On V-10, V-11 and V-2019, each from a checkpoint:
 - **A rotated production archive.** The agent runs until its log rotates: one active file and five
   archives of 10 MiB (install_ac_010).
 
-On P-11 the same reboot and shutdown, and a power loss: the battery removed or the power held off,
-then the identity and the buffered events' outcome read.
+On PE the same reboot and shutdown, and a power loss: its power cut (the battery removed too, on a
+laptop), then the identity and the buffered events' outcome read.
 
 ### E7: the Event Log service restarted (#50)
 
@@ -361,18 +441,21 @@ back.
 
 ### E9: an enrolled endpoint copied (R18, #170)
 
-- **V-11, cloned.** An enrolled V-11 is exported and imported as a copy, with its disk unchanged,
-  and both copies boot on the lab's network. The reading:
+- **V-11, cloned.** An enrolled V-11 is copied with its disk unchanged, its UEFI variables and its
+  TPM state, as a second machine with a network adapter of its own, and both copies boot on the
+  lab's network. The reading:
   - the server's copy signal and what the dashboard shows (SPEC-025 §Operational §6). With both
     copies heartbeating in turn, the signal expected is `interleaved_process`
     (`docs/specs/SPEC-025-agent-certificate-renewal-revocation.md:167`);
     `superseded_certificate` needs a renewal first, from 45 days before the certificate's end;
   - `agent-identity.md`'s *A copied identity* (`:54`), followed to its end: revocation, purge and
     a new installation.
-- **V-11, read offline.** Its disk, unencrypted, is mounted on M, and what an offline reader finds
-  of the identity's files and their protection is recorded.
-- **P-11, encrypted.** BitLocker is on with the TPM, the machine boots from external media, and the
-  system volume is shown unreadable: the control `install.md` names.
+- **V-11, read offline.** Its disk, unencrypted, is attached read-only on H3 (`qemu-nbd
+  --read-only`), and what an offline reader finds of the identity's files and their protection is
+  recorded.
+- **PE, encrypted.** BitLocker is on with the TPM, the machine boots from external media, and the
+  system volume is shown unreadable: the control `install.md` names. Where PE's edition or hardware
+  has no BitLocker with a TPM, V-11 does it with its virtual TPM, recorded as such.
 
 ### E10: a policy that re-applies `%ProgramData%`'s ACLs
 
@@ -403,11 +486,12 @@ On V-10, enrolled:
 
 ### E12: the ETW buffering mode (#61)
 
-On P-11 and P-10, if each has four or more logical processors:
+On PE, if it has four or more logical processors, with P2's instrument:
 
-1. **P.** Read during an hour of an ordinary user's work, with the agent installed by the setup.
+1. **P,** the sizing note's highest 1-second event rate, and r. Read during an hour of an ordinary
+   user's work on PE, with the agent installed by the setup (P2's r mode). It feeds E1's rule.
 2. **The ladder.** The sizing note's ladder (`sizing-note.md:222-230`), elevated, the agent reporting
-   to S.
+   to S, with DC and no endpoint VM running on H3.
 3. **The comparison.**
    - What arrives in `cges_events` on S, against what the generators made.
    - `logman query CGAgent-KernelProcess -ets` before and after each step.
@@ -415,73 +499,166 @@ On P-11 and P-10, if each has four or more logical processors:
    - `events_dropped_total`.
 4. **The threshold** (`sizing-note.md:232-242`) decides the change, under a SPEC-017 amendment.
 
+After PE's run, V-11, given four virtual processors and the memory PE's run left free, runs the
+same ladder alone beside DC: a second reading, recorded as a virtual one, which does not stand in
+for a physical host.
+
+### E13: D6's readings, for a real environment
+
+- **The agent on DC.** E2's installation and E3's timing on the domain controller, which has no
+  local accounts, and its capture of the domain's logons, from a checkpoint of DC.
+- **Sleep and resume.** PE sleeps with the agent running, then resumes: its heartbeats after the
+  resume, the events of the gap, and no copy signal on the server.
+- **WDAC.** On V-11, an App Control for Business policy that admits Windows' own binaries, first in
+  audit mode, then enforced, with the unsigned setup and agent: what it blocks, and what the setup
+  and the service report. With signed binaries, at the campaign's last step.
+- **A pre-created `C:\CyberGuardSetup`:** E2's failure paths.
+
 ## The order of the campaign
 
-1. **The lab.** Manuel builds it (D1 to D5) and returns the preparation checks.
+1. **The lab, on the home network.** Manuel installs H3 and PE, downloads the ISOs, installs the
+   virtual machines with their first updates, and returns the preparation checks (D1, D3, D5).
 2. **Claude Code's preparation:** the scripts, the instruments and the build (*What Claude Code
    prepares*).
-3. **E1** on S.
-4. **E2 and E3 on V-11,** the platform closest to the development host's evidence; then V-10, V-2019,
-   P-11 and P-10. #59 closes with V-10's or P-10's and V-2019's runs.
-5. **E4** on P-11 and V-2019.
-6. **E5, E6 and E8,** on the virtual machines from their checkpoints, then E6's physical part on P-11.
-7. **E7, E9, E10 and E11.**
-8. **E12** on P-11 and P-10.
-9. **With the Authenticode certificate** (D-signing): E2's installation path and E4's SmartScreen
-   reading again, with the signed setup.
+3. **E1's sizing** on S, still on the home network.
+4. **The domain.** H3 and PE move to the phone's hotspot (D4); then DC, the members and the
+   certification authority.
+5. **E1's installation.**
+6. **E2 and E3 on V-11,** the platform closest to the development host's evidence; then V-10, V-2019
+   and PE. #59 closes with the Windows 10 run, V-10's or PE's, and V-2019's.
+7. **E4** on PE and V-2019.
+8. **E5, E6 and E8,** on the virtual machines from their checkpoints, then E6's physical part on PE.
+9. **E7, E9, E10, E11 and E13.**
+10. **E12** on PE, then V-11.
+11. **With the Authenticode certificate** (D-signing): E2's installation path, E4's SmartScreen
+    reading and E13's WDAC again, with the signed setup.
 
 Each step is a session, or several. Its handoff records the evidence and the debts closed or
 changed.
 
 ## What Claude Code prepares
 
-- **P1: the scripts** of each experiment and machine, as *The evidence* says.
-- **P2: E12's instrument against a deployed server.** Today's `measure-61.test.ts` runs the agent
-  against an in-process ingest over local testcontainers backends
-  (`services/ingest/bench/measure/measure-61.test.ts:8`; `services/ingest/bench/README.md:63-71`),
-  so on an endpoint it would need Docker.
-  - The instrument for the lab drives the agent the setup installed, reports to S, and counts on S's
-    ClickHouse.
-  - Its generators run on the endpoint, which runs only what the measurement needs, removed after
-    it and recorded.
-  - It is a change of its own, `measure-r` with it for P.
-- **P3: E4's observer.** A program run in the administrator's session at medium and at low integrity.
-  It tries to read the keys typed into the dialog with a low-level keyboard hook and with
-  `GetAsyncKeyState`, and reports what it saw. It stays in the lab and is not part of the product.
-- **P4: the build,** with the SHA-256 of each asset.
+Each instrument is a change of its own, through a branch and a pull request, with these criteria
+as its contract. Each lives beside the code it serves: ADR-0001 keeps one-off helpers next to the
+service that uses them (`docs/adr/0001-monorepo-layout.md:61`). None is part of the product.
+
+### P1: the scripts
+
+- **P1.1 E1's sizing,** `services/ingest/bench/lab-sizing.sh`, beside the harness it runs. On S,
+  from the commit's source archive (`https://github.com/AlmanInDaHouse/CyberGuard_Enterprise/archive/<sha>.tar.gz`,
+  its SHA-256 recorded), it runs `bench/detect-sizing.ts` at `--n 500 --steps 1,2 --launch 0.535
+  --terminate 0.535 --network 0.10 --logon 0 --f 0.001`. It records the host (CPU, memory, disk,
+  kernel, Docker's and Compose's versions, the clock's source) and each step's line, under the
+  evidence folder.
+- **P1.2 #188's parts.** Each of the harness's samples and steps also records the inactive parts of
+  `cges_events` and their bytes, beside the active ones (`storeShape`, in `detect-sizing.ts`).
+- **P1.3 Its limits on S.** It refuses to start while a Compose project runs on S. Its cleanup
+  removes only what it brought, and lists each: Node.js, the source tree, the harness's containers
+  and volumes, and the images that were not on S before it.
+- **P1.4 The other experiments' scripts** are written in the session that runs each, from the
+  preparation checks (*The evidence*).
+
+### P2: #61's and r's instrument against a deployed server
+
+Today's `measure-61.test.ts` and `measure-r.test.ts` run the agent against an in-process ingest over
+local testcontainers backends (`services/ingest/bench/README.md`, *`measure/`*), so on an endpoint
+they would need Docker. P2 measures the agent the setup installed, reporting to S, with the same
+load and the same arithmetic:
+
+- **P2.1 One ladder and one set of generators.** The steps (their rates, 60 s each, the 15 s quiet
+  after each, the 90 s tail) and the generators' scripts are defined once, and both
+  `measure-61.test.ts` and the lab's instrument use them.
+- **P2.2 One analysis.** What arrived and what is missing per step, and r's rates per class, come
+  from the same functions in both venues, given the step records and the rows.
+- **P2.3 The endpoint's part** runs with Node.js alone, no package installed, elevated, against the
+  agent the setup installed.
+  - It refuses to start unless it is elevated, the service `CyberGuardAgent` is running and its
+    session `CGAgent-KernelProcess` exists.
+  - It reads `logman query CGAgent-KernelProcess -ets` before and after each step.
+  - It copies the lines of the agent's log (`install.md:677`) and its archives that fall in its
+    window, after the run, opening each file and closing it: a reader that holds `agent.jsonl` open
+    stops its rotation (`install.md:691`).
+  - It changes nothing of the agent.
+- **P2.4 The server's part** reads S's `cges_events` for that agent and window alone, as the api's
+  ClickHouse user `cg_api`, which may only read `cges_events`
+  (`deploy/docker/clickhouse/initdb/10-users.sh:24-25`; ADR-0015). No password appears in a
+  process's arguments on S.
+- **P2.5 r's mode,** for E12's P: an hour's window and the same per-class rates as
+  `measure-r.test.ts`, the agent's own connections to S counted apart, as that test counts the
+  harness's.
+- **P2.6 Nothing stays on the endpoint.** Node.js and the instrument sit in one folder of their own,
+  removed after the run. The record gives Node.js's version and SHA-256, checked against
+  nodejs.org's `SHASUMS256.txt`, and the generators' SHA-256.
+- **P2.7 A dry mode** runs the endpoint's part unelevated, with no agent, over two short steps, so
+  that the generators and the records are checked on the development host.
+
+### P3: E4's observer
+
+A program that tries to read the keys typed into the wizard's dialog from a process of lower
+integrity in the administrator's session (SPEC-024 `:2663-2664`, `:2716-2718`):
+
+- **P3.1 Its integrity.** It runs at medium integrity as started, or at low integrity by starting a
+  copy of itself under its own token lowered to the low mandatory level, whose output it relays. It
+  refuses to run at high or system integrity, and prints its level.
+- **P3.2 Three ways to read.** A low-level keyboard hook, a poll of `GetAsyncKeyState`, and raw
+  keyboard input received in the background (`RIDEV_INPUTSINK`).
+- **P3.3 A positive control.** It shows a window of its own. Keys typed into it must reach each way
+  to read, or that way's reading is inconclusive, never "not observed".
+- **P3.4 What it records.** For each way to read, apart for keys typed while its own window and
+  while another process's window has the foreground: how many key presses it saw, whether it saw
+  the marker's sequence, the longest part of the marker it saw, and the foreground window's class
+  and title. The marker is a string of the lab's own. It records no key beyond that comparison,
+  uses no network, writes to its standard output alone, and stops after a bounded time, at most
+  600 s.
+- **P3.5 A self-test** injects the marker into its own window and checks each way to read. Claude
+  Code runs it on the development host, unelevated, at medium and low integrity, before it lands.
+- **P3.6 Where it lives.** An example of `cg-setup`, `agent/cg-setup/examples/lab_key_observer.rs`,
+  which the gates compile and test and no release builds. It runs in the lab alone.
+
+### P4: the build
+
+The Windows assets at `0.9.0` and `0.9.1`, with the SHA-256 of each, when the lab is ready. The
+development host frees room on C: for it first.
 
 ## What waits on Manuel
 
-- **D1: the hardware allocation.** Recommended: H1 as S, M as the Hyper-V host of DC, V-2019, V-10
-  and V-11, H3 as P-11, H2 as P-10 (*The hardware*).
-- **D2: M.**
-  - Whether a laptop of the Master's may run a commercial product's validation under its terms of
-    use, and whether an institution manages it. A device management or security agent of the
-    institution changes what the lab measures on the host.
-  - Its Windows edition (Hyper-V), its free disk and its reserved memory.
-- **D3: H2 and H3 installed anew.** Their current contents are lost.
-- **D4: the lab's router and, if M needs one, a wired adapter.**
-- **D5: the licences.** Windows Server 2019's evaluation lasts 180 days, Windows 11 Enterprise's 90
-  days, and Windows 10's evaluation, LTSC 2021, may not be obtainable. Otherwise, licences Manuel
-  holds. Each evaluation window must cover the campaign's use of it.
-- **D6: readings beyond step 7's list, for a real environment (product scope):**
-  - the agent on DC, which enterprises protect first and which has no local accounts;
-  - P-11's sleep and resume;
-  - WDAC with unsigned and with signed binaries;
-  - a pre-created `C:\CyberGuardSetup` (already in E2's failure paths).
+Decided by Manuel on 2026-12-09, answering Session 120's D1 to D7 in Session 121:
+
+- **D1, the hardware.** "no" to Session 120's allocation, M being the institution's; then, of the
+  allocations Session 121 put to him, "H3 Ubuntu+KVM, H2 físico" (*The hardware*).
+- **D2, M.** "es de la institucion, no puedo llevarmelo a casa para testearlo": M is out.
+- **D3, H2 and H3 installed anew.** "de acuerdo".
+- **D4, the network.** "no tengo dinero de momento para un router propio, no se podria hacer con el
+  de casa?"; then "podria hacerlo con compartiendo wifi desde mi movil como punto de acceso?", and,
+  of the modes Session 121 put to him, "Casa para preparar, móvil para la campaña" (*The network*).
+- **D5, the licences.** "tengo que comprar las liecencias??? no tengo dinero para ello": nothing is
+  bought (*Licences*).
+- **D6, the readings beyond step 7's list.** "sigo tu recomendacion": all of them, E13.
+  - The agent on DC, which enterprises protect first and which has no local accounts.
+  - Sleep and resume, now on PE.
+  - WDAC with unsigned and with signed binaries.
+  - A pre-created `C:\CyberGuardSetup`, already in E2's failure paths.
 
   WDAC and the pre-created `C:\CyberGuardSetup` come from `docs/handoff-session-85.md:50-51`'s list
   of host states, of which step 7 took three; the agent on DC and sleep and resume are new.
-  Recommended: all of them.
-- **D7: Microsoft Defender's automatic sample submission.** It can send the unsigned executables to
-  Microsoft, as it will at a client. Recommended: Windows' default.
+- **D7, Microsoft Defender's automatic sample submission.** "se deja por defecto": Windows'
+  default. It can send the unsigned executables to Microsoft, as it will at a client.
 
-Decided by Manuel on 2026-12-09:
+Decided by Manuel on 2026-12-09, before Session 120's plan:
 
 - the server of E3 is S, a real Linux host;
 - the campaign runs with the unsigned dry-run setup now, and E2's installation path and E4's
   SmartScreen reading run again with the signed setup (D-signing);
 - a domain whose controller runs Windows Server 2019, the endpoints its members. This plan keeps
   the controller apart from V-2019, which carries the agent: a controller has no local accounts,
-  and the agent on it is D6's;
+  and the agent on it is E13's;
 - the experiments run in a window he sets, elevated, by him.
+
+Waiting on Manuel:
+
+- the preparation checks of H3, before Ubuntu replaces its Windows, and of H2, its edition and its
+  licence among them;
+- whether Microsoft's Evaluation Center offers a Windows 10 Enterprise evaluation, and each
+  evaluation's window on its page;
+- the phone's data allowance, and the hotspot's check between PE and H3;
+- the ISOs, downloaded on the home network.
