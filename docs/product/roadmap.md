@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-118.md](../handoff-session-118.md)).
+([handoff-session-119.md](../handoff-session-119.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -775,7 +775,11 @@ recommended option:
    and closed (`0a26eec`); after the close, #180's amendments ratified by
    Manuel and landed (`1b5867e`), its code next, and the production audit
    failing from a moderate advisory (`9001899`)
-   (`docs/handoff-session-118.md`).
+   (`docs/handoff-session-118.md`). S119: debt #180 closed (`6f26033`,
+   `c063cda`), a renewed certificate refused as superseded during a swap
+   sending the agent back to its older pair, at a start too, with
+   renew_ac_014 and the two runbooks; #172 and #66's remainder not yet due
+   (`docs/handoff-session-119.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
