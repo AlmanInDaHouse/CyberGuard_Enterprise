@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-115.md](../handoff-session-115.md)).
+([handoff-session-116.md](../handoff-session-116.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -757,7 +757,12 @@ recommended option:
    (`70070a6`); debt #32 narrowed by SPEC-017's second Amendment 2026-12-08
    (`49be128`) and its code (`7b04161`), an element ClickHouse refuses kept
    apart; debt #192 opened and closed (`f054002`)
-   (`docs/handoff-session-115.md`).
+   (`docs/handoff-session-115.md`). S116: debt #193 opened and closed
+   (`68b3eae`), an exception ClickHouse writes after a result's first rows
+   no longer read as a row by the drill, the export, the report or
+   detection; debt #180's contract, ADR-0004's and SPEC-025's Amendments
+   2026-12-09 (a swap refused as superseded goes back to the older pair),
+   on owner review (`docs/handoff-session-116.md`).
 7. **Validation on the isolated machines,** with the release's dry-run
    setup installed as a client installs it: install_ac_003, 008 and 016,
    #59, #145 and #50, SPEC-024's Open questions 4 and 5, and the readings
