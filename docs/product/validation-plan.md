@@ -185,10 +185,11 @@ Nothing is bought (Manuel's D5).
   - A Home edition cannot join a domain. PE then runs as a workgroup computer: E3's trigger is a
     startup task that runs the setup as SYSTEM, in place of a Group Policy script, and E9's
     encrypted reading moves to V-11 and its virtual TPM, recorded as such.
-- **Each evaluation is installed when the experiments that use it begin,** and its window must
-  cover that use. The windows are the evaluation pages' own, which Manuel confirms when he
-  downloads them. A window that ends before its experiments do, the signed run's included, is met
-  by installing that evaluation again, recorded.
+- **Each evaluation's window runs from its installation in the preparation,** on the home
+  network (*The network*), and must cover the experiments that use it. The windows are the
+  evaluation pages' own, which Manuel confirms when he downloads them. A window that ends before
+  its experiments do, the signed run's included, is met by installing that evaluation again,
+  recorded.
 
 ### Preparation checks
 
@@ -378,7 +379,8 @@ On PE and V-2019, from an administrator's desktop, the setup downloaded with the
   (`:1703-1705`).
 - **The dialog's keys.** Does a process of medium or low integrity in the session observe the keys
   typed into the dialog (`:2663-2664`)? Read with P3's observer, a string of the lab's own typed
-  into the token field, never a real token.
+  into the observer's window, then into the second control's (P3.3), then into the token field,
+  never a real token.
 
 ### E5: crash recovery (install_ac_008)
 
@@ -606,15 +608,22 @@ integrity in the administrator's session (SPEC-024 `:2663-2664`, `:2716-2718`):
   copy of itself under its own token lowered to the low mandatory level, whose output it relays. It
   refuses to run at high or system integrity, and prints its level.
 - **P3.2 Three ways to read.** A low-level keyboard hook, a poll of `GetAsyncKeyState`, and raw
-  keyboard input received in the background (`RIDEV_INPUTSINK`).
-- **P3.3 A positive control.** It shows a window of its own. Keys typed into it must reach each way
-  to read, or that way's reading is inconclusive, never "not observed".
-- **P3.4 What it records.** For each way to read, apart for keys typed while its own window and
-  while another process's window has the foreground: how many key presses it saw, whether it saw
-  the marker's sequence, the longest part of the marker it saw, and the foreground window's class
-  and title. The marker is a string of the lab's own. It records no key beyond that comparison,
-  uses no network, writes to its standard output alone, and stops after a bounded time, at most
-  600 s.
+  keyboard input received in the background (`RIDEV_INPUTSINK`). The raw input runs in a copy of
+  the observer at the same integrity, whose lines it relays: on the development host a process
+  that registered a raw input sink never had its own low-level hook called (Session 121).
+- **P3.3 Two positive controls.** It shows a window of its own: keys typed into it must reach
+  each way to read, or that way's reading is inconclusive, never "not observed". The marker is
+  then typed into another process's window at the observer's integrity: Notepad's for the
+  observer at medium integrity, and for the observer at low integrity the window of a second
+  observer started at low integrity. A way's "not observed" in the dialog counts only where
+  that way observed the marker in that second window.
+- **P3.4 What it records.** For each way to read, for its own window and for each other
+  foreground window apart, by class, title and process (eight by name, any further ones
+  together): how many key presses it saw, whether it saw the marker's sequence, and the longest
+  part of the marker it saw. The marker is a string of the lab's own. It keeps no key: each
+  window holds a count and a match state against the marker. It uses no network, writes JSON
+  lines to its standard output alone, its errors among them, and stops after a bounded time, at
+  most 600 s.
 - **P3.5 A self-test** injects the marker into its own window and checks each way to read. Claude
   Code runs it on the development host, unelevated, at medium and low integrity, before it lands.
 - **P3.6 Where it lives.** An example of `cg-setup`, `agent/cg-setup/examples/lab_key_observer.rs`,
