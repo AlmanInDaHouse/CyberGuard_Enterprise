@@ -32,6 +32,49 @@ pub fn token_controls_etw() -> bool {
     class == TokenClass::ControlsEtw
 }
 
+/// `logman`'s exit code for "The GUID passed was not recognized as valid by
+/// a WMI data provider" (4200): `HRESULT_FROM_WIN32(ERROR_WMI_GUID_NOT_FOUND)`.
+/// rust-ci's Windows runner has answered a query so right after `logman
+/// start` succeeded (`tests/etw_reclaim.rs`).
+#[cfg(windows)]
+pub const LOGMAN_WMI_GUID_NOT_FOUND: u32 = 0x8007_1068;
+
+/// Whether the ETW session `name` runs, by `logman query <name> -ets`, with
+/// `logman`'s last answer (its exit code and output) for a failed
+/// assertion's message (debt #154). A query answered
+/// [`LOGMAN_WMI_GUID_NOT_FOUND`] is asked again, up to 20 times 250 ms
+/// apart, `etw_reclaim`'s bound; any other answer counts at once, a success
+/// as running and a failure as not. Whether #154's one failure was that
+/// answer is not known, since its answer was not recorded; a session that
+/// was stopped answers another code, so the retry hides no stop.
+#[cfg(windows)]
+pub fn etw_session_query(name: &str) -> (bool, String) {
+    let mut output = None;
+    for attempt in 1..=20 {
+        let answer = std::process::Command::new("logman")
+            .args(["query", name, "-ets"])
+            .output()
+            .expect("run logman");
+        let transient =
+            answer.status.code().map(|code| code as u32) == Some(LOGMAN_WMI_GUID_NOT_FOUND);
+        output = Some(answer);
+        if !transient {
+            break;
+        }
+        if attempt < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    let output = output.expect("logman was asked at least once");
+    let answer = format!(
+        "logman query {name} -ets: {:?}; stdout: {}; stderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout).trim(),
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    (output.status.success(), answer)
+}
+
 use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
 use base64::Engine as _;
 use cg_agent::config::{

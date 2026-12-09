@@ -527,17 +527,22 @@ async fn install_ac_009_a_held_lock_stops_the_service_with_code_10() {
     };
     let stopped = service.start_expecting_stop(Duration::from_secs(60));
     drop(held);
-    let survived: Vec<bool> = [OTHER, SESSION_NAME]
+    // Debt #154: each query with its retry, and logman's answers in the
+    // message.
+    let survived: Vec<(bool, String)> = [OTHER, SESSION_NAME]
         .iter()
-        .map(|name| logman(&["query", name, "-ets"]))
+        .map(|name| common::etw_session_query(name))
         .collect();
     for name in [OTHER, SESSION_NAME] {
         let _ = logman(&["stop", name, "-ets"]);
     }
     assert_eq!(
-        survived,
+        survived
+            .iter()
+            .map(|(running, _)| *running)
+            .collect::<Vec<_>>(),
         vec![true, true],
-        "a refused instance stops no ETW session, the agent's own name included"
+        "a refused instance stops no ETW session, the agent's own name included: {survived:#?}"
     );
     assert_stopped_with(&stopped, 10);
     assert_eq!(

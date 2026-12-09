@@ -136,8 +136,9 @@ mod real {
             .success()
     }
 
+    /// With `common::etw_session_query`'s retry (debt #154).
     fn session_running(name: &str) -> bool {
-        logman(&["query", name, "-ets"])
+        crate::common::etw_session_query(name).0
     }
 
     /// Whether this process's token can create the lock (an elevated
