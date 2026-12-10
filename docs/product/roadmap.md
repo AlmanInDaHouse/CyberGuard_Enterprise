@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-120.md](../handoff-session-120.md)).
+([handoff-session-121.md](../handoff-session-121.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -790,7 +790,12 @@ recommended option:
    [`docs/product/validation-plan.md`](validation-plan.md) (`a5da56f`):
    the lab, the build under test, the experiments E1 to E12 and their
    evidence; the lab waits on Manuel's D1 to D7
-   (`docs/handoff-session-120.md`).
+   (`docs/handoff-session-120.md`). S121: Manuel's D1 to D7 answered and
+   the plan rewritten (`6a29049`): the lab on H3 (S and KVM) and H2,
+   the phone's hotspot for the campaign, Microsoft's evaluations, E13;
+   its instruments landed, P2 (`d429e49`), P3 (`bca7d07`) and P1
+   (`0c71d99`); the lab waits on Manuel's preparation checks
+   (`docs/handoff-session-121.md`).
 8. **Manuel's approval, the freeze lifted** as
    `docs/security/release-protection.md` says, the first release,
    deploy_ac_019's release half and deploy_ac_020 from the published
