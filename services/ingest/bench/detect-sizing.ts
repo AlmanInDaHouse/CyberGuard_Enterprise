@@ -418,12 +418,20 @@ async function settleMerges(ch: ClickHouseClient, limitMs: number): Promise<numb
   return Date.now() - t0;
 }
 
+/**
+ * cges_events' parts: the active ones, and the inactive ones ClickHouse keeps for a while after
+ * a merge, with their bytes on disk (debt #188); and the merges running.
+ */
 async function storeShape(ch: ClickHouseClient) {
-  const [p] = await chRows<{ parts: string; rows: string; bytes: string }>(
+  const byState = await chRows<{ active: number; parts: string; rows: string; bytes: string }>(
     ch,
-    `SELECT count() AS parts, sum(rows) AS rows, sum(bytes_on_disk) AS bytes FROM system.parts
-     WHERE active AND database = currentDatabase() AND table = 'cges_events'`,
+    `SELECT active, count() AS parts, sum(rows) AS rows, sum(bytes_on_disk) AS bytes
+     FROM system.parts
+     WHERE database = currentDatabase() AND table = 'cges_events'
+     GROUP BY active`,
   );
+  const p = byState.find((s) => Number(s.active) === 1);
+  const i = byState.find((s) => Number(s.active) === 0);
   const [m] = await chRows<{ n: string }>(
     ch,
     "SELECT count() AS n FROM system.merges WHERE database = currentDatabase() AND table = 'cges_events'",
@@ -432,6 +440,8 @@ async function storeShape(ch: ClickHouseClient) {
     parts: Number(p?.parts ?? 0),
     rows: Number(p?.rows ?? 0),
     bytes: Number(p?.bytes ?? 0),
+    inactiveParts: Number(i?.parts ?? 0),
+    inactiveBytes: Number(i?.bytes ?? 0),
     merges: Number(m?.n ?? 0),
   };
 }
@@ -622,6 +632,8 @@ async function runStep(
           backlogRows: n,
           backlogAgeMs: n > 0 ? Number(b?.now ?? 0) - Number(b?.oldest ?? 0) : 0,
           parts: shape.parts,
+          inactiveParts: shape.inactiveParts,
+          inactiveBytes: shape.inactiveBytes,
           merges: shape.merges,
         });
       } catch (e) {
@@ -815,12 +827,17 @@ async function runStep(
       rows: stats(samples.map((s) => s.backlogRows ?? 0)),
       age_ms: stats(samples.map((s) => s.backlogAgeMs ?? 0)),
       final: samples.at(-1) ?? null,
+      // [seconds, backlog rows, backlog age, active parts, inactive parts, their bytes]: #188's.
       series: samples.map((s) => [
         Math.round((s.atMs ?? 0) / 1000),
         s.backlogRows,
         s.backlogAgeMs,
         s.parts,
+        s.inactiveParts,
+        s.inactiveBytes,
       ]),
+      inactive_parts: stats(samples.map((s) => s.inactiveParts ?? 0)),
+      inactive_bytes: stats(samples.map((s) => s.inactiveBytes ?? 0)),
     },
     store_after: shapeAfter,
     canaries: {

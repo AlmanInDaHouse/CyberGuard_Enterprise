@@ -45,6 +45,29 @@ node --import tsx bench/detect-sizing.ts --launch <r> --terminate <r> --network 
   for 8 minutes after each merge, several GB at T, and gives nothing back to Windows until it is
   compacted (Session 112's handoff).
 
+Each step's line also gives the inactive parts of `cges_events`, which ClickHouse keeps for a
+while after each merge, and their bytes (`store`, `store_after`, and the backlog's samples):
+debt #188's parts and disk.
+
+## `lab-sizing.sh`: E1's sizing on the lab's server
+
+Step 7's plan runs the harness on its Linux server, S, before the bundle is installed: roadmap
+step 6's release sizing (`docs/product/validation-plan.md`, E1 and *What Claude Code prepares*,
+P1). As an account in the docker group, on the empty host:
+
+```sh
+lab-sizing.sh --sha <full commit SHA> --node-version <22.x.y> --evidence <dir>
+```
+
+It records the host, takes the commit's source from GitHub's public archive and Node.js from
+nodejs.org (checked against its `SHASUMS256.txt`), runs `detect-sizing.ts` at `--n 500 --steps
+1,2` with Session 110's r and f = 0.1 %, samples Docker's disk every 30 s, and removes what it
+brought, listing each: its folder (Node.js, the source, pnpm's store and caches), and the
+containers, volumes, networks and images that were not on S before it, compared by id. pnpm is the
+version the repository pins, running the build scripts it allows, as CI does. It refuses (3) while
+a Compose project or a container of the harness runs, or Docker cannot be reached. `--no-run`
+records the host and checks the guards alone.
+
 ## The experiments
 
 Each answered one question for a session's handoff; no suite runs them.
