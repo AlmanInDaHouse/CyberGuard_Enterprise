@@ -360,7 +360,7 @@ database. `suppression_id` in the list's items and in an incident's alerts is ad
   the catalog;
 - `enabled`, the org's state, `true` without a row;
 - `state`: `null` without a row, else `{ enabled, reason, changed_at, changed_by_email }`;
-- `alerts_30d` and `suppressed_alerts_30d`: the org's alerts of the rule whose `created_at` is
+- `alerts_30d` and `suppressed_30d`: the org's alerts of the rule whose `created_at` is
   within the last 30 days by the database's clock, without and with a suppression. SPEC-033's
   coverage gives the same counts under the same names (its §Data contracts §5);
 - `active_suppressions`: the count of the org's suppressions of the rule that are active.
@@ -537,6 +537,9 @@ tests' and the marquee's explicit cycles do not write the catalog.
   `rule.disable` or `rule.enable` row, under the state row's lock. The same state as the current
   one answers `409 state_unchanged`; a rule the catalog holds but did not load at the last start
   answers `409 rule_not_loaded`. A failure of the audit row answers `503` and changes nothing.
+- A rule's state outlives its loading: the state of a rule a later start no longer loads stays as
+  it was, no route changes it meanwhile, and it applies again when a start loads the rule, whose
+  state an admin can then change.
 - **A disabled rule is not evaluated** for the org from the next cycle (§2). No alert is stored
   for what it would have matched.
 - The events read while it is disabled are never evaluated by it, even after it is enabled again:
@@ -622,9 +625,11 @@ No other runbook changes.
     the alerts are still stored, listed and counted;
   - disable every rule in an org, so that detection writes nothing for it until a rule is enabled
     again, the events read meanwhile never evaluated by that rule.
-  - Each change is kept in the owner's history whether or not the api writes its `audit_log` row.
-    The api cannot delete a suppression, a rule state or a history row, cannot set a time, and
-    cannot change an alert's suppression or matched attributes.
+  - Each change is kept in the owner's history, with its time and the role that made it, whether
+    or not the api writes its `audit_log` row; the admin a change names is the api's to write, on
+    the row and in `audit_log`. The api cannot delete a suppression, a rule state or a history
+    row, cannot set the time of a creation, a revocation or a change of state, sets no expiry past
+    90 days after a creation, and cannot change an alert's suppression or matched attributes.
 - **Evasion.** An attacker who learns a suppression can shape activity to fit it. A path
   condition is exact, so it requires the attacker's binary at that path. An `agent_id` condition
   covers the rule on that host, and a suppression without conditions covers the rule on every
@@ -924,12 +929,14 @@ its code lands:
 
 - **ADR-0022, a proposed Amendment 2026-12-15 (SPEC-031): the api's rights for the detection
   controls.** The list of the Amendment 2026-11-20 gains an item 5:
-  - On ingest's `alert_suppressions` and `rule_states`: `SELECT`; `INSERT` of a suppression's
-    columns but its times, and `UPDATE` of its expiry and revocation alone; `INSERT` and `UPDATE`
-    of a rule's state for its org. Triggers held by ingest's owner role set every time, refuse any
-    other change, bound a suppression's life to 90 days after its creation, require a reason, and
-    record each change in a history the api reads and cannot change.
-  - `SELECT` on ingest's catalog of loaded rules.
+  - On ingest's `alert_suppressions`: `SELECT`; `INSERT` of its columns but its creation time and
+    its revocation (`created_at`, `revoked_at`, `revoked_by`); `UPDATE` of its expiry and its
+    revocation alone. On `rule_states`: `SELECT`; `INSERT` and `UPDATE` of a rule's state for an
+    org, with its reason and author. Triggers held by ingest's owner role set the time of each
+    creation, revocation and change of state, refuse any other change, and record each change in
+    a history the api reads and cannot change; constraints the database holds whatever the writer
+    require a reason and bound a suppression's expiry to 90 days after its creation.
+  - `SELECT` on ingest's catalog of loaded rules and on that history.
   - With them an admin suppresses a rule's alerts, stored and not grouped, and disables a rule
     for the org. Each change commits with its `audit_log` row.
 
