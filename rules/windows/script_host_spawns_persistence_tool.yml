@@ -1,0 +1,52 @@
+title: Script Host Spawns a Persistence Tool
+id: rule.script_host_spawns_persistence_tool
+status: test
+description: >
+  Windows Script Host (wscript, cscript) or mshta launched schtasks, sc or reg:
+  a script or HTA dropper registering a scheduled task, a service or a Run key
+  for its payload. Without the command line the verb is not visible (creating
+  and querying a task look the same). schtasks under an Office application is
+  rule.office_spawns_lolbin's. Keys on process image lineage; the script host
+  is usually short-lived, and the parent is resolved per child (SPEC-016
+  §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1053/005/
+  - https://attack.mitre.org/techniques/T1543/003/
+  - https://attack.mitre.org/techniques/T1547/001/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+    Image|endswith:
+      - '\schtasks.exe'
+      - '\sc.exe'
+      - '\reg.exe'
+  condition: selection
+falsepositives:
+  - Logon and maintenance scripts written in VBScript or JScript that set registry values,
+    query or configure services, or schedule tasks. The command line, which would show the
+    verb, is not visible, hence level medium.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1053.005
+  - attack.t1543.003
+  - attack.t1547.001
+# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - persistence
+    techniques:
+      - T1053.005
+      - T1543.003
+      - T1547.001

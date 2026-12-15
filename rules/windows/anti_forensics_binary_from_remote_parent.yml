@@ -1,0 +1,49 @@
+title: Event Log Utility Run Remotely or from a Script Host
+id: rule.anti_forensics_binary_from_remote_parent
+status: test
+description: >
+  wevtutil was launched by the WMI provider host, a Windows Remote Management
+  host (wsmprovhost, winrshost), the service control manager or a script host:
+  how event logs are cleared from another machine or by a dropper script.
+  Without the command line the verb is not visible (clearing and querying a log
+  look the same). Keys on process image lineage; the parent is resolved per
+  child with a 24 h look-back (SPEC-016 §Operational §1). services.exe starts at
+  boot, before the agent, so that branch stays silent until the agent stamps
+  the parent (SPEC-016 §Out of scope, roadmap §B2).
+references:
+  - https://attack.mitre.org/techniques/T1070/001/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\wmiprvse.exe'
+      - '\wsmprovhost.exe'
+      - '\winrshost.exe'
+      - '\services.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+    Image|endswith:
+      - '\wevtutil.exe'
+  condition: selection
+falsepositives:
+  - Administrators and monitoring tools that query or export logs over WMI or WinRM, and
+    maintenance scripts that archive logs. The command line, which would show the verb, is
+    not visible, hence level medium.
+level: medium
+tags:
+  - attack.defense-evasion
+  - attack.t1070.001
+# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+    techniques:
+      - T1070.001

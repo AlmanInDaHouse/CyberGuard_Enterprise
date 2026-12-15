@@ -205,7 +205,8 @@ test("the repo's rules load, each with the id of its file name", () => {
 });
 
 // SPEC-016 §Data contracts §2, the rule-set table: id, level → severity_id,
-// heuristic_score, tactics, techniques.
+// heuristic_score, tactics, techniques. The ten rules of v1 first, then the eleven
+// process_creation rules added after it.
 const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
   [
     "rule.office_spawns_script_host",
@@ -266,9 +267,90 @@ const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
     ["credential-access"],
     ["T1003.001", "T1555", "T1558"],
   ],
+  [
+    "rule.uac_bypass_helper_spawns_child",
+    "high",
+    4,
+    0.8,
+    ["privilege-escalation", "defense-evasion"],
+    ["T1548.002"],
+  ],
+  [
+    "rule.web_or_db_server_spawns_shell",
+    "high",
+    4,
+    0.75,
+    ["persistence", "initial-access"],
+    ["T1505.003", "T1190"],
+  ],
+  [
+    "rule.remote_execution_parent_spawns_shell",
+    "medium",
+    3,
+    0.6,
+    ["execution", "lateral-movement"],
+    ["T1047", "T1021.006", "T1569.002"],
+  ],
+  [
+    "rule.browser_or_reader_spawns_shell",
+    "medium",
+    3,
+    0.7,
+    ["execution", "initial-access"],
+    ["T1203", "T1189", "T1204.002"],
+  ],
+  ["rule.backup_destruction_binary_from_script_parent", "medium", 3, 0.6, ["impact"], ["T1490"]],
+  [
+    "rule.anti_forensics_binary_from_remote_parent",
+    "medium",
+    3,
+    0.6,
+    ["defense-evasion"],
+    ["T1070.001"],
+  ],
+  [
+    "rule.offensive_discovery_tool_names",
+    "medium",
+    3,
+    0.6,
+    ["discovery"],
+    ["T1087.002", "T1482", "T1018", "T1046"],
+  ],
+  [
+    "rule.credential_dumping_dual_use_tools",
+    "medium",
+    3,
+    0.6,
+    ["credential-access"],
+    ["T1003.001", "T1003.003"],
+  ],
+  [
+    "rule.exfiltration_and_tunnel_tool_names",
+    "medium",
+    3,
+    0.6,
+    ["exfiltration", "command-and-control"],
+    ["T1567.002", "T1572", "T1090"],
+  ],
+  [
+    "rule.script_host_spawns_lolbin",
+    "medium",
+    3,
+    0.6,
+    ["execution", "defense-evasion"],
+    ["T1059.005", "T1218"],
+  ],
+  [
+    "rule.script_host_spawns_persistence_tool",
+    "medium",
+    3,
+    0.6,
+    ["persistence"],
+    ["T1053.005", "T1543.003", "T1547.001"],
+  ],
 ];
 
-test("the ten rules of the rule set load, with the table's level, severity, score and ATT&CK mapping", () => {
+test("the twenty-one rules of the rule set load, with the table's level, severity, score and ATT&CK mapping", () => {
   const rules = loadRules(RULES_WINDOWS_DIR);
   expect(rules.map((r) => r.id).sort()).toEqual(RULE_SET.map(([id]) => id).sort());
   for (const [id, level, severityId, score, tactics, techniques] of RULE_SET) {

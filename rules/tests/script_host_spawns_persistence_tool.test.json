@@ -1,0 +1,54 @@
+{
+  "rule": "rule.script_host_spawns_persistence_tool",
+  "description": "A script host launching schtasks, sc or reg matches, in both path forms; schtasks under cmd, a script host's other children, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "wscript.exe spawns schtasks.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: mshta.exe spawns reg.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\reg.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\mshta.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cscript.exe spawns sc.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: cmd.exe spawns schtasks.exe (an administrator's batch file) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: cscript.exe spawns net.exe (a logon script mapping a drive) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cscript.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

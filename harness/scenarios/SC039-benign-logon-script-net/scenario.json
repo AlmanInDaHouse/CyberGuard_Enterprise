@@ -1,0 +1,30 @@
+{
+  "id": "SC039",
+  "title": "Logon script maps a drive (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.script_host_spawns_lolbin",
+  "description": "False-positive: cscript.exe starts net.exe, as a logon script mapping a drive does. rule.script_host_spawns_lolbin must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cscript.exe",
+        "image_file_name": "C:\\Windows\\System32\\cscript.exe",
+        "process_pid": 7900,
+        "process_parent_pid": 1190
+      },
+      {
+        "activity_id": 1,
+        "process_name": "net.exe",
+        "image_file_name": "C:\\Windows\\System32\\net.exe",
+        "process_pid": 7901,
+        "process_parent_pid": 7900
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

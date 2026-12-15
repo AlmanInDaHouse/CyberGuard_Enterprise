@@ -1,0 +1,26 @@
+{
+  "id": "SC032",
+  "title": "Directory discovery tool executed",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.offensive_discovery_tool_names",
+  "description": "Positive, single process: AdFind.exe runs from the Desktop; its parent was not captured. rule.offensive_discovery_tool_names matches and exactly one alert is emitted with final_score 0.6; no other rule fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "AdFind.exe",
+        "image_file_name": "C:\\Users\\alice\\Desktop\\AdFind.exe",
+        "process_pid": 7200,
+        "process_parent_pid": 1120
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.offensive_discovery_tool_names",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

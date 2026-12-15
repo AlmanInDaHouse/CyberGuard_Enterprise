@@ -21,8 +21,30 @@ End-to-end scenarios driving the harness.
 | [SC017](SC017-exec-from-startup-folder/) | Executable launched from a Startup folder | rule |
 | [SC018](SC018-psexec-like-service/) | PsExec-like remote service executed | rule |
 | [SC019](SC019-credential-theft-tool/) | Credential theft tool executed | rule |
+| [SC020](SC020-uac-bypass-helper-spawns-child/) | UAC bypass helper spawns a shell | rule |
+| [SC021](SC021-benign-uac-helper-child/) | UAC helper starts its own console (false positive) | rule |
+| [SC022](SC022-web-or-db-server-spawns-shell/) | Web server worker spawns a shell | rule |
+| [SC023](SC023-benign-web-server-compiler/) | Web server worker compiles a page (false positive) | rule |
+| [SC024](SC024-remote-execution-parent-spawns-shell/) | WMI provider host spawns a shell | rule |
+| [SC025](SC025-benign-interactive-console/) | Interactive console from the shell (false positive) | rule |
+| [SC026](SC026-browser-or-reader-spawns-shell/) | Browser spawns a script host | rule |
+| [SC027](SC027-benign-browser-native-messaging/) | Browser starts a native messaging host (false positive) | rule |
+| [SC028](SC028-backup-destruction-binary-from-script-parent/) | Shell runs a shadow copy tool | rule |
+| [SC029](SC029-benign-backup-agent-vssadmin/) | Backup agent runs a shadow copy tool (false positive) | rule |
+| [SC030](SC030-anti-forensics-binary-from-remote-parent/) | Event log utility run over WMI | rule |
+| [SC031](SC031-benign-console-wevtutil/) | Event log utility run at a console (false positive) | rule |
+| [SC032](SC032-offensive-discovery-tool-names/) | Directory discovery tool executed | rule |
+| [SC033](SC033-benign-discovery-lookalike/) | Inventory tool whose name ends like a scanner's (false positive) | rule |
+| [SC034](SC034-credential-dumping-dual-use-tools/) | Shell runs a memory dump tool | rule |
+| [SC035](SC035-benign-sqlserver-crash-dump/) | SQL Server writes its own crash dump (false positive) | rule |
+| [SC036](SC036-exfiltration-and-tunnel-tool-names/) | Cloud sync tool executed | rule |
+| [SC037](SC037-benign-putty-client/) | Interactive SSH client (false positive) | rule |
+| [SC038](SC038-script-host-spawns-lolbin/) | Script host spawns a LOLBin | rule |
+| [SC039](SC039-benign-logon-script-net/) | Logon script maps a drive (false positive) | rule |
+| [SC040](SC040-script-host-spawns-persistence-tool/) | Script host spawns a persistence tool | rule |
+| [SC041](SC041-benign-batch-schtasks/) | Batch file schedules a task (false positive) | rule |
 
-Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1). SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4).
+Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1); SC020–SC041 land with the eleven `process_creation` rules added to that set after v1, a positive and a false-positive scenario for each. SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4).
 
 ## Scenario format
 

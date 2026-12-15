@@ -1,0 +1,62 @@
+{
+  "rule": "rule.script_host_spawns_lolbin",
+  "description": "A script host launching a proxy-execution or download LOLBin matches, in both path forms; PowerShell and schtasks under a script host (other rules' children), a LOLBin under another parent, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "wscript.exe spawns certutil.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\certutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: mshta.exe spawns rundll32.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\rundll32.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\mshta.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cscript.exe spawns regsvr32.exe (SysWOW64) -> match",
+      "event": {
+        "Image": "C:\\Windows\\SysWOW64\\regsvr32.exe",
+        "ParentImage": "C:\\Windows\\SysWOW64\\cscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: wscript.exe spawns powershell.exe (rule.script_host_spawns_powershell's) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: wscript.exe spawns schtasks.exe (rule.script_host_spawns_persistence_tool's) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: cmd.exe spawns rundll32.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\rundll32.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\certutil.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

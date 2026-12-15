@@ -1,0 +1,62 @@
+{
+  "rule": "rule.web_or_db_server_spawns_shell",
+  "description": "A web server worker or the SQL Server engine launching a command or script interpreter matches, in both path forms; the IIS worker's compiler child, a shell under another parent, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "w3wp.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\inetsrv\\w3wp.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: sqlservr.exe spawns cmd.exe (xp_cmdshell) -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Program Files\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER\\MSSQL\\Binn\\sqlservr.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Tomcat9.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Apache Software Foundation\\Tomcat 9.0\\bin\\Tomcat9.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "php-cgi.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\php\\php-cgi.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: w3wp.exe spawns csc.exe (ASP.NET compilation) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "ParentImage": "C:\\Windows\\System32\\inetsrv\\w3wp.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: java.exe spawns cmd.exe (java is not a parent here) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Program Files\\Java\\jre-1.8\\bin\\java.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

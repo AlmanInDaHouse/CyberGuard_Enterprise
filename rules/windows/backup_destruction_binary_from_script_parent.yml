@@ -1,0 +1,58 @@
+title: Backup or Recovery Tool Run from a Shell or Script Host
+id: rule.backup_destruction_binary_from_script_parent
+status: test
+description: >
+  vssadmin, wbadmin or bcdedit was launched by a command or script interpreter,
+  or wmic by a script host: the tools ransomware runs to delete shadow copies
+  and backup catalogs and to disable recovery before it encrypts. wmic counts
+  only under a script host: under a shell it is routine administration. Without
+  the command line the verb is not visible (deleting and listing shadow copies
+  look the same). Keys on process image lineage; the parent is resolved per
+  child with a 24 h look-back (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1490/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  recovery_tool:
+    Image|endswith:
+      - '\vssadmin.exe'
+      - '\wbadmin.exe'
+      - '\bcdedit.exe'
+  shell_or_script_parent:
+    ParentImage|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+  wmic_binary:
+    Image|endswith:
+      - '\wmic.exe'
+  script_host_parent:
+    ParentImage|endswith:
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+  condition: (recovery_tool and shell_or_script_parent) or (wmic_binary and script_host_parent)
+falsepositives:
+  - Administrators and backup scripts that list or resize shadow storage, run wbadmin backups
+    or change boot settings from a console. The command line, which would show the verb, is
+    not visible, hence level medium.
+level: medium
+tags:
+  - attack.impact
+  - attack.t1490
+# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - impact
+    techniques:
+      - T1490

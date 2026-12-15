@@ -1,0 +1,54 @@
+title: Exfiltration or Tunnelling Tool Executed
+id: rule.exfiltration_and_tunnel_tool_names
+status: test
+description: >
+  A tool that copies files to cloud storage (rclone, MEGAsync, MEGAcmd) or
+  tunnels and proxies traffic across the network edge (ngrok, chisel, the frp
+  client, plink) ran under its public name: data theft before ransomware, or a
+  way in from outside. Renaming the binary evades the rule; it stays for
+  commodity use. cloudflared is left out on purpose: organisations deploy it as
+  a service. Does not need the parent.
+references:
+  - https://attack.mitre.org/techniques/T1567/002/
+  - https://attack.mitre.org/techniques/T1572/
+  - https://attack.mitre.org/techniques/T1090/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith:
+      - '\rclone.exe'
+      - '\megasync.exe'
+      - '\megacmdserver.exe'
+      - '\megaclient.exe'
+      - '\ngrok.exe'
+      - '\chisel.exe'
+      - '\frpc.exe'
+      - '\plink.exe'
+  condition: selection
+falsepositives:
+  - IT staff using rclone for backups or migrations, plink in administration scripts, users
+    of MEGA's desktop client, and developers exposing a local service with ngrok. The command
+    line, which would show the remote or the tunnel, is not visible, hence level medium.
+level: medium
+tags:
+  - attack.exfiltration
+  - attack.t1567.002
+  - attack.command-and-control
+  - attack.t1572
+  - attack.t1090
+# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - exfiltration
+      - command-and-control
+    techniques:
+      - T1567.002
+      - T1572
+      - T1090

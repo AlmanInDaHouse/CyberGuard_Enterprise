@@ -1,0 +1,54 @@
+{
+  "rule": "rule.exfiltration_and_tunnel_tool_names",
+  "description": "A cloud-sync, tunnelling or proxy tool under its public name matches, in both path forms and with no parent; the PuTTY client and cloudflared, left out on purpose, do not.",
+  "cases": [
+    {
+      "name": "rclone.exe, parent unknown -> match (no parent needed)",
+      "event": {
+        "Image": "C:\\Users\\alice\\Documents\\tools\\rclone.exe",
+        "ParentImage": null
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: MEGAsync.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Users\\alice\\AppData\\Local\\MEGAsync\\MEGAsync.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\explorer.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ngrok.exe -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\ngrok\\ngrok.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "plink.exe -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PuTTY\\plink.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: putty.exe (the interactive client, not plink) -> no match",
+      "event": {
+        "Image": "C:\\Program Files\\PuTTY\\putty.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: cloudflared.exe (left out on purpose) -> no match",
+      "event": {
+        "Image": "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+title: Browser or PDF Reader Spawns a Script Host or Shell
+id: rule.browser_or_reader_spawns_shell
+status: test
+description: >
+  A web browser launched PowerShell, Windows Script Host or mshta, or a PDF
+  reader launched any of those or cmd: client-side exploitation, or a user
+  opening a downloaded script or HTA. cmd.exe under a browser is left out:
+  Chromium-based browsers start their native messaging hosts through cmd.exe.
+  Keys on process image lineage; the parent is resolved per child with a 24 h
+  look-back (SPEC-016 §Operational §1). A browser often runs for days: one that
+  started before the agent, or more than 24 h before the child, leaves the
+  parent unknown and the rule silent (SPEC-016 §Ratification record, item 2).
+references:
+  - https://attack.mitre.org/techniques/T1203/
+  - https://attack.mitre.org/techniques/T1189/
+  - https://attack.mitre.org/techniques/T1204/002/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  browser:
+    ParentImage|endswith:
+      - '\chrome.exe'
+      - '\msedge.exe'
+      - '\firefox.exe'
+      - '\iexplore.exe'
+      - '\opera.exe'
+      - '\brave.exe'
+      - '\vivaldi.exe'
+  pdf_reader:
+    ParentImage|endswith:
+      - '\acrord32.exe'
+      - '\acrobat.exe'
+      - '\foxitpdfreader.exe'
+      - '\foxitreader.exe'
+  script_interpreter:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+  command_shell:
+    Image|endswith:
+      - '\cmd.exe'
+  condition: (browser and script_interpreter) or (pdf_reader and (script_interpreter or command_shell))
+falsepositives:
+  - Intranet pages that hand users a .vbs, .js or .hta file to open, and a PDF launch action
+    a user approves. The command line, which would show the script, is not visible, hence
+    level medium.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1203
+  - attack.t1204.002
+  - attack.initial-access
+  - attack.t1189
+# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.7
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - initial-access
+    techniques:
+      - T1203
+      - T1189
+      - T1204.002

@@ -1,0 +1,30 @@
+{
+  "id": "SC041",
+  "title": "Batch file schedules a task (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.script_host_spawns_persistence_tool",
+  "description": "False-positive: cmd.exe starts schtasks.exe, an administrator's batch file. rule.script_host_spawns_persistence_tool must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 8100,
+        "process_parent_pid": 1210
+      },
+      {
+        "activity_id": 1,
+        "process_name": "schtasks.exe",
+        "image_file_name": "C:\\Windows\\System32\\schtasks.exe",
+        "process_pid": 8101,
+        "process_parent_pid": 8100
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

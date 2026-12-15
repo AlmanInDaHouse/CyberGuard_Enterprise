@@ -1,0 +1,33 @@
+{
+  "id": "SC034",
+  "title": "Shell runs a memory dump tool",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.credential_dumping_dual_use_tools",
+  "description": "Positive: cmd.exe spawns procdump64.exe, the signed route to LSASS memory. The parent is resolved per child, rule.credential_dumping_dual_use_tools matches, and exactly one alert is emitted with final_score 0.6; no other rule fires on either event. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7400,
+        "process_parent_pid": 1140
+      },
+      {
+        "activity_id": 1,
+        "process_name": "procdump64.exe",
+        "image_file_name": "C:\\Tools\\Sysinternals\\procdump64.exe",
+        "process_pid": 7401,
+        "process_parent_pid": 7400
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.credential_dumping_dual_use_tools",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "rule": "rule.browser_or_reader_spawns_shell",
+  "description": "A browser launching PowerShell, Windows Script Host or mshta, or a PDF reader launching any of those or cmd, matches, in both path forms; cmd under a browser (native messaging), a script host under another parent, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "chrome.exe spawns wscript.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wscript.exe",
+        "ParentImage": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: AcroRd32.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\SysWOW64\\cmd.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Program Files (x86)\\Adobe\\Acrobat Reader DC\\Reader\\AcroRd32.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "msedge.exe spawns mshta.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mshta.exe",
+        "ParentImage": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "firefox.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: msedge.exe spawns cmd.exe (a native messaging host) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: explorer.exe spawns wscript.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wscript.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wscript.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

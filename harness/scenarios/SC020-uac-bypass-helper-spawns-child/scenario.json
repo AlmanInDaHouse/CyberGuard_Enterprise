@@ -1,0 +1,33 @@
+{
+  "id": "SC020",
+  "title": "UAC bypass helper spawns a shell",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.uac_bypass_helper_spawns_child",
+  "description": "Positive: fodhelper.exe, an auto-elevating helper whose per-user registry key was hijacked, spawns cmd.exe. The parent is resolved per child, rule.uac_bypass_helper_spawns_child matches, and exactly one alert is emitted with final_score 0.8; no other rule fires on either event. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "fodhelper.exe",
+        "image_file_name": "C:\\Windows\\System32\\fodhelper.exe",
+        "process_pid": 6000,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 6001,
+        "process_parent_pid": 6000
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.uac_bypass_helper_spawns_child",
+    "detection_source": "rule",
+    "final_score": 0.8
+  }
+}

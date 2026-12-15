@@ -1,0 +1,23 @@
+{
+  "id": "SC033",
+  "title": "Inventory tool whose name ends like a scanner's (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.offensive_discovery_tool_names",
+  "description": "False-positive, single process: acme_netscan.exe, whose name only ends like netscan.exe, runs from Program Files; its parent was not captured. rule.offensive_discovery_tool_names must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "acme_netscan.exe",
+        "image_file_name": "C:\\Program Files\\Acme Monitor\\acme_netscan.exe",
+        "process_pid": 7300,
+        "process_parent_pid": 1130
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

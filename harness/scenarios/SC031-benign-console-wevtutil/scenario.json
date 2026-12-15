@@ -1,0 +1,30 @@
+{
+  "id": "SC031",
+  "title": "Event log utility run at a console (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.anti_forensics_binary_from_remote_parent",
+  "description": "False-positive: cmd.exe starts wevtutil.exe, an administrator's console on the host. rule.anti_forensics_binary_from_remote_parent must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7100,
+        "process_parent_pid": 1110
+      },
+      {
+        "activity_id": 1,
+        "process_name": "wevtutil.exe",
+        "image_file_name": "C:\\Windows\\System32\\wevtutil.exe",
+        "process_pid": 7101,
+        "process_parent_pid": 7100
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

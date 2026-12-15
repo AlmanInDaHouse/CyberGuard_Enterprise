@@ -1,0 +1,30 @@
+{
+  "id": "SC027",
+  "title": "Browser starts a native messaging host (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.browser_or_reader_spawns_shell",
+  "description": "False-positive: msedge.exe starts cmd.exe, the way Chromium-based browsers start a native messaging host. rule.browser_or_reader_spawns_shell leaves cmd.exe under a browser out and must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "msedge.exe",
+        "image_file_name": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "process_pid": 6700,
+        "process_parent_pid": 1070
+      },
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 6701,
+        "process_parent_pid": 6700
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

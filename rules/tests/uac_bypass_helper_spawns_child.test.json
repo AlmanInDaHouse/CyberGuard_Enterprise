@@ -1,0 +1,62 @@
+{
+  "rule": "rule.uac_bypass_helper_spawns_child",
+  "description": "A UAC-bypass helper launching a shell, a script host, rundll32 or regsvr32 matches, in both path forms; the helpers' own children, a shell under another parent, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "fodhelper.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\fodhelper.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: eventvwr.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\eventvwr.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "sdclt.exe spawns rundll32.exe (SysWOW64) -> match",
+      "event": {
+        "Image": "C:\\Windows\\SysWOW64\\rundll32.exe",
+        "ParentImage": "C:\\Windows\\System32\\sdclt.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "WSReset.exe spawns mshta.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mshta.exe",
+        "ParentImage": "C:\\Windows\\System32\\WSReset.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: eventvwr.exe spawns mmc.exe (its own child) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mmc.exe",
+        "ParentImage": "C:\\Windows\\System32\\eventvwr.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: explorer.exe spawns cmd.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

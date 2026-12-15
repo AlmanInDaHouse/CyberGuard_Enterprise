@@ -1,0 +1,64 @@
+title: Script Host Spawns a LOLBin
+id: rule.script_host_spawns_lolbin
+status: test
+description: >
+  Windows Script Host (wscript, cscript) or mshta launched a binary commonly
+  abused to proxy execution or to fetch a payload (rundll32, regsvr32, certutil,
+  bitsadmin, msiexec and similar): the second stage of a script or HTA dropper
+  that does not go through PowerShell. The list is rule.office_spawns_lolbin's
+  without schtasks and wmic: PowerShell children are
+  rule.script_host_spawns_powershell's, schtasks under a script host is
+  rule.script_host_spawns_persistence_tool's, and wmic under a script host is
+  rule.backup_destruction_binary_from_script_parent's. Keys on process image
+  lineage; the script host is usually short-lived, and the parent is resolved
+  per child (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1218/
+  - https://attack.mitre.org/techniques/T1059/005/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+    Image|endswith:
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\msbuild.exe'
+      - '\installutil.exe'
+      - '\regasm.exe'
+      - '\regsvcs.exe'
+      - '\msiexec.exe'
+      - '\cmstp.exe'
+      - '\odbcconf.exe'
+      - '\curl.exe'
+      - '\forfiles.exe'
+  condition: selection
+falsepositives:
+  - Logon and deployment scripts written in VBScript or JScript that map printers through
+    rundll32, register components with regsvr32 or install packages with msiexec. The command
+    line, which would show the DLL, the URL or the package, is not visible, hence level medium.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1059.005
+  - attack.defense-evasion
+  - attack.t1218
+# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - defense-evasion
+    techniques:
+      - T1059.005
+      - T1218

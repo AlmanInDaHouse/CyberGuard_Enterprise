@@ -1,0 +1,62 @@
+{
+  "rule": "rule.remote_execution_parent_spawns_shell",
+  "description": "The WMI provider host, a WinRM host or the service control manager launching a command or script interpreter matches, in both path forms; wmiprvse as the child, a shell under another parent, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "WmiPrvSE.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: wsmprovhost.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\wsmprovhost.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "winrshost.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\winrshost.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "services.exe spawns cmd.exe (a service whose binary path is a shell) -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\services.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: svchost.exe spawns WmiPrvSE.exe (the provider host as the child) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: explorer.exe spawns cmd.exe (an interactive console) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

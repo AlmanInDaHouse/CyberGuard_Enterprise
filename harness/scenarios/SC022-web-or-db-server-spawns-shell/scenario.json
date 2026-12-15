@@ -1,0 +1,33 @@
+{
+  "id": "SC022",
+  "title": "Web server worker spawns a shell",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.web_or_db_server_spawns_shell",
+  "description": "Positive: the IIS worker w3wp.exe spawns cmd.exe, as a web shell does. The parent is resolved per child, rule.web_or_db_server_spawns_shell matches, and exactly one alert is emitted with final_score 0.75; no other rule fires on either event. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "w3wp.exe",
+        "image_file_name": "C:\\Windows\\System32\\inetsrv\\w3wp.exe",
+        "process_pid": 6200,
+        "process_parent_pid": 1020
+      },
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 6201,
+        "process_parent_pid": 6200
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.web_or_db_server_spawns_shell",
+    "detection_source": "rule",
+    "final_score": 0.75
+  }
+}

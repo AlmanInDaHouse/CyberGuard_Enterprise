@@ -1,0 +1,33 @@
+{
+  "id": "SC030",
+  "title": "Event log utility run over WMI",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.anti_forensics_binary_from_remote_parent",
+  "description": "Positive: WmiPrvSE.exe spawns wevtutil.exe, as clearing a host's event logs from another machine does. The parent is resolved per child, rule.anti_forensics_binary_from_remote_parent matches, and exactly one alert is emitted with final_score 0.6; no other rule fires on either event. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "WmiPrvSE.exe",
+        "image_file_name": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
+        "process_pid": 7000,
+        "process_parent_pid": 1100
+      },
+      {
+        "activity_id": 1,
+        "process_name": "wevtutil.exe",
+        "image_file_name": "C:\\Windows\\System32\\wevtutil.exe",
+        "process_pid": 7001,
+        "process_parent_pid": 7000
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.anti_forensics_binary_from_remote_parent",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

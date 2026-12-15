@@ -1,0 +1,53 @@
+title: Network or Directory Discovery Tool Executed
+id: rule.offensive_discovery_tool_names
+status: test
+description: >
+  A tool that enumerates Active Directory (AdFind, SharpHound) or scans the
+  network (Nmap, Masscan, Advanced IP Scanner, SoftPerfect Network Scanner,
+  NBTscan) ran under its public name: the reconnaissance intruders and
+  ransomware operators run before they move laterally. Renaming the binary
+  evades the rule; it stays for commodity use. Does not need the parent.
+references:
+  - https://attack.mitre.org/techniques/T1087/002/
+  - https://attack.mitre.org/techniques/T1482/
+  - https://attack.mitre.org/techniques/T1018/
+  - https://attack.mitre.org/techniques/T1046/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith:
+      - '\adfind.exe'
+      - '\sharphound.exe'
+      - '\nmap.exe'
+      - '\masscan.exe'
+      - '\advanced_ip_scanner.exe'
+      - '\netscan.exe'
+      - '\nbtscan.exe'
+  condition: selection
+falsepositives:
+  - Network and directory administrators, auditors and penetration testers use these tools.
+    The command line, which would show the query or the range scanned, is not visible, hence
+    level medium.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1087.002
+  - attack.t1482
+  - attack.t1018
+  - attack.t1046
+# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - discovery
+    techniques:
+      - T1087.002
+      - T1482
+      - T1018
+      - T1046

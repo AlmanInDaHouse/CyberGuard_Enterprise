@@ -1,0 +1,30 @@
+{
+  "id": "SC023",
+  "title": "Web server worker compiles a page (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.web_or_db_server_spawns_shell",
+  "description": "False-positive: the IIS worker w3wp.exe starts csc.exe to compile an ASP.NET page. rule.web_or_db_server_spawns_shell must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "w3wp.exe",
+        "image_file_name": "C:\\Windows\\System32\\inetsrv\\w3wp.exe",
+        "process_pid": 6300,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "csc.exe",
+        "image_file_name": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "process_pid": 6301,
+        "process_parent_pid": 6300
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}
