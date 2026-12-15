@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-07
-- Last updated: 2026-06-07
+- Last updated: 2026-12-15
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -94,6 +94,112 @@ Each deferred item names its destination:
 1. Flip this ADR's `- Status:` from `Proposed` to `Accepted` and bump `- Last updated:`.
 2. Flip SPEC-014's `- **Status:**` to `Accepted`; add the ADR-0017 catalog row to `docs/adr/README.md` and the SPEC-014 row to `docs/specs/README.md`.
 3. Add the dependency edges: ADR-0017 → ADR-0009 (best-effort notify projects off at-least-once), ADR-0017 → ADR-0012 (the deferred prod-driver the notify rides), ADR-0017 → SPEC-007 (the `upsertIncident` seam), SPEC-014 → ADR-0017.
+
+## Amendment 2026-12-15: an HTTPS webhook beside SMTP
+
+**Status.** Proposed by Claude Code on 2026-12-15, on Manuel's decision of that day on the scope
+of v1, in chat, "B ahora, C en v1.1 (Recomendado)": among what v1 adds is a webhook notification,
+set by a new deployment variable, `INGEST_NOTIFY_WEBHOOK_URL`; real response is v1.1's. Ratified by Manuel on 2026-12-15 ("sí, ratifico todo, adelante con el código"). Status stays `Accepted`.
+
+**What surfaced it.** §1 fixed one transport, generic SMTP, and §Compliance requires it. A SOC
+commonly reads its alerts in a chat tool, whose incoming webhooks take a JSON request posted to a
+URL. ADR-0021 left `webhook.post` to a later SOAR SPEC (its §Out of scope), and its §3 lists
+`notify.email` as the one live action. Manuel's decision above makes a webhook v1's, set by the
+operator.
+
+**The amendment.**
+
+1. **A second transport.** With `INGEST_NOTIFY_WEBHOOK_URL` set, ingest posts each notification
+   as one JSON object to that URL. The variable is a new surface of the deployment contract, set by
+   the operator as SPEC-014's six are; its name is Manuel's decision above, and the bundle's `.env`
+   carries it as SPEC-023 §Data contracts §3 carries the relay's settings (SPEC-014 Amendment
+   2026-12-15). It is independent of SMTP: an installation notifies by email, by the webhook, by
+   both or by neither. Unset, or empty, the webhook is off.
+2. **The body.** One JSON object in UTF-8, sent as `application/json`, which SPEC-014's Amendment
+   2026-12-15 states: by default a generic body of CyberGuard's own, whose `text` member a receiver
+   can show as a message, beside the incident's fields known at its creation (its id, org, title,
+   severity, rule, agent and first time). It holds no field an endpoint writes: no host name, user
+   name, process name, image path, command line or address. That SPEC also proposes two fixed
+   shapes carrying the same values, those Teams' Workflows webhooks and Slack's incoming webhooks
+   read, chosen by a second variable, `INGEST_NOTIFY_WEBHOOK_FORMAT`; that variable is outside
+   Manuel's decision above, which named one, and waits for his yes apart. Without it the generic
+   body ships alone, and a receiver that needs another shape maps the body on its side. The body
+   has a bound in bytes, which that SPEC fixes.
+3. **§2's contract, unchanged.** The webhook fires where the email fires, on an incident's creation
+   alone (§Compliance), after the upsert's commit and outside its transaction, in one attempt with
+   no retry. A failure is caught and logged, and never reaches `runDetectionCycle` or
+   `DetectCycleResult`. With both transports set, the two sends start together and fail apart; the
+   cycle waits for both, each within the bounded send's limit, 15 000 ms for SPEC-014's
+   notification (SPEC-022 §Operational §6), so a created incident delays the cycle by no more than
+   one limit. §2's "fire-and-forget" concerns failure, not time: the send is awaited
+   (`services/ingest/src/detect/index.ts:88`), and the threat model states and accepts that delay
+   (its Amendment 2026-12-15, §2).
+4. **Bounded time and size.** The whole request, its connection, its TLS handshake, its body and
+   its answer, ends within that limit, and is aborted when the limit passes; a body over its bound
+   is refused before any connection. Of the answer, ingest reads the status, and of its body no
+   more than a bound, none in SPEC-014's send, never parsing or logging it; then it closes the
+   connection. A `2xx` is a success; any other status is a failure.
+5. **No redirect followed, no proxy.** A `3xx` is a failure, and its `Location` is never followed,
+   so a receiver cannot send ingest's request to another host. The send connects to the URL's host
+   directly, through no proxy.
+6. **HTTPS only.** The URL is absolute and `https:`, and the receiver's certificate is verified
+   against Node's roots and the URL's host name; the verification is never turned off. No setting
+   or flag admits an `http:` URL, in development either: the tests reach a local HTTPS listener
+   whose certificate they pass to the send as trusted, which only the tests do (SPEC-014
+   Amendment 2026-12-15). A URL of another scheme, malformed, too long, or holding a user name or
+   a password stops ingest at its start, the error naming the variable and never its value.
+7. **The URL is a secret.** The common receivers carry their credential in the URL's path, and
+   whoever holds it posts to the channel. Ingest writes the URL, or any part of it, to no log,
+   error, execution record, step detail or answer; a failure logs the error's code or the answer's
+   status alone, as SPEC-022 §Operational §6 logs a send's code and not its message. In the bundle
+   it lives in `.env`, mode `0600`, and the compose passes it with no default, as it passes
+   `CG_SMTP_PASS` (SPEC-023 deploy_ac_001).
+8. **A SOAR action, `notify.webhook`.** SPEC-022's Amendment 2026-12-15 adds it to ADR-0021 §3's
+   closed list, as ADR-0021 §Out of scope leaves other actions to a later SOAR SPEC. Reversible, as
+   ADR-0005 classes a notification, it runs live or in dry-run, as `notify.email` does, and posts
+   the playbook's message, with the outcomes of the steps before it, to item 1's URL, within the
+   step's bound or the run's remaining time (ADR-0021 §4). It is recorded as skipped when the
+   webhook is not set. The URL is never a playbook's parameter: a playbook names the action, not
+   where it posts. ADR-0021's `webhook.post`, whose playbook would name its URL, stays out of
+   scope.
+9. **No new dependency and no new egress.** The request uses Node's own HTTPS client. It leaves
+   through ingest's existing egress, the `agents` network that carries its traffic to the SMTP
+   relay (ADR-0022 §2, `docs/adr/0022-single-node-production-deployment.md:43`); the api and the
+   dashboard gain none.
+
+**Alternatives.**
+
+- A vendor's API (Slack's Web API, Microsoft Graph): rejected, as A1 rejected the Gmail API, for an
+  app registration and OAuth per vendor.
+- One body that every receiver reads: not found; Teams' Workflows webhooks read an Adaptive Card,
+  which Slack's incoming webhooks do not (SPEC-014 Amendment 2026-12-15, *Decisions*, 1). The
+  generic body is the fallback should the format variable be declined.
+- The URL set by an admin on the dashboard and kept in Postgres: rejected; it puts a credential,
+  and the destination of every notification, within the api's reach.
+- Following redirects: rejected (item 5).
+- A request signed with a shared key: deferred; the common incoming webhooks check no signature,
+  their URL being the credential.
+- Retries, or an outbox: still A3, deferred.
+
+**Effect on other sections.**
+
+- The title and §1 name generic SMTP. §1 stands for the email, and the webhook is a second
+  transport beside it, which A1's reasons do not touch.
+- §2 holds for both transports (item 3). Its "A send failure (SMTP unreachable, auth rejected,
+  timeout)" reads with the webhook's failures: the receiver unreachable, its certificate refused,
+  a status other than `2xx`, the limit passed.
+- §Compliance: "Transport **MUST** be generic SMTP; it **MUST NOT** depend on the Gmail REST API or
+  Google OAuth" reads: the transports are generic SMTP and a generic HTTPS webhook, and neither
+  depends on a vendor's API or OAuth. Its bullet on the SMTP endpoint, credentials, sender and
+  recipient reads with the webhook's URL added. Its other bullets hold for both transports.
+- §Consequences: its portability across mail providers holds, and a chat tool's incoming webhook
+  joins them; a missed post is as silent to the SOC as a missed email.
+- §Out of scope: escalation notifications, delivery guarantees and per-org or templated routing
+  stand for both transports; item 2's fixed shapes are not templates an operator writes.
+- ADR-0021: §3's table reads with `notify.webhook`, which SPEC-022's Amendment 2026-12-15 adds
+  (item 8); `webhook.post` stays in its §Out of scope, and §4's bounds hold for the new action.
+- §Context and the landing checklist are records and stand.
+- The threat model follows by its Amendment 2026-12-15.
 
 ## References
 

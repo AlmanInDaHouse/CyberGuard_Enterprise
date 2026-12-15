@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-06
-- Last updated: 2026-12-05
+- Last updated: 2026-12-15
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -156,6 +156,106 @@ When this ADR is ratified Proposed→Accepted, the same commit:
 - §Consequences' "pgcrypto key-at-rest (`ca.ts:85-88`)" among the disciplines reused reads: the sealing SPEC-028 states for the CA's key and the forensic key alike.
 - §Context and the landing checklist are records and stand.
 - The Amendment 2026-10-19's item 4 stands: the private key still lives on the server, stored in Postgres, under a key from the same host's environment file. A compromise that takes both the database and that file can still sign.
+
+## Amendment 2026-12-15: connections and logons in the evidence, and `class_uid` in its unit
+
+**Status.** Proposed by Claude Code on 2026-12-15, on two of Manuel's decisions of that day, in
+chat. On the rules of v1, "P1-P11 + red/logon (Recomendado)": besides the process rules P1 to P11,
+v1 has the single-event rules N5 over network connections (class 4001) and L4, L5, L6 and L7 over
+logons (class 3002). On people data and evidence, "a1+b1+c1 (Recomendado)": by c1, `class_uid`
+enters the drill's row and the sealed forensic unit, additively, by an amendment to this ADR. Ratified by Manuel on 2026-12-15 ("sí, ratifico todo, adelante con el código"). Status stays `Accepted`.
+
+**What surfaced it.** §1 makes the evidence the drill's `TimelineEvent`, whose members are those of
+a process event and carry no class (`services/api/src/read/types.ts:63-73`). Every rule so far is
+a process rule, so every event an alert cites is of class 1007. ADR-0018 §9 lets the drill read
+without a class filter only while that holds: "Before a rule cites an event of another class, the
+drill's row must carry `class_uid`", which ADR-0019 §7 repeats for logons. ADR-0019 §9 adds: "The
+first rule that cites a logon also reconciles this retention with the evidence an alert seals
+(ADR-0016)." N5 and L4 to L7 are such rules. Since ADR-0019's Amendment 2026-10-19 every class has
+a time-to-live by arrival (SPEC-023 §Operational §9), so the reconciliation concerns process events
+too.
+
+**The amendment.**
+
+1. **Alerts cite events of classes 1007, 4001 and 3002.** An incident's timeline may mix them, in
+   §2's total order `(time, event_id)` whatever their class.
+2. **`class_uid` enters the unit.** Every row of the drill, a process event's included, carries
+   its `class_uid`, and so does the evidence unit of §1, which is that row. The members of classes
+   4001 and 3002 that the amendment of SPEC-010 adds for these rules enter on the same terms. Each
+   change is additive: no member is removed, renamed or re-encoded, and none changes its meaning.
+   The drill reads a row's class-specific columns by its `class_uid`, as ADR-0018 §9 and ADR-0019
+   §7 require of every reader, and that SPEC states the value a member takes in a row whose class
+   does not fill it.
+3. **The chain is unchanged.** §2's canonical form, JCS over the row as the export carries it, and
+   its order; §3's `chain_0`, recurrence and signature over `chain_N`; the key, its anchor (the
+   Amendment 2026-10-19) and its sealing (the Amendment 2026-12-05 (SPEC-028)).
+4. **An earlier export verifies unchanged.** The verifier (SPEC-023 §Operational §11) hashes each
+   event as the export carries it, with the members it holds, and does not project it onto a list
+   of fields (`services/api/src/cli/verify-export.ts:69`, `services/api/src/forensic/canonical.ts:24-25`).
+   An export written before this amendment holds rows without `class_uid`; its chain head was
+   computed over those rows, and the verifier computes the same head from them, under the same
+   recorded fingerprint. What made that true becomes a requirement: the verifier hashes each
+   event's members as carried, adding none and dropping none, and requires neither `class_uid` nor
+   any member this amendment adds. The amendment of SPEC-010 carries a criterion for it: an export
+   written before it, kept as a fixture, verifies with the verifier of its code. A report is not
+   read by the verifier (`docs/operations/forensic-verification.md`, *What the export and the
+   report carry*): its file's SHA-256 is compared with its `forensic.report` row's `report_sha256`,
+   and its printed chain head with that row's `chain_root`, which this amendment changes for no
+   report already sent.
+   - **What changes.** An export or a report of an incident made after this amendment seals rows
+     that carry `class_uid`, so its chain head differs from that of an earlier export of the same
+     incident, even when the store holds the same events. They are two snapshots (§4), each with its
+     own audit row; an auditor compares each document with its own row, never one's head with the
+     other's.
+5. **A logon's user in the sealed unit.** A row of class 3002 in an export or a report carries the
+   logon's user name and domain. Both documents go to an admin or an analyst alone (SPEC-009's
+   third Amendment 2026-10-15), the roles that see the name (ADR-0015 Amendment 2026-12-15, item
+   4). The drill, which every role reads, gives a viewer the user's uid alone; the drill seals
+   nothing, so what it withholds from a viewer changes no seal.
+6. **Retention and the seal (ADR-0019 §9).** A row is deleted the period the operator sets for its
+   class after its arrival, 365 days by default (ADR-0019 Amendment 2026-10-19; SPEC-023
+   §Operational §9). An alert's citation does not extend a row's life: v1 has no legal hold.
+   - **What the seal holds.** An export or a report made before the deletion carries the rows it
+     sealed, a logon's user name and domain among them, and verifies after the deletion: the
+     verifier reads the export alone. The product keeps no copy of either (§Out of scope, (b)). The
+     copy is in the custody of whoever saved it, outside the product's retention, as the threat
+     model's R11 states (its Amendment 2026-12-15).
+   - **What a re-export shows after the time-to-live.** The alerts, which Postgres keeps without a
+     period, still cite the deleted ids. The drill returns the rows ClickHouse still holds, and the
+     deleted ones are absent; the new seal attests the store at its snapshot (§4), so its chain
+     covers fewer events, and an earlier export, where one was kept, still verifies. The timeline
+     states, beside its events and outside the chain, how many of the ids its alerts cite the store
+     did not return: a new member of §1's `EventTimeline`, beside `incident_id` and `events`, which
+     the amendment of SPEC-010 adds and names, additively, as a change to the drill's answer and to
+     the export that carries it. Outside the chain, like
+     `forensic_pubkey_sha256`, it vouches for nothing: it tells a reader that cited events are
+     missing, which the retention most often explains, not which they were.
+
+**Not chosen.**
+
+- A legal hold, which keeps the cited rows past their period or copies them out of ClickHouse:
+  it keeps data about people past the period the operator's data-protection officer set, and needs
+  a store for evidence, which (b) defers with MinIO. Its place is that later increment.
+- A unit per class, or a canonical form with a version: either makes the verifier choose how to
+  hash a row, where item 4 lets it hash what it reads.
+- No `class_uid`, the class inferred from the members a row fills: the drill could not read
+  `activity_id`, whose values belong to their class (ADR-0018 §9).
+
+**Effect on other sections.**
+
+- §1: the unit is the drill's row with item 2's members, and `EventTimeline` gains item 6's count
+  of the cited ids the store did not return, outside the chain; "the runtime shape constructed at
+  `services/api/src/read/queries.ts:368`" and the other anchors of §1 are records and stand.
+- §2, §3, §4, §5 and §6: unchanged.
+- §Compliance gains: the verifier hashes each event's members as the export carries them, and
+  requires none that this amendment adds (item 4); a change to the unit is additive (item 2).
+- §Out of scope: (b) stands, and is also where a legal hold would be decided (*Not chosen*).
+- §Context, *Alternatives considered* and the landing checklist are records and stand.
+- ADR-0018 §9 and ADR-0019 §7: their condition is met by item 2, with the code that lands the
+  amendment of SPEC-010, before any rule over class 4001 or 3002 is loaded. ADR-0019 §9's last
+  sentence on the reconciliation is answered by item 6.
+- The Amendment 2026-10-19's item 4 and the Amendment 2026-12-05 (SPEC-028) stand.
+- The threat model follows by its Amendment 2026-12-15.
 
 ## References
 

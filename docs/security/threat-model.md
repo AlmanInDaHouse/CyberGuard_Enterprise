@@ -1031,6 +1031,242 @@ SPEC-024's Amendment 2026-12-08 records which paths that reaches and what was me
 cancelling any operation that waits on it after 30 seconds rather than hanging" reads with the
 filter's hold above.
 
+## Amendment 2026-12-15: v1's explorer, suppressions, webhook and logon detections
+
+**Status.** Proposed by Claude Code on 2026-12-15, with the Amendments 2026-12-15 of ADR-0015,
+ADR-0016 and ADR-0017, on Manuel's decisions of that day, in chat: on the scope of v1, "B ahora, C
+en v1.1 (Recomendado)"; on its rules, "P1-P11 + red/logon (Recomendado)"; on people data and
+evidence, "a1+b1+c1 (Recomendado)". Ratified by Manuel on 2026-12-15 ("sí, ratifico todo, adelante con el código"). It
+adds to §2, §3, §4, §5, §7 and §8, to the accepted threats and to *References*; updates three lines
+of the Amendment 2026-10-15, which keeps itself current (`:278`), in place, each by the commit that
+lands the code it describes; restates R11, reads R13, and adds R19. What it states as built is
+what v1's SPECs bring: until each lands, the lines it updates and R11 stand as written. The threat
+model remains `Accepted`.
+
+**Context.** Manuel's decisions of 2026-12-15 set v1:
+
+- detection: the process rules P1 to P11, and single-event rules over connections (class 4001, N5)
+  and logons (class 3002, L4 to L7), at honest levels, mostly medium; aggregation and the join of a
+  process to its connections (L1 to L3, N1 to N4, N6) are a later contract, and B2 and B3, the
+  command line, stay parked;
+- suppressions of alerts: an admin's alone, each with an expiry at most 90 days away, audited, and
+  the alerts they match stored and marked, never dropped;
+- an event explorer (SPEC-032), and views of MITRE coverage and KPIs;
+- a webhook notification, set by `INGEST_NOTIFY_WEBHOOK_URL` (ADR-0017 Amendment 2026-12-15);
+- people data and evidence: by a1, an admin and an analyst see a logon's `user_name`, a viewer sees
+  its uid alone, and every explorer query is audited; by b1, the api's reader serves an org-scoped,
+  read-only search with row and time-range limits (ADR-0015 Amendment 2026-12-15); by c1,
+  `class_uid` enters the drill's row and the sealed unit (ADR-0016 Amendment 2026-12-15).
+
+Real response, isolating a host or killing a process over a channel from the server to the agent,
+is v1.1's, under its own ADR, so the accepted *Containment is not performed* (the Amendment
+2026-10-14) stands for v1. A dashboard admin is a role of the product, not the server administrator
+whom *Out of scope* trusts: what an admin does through the dashboard is in scope here.
+
+**Amendment.**
+
+- **§3 cg-api, assets at risk**, add: the explorer's answers, which hold connections and logons;
+  the suppressions and the rules' states; the audit rows of searches, of suppressions and of rule
+  states.
+- **§3, Information Disclosure**, add:
+  - *An insider reads telemetry through the explorer.* An admin, an analyst or a viewer searches
+    the org's events within their role, and pages through them. Bounded, not prevented: each
+    search has a time range, a page of rows, a query timeout, a rate per user and a bound on the
+    searches a user runs at once (ADR-0015 Amendment 2026-12-15, item 2), and each is recorded in
+    `audit_log` before it runs, with its user, address, range and filters, or not run (its item
+    5). Page by page, over time, a user still reads every row their role reaches, and the record
+    shows it afterwards (accepted below).
+  - *A logon names a person.* A row of class 3002 holds the user's SID, name and domain, and its
+    source address and workstation. An admin's and an analyst's answer carry the name and the
+    domain; a viewer's carries the SID alone, withheld by the api and not by the dashboard, and a
+    viewer cannot filter on either (ADR-0015 Amendment 2026-12-15, item 4). The rule holds wherever
+    a route shows a logon's user to a viewer, the drill and an alert's page included. Not withheld:
+    a process's image
+    path and a logon's workstation can hold a person's name, which every role sees (accepted
+    below).
+- **§3, Tampering**, add: *a search that injects a query.* The explorer runs one fixed query: the
+  org is the session's, each filter a column and an operator from SPEC-032's closed list, its value
+  a typed ClickHouse parameter and never text of the query, and no SQL, function, column, sort
+  order or setting comes from the request (ADR-0015 Amendment 2026-12-15, item 3). The api's
+  ClickHouse user stays `readonly = 2`, reads `cges_events` alone, and reads no system table (its
+  item 6).
+- **§3, Repudiation**, add: each search writes its audit row before it runs, or answers `503`; each
+  creation, change of expiry and revocation of a suppression, and each change of a rule's state,
+  writes one in the same transaction, holding no condition's value and no reason, and the owner's
+  history keeps each change whether or not the api writes its row (SPEC-031). In the bundle
+  `cg_api` appends to `audit_log` and changes none of its rows (R3).
+- **§3, Denial of Service**, add: *searches that starve detection.* The explorer, the detection
+  cycle and ingest's inserts share one ClickHouse, and a wide search, or many at once, slows the
+  cycle's reads. Mitigated by the limits of ADR-0015's Amendment 2026-12-15, item 2, whose values
+  a measurement of detection's lag under them sets (SPEC-032), and by the timeout's ceiling on the
+  api's ClickHouse user, which also binds a process holding the api's credential.
+- **§3, Elevation of Privilege**, add: the routes that suppress alerts and change a rule's state are
+  an admin's, checked by the api on every request (SPEC-031); and a viewer's answers are built
+  without the names a viewer may not see, so a dashboard that showed more would have nothing more
+  to show.
+- **§4 cg-pipeline, Spoofing**, add: *an agent names a person in a forged logon.* An enrolled agent,
+  or whoever holds a copy of its identity (R18), can send logons of class 3002 naming any user,
+  which the logon rules turn into alerts that name that person. Mitigated by the agent's identity
+  (§1, §2), each alert naming the agent that reported its event, and by v1 having no response
+  action, so no action follows on its own (ADR-0021 §3). Not mitigated: the server cannot tell a
+  forged logon from a real one (accepted below).
+- **§4, Tampering**, add:
+  - *An admin silences detection with a suppression.* A suppression is an admin's alone, names one
+    rule, and applies to the matches of that rule that meet its conditions, or to all of them
+    without one. It carries a reason, and an expiry at most 90 days after its creation, which a
+    change of expiry cannot pass and an expired or revoked one cannot renew, enforced by the
+    database, not the route alone. Each creation, change of expiry and
+    revocation is recorded in `audit_log` and in the owner's history (SPEC-031). A match it applies
+    to is stored as an alert, marked with it, never dropped, listed, and counted apart, per rule,
+    in the overview every role reads (SPEC-033), so a silence shows; it is never grouped into an
+    incident, never notified, and never runs a playbook (SPEC-031). Not mitigated: during its life
+    a suppression keeps the alerts it applies to out of the incidents, the notifications and the
+    playbooks; when one ends, an admin can create another with the same conditions, without end,
+    each with its own reason and record; and an attacker who learns a suppression's conditions can
+    shape activity to fit them (accepted below).
+  - *An admin disables a rule.* A rule's state, an admin's alone, with a reason, each change
+    recorded in `audit_log` and in the owner's history, and shown to every role in the coverage
+    view (SPEC-031, SPEC-033), turns a rule off for the org: detection evaluates no event by it
+    until it is enabled again, stores no match, and the state has no expiry (SPEC-031 Open question
+    1, Manuel's). It is a wider silence than a suppression. §4's "Rules are loaded only from
+    `rules/` at startup; runtime rule modification is disabled in MVP" holds for a rule's content,
+    which stays the image's, not for its state; and its "at startup" already reads "on every
+    cycle", since R8 closed with the rules' re-reading on every cycle.
+- **§4, Information Disclosure**, add: *a person's data in an alert outlives its event.* Each alert
+  keeps in Postgres its matched attributes: for a logon the user's SID and the source address, for
+  a connection its addresses, for a process its image paths, which can hold a user's name (SPEC-031
+  §Data contracts §3). Alerts have no period there, so these outlive the event's own retention in
+  ClickHouse (R19). No alert keeps a logon's user name: an alert's page reads it from the event
+  while the event is kept, for an admin and an analyst alone (a1; SPEC-031 §Data contracts §5).
+  No logon's SID, name, domain or address, and no connection's address, enters an alert's
+  `dedup_key`, an incident's `grouping_key` or title, a notification or a playbook's record
+  (SPEC-030 §Operational §2), as ADR-0020 §4 keeps a process's user SID out of the first two.
+- **§2 cg-ingest, assets at risk**, add: `INGEST_NOTIFY_WEBHOOK_URL`, a credential, since the common
+  receivers carry theirs in the URL's path.
+- **§2, Information Disclosure**, add:
+  - *The webhook's URL leaks.* Whoever holds it can post into the SOC's channel, forged
+    notifications among them; it reads nothing. Ingest writes it to no log, error, execution
+    record, step detail or answer, a failure logging a code or a status alone, and in the bundle it
+    lives in `.env`, mode `0600` (ADR-0017 Amendment 2026-12-15, item 7). Not mitigated: whoever
+    reads `.env` or the container's environment on the server host reads it, as they read every
+    other secret there. The remedy is a new URL from the receiver, set in `.env`.
+  - *What leaves for the receiver.* Each post carries the incident's fields known at its creation,
+    its id, org, title, severity, rule, agent and first time, and, from a playbook's step, the
+    playbook's rendered text; no field an endpoint writes, no host name, user name, process name,
+    image path, command line or address (its item 2; SPEC-014 Amendment 2026-12-15). The receiver
+    is often a third party's service, which the operator chooses when setting the URL (R11).
+- **§2, Spoofing**, add:
+  - *ingest posts where an attacker chose.* The URL is the operator's configuration, never a
+    request's input, an event's field, a playbook's parameter or a database value (ADR-0017
+    Amendment 2026-12-15, items 1 and 8). Whoever can change it already holds `.env`, and with it
+    every credential of the deployment, so a URL that points into the deployment's own networks
+    gives them nothing they lack. Server-side request forgery has no input to act on: nothing a
+    request, an agent or a playbook sends reaches the URL.
+  - *a hostile receiver.* The receiver's certificate is verified, and no setting admits plain
+    HTTP; a redirect is never followed, and no proxy stands between; of the answer, no more than a
+    bound is read, the status alone in SPEC-014's send, and none of it is parsed or logged (its
+    items 4 to 6).
+- **§2, Denial of Service**, add: *a slow receiver delays detection.* The cycle awaits SPEC-014's
+  notification of each incident it creates, the email and the webhook started together, each
+  within the bounded send's 15 000 ms (ADR-0017 Amendment 2026-12-15, items 3 and 4; SPEC-022
+  §Operational §6). A slow or unreachable receiver or relay therefore delays the cycle by up to
+  15 s per created incident, and a burst of created incidents by that much each; the webhook adds
+  no delay beyond the email's, since the two run together. This delay is apart from a playbook
+  run's, which *SOAR delays detection* accepts (accepted below).
+- **§5 cg-soar**, add: `notify.webhook`, a reversible action run live or in dry-run, posting to the
+  operator's one URL (ADR-0017 Amendment 2026-12-15, item 8; SPEC-022 Amendment 2026-12-15). A
+  playbook names the action and not its destination, so whoever writes the playbooks directory
+  cannot send a run's message elsewhere. The Amendment 2026-10-14's trust boundary reaches a third
+  thing outside the process, the webhook's receiver, and its "the module uses two credentials"
+  reads three, the webhook's URL with them, which a step's record holds no more than the others. In
+  a playbook, a slow receiver delays the run as a slow relay does, within the run's 30 s bound:
+  the accepted *SOAR delays detection* stands.
+- **§7 cg-forensic**, add: an export or a report may seal events of classes 4001 and 3002, a logon's
+  user name and domain among them, and is served to an admin or an analyst alone (ADR-0016
+  Amendment 2026-12-15, item 5). A saved one holds them past their class's period, outside the
+  product (its item 6; R11). A re-export after the time-to-live seals the events the store still
+  holds, and says how many of the ids its alerts cite the store did not return.
+- **§8 Storage layer, assets at risk**, add, in Postgres and without a period (R19): the alerts'
+  matched attributes; the suppressions, with their reasons, free text every role reads, and their
+  conditions, which can name a user, a path or an address; the rules' states and the owner's
+  history of both (SPEC-031); and the audit rows of searches, which hold the values a user searched
+  for. ClickHouse's `query_log`, which its administrator alone reads, keeps those values for seven
+  days (SPEC-032 §Data contracts §5).
+- **Amendment 2026-10-15, three lines to update in place**, each by the commit that lands its code:
+  - §8 (`:309`), by the commit that widens `cg_api`'s row policy (ADR-0015 Amendment 2026-12-15,
+    item 6): "and `cg_api` (read-only, `cges_events` alone, rows of class 1007 alone)" reads "and
+    `cg_api` (read-only, `cges_events` alone, rows of classes 1007, 4001 and 3002)"; and "both
+    personal data, which the api's ClickHouse credential does not read in the bundle (R11):" reads
+    "both personal data, which the api reads in the bundle and shows by role (R11):".
+  - R3 (`:318`), by the commit that lands SPEC-031's grants: "and changes the status and assignee
+    of incidents and the status of alerts" reads "changes the status and assignee of incidents and
+    the status of alerts, and writes the suppressions and the rules' states (SPEC-031)".
+  - R11 (`:326`), by the commit that widens the row policy: as restated below.
+- **R11, restated.** "In the bundle the api's ClickHouse user reads class 1007 alone (deploy_ac_007);
+  ingest's reads every class. Destination: the DPO's record of processing (`docs/operations/`)."
+  reads: "In the bundle the api's ClickHouse user reads classes 1007, 4001 and 3002
+  (deploy_ac_007), and the api shows them by role, in the explorer, the drill, the export, the
+  report and an alert's page: a logon's user name and domain to an admin and an analyst, its SID
+  alone to a viewer
+  (ADR-0015 Amendment 2026-12-15); ingest's reads every class. An export or a report a user saved
+  holds the rows it sealed, user names included, past their period and outside the product
+  (ADR-0016 Amendment 2026-12-15, item 6). Each post of the webhook carries an incident's fields to
+  the receiver the operator chose (ADR-0017 Amendment 2026-12-15). Destination: the DPO's record of
+  processing (`docs/operations/`), which names the explorer, the saved exports and the webhook's
+  receiver." Its first sentence is unchanged.
+- **R13, read:** the leg between the dashboard and the api also carries the search terms and the
+  logons the explorer answers, a user's name among them for an admin and an analyst; its
+  destination is unchanged.
+- **New risk.**
+  - **R19 — Data about people kept in Postgres without a period.** Postgres keeps its rows without
+    a period (§8 as built), and three of v1's records can identify a person past the period of the
+    event that did: an alert's matched attributes, a logon's SID and source address, a
+    connection's addresses and image paths that can hold a user's name among them (§4 above); a
+    suppression's conditions, which can name a user, a path or an address; and the audit row of a
+    search, which keeps the values searched for. Destination: roadmap step 9's
+    retention and erasure position, which gives these records a period or keeps them as they are
+    (SPEC-031 Open question 4), a period being a setting of the deployment and so Manuel's; and the
+    DPO's record of processing, which names them. Its debt is opened when this amendment lands.
+- **Threats explicitly accepted in MVP**, add:
+  - **A user reads, within their role, every row the explorer reaches.** Page by page, under the
+    limits, an admin, an analyst or a viewer can copy the org's telemetry; each search's audit row
+    records it, after the fact. Telling a volume of searches out of the ordinary is after v1.
+  - **An admin silences detection, within the record.** An admin's suppression keeps the alerts it
+    applies to out of the incidents, the notifications and the playbooks for up to 90 days, and a
+    new one after it, without end, each recorded, the alerts stored, listed and counted; an attacker
+    who learns its conditions can shape activity to fit them. An admin's disabled rule evaluates
+    nothing until it is enabled again, with no expiry, its state shown and each change recorded
+    (SPEC-031 Open question 1).
+  - **A forged logon names a person.** An enrolled agent, or a copy of its identity, can report
+    logons that name anyone; the alert names the reporting agent, and no action follows on its own
+    in v1.
+  - **Names inside other fields.** A process's image path and a logon's workstation, which every
+    role sees, and an agent's host name, which an admin and an analyst see, can hold a person's
+    name; a1 withholds a logon's user, not a name inside another field.
+  - **What a compromised api adds.** Through `cg_api`'s widened row policy, it reads every row of
+    classes 1007, 4001 and 3002, outside the explorer's limits and audit, bound only by the
+    timeout's ceiling on its user; through its grants on the suppressions and the rules' states, it
+    suppresses every rule, for 90 days and again with a new suppression when each ends, and
+    disables every rule, each change
+    kept in the owner's history whether or not it writes its audit row (SPEC-031 §Security
+    considerations). This joins the acceptance of a compromised api's rights (the Amendment
+    2026-11-20 (SPEC-026)).
+  - **The webhook's receiver is a third party.** The incident's fields each post carries reach the
+    receiver the operator chose, and its provider; the URL is readable wherever `.env` is.
+  - **The notification delays detection.** Each incident the cycle creates delays it by up to one
+    bounded send, 15 s, while the relay or the receiver is slow or unreachable, the email's delay
+    since SPEC-022's bounded send and now the webhook's with it. Accepted, as *SOAR delays
+    detection* is, until a queue separates them (ADR-0021 A7).
+  - Manuel's ratification of this amendment is their acceptance.
+- **References**, add: ADR-0016, ADR-0017 and ADR-0019.
+
+**Effect on other sections.** None is restated but the three lines updated in place and R11; R13 is
+read. *Out of scope*'s insider threats at server-administrator level stand: a dashboard admin is not
+that administrator. The accepted *Containment is not performed* and *SOAR delays detection* stand
+for v1. R9 is unchanged; a search by `time` misses an event whose agent stamped it outside the range
+searched, which R9's destination, a bound ahead of arrival, would narrow. R7 is unchanged: the api
+changes no alert's suppression or matched attributes (SPEC-031). R18 is unchanged.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)
@@ -1038,7 +1274,10 @@ filter's hold above.
 - [ADR-0003](../adr/0003-polyglot-storage.md) — Polyglot storage (retention table for logs, MinIO immutability, Redis ephemeral with anti-replay nonces)
 - [ADR-0004](../adr/0004-agent-server-protocol.md) — Agent-Server secure protocol (mitigates many agent and ingest threats)
 - [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md) — Detection rules and ML in parallel (reversibility classes mitigate Tampering and Elevation via SOAR)
-- [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md) — The api's ClickHouse reader, read-only in use (cited by the Amendment 2026-10-13)
+- [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md) — The api's ClickHouse reader, read-only in use (cited by the Amendment 2026-10-13), and the explorer's search (the Amendment 2026-12-15)
+- [ADR-0016](../adr/0016-forensic-evidence-hash-chain.md) — The forensic evidence and its seal; connections and logons in it (cited by the Amendment 2026-12-15)
+- [ADR-0017](../adr/0017-incident-email-notification.md) — The incident notification; its webhook (cited by the Amendment 2026-12-15)
+- [ADR-0019](../adr/0019-cges-authentication-v0-1.md) — Logons of class 3002 and their retention (cited by the Amendment 2026-12-15)
 - [ADR-0020](../adr/0020-process-command-line-and-user.md) — Process command line and user (the assets and mitigations of the Amendment 2026-10-13)
 - [ADR-0021](../adr/0021-soar-mvp-playbook-executor.md) — SOAR for the MVP, in-process in cg-ingest (the trust boundary and mitigations of the Amendment 2026-10-14)
 - [ADR-0009](../adr/0009-event-delivery-and-buffer.md), [ADR-0010](../adr/0010-agent-privilege-model-mvp.md), [ADR-0012](../adr/0012-normalize-before-correlate-pipeline.md) — the agent's in-memory buffer, its privilege model, the in-process detection (cited by the Amendment 2026-10-15)

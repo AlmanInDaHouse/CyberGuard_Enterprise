@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-05
-- Last updated: 2026-10-14
+- Last updated: 2026-12-15
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -103,6 +103,115 @@ When this ADR is ratified Proposed→Accepted, the same commit:
 - the reader stays read-only in use and a singleton.
 
 **Effect.** §Out of scope's item on the `503`-vs-`404` distinction gave SPEC-010's Open question 3 as its destination, and SPEC-010's Amendment 2026-10-14 delivered it. That item stays as written, a record of what was deferred, as its PDF item did when SPEC-013 delivered the report. Proposed by Claude Code on 2026-10-14 under Manuel's delegation of that day, and ratified by Manuel the same day, in chat: "si a 1, 2 y  3" (point 3: this amendment). Status stays `Accepted`.
+
+## Amendment 2026-12-15: the event explorer's search
+
+**Status.** Proposed by Claude Code on 2026-12-15, on two of Manuel's decisions of that day, in
+chat. On the scope of v1, "B ahora, C en v1.1 (Recomendado)": v1 adds an event explorer, among
+other surfaces. On people data and evidence, "a1+b1+c1 (Recomendado)": by a1, an admin and an
+analyst see a logon's `user_name`, a viewer sees only its uid, and every explorer query is
+audited; by b1, this ADR is amended to allow an org-scoped, read-only search over `cges_events`
+with row and time-range limits. Ratified by Manuel on 2026-12-15 ("sí, ratifico todo, adelante con el código"). Status
+stays `Accepted`.
+
+**What surfaced it.** §1 gives the api's reader one purpose, "used **exclusively for reads** of
+`cges_events`, to serve the incident→events drill", and the Amendment 2026-10-14 extended it to
+the three routes that read the events an incident's alerts cite: the drill (SPEC-010), the
+forensic export (SPEC-012) and the report (SPEC-013). Each reads by `event_id`, from ids that
+Postgres holds. The explorer (SPEC-032) reads otherwise: it searches the events of a time range by
+filters, whether or not an alert cites them. In the bundle the api's ClickHouse user reads
+`cges_events` alone, and of it the rows of class 1007 alone (SPEC-023 §Operational §4,
+`docs/specs/SPEC-023-production-deployment.md:208`); the explorer serves classes 4001 and 3002
+too.
+
+**The amendment.**
+
+1. **A second kind of read.** The reader may also serve the event explorer: an org-scoped,
+   read-only search of `cges_events` by filters over a time range (SPEC-032). The routes that read
+   `cges_events` are then of two kinds. By id, the events that alerts cite, from ids Postgres
+   holds: the drill, the export and the report, and an alert's page, which reads the logon its
+   alert cites for the user's name (SPEC-031 §Data contracts §5). By filters, the explorer, which
+   searches. Between them they read the events of classes 1007, 4001 and 3002, and no other
+   table.
+2. **Hard limits.** The api applies each of them to every search, and no request lifts one:
+   - a time range, required and bounded at both ends, no wider than SPEC-032's maximum;
+   - at most SPEC-032's maximum of rows in a page, the next page continuing after the last row of
+     the previous one in the order `(time, event_id)`;
+   - a query timeout, which the api sends with each query as ClickHouse's `max_execution_time`,
+     and which ClickHouse also holds as a ceiling on the api's user, a constraint of that user's
+     settings profile, so that neither a request nor a process holding the api's credential lifts
+     it. The ceiling binds every query of the api's user, so it also bounds the reads by id, which
+     send no timeout of their own and had none; SPEC-032 sets its value, records the times of the
+     drill, the export and the report against it, and keeps open their case of a store that grows
+     towards it (its Open question 3). A read by id that the ceiling stops answers an error, never
+     a partial timeline or a seal over part of one;
+   - a bound on the rows a query reads, which the api sends with each query;
+   - a rate of searches per user and a bound on the searches one user runs at once, so that
+     searches do not starve the detection cycle's reads of the same ClickHouse.
+
+   A request whose range or page is beyond its limit is refused with `400`, and one beyond the
+   rate or the searches at once with `429`, each naming the limit. A query that the timeout or the
+   rows-read bound stops answers an error, never a partial page. SPEC-032 sets the values; a change
+   to one is an amendment of that SPEC, never a parameter of a request.
+3. **Only parameterised filters on named columns.** Each search is one fixed query. The org is the
+   session's, never the request's; the class is one of item 1's; the range is item 2's; and each
+   filter is a column and an operator from a closed list that SPEC-032 names, its value bound as a
+   typed ClickHouse query parameter, never written into the query's text. No SQL, expression,
+   function, column name, sort order or ClickHouse setting comes from the request. A search
+   returns the columns SPEC-032 lists. While roadmap §B2 is parked they name neither the command
+   line, `process_command_line`, nor the process's user, `process_user_uid`, the column ADR-0020
+   §3 gives its SID, nor the legacy `subject_user_sid`, which ADR-0020 §3 leaves in `cges_events`
+   empty and unread; no filter names them either. A SPEC that adds one decides first who sees it,
+   as ADR-0020 §4 asks of the first surface that shows the command line or the SID.
+4. **A logon's user, by role (a1).** In a row of class 3002, an admin's and an analyst's answer
+   carry the logon's `user_name` and `user_domain`; a viewer's carries its `user_uid`, the SID,
+   alone. The api withholds the name and the domain before the answer leaves it, not the
+   dashboard, and refuses a viewer's filter on either, which would reveal them by elimination. The
+   rule holds for every route that returns a logon's user to a viewer, the drill (ADR-0016
+   Amendment 2026-12-15) and an alert's page (SPEC-031) included.
+5. **Every search audited.** Before it runs a search, the api writes and commits one `audit_log`
+   row: the user, the action SPEC-032 names, the outcome, the client's address and, in its detail,
+   the range, each filter with its value and the page's position. If the row cannot be written,
+   the api answers `503` and runs no query, as the audit view's `audit.read` does (SPEC-026
+   §Operational §8). A request that a role refuses writes `access.denied`, as every refused route
+   does.
+6. **The api's ClickHouse grant.** In the bundle `cg_api` keeps `readonly = 2`, `SELECT` on
+   `cyberguard.cges_events` alone, and no system table. Its row policy widens from class 1007 to
+   classes 1007, 4001 and 3002, in the SPEC of the first route that returns them, as SPEC-023
+   §Operational §4 provides, with deploy_ac_007 amended to assert the three classes and the
+   profile's ceiling on the timeout (item 2). The dev stack's shared user is unchanged.
+7. **The boundary stands.** The reader writes, alters, creates and drops nothing in ClickHouse; the
+   api adds no ClickHouse table or migration; the reader stays the one lazy singleton of §2. A
+   ClickHouse outage fails each route of item 1 with `503`, as the Amendment 2026-10-14 fails the
+   drill, the export and the report, and fails no boot and no route that reads Postgres alone.
+
+**Effect on other sections.**
+
+- §1: "used **exclusively for reads** of `cges_events`, to serve the incident→events drill" reads:
+  used exclusively for reads of `cges_events`, to serve the routes of item 1. Its sentence on
+  `ingest`'s ownership of the writes and the DDL stands.
+- The Amendment 2026-10-14: "the routes that read `cges_events` — the drill (SPEC-010), the
+  forensic export (SPEC-012) and the report (SPEC-013)" reads with an alert's page (SPEC-031) and
+  the explorer (SPEC-032) added, and "it fails these three routes with a `503`" reads "it fails
+  the routes of the Amendment 2026-12-15, item 1, with a `503`". Its other statements stand, and
+  it stays the record of what it decided.
+- §3 describes the drill's cross-store read and stands. The explorer reads its rows from ClickHouse
+  alone; Postgres holds its session and its audit row.
+- §Compliance gains three bullets: the explorer's query is item 3's fixed query, under item 2's
+  limits; each search is audited before it runs (item 5); a viewer's answer withholds a logon's
+  name and domain (item 4). Its four bullets stand.
+- §Context, §Alternatives considered and the landing checklist are records and stand.
+- The threat model follows by its Amendment 2026-12-15.
+
+**Alternatives.**
+
+- A search route in `ingest`, proxied by the api: rejected, as A1 rejected it for the drill.
+- A query language, SQL or one of the product's own, in the request: rejected; it opens the
+  injection and cost surface that the fixed query closes, for searches that v1's closed filters
+  cover.
+- A second ClickHouse user for the explorer, with limits of its own: rejected for v1; it adds a
+  credential to the deployment contract for bounds that the api's query and its user's profile
+  already hold.
 
 ## References
 

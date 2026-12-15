@@ -411,6 +411,145 @@ SPEC-014's notification, which uses the same send, keeps the behaviour its trans
 - This replaces three passages of the second amendment where they differ: its decision "TLS is not required before AUTH here"; the sentence "It is taken here, and TLS is not, because …" of its first decision; and its effect's "it authenticates as before" for a server that names PLAIN, LOGIN or CRAM-MD5 without TLS.
 - No other section changes. Status stays **Accepted**.
 
+## Amendment 2026-12-15: a `notify.webhook` action
+
+**Ratification.** The action posts through SPEC-014's webhook (SPEC-014 Amendment 2026-12-15), whose
+variable is a deployment-contract decision of Manuel's, decided on 2026-12-15 ("B ahora, C en v1.1
+(Recomendado)") and ratified by him with this text on 2026-12-15 ("sí, ratifico todo, adelante con el código"). The action enters ADR-0021 §3's
+closed list by ADR-0017's Amendment 2026-12-15, item 8, ratified the same day. This amendment
+lands with those two, on the same owner-review branch. Status stays **Accepted**.
+
+**What surfaced it.** Manuel's decision above: v1's notification gains a webhook. The shipped
+playbook asks the SOC by email to contain a host; where a deployment's SOC reads its notifications
+through a webhook, the playbook's request belongs there too.
+
+**The amendment.**
+
+- **§Data contracts §1, the action.**
+  - `steps[].action` gains `notify.webhook`. Its `params` are required, with `title` (1 to 200
+    characters) and `text` (1 to 4000 characters), both required, and no other field.
+  - Both are templates, with §Data contracts §1's placeholders; `{{steps}}` in `text` only. A rendered
+    `title` has every line break replaced with a space, as a rendered subject does.
+  - The schema `schemas/playbooks/v0.1/playbook.json` gains a third variant of `$defs.step`, with
+    `additionalProperties: false` at each level. Every playbook valid before stays valid, so the
+    schema stays `v0.1`.
+  - Its ADR-0005 class is reversible, as `notify.email`'s.
+  - The playbook names no URL. The step posts to the deployment's `INGEST_NOTIFY_WEBHOOK_URL` and
+    nowhere else. A webhook to a destination the playbook chooses stays out of scope (ADR-0017
+    Amendment 2026-12-15, item 8).
+- **§Operational §1, loading.** The loader accepts `notify.webhook`, `live` or `dry_run`, and applies
+  to `title` and `text` the policy it applies to `subject` and `body`.
+- **§Operational §4, the outcomes.** The `notify` carrier that `runPlaybooks` takes holds an email
+  part, a webhook part, or both (SPEC-014 Amendment 2026-12-15 §6). The step uses its webhook part,
+  as `notify.email` uses its email part; for `notify.email`, a carrier with no email part is the
+  absent carrier of this section (`skipped`, with detail `notification is not configured`).
+  - **`live`, posted:** `done`, with detail `posted`.
+  - **`live`, no webhook part:** `skipped`, with detail `webhook is not configured`. The run can
+    still end `completed`. That holds too when the cycle has no `notify` carrier at all, neither
+    part being configured: the step reads its own part alone, so its detail names the webhook,
+    where `notify.email`'s reads `notification is not configured`.
+  - **`live`, failed:** `failed`, with detail `send failed: <code>`, `<code>` one of SPEC-014
+    Amendment 2026-12-15 §5's.
+  - **`live`, cut:** as for `notify.email`, by the second Amendment 2026-10-14's rules: `timed out
+    after <n> ms`, or `run timed out after <n> ms` when the run's remaining time was the shorter. The
+    send cut at its limit is the one that fails with `ESENDLIMIT`.
+  - **`dry_run`:** `would_do`, with detail `would post: <rendered title>`. Nothing leaves the process.
+  - The detail never holds the URL or any part of it, nor anything of the receiver's answer but its
+    status in the code.
+- **§Operational §4, the body.** The step posts SPEC-014 Amendment 2026-12-15 §3's body, with:
+  - `text`: the rendered title cut to 200 Unicode code points, LF, then the rendered text cut to 3000
+    Unicode code points: the playbook's message, with the outcomes of the steps before it where the
+    text holds `{{steps}}`;
+  - `kind`: `playbook.notify`;
+  - the incident's members of SPEC-014's body (`incident_id`, `org_id`, `title`, `severity_id`,
+    `severity`, `rule_ids`, `agent_id`, `first_seen`), of the incident that ran the playbook;
+  - `playbook_id`, `playbook_version`, `execution_id` and `step_id`, of the run and the step.
+
+  Unlike SPEC-014's, whose `text` is one line, this `text` holds more than one: a receiver that
+  shows `text` shows the title on the first line and the message below it, and `kind` tells the two
+  apart. With SPEC-014's format proposal (SPEC-014 Amendment 2026-12-15 §3, *Two fixed shapes,
+  proposed apart*), the step posts the same values in the shape the deployment's format names, as
+  SPEC-014's notification does; the four members above become facts there.
+
+  The two cuts keep every body under SPEC-014's 32 768 bytes, in each shape. `text` holds at most
+  3201 code points: 200, the LF, and 3000. In the body's UTF-8 JSON a code point takes at most 6
+  bytes, a control character written as a six-character escape, so `text` takes at most 19 206
+  bytes. In the `slack` shape, a code point written `&amp;`, `&lt;` or `&gt;` takes 5. The other
+  values are an incident's and a run's, a few hundred bytes with their names, and the `teams`
+  card's frame a few hundred more. `EBODYTOOLARGE` therefore cannot arise from a step, and
+  SPEC-014's notify_ac_007 reaches it by calling the send directly. `IncidentCreated`
+  (`services/ingest/src/soar/types.ts`) gains the creating alert's rule id and event time, which the
+  body carries.
+- **§Operational §5, the shipped playbook.** `playbooks/pb_high_severity_containment.yml` goes to
+  `version: 2`, with a third step after `notify`:
+  - step `notify_webhook`: `notify.webhook`, `live`, with title `[CyberGuard] Containment pending:
+    {{incident.title}}` and the text of `notify`'s body;
+  - without `INGEST_NOTIFY_WEBHOOK_URL`, the step is `skipped` and the run ends `completed`, as the
+    `notify` step does without SMTP; with it, the step posts.
+
+  `playbooks/README.md`'s tables gain the action and the step. `docs/operations/data-protection.md`'s
+  *Notifications* gains what the step posts.
+- **§Operational §6, bounds.** Unchanged. The webhook send's limit is the step's bound or the run's
+  remaining time, whichever is shorter, as the email's, and the send ends at it. NFR-022-001 and
+  NFR-022-002 are unchanged: the run's three steps share its 30 s.
+- **NFR-022-003** gains: no record field and no log line holds the webhook URL or any part of it.
+
+**Decisions.**
+
+- *The deployment's URL, never one in the playbook.* Alternative: ADR-0021's `webhook.post`, which
+  names its URL. A playbook, which an operator writes, could then send an incident's data to any
+  address the deployment never set. It stays deferred.
+- *`title` and `text`, not `subject` and `body`.* Alternative: the email's names. A webhook message has
+  no subject, and distinct names keep a field from being copied between the two actions unread.
+- *The webhook step after the email's.* Alternative: before it. A failed step ends the run (ADR-0021
+  §4), so either order lets one failure skip the other. The email is the channel deployments have
+  today; a failing webhook, new to them, does not skip it. SPEC-014's own webhook for the same
+  incident does not depend on the run.
+- *Cut, not refused.* Alternative: fail a step whose body exceeds the bound. A template the operator
+  wrote would then fail at run time for its length alone.
+
+**Acceptance criteria added.** CI-able, with SPEC-014's local HTTPS listener and the spy mailer.
+
+- **soar_ac_009 (the webhook step).** `services/ingest/test/soar-ac-009-webhook.test.ts`.
+  - **Loading.** A playbook with a `notify.webhook` step loads. The loader refuses, naming the file:
+    `{{steps}}` in `title`; `subject` and `body` as its params; an unknown placeholder in `text`; no
+    `params`; a `url` field in `params`.
+  - **The shipped playbook,** through `runDetectionCycle`, for an incident of severity 4, with the
+    webhook pointed at the listener and the spy mailer configured:
+    - the record holds `isolate` as `would_do`, `notify` as `done` and `notify_webhook` as `done`, with
+      detail `posted`, and the run ends `completed`;
+    - the listener received two `POST`s: SPEC-014's, `kind` `incident.created`, and the step's,
+      `kind` `playbook.notify`, whose `playbook_id` is `pb_high_severity_containment`,
+      `playbook_version` 2, `execution_id` the record's and `step_id` `notify_webhook`, and whose
+      `text` holds the `isolate` and `notify` lines.
+  - **Without the URL,** `notify_webhook` is `skipped`, with detail `webhook is not configured`, the
+    run ends `completed`, and the listener receives nothing.
+  - **A listener answering `500`:** `failed`, with detail `send failed: EHTTP 500`, and the run ends
+    `failed`.
+  - **A listener that never answers,** with a step bound of 200 ms: `failed`, with detail `timed out
+    after 200 ms`.
+  - **`dry_run`:** `would_do`, with detail `would post: <rendered title>`, and no `POST`.
+  - **A title that renders to more than 200 code points, and a text to more than 3000,** arrive in
+    `text` cut to 200 and 3000.
+- **soar_ac_008** gains a case: a run whose webhook URL holds a marker in its host, path and query,
+  made once to succeed and once to fail with `EHTTP 500`. Neither the record nor the captured log
+  lines hold a marker.
+- **soar_ac_001's** "the repository's playbooks load" reads the shipped playbook at version 2.
+  **soar_ac_003's** record gains `notify_webhook`, `skipped`, with detail `webhook is not
+  configured`, where its test sets no URL; its two emails are unchanged. Its case with no `notify`
+  carrier reads: `notify` and `notify_webhook` are both `skipped`, `notify` with detail
+  `notification is not configured` and `notify_webhook` with `webhook is not configured`, and the
+  run ends `completed`.
+
+**Effect.**
+
+- §Scope, *In scope*: the actions gain `notify.webhook`. §Data contracts §1, §Operational §1, §4, §5
+  and NFR-022-003 change as above; §Data contracts §2 to §4 and the read route do not: a step of the
+  new action is recorded with the fields every step has.
+- The change touches `services/ingest/src/detect/index.ts` through SPEC-014's amendment, so it runs
+  the elevated gate, as §Acceptance criteria says.
+- No other section changes. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0021](../adr/0021-soar-mvp-playbook-executor.md) — the decisions implemented here.

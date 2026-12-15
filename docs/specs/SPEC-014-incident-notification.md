@@ -122,6 +122,386 @@ Load-bearing decisions for Manuel's gate (recommended-default-and-rationale patt
 7. **The exact env-var set is tentative** — fixed at the code gate with `.env.example`; values are operator-set (Open question 1).
 8. **Doc-only this gate** — ADR-0017 + SPEC-014 at `Proposed`; code (the notify module, the `upsertIncident` create-signal seam, the EnvSchema vars, the four `notify_ac_*` tests) is the next gate.
 
+## Amendment 2026-12-15: a webhook beside the email
+
+**Ratification.** This amendment adds a variable a deployment reads, which CLAUDE.md's *Decision
+authority* puts on Manuel's list. Manuel decided the channel and its variable on 2026-12-15,
+answering Session 122's first question on v1's scope: "B ahora, C en v1.1 (Recomendado)". v1 sends
+a webhook notification, configured by a new deployment variable, `INGEST_NOTIFY_WEBHOOK_URL`. Manuel
+ratified this text on 2026-12-15 ("sí, ratifico todo, adelante con el código"), with ADR-0017's Amendment
+2026-12-15, on which it depends. It also proposes a second variable, `INGEST_NOTIFY_WEBHOOK_FORMAT`
+(§3, *Two fixed shapes, proposed apart*). That variable is outside his decision, which named one,
+and waits for his yes apart: declined, that part of this amendment is withdrawn and the rest
+stands, the generic body of §3 shipping alone (ADR-0017 Amendment 2026-12-15, item 2). The SPEC's
+status stays **Accepted**.
+
+**What surfaced it.** Manuel's decision above. Microsoft Teams and Slack, where a SOC's team often
+works, take messages through an incoming webhook: an HTTPS URL that accepts a JSON `POST`. ADR-0017's
+Amendment 2026-12-15 admits such a webhook as a second transport beside generic SMTP, under its §2's
+terms: after the commit, outside the transaction, fire-and-forget, one attempt. The email stays as it
+is.
+
+**The amendment.**
+
+*1. The trigger.* §Data contracts §1 applies unchanged.
+
+- When `INGEST_NOTIFY_WEBHOOK_URL` is set, ingest posts one body to it for each incident that
+  `upsertIncident` creates, and none for a correlated update.
+- The webhook and the email are independent: either, both or neither may be configured. A deployment
+  with the URL and no SMTP block notifies by webhook alone.
+- When both are configured, the two sends start together, after the upsert has committed and outside
+  its transaction, and the cycle awaits both. Neither waits for the other, and the failure of one
+  changes nothing of the other. SPEC-014's share of SPEC-022's NFR-022-002 therefore stays 15 s per
+  created incident.
+- One attempt, no retry, and no error reaches `runDetectionCycle` (ADR-0017 §2; §Compliance).
+
+*2. The configuration.* One optional variable of `services/ingest`'s EnvSchema, beside the SMTP
+block and outside its all-or-nothing rule:
+
+| Variable | Rule |
+|---|---|
+| `INGEST_NOTIFY_WEBHOOK_URL` | Optional; an empty value counts as unset. An absolute `https:` URL with a host, no user name and no password, at most 2048 characters. Unset: no webhook. |
+
+A refused value stops ingest at its start, with the line of `docs/operations/configuration.md`'s
+*Start-up checks*, whose reason never quotes the value: `must be an https URL` (not a URL, another
+scheme, or no host); `must not hold a user name or password`; `must be at most 2048 characters`.
+
+The URL is a credential. Teams and Slack put the token that admits a post in the URL itself, so
+whoever holds the URL can post into the channel. It lives in the bundle's `.env` beside the relay's
+password. The bundle's variable is `CG_NOTIFY_WEBHOOK_URL` (→ `INGEST_NOTIFY_WEBHOOK_URL`), empty in
+`deploy/docker/.env.example`, which the compose passes with no default, as it passes `CG_SMTP_PASS`.
+The dev compose's is `CG_INGEST_NOTIFY_WEBHOOK_URL`, listed in `infra/dev/.env.example`.
+
+*3. The body.* By default, the generic body: one JSON object of CyberGuard's own, UTF-8, sent as
+`application/json; charset=utf-8`:
+
+```json
+{
+  "text": "[CyberGuard] New incident <incident_id>, severity High (4): <incident title>",
+  "kind": "incident.created",
+  "incident_id": "<incident_id>",
+  "org_id": "<org_id>",
+  "title": "<incident title>",
+  "severity_id": 4,
+  "severity": "High",
+  "rule_ids": ["rule.office_spawns_script_host"],
+  "agent_id": "<agent_id>",
+  "first_seen": "2026-12-15T10:00:00.000Z"
+}
+```
+
+| Member | Value |
+|---|---|
+| `text` | `[CyberGuard] New incident <incident_id>, severity <severity> (<severity_id>): <title>`, one line naming the incident's severity, title and id, which a receiver shows as a message (ADR-0017 Amendment 2026-12-15, item 2). |
+| `kind` | `incident.created`. SPEC-022's `notify.webhook` step posts `playbook.notify` (SPEC-022 Amendment 2026-12-15). |
+| `incident_id` | The incident's `incident_id` (UUIDv7). |
+| `org_id` | The owning org. |
+| `title` | The incident's title, `"<canonical-tactics> activity on <agent_id>"` (§Data contracts §2). |
+| `severity_id` | The incident's severity at creation (SPEC-011), 0 to 6. |
+| `severity` | OCSF's caption of `severity_id`: `Unknown`, `Informational`, `Low`, `Medium`, `High`, `Critical` and `Fatal` for 0 to 6. |
+| `rule_ids` | The id of the rule whose alert created the incident, as `rules/windows/` writes it. One element at creation; an array, so that a later increment can name more without breaking the body. |
+| `agent_id` | The incident's agent. |
+| `first_seen` | The creating alert's `event_time` (ADR-0013 §1), ISO 8601 UTC with milliseconds, as `toISOString()` writes it. At creation the incident holds that alert alone, so this is the incident's first event then. |
+
+Every value is known at the seam, with no extra read: `incident_id`, `org_id`, `title` and
+`severity_id` as §Data contracts §2 gives them, the agent from the alert the cycle holds, and the
+rule's id and the event's time once the seam passes them (§6). The body holds no field an endpoint
+writes: no host name, user name, process name, image path or command line. The title names tactics
+and the agent's id alone, and a rule's id names the rule. No event content leaves the server for
+the receiver, which is often a third party's service.
+
+**Which receivers take it.** A Slack app's incoming webhook shows the top-level `text` as a message,
+and a Teams incoming webhook that takes that shape does too. A Teams Workflows flow made from the
+template "Post to a channel when a webhook request is received" expects an `attachments` array of
+Adaptive Cards instead: with the generic body, its operator adds a step that maps the body, `text`
+and the other members, into a card, on the receiver's side; with the proposal below, the operator
+sets `teams` instead (ADR-0017 Amendment 2026-12-15, item 2). A receiver that takes any JSON (a
+SOAR or ticketing tool, a Slack workflow's webhook trigger) reads the generic body's members
+directly. `docs/operations/configuration.md` gives the operator these cases.
+
+**Two fixed shapes, proposed apart.** This part waits for Manuel's yes apart from the rest of the
+amendment (its *Ratification*). It adds one optional variable of `services/ingest`'s EnvSchema:
+
+| Variable | Rule |
+|---|---|
+| `INGEST_NOTIFY_WEBHOOK_FORMAT` | Optional; `generic`, `teams` or `slack`; empty or unset is `generic`. Any other value stops ingest at its start, with the reason `must be one of generic, teams, slack`. Without `INGEST_NOTIFY_WEBHOOK_URL` it has no effect. |
+
+It is not a credential. The bundle's variable is `CG_NOTIFY_WEBHOOK_FORMAT`
+(→ `INGEST_NOTIFY_WEBHOOK_FORMAT`), passed as `${CG_NOTIFY_WEBHOOK_FORMAT:-}` and empty in
+`deploy/docker/.env.example`; the dev compose's is `CG_INGEST_NOTIFY_WEBHOOK_FORMAT`.
+
+Each shape carries the generic body's values and no other; none is a template an operator writes
+(ADR-0017 Amendment 2026-12-15, *Effect on other sections*, §Out of scope). The *facts* below are
+one per member of the generic body but `text` and `kind`, in the generic body's order, each titled
+with the member's name and holding its value as text: a number in decimal, `rule_ids` joined by a
+comma and a space. SPEC-022's step adds its own members to the generic body (SPEC-022 Amendment 2026-12-15), so
+they become facts too.
+
+- **`generic`:** the body above.
+- **`teams`:** the shape of Microsoft's example for a Teams Workflows webhook, which the template
+  above posts to a channel with no step added:
+
+  ```json
+  {
+    "type": "message",
+    "attachments": [
+      {
+        "contentType": "application/vnd.microsoft.card.adaptive",
+        "contentUrl": null,
+        "content": {
+          "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+          "type": "AdaptiveCard",
+          "version": "1.2",
+          "body": [
+            { "type": "TextBlock", "text": "<text's first line>", "weight": "Bolder", "wrap": true },
+            { "type": "FactSet", "facts": [ { "title": "incident_id", "value": "<incident_id>" } ] }
+          ]
+        }
+      }
+    ]
+  }
+  ```
+
+  The first `TextBlock` holds `text`'s first line. Where `text` has more lines (SPEC-022's step),
+  a second `TextBlock`, with `wrap` true, holds the rest, before the `FactSet`. The `FactSet`
+  holds every fact, of which the example shows the first.
+- **`slack`:** `{ "text": "<text>" }`, one member alone: `text`, then one line per fact,
+  `<name>: <value>`. Before it is sent, `&`, `<` and `>` in it are written `&amp;`, `&lt;` and
+  `&gt;`, as Slack requires of a message's text, so that no part of it reads as a link or a
+  mention.
+
+The bound of §4, 32 768 bytes, holds for each shape: SPEC-014's bodies are a few hundred bytes, and
+SPEC-022's cut keeps its step's under the bound in every shape (SPEC-022 Amendment 2026-12-15).
+
+*4. The send.*
+
+- One `POST` to the URL, through Node's built-in HTTPS client (`node:https`); no new dependency.
+  Besides the headers that client writes itself (`Host`, `Connection`), its headers are
+  `Content-Type: application/json; charset=utf-8`, `Content-Length` and `User-Agent: CyberGuard`,
+  and no other: no cookie, no `Authorization`.
+- **TLS.** The receiver's certificate is verified against Node's roots, with those
+  `NODE_EXTRA_CA_CERTS` adds when the process's environment sets it, and against the URL's host
+  name, at Node's minimum TLS version; the verification is never turned off. The bundle sets no
+  `NODE_EXTRA_CA_CERTS`, and no variable of ingest names the receiver's CA: `INGEST_SMTP_CA_FILE`
+  names the relay's (SPEC-023), and this send does not read it (*Open questions*, 3). The send takes
+  optional trusted roots, which only the tests pass, through the option by which the SMTP send takes
+  the tests' roots or `INGEST_SMTP_CA_FILE`'s (SPEC-022 Amendment 2026-10-15; SPEC-023).
+- **`https:` alone.** No flag admits an `http:` URL, in development either: the tests reach their
+  local listener over HTTPS, with their own trusted roots (*Decisions*, 7).
+- **No proxy, no redirect.** The send connects to the URL's host directly and reads no proxy variable
+  (`HTTPS_PROXY` and the like). It follows no redirect: a `3xx` answer is a failure.
+- **The answer.** Its status decides: a `2xx` is a success. The send never reads the answer's body,
+  and closes the connection once it has the status.
+- **Bounds.**
+  - The body is at most 32 768 bytes. A larger one is refused before any connection, with
+    `EBODYTOOLARGE`. SPEC-014's body cannot reach that size, and SPEC-022's step cuts its texts so
+    that its body cannot either.
+  - The connection, TCP and TLS together, within 5000 ms, and no more than 10 000 ms of silence on
+    the socket after it; either one exceeded is a failure, `ETIMEDOUT`.
+  - The send's limit: 15 000 ms for this notification (`NOTIFY_SEND_LIMIT_MS`, SPEC-022
+    §Operational §6), the step's for SPEC-022's step. At it the request is destroyed, so no send
+    outlives it, and the send fails with `ESENDLIMIT`, as the email's does. The carrier holds one
+    limit (`sendLimitMs`, which only a test shortens), and each send, the email's and the
+    webhook's, takes it apart, counted from the moment the two start together.
+
+*5. Failures, and what is recorded.* Each failure is reported by a code, written as
+`sendFailureCode` (`services/ingest/src/notify/errors.ts`) writes the email's: the code, then the
+numeric status where the receiver answered.
+
+| Failure | Code |
+|---|---|
+| The URL's host does not resolve | Node's code, `ENOTFOUND` or `EAI_AGAIN` |
+| The connection is refused or reset | `ECONNREFUSED`, `ECONNRESET` |
+| No connection within 5000 ms, or 10 000 ms of silence | `ETIMEDOUT` |
+| A certificate the send does not verify | Its verification's code, as the SMTP send gives it (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `ERR_TLS_CERT_ALTNAME_INVALID`, …) |
+| A `3xx` answer | `EREDIRECT <status>` |
+| Any other answer outside `2xx`: a URL the receiver does not know, a body it refuses, a rate limit (`429`) | `EHTTP <status>` |
+| A body over 32 768 bytes | `EBODYTOOLARGE` |
+| The send's limit reached | `ESENDLIMIT` |
+| Anything else | `unknown` |
+
+The result is recorded as the email's is. A failure is logged at `warn`, `incident notification send
+failed`, with `channel: "webhook"`, its `code` and the `incident_id`. The email's failure line gains
+`channel: "email"`. A success writes no line, as the email's does. Whatever fails, the incident
+persists, the cycle goes on, and nothing is retried.
+
+The URL is never written. No log line, record, start-up refusal or error that leaves the notify
+module holds the URL or any part of it, its host included. Neither the body nor the answer is ever
+logged.
+
+*6. Where the code attaches.*
+
+- `services/ingest/src/notify/webhook.ts`, new: the body, its shapes of §3, and the send, which
+  posts a body under the time limit it is given.
+- `services/ingest/src/notify/index.ts`: the notify carrier holds the email part, the webhook part, or
+  both, and is absent when neither is configured; `notifyIncidentCreated` starts the configured sends
+  together and awaits them all, never throwing.
+- `services/ingest/src/notify/errors.ts`: the codes of §5.
+- `services/ingest/src/config.ts`, `services/ingest/src/notify/transport.ts` and
+  `services/ingest/src/services.ts`: the variable, its checks, and the carrier, built once at boot.
+- `services/ingest/src/detect/index.ts`: the seam passes the creating alert's `rule_id` and
+  `event_time`. That path is under the elevated gate (CLAUDE.md, *Developer-local SPEC-006 marquee
+  validation* §6), so the change runs it.
+- `deploy/docker/docker-compose.yml`, `deploy/docker/.env.example`, `infra/dev/docker-compose.dev.yml`
+  and `infra/dev/.env.example`: the variable of §2, and, with §3's proposal, its format's.
+  `deploy/docker/test/compose.test.mjs` asserts the URL's mapping, with no default, as it asserts
+  `CG_SMTP_PASS`'s.
+- `docs/operations/configuration.md`: the bundle variables under *Notification*, with §3's receivers;
+  ingest's outbound connection to the URL's host and port under *Ports to open*; the refusals of §2
+  under *Start-up checks*. `docs/operations/data-protection.md`'s *Notifications*: what the body
+  holds, and that it goes to the receiver the URL names.
+
+**Decisions.**
+
+1. *A generic body by default, and two fixed shapes proposed apart.* No single body was found that
+   every receiver accepts as its documented template reads it: Teams' Workflows template reads an
+   `attachments` array of Adaptive Cards and fails without one, while a Slack incoming webhook reads
+   `text` or `blocks` and treats `attachments` as its own legacy attachments. Alternatives:
+   - the generic body alone, which a Teams workflow maps on its side. It is what ships if Manuel
+     declines the format variable, since that variable is a second one a deployment reads, outside
+     his decision, which named one (ADR-0017 Amendment 2026-12-15, item 2);
+   - the format guessed from the URL's host, which fails silently when a service moves its webhooks
+     to another host;
+   - a template the operator writes, which is code an operator writes, and the templated routing
+     ADR-0017 §Out of scope defers.
+
+   The two shapes are fixed in the code and carry the generic body's values alone, so a SOC that
+   reads Teams sees the notification with no step to build, and a format adds no field an endpoint
+   writes.
+2. *No redirect followed.* Alternative: follow redirects to HTTPS URLs. A redirect would send the body
+   to an address the operator never set; the operator sets the final URL.
+3. *No field an endpoint writes.* Alternative: the agent's host name, which an analyst would want to
+   read. The body goes to a service outside the deployment, and a host name often names a person; the
+   dashboard holds it. Adding it is Manuel's (*Open questions*, 4).
+4. *The two sends together.* Alternative: the email, then the webhook. That would double the cycle's
+   delay per created incident, to 30 s, for no ordering the SOC needs.
+5. *The answer's body never read.* Alternative: read and log a bounded part of it, which names the
+   cause in some services' answers. The answer is the receiver's text, can echo the request, and the
+   status tells a wrong URL from a refused body or a rate limit.
+6. *`rule_ids` as an array*, of one element at creation. Alternative: a single `rule_id`, which a later
+   increment naming more rules would have to break.
+7. *No `http:` URL, in development either,* as ADR-0017's Amendment 2026-12-15, item 6, says: no
+   setting admits one. Alternative: a development flag that admits `http:`, refused by the
+   production compose's test. No test needs it, since the tests use HTTPS with their own trusted
+   roots, and a flag left set would post the URL, a credential, in clear.
+
+**Acceptance criteria added.** Each is CI-able, with a local HTTPS listener whose certificate the test
+passes as the send's trusted roots, and the spy mailer of notify_ac_001; nothing leaves the host.
+
+- **notify_ac_005 (webhook on create).** `services/ingest/test/notify-ac-005-webhook-on-create.test.ts`.
+  Through `runDetectionCycle`, with the webhook pointed at the listener and no SMTP block:
+  - a synthetic alert that creates an incident gives exactly one `POST`, whose members equal the
+    incident's row (`incident_id`, `org_id`, `title`, `severity_id`), the creating alert's `rule_id`
+    and `event_time`, and its agent;
+  - a second alert that joins that incident gives no `POST`;
+  - with the spy mailer configured too, the creation gives one email and one `POST`; with the mailer
+    held for 2000 ms, the `POST` arrives before the email's send ends.
+- **notify_ac_006 (the request).** `services/ingest/test/notify-ac-006-webhook-request.test.ts`. As
+  the listener receives it:
+  - a `POST` to the URL's path and query, with `Content-Type: application/json; charset=utf-8`,
+    `User-Agent: CyberGuard`, and no `Cookie` or `Authorization`;
+  - with no format set, a body of exactly the generic body's members of §3, `text` the one line §3
+    gives, `severity` the caption of `severity_id` for each of 0 to 6, and `first_seen` in
+    `toISOString()`'s form.
+- **notify_ac_007 (failures and bounds).** `services/ingest/test/notify-ac-007-webhook-failures.test.ts`.
+  Each of these is logged once at `warn` with `channel: "webhook"` and the code; in each, the cycle
+  returns, the incident persists, and the spy mailer still receives its email:
+  - an answer `302` whose `Location` names a second listener: `EREDIRECT 302`, and the second listener
+    receives nothing;
+  - an answer `500`: `EHTTP 500`; an answer `429`: `EHTTP 429`;
+  - a listener that accepts and never answers, the carrier's limit shortened to 300 ms: `ESENDLIMIT`,
+    within 300 ms and a margin, while the spy mailer, which answers at once, still delivers;
+  - a listener that accepts the TCP connection and never answers the TLS handshake: `ETIMEDOUT`,
+    within the 5000 ms connection timeout;
+  - a listener whose certificate is not among the trusted roots: its verification's code;
+  - a closed port: `ECONNREFUSED`;
+  - the send called directly with a body over 32 768 bytes: `EBODYTOOLARGE`, and no connection
+    reaches the listener.
+- **notify_ac_008 (the URL never written).** `services/ingest/test/notify-ac-008-webhook-no-url.test.ts`.
+  With a URL whose host, path and query each hold a marker, across a success and each failure of
+  notify_ac_007, no captured log line holds a marker. A start-up refusal of a malformed URL that holds
+  a marker does not hold it either.
+- **notify_ac_009 (configuration).** `services/ingest/test/notify-ac-009-webhook-config.test.ts`.
+  - The configuration refuses, with the reasons of §2, an `http:` URL, a string that is not a URL, a
+    URL with a user name, and one over 2048 characters.
+  - An empty value counts as unset.
+  - The URL alone gives a carrier with the webhook part and no email part; neither the URL nor the
+    SMTP block set gives no carrier, as before.
+- **notify_ac_010 (the fixed shapes; with §3's proposal alone).**
+  `services/ingest/test/notify-ac-010-webhook-formats.test.ts`. Declined, the proposal takes this
+  criterion with it.
+  - The configuration refuses a format other than `generic`, `teams` and `slack` with §3's reason,
+    and reads an empty one as `generic`.
+  - Through `runDetectionCycle`, with the webhook pointed at the listener: with `teams`, the body
+    is §3's card, whose first `TextBlock` holds the generic body's `text` and whose `FactSet` holds
+    one fact per member of the generic body but `text` and `kind`, in its order, with its value;
+    with `slack`, the body holds `text` alone, the generic `text`, then a line per fact.
+  - With `slack`, the body built directly for a title that holds `&`, `<` and `>` (no incident's
+    title holds them) has them written `&amp;`, `&lt;` and `&gt;`.
+
+**Test scenarios added.**
+
+- **SC-NTF-005 — webhook on a new incident.** One `POST` per created incident, none on an update, the
+  email beside it. Realised by notify_ac_005.
+- **SC-NTF-006 — the request a receiver reads.** Realised by notify_ac_006.
+- **SC-NTF-007 — a failing receiver does not touch detection or the email.** Realised by
+  notify_ac_007.
+- **SC-NTF-008 — the URL is a credential.** Realised by notify_ac_008 and notify_ac_009.
+- **SC-NTF-009 — a Teams or Slack receiver reads its own shape.** Realised by notify_ac_010, with
+  §3's proposal alone.
+
+**Compliance added.**
+
+- The webhook **MUST** fire under the same trigger as the email: on an incident's creation only,
+  after the upsert commits, outside its transaction, and its failure **MUST NOT** propagate into
+  `runDetectionCycle` or change `DetectCycleResult`.
+- The webhook **MUST** use HTTPS with the receiver's certificate verified, **MUST NOT** follow a
+  redirect, and **MUST** be bounded as §4 states.
+- No log line, record or start-up refusal **MUST** hold the webhook URL or any part of it.
+- The body **MUST NOT** hold a field an endpoint writes.
+- §Compliance's "Transport **MUST** be generic SMTP" applies to the email. The webhook is the second
+  transport ADR-0017's Amendment 2026-12-15 admits; neither uses the Gmail REST API or Google OAuth.
+
+**Risks added.**
+
+| Risk | Mitigation |
+| --- | --- |
+| The URL leaks, and anyone posts into the SOC's channel | It is never logged or recorded (notify_ac_008); it lives in `.env`, root's, mode `0600`. The remedy is the receiver's: a new URL, set in `.env`. |
+| The body reaches a third party's service | It holds no field an endpoint writes (§3); the operator chooses the receiver. |
+| A burst of incidents meets the receiver's rate limit | Each refused `POST` is logged `EHTTP 429`; the incidents persist and are in the dashboard. No batching in v1. |
+| A receiver does not show the body as it is: a Teams workflow made from its template, or a service that changes what it accepts | The bodies are fixed in one module; *Which receivers take it* (§3) names the mapping a Teams workflow needs with the generic body; §3's proposal adds the shape that workflow reads (*Open questions*, 5). |
+| An egress filter blocks ingest's connection to the receiver | *Ports to open* names the outbound connection; the failure's code names the cause. |
+
+**Effect.**
+
+- §Scope: *In scope* gains the webhook of this amendment. §Data contracts §3 gains §2's variable,
+  and, with §3's proposal, the format's. §Data contracts §2's email payload is unchanged.
+- §Compliance: as *Compliance added* says.
+- notify_ac_001 to notify_ac_004 are unchanged, and pass with no webhook configured. A deployment that
+  leaves the URL unset behaves as before, except that the email's failure line gains `channel:
+  "email"`.
+- SPEC-022's NFR-022-002 is unchanged (§1). SPEC-022's Amendment 2026-12-15 uses this send for its
+  `notify.webhook` step.
+
+**Open questions this amendment adds,** numbered after §Open questions' first:
+
+- **2. The dashboard link.** No variable of ingest holds the dashboard's address. The bundle's
+  `CG_DASHBOARD_HOSTNAME` and `CG_HTTPS_PORT` do, and the incident's page is `/incidents/<id>`
+  (`dashboard/app/incidents/[id]/`). The compose could give ingest an `INGEST_DASHBOARD_URL` derived
+  from them, with no new variable for the operator to set; it is still a new variable a deployment
+  reads, which is Manuel's. **Reopen when** Manuel says yes to it: the body then gains `url`, an
+  additive change.
+- **3. A receiver behind a private CA, or reached through an HTTP proxy.** v1 trusts Node's roots and
+  connects directly. The relay has `INGEST_SMTP_CA_FILE` (SPEC-023); the receiver has no like of it.
+  **Reopen when** a client's operator needs either: each adds a variable, which is Manuel's.
+- **4. The host name in the body.** Personal data sent to a third party's service (*Decisions*, 3).
+  **Reopen when** Manuel asks for it.
+- **5. `INGEST_NOTIFY_WEBHOOK_FORMAT`** (§3, *Two fixed shapes, proposed apart*; *Decisions*, 1).
+  A second variable a deployment reads, outside Manuel's decision of 2026-12-15, so his. **Settle
+  when** he answers it, apart from the rest of this amendment: yes, and §3's shapes and
+  notify_ac_010 stand; no, and they are withdrawn, the generic body shipping alone, which a Teams
+  workflow maps on its side.
+
 ## References
 
 - [ADR-0017](../adr/0017-incident-email-notification.md) — the two load-bearing decisions this SPEC implements (generic SMTP; fire-and-forget first side-effect).

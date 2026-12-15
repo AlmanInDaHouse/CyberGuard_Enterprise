@@ -179,6 +179,160 @@ Load-bearing decisions for Manuel's gate (recommended-default-and-rationale patt
 
 **Effect.** No change to the drill, its route or its acceptance criteria. Ingest's tables are created by the same statements, in the same order. Status stays **Accepted**.
 
+## Amendment 2026-12-15: connections and logons in the drill
+
+**Status.** Proposed by Claude Code on 2026-12-15. It states what ADR-0016's Amendment 2026-12-15,
+items 2, 4 and 6, and ADR-0015's Amendment 2026-12-15, item 4, leave to this SPEC; both were ratified by Manuel on 2026-12-15, and rest on his decisions of that day, in chat, "P1-P11 + red/logon (Recomendado)"
+and "a1+b1+c1 (Recomendado)". Its code lands before any rule over
+class 4001 or 3002 is loaded (SPEC-030 §Operational §6, item 3). Status stays **Accepted**.
+
+**What surfaced it.** SPEC-030's rules N5 and L4 to L7 cite events of classes 4001 and 3002. The
+drill's row has a process event's members and no class (`services/api/src/read/types.ts:63-73`),
+and its query reads no other column (`services/api/src/read/queries.ts:386-394`). ADR-0018 §9 and
+ADR-0019 §7 require the row to carry `class_uid` before a rule cites another class. ADR-0016's
+Amendment 2026-12-15 puts `class_uid` and the classes' members in the sealed unit, and leaves to
+this SPEC their names, a member's value where its class does not fill it, and the missing count.
+
+**The amendment.**
+
+*1. The row.* `TimelineEvent` gains `class_uid` and the members of classes 4001 and 3002, each
+named as its `cges_events` column (`services/ingest/src/db/clickhouse-bootstrap.ts:116-146`):
+
+| Member | Type | Classes that fill it |
+|---|---|---|
+| `class_uid` (new) | number: 1007, 4001 or 3002 | all |
+| `event_id`, `agent_id`, `activity_id`, `event_time` | as §Data contracts §1 | all |
+| `process_pid`, `process_uid` | as §Data contracts §1 | 1007; 4001, its actor's (`""` when it had none) |
+| `process_name`, `image_file_name`, `process_parent_pid` | as §Data contracts §1 | 1007 |
+| `src_ip` (new) | string | 4001, 3002 |
+| `dst_ip`, `net_protocol`, `net_direction` (new) | string | 4001 |
+| `src_port`, `dst_port` (new) | number | 4001 |
+| `user_uid`, `status_code`, `status_detail`, `auth_protocol`, `src_hostname` (new) | string | 3002 |
+| `user_name`, `user_domain` (new) | string; `null` in a viewer's drill (item 4) | 3002 |
+| `logon_type_id`, `status_id`, `auth_protocol_id` (new) | number | 3002 |
+| `elevated_token` (new) | boolean or `null` | 3002 |
+
+- **Every row carries every member.** A member of the row's class carries its column as stored,
+  `""`, `0` and a stored `NULL` included; a member of another class is `null`, never absent and
+  never the column's default. The class is the row's `class_uid`, never inferred from its members
+  (ADR-0018 §9).
+- **A process row keeps its values.** On a row of class 1007 each member of §Data contracts §1
+  holds the value and the encoding it held before; the row gains `class_uid` and the new members
+  as `null`. A row of class 4001 or 3002 has `null` in each process member its class does not fill;
+  no export before this amendment holds such a row, every rule before SPEC-030 citing class 1007.
+- **A stable canonical form.** Every member is present on every row, each value a JSON string,
+  number, boolean or `null`, never `undefined`, which JSON drops. So `canonicalEvent`
+  (`services/api/src/forensic/canonical.ts:24-30`) gives a row the same bytes in the api and in the
+  verifier, read back from an export, and those bytes depend on the row's stored columns alone.
+- **No other column.** §Out of scope's bullet on `process_command_line` and `subject_user_sid`
+  stands; the row names neither, nor `process_created_time` or `process_exit_code`, as before.
+
+*2. The read.* `eventTimelineOf` (`services/api/src/read/queries.ts:376-404`) selects `class_uid`
+and the new columns beside §Operational §2 step 4's, with no class filter: the alerts' ids choose
+the rows. `FINAL`, the org scope and the total order `(time, event_id)` (the Amendment 2026-06-06)
+are unchanged, so an incident's timeline mixes the three classes in that order. Each row is mapped
+by its `class_uid`, as item 1 states. In the bundle a row of class 4001 or 3002 is returned once
+`cg_api`'s row policy admits it (SPEC-032 §Data contracts §7); before then it counts in item 3.
+
+*3. The cited ids the store did not return.* `EventTimeline` becomes
+`{ incident_id, events, missing_cited_events }`.
+
+- **Its value.** The number of distinct ids among the alerts' `source_events`, step 3's set, that no
+  returned row carries as its `event_id`: a set difference, never the ids' count less the rows'.
+  `0` when the set is empty, with no ClickHouse read, or when every id is returned.
+- **What it counts,** without telling them apart: a row deleted at its class's time-to-live (ADR-0016
+  Amendment 2026-12-15, item 6), a class the api's row policy does not admit, an id never stored.
+- **Outside the chain.** `computeChain` hashes `events` alone, and the signature covers its head.
+  The export carries the count beside `events`, as it carries `forensic_pubkey_sha256`
+  (`services/api/src/forensic/export.ts:36-49`); the report prints it under its *Timeline*
+  heading, outside the integrity block. It vouches for nothing: it says that cited events are
+  missing, not which.
+
+*4. A logon's user, by role* (ADR-0015 Amendment 2026-12-15, item 4).
+
+- **The drill**, which every role reads: in an admin's and an analyst's answer a row of class 3002
+  carries `user_name` and `user_domain` as stored; in a viewer's it carries `user_uid`, and both
+  are `null`. For a viewer the query selects neither column: the api withholds them before
+  ClickHouse is asked, not the dashboard.
+- **The export and the report**, an admin's and an analyst's alone (SPEC-009's third Amendment
+  2026-10-15), seal the row with both (ADR-0016 Amendment 2026-12-15, item 5). A viewer is refused
+  them before the `:id` is read, as before. What the drill withholds from a viewer changes no seal.
+
+*5. The verifier.* `verify-export` (SPEC-023 §Operational §11) hashes each event of an export with
+the members it carries, adding none and dropping none, and requires neither `class_uid`, nor a
+member item 1 adds, nor `missing_cited_events`: its check of the export's shape stays `events`,
+`chain_root`, `root_signature` and `forensic_pubkey` (`services/api/src/cli/verify-export.ts:32-41`,
+`:69`). An export written before this amendment verifies under the same recorded fingerprint. One
+of the same incident made after it seals rows with `class_uid`, so its chain head differs: two
+snapshots, each compared with its own `forensic.export` row (ADR-0016 Amendment 2026-12-15, item 4).
+
+*6. What shows the rows.*
+
+- **The report's timeline line** (`services/api/src/forensic/report.ts:67-72`) reads by class: a
+  process's, unchanged; a connection's, its direction, protocol, source and destination address
+  and port, pid and uid; a logon's, its logon type and status, with the code and the detail on a
+  failure, the user's domain, name and uid, the source address and host name, the protocol and the
+  elevated token.
+- **The dashboard's** `TimelineEvent` and `EventTimeline` (`dashboard/src/lib/api/types.ts:63-78`)
+  follow the api's. The incident page's events table (`dashboard/src/components/incident-detail.tsx:160-200`)
+  shows each row's class and its class's members, a viewer's logon row its uid, and, when
+  `missing_cited_events` is above 0, how many cited events the store did not return.
+
+**Acceptance criteria added.** CI-able, under §Acceptance criteria's terms. drill_ac_001 to
+drill_ac_003 stand, their rows of class 1007 now carrying `class_uid` and the new members as `null`.
+
+- **drill_ac_004 (a mixed-class timeline).** `services/api/test/drill-ac-004-mixed-classes.test.ts`.
+  An incident whose alerts cite a 1007, a 4001 and a 3002 event, the last two at the same `time`:
+  the drill answers the three rows in `(time, event_id)` order, each with its `class_uid`. Each
+  member of a row's class equals its seeded column, a connection's `process_uid` `""` and a
+  successful logon's `status_code` `""` among them; each member of another class is `null`; the
+  three rows have the same members, none absent.
+- **drill_ac_005 (the missing count).** `services/api/test/drill-ac-005-missing-cited.test.ts`. Two
+  alerts cite four ids, one of them cited by both, one never stored, and one whose row is deleted
+  from ClickHouse before the read (`ALTER TABLE ... DELETE` with `mutations_sync = 2`, so the
+  deletion has completed): the drill answers the two rows left, with a
+  `missing_cited_events` of 2. An incident with no `source_events` answers 0. An analyst's export
+  of the first carries the same count, and its `chain_root` is the chain over its `events`: with
+  its count changed to 7, the export still verifies.
+- **drill_ac_006 (a logon's user by role).** `services/api/test/drill-ac-006-logon-user-by-role.test.ts`.
+  On drill_ac_004's incident, an admin's and an analyst's logon row carry the seeded `user_name` and
+  `user_domain`. A viewer's carries the seeded `user_uid` and both `null`; its body holds neither
+  seeded value, and ClickHouse's `query_log` row of its query, read by the test's administrator
+  client after `SYSTEM FLUSH LOGS`, names neither in its `columns`.
+- **drill_ac_007 (the sealed classes).** `services/api/test/drill-ac-007-sealed-classes.test.ts`. An
+  analyst's export of drill_ac_004's incident holds the three rows as an admin's drill answers them,
+  the user's name and domain included, and verifies with `verify-export` against the recorded
+  fingerprint. The report of that incident prints item 6's connection and logon lines, the user's
+  name and domain among them, and the count. A viewer's export and report still answer `403`.
+- **drill_ac_008 (an earlier export verifies).** `services/api/test/drill-ac-008-earlier-export.test.ts`,
+  with `services/api/test/fixtures/export-before-2026-12-15.json`: an export of an incident of
+  process events, its rows without `class_uid`, written by the export route of the `main` the
+  code's branch is cut from and committed unchanged, its key's fingerprint beside it. `verify-export`
+  with that fingerprint exits 0 and prints the fixture's event count and chain head; the same file
+  with `class_uid` added to one event, or with one member removed from one event, exits 1, "the
+  events do not give the export's chain head". SPEC-030's v1det_ac_016 is gated on this test.
+- **drill_ac_009 (the incident page).** `dashboard/test/drill-ac-009-incident-events.test.tsx`.
+  Given an answer with a row of each class, the events table shows each row's class and members;
+  given a viewer's, the logon row shows the uid and no name; a count above 0 is stated. By scope,
+  §Acceptance criteria's "Each AC maps 1:1 to a test under `services/api/test/`" reads: under
+  `services/api/test/`, or `dashboard/test/` for drill_ac_009.
+
+**Effect.**
+
+- §Data contracts §1's `TimelineEvent` and `EventTimeline` read as items 1 and 3; §Operational §2
+  step 4's query as item 2, and its "The result rows map 1:1 to `TimelineEvent`" reads: mapped by
+  class (item 1). §Out of scope's bullet on empty CGES fields stands.
+- `docs/operations/forensic-verification.md`, whose *What the export and the report carry* says the
+  events are process events, the one class the api reads, and lists an event's members, is updated
+  in this amendment's code change, through a branch and a pull request (its runbook tests read it).
+- ADR-0018 §9's and ADR-0019 §7's condition is met by this amendment's code, which lands before any
+  rule over class 4001 or 3002 is loaded (SPEC-030 §Operational §6, item 3).
+- **By scope:** SPEC-012 §Data contracts §1 and §3, the unit's members and the export's count (its
+  §3's "unchanged by this SPEC" stays a record of that SPEC); SPEC-013 §Data contracts' *Report
+  sections* item 3, the timeline's lines and the count.
+- The change touches `services/api` and `dashboard` alone, no path of capture or detection, so the
+  elevated gate does not apply (CLAUDE.md, compensating control 4).
+
 ## References
 
 - [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md) — the boundary decision this SPEC implements.
