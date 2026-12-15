@@ -11,6 +11,12 @@ Session 121 rewrote the lab with Manuel's answers to D1 to D7 of 2026-12-09 (*Wh
 Manuel*): two machines of his, H3 and H2, the phone's hotspot as the lab's network, Microsoft's
 evaluations as its licences. It also set the contracts of the instruments Claude Code prepares.
 
+Session 122 amended it on 2026-12-15, with Manuel's answers of that day on v1 (*What waits on
+Manuel*): the scripts of E1's installation and of E2 to E14 are prepared before the campaign, under
+`harness/lab/` (P1.4), and a new experiment, E14, runs v1's detection rules on V-11 against benign
+triggers and an hour of ordinary use (P5). The text from before that amendment is kept; each passage
+it changed carries a note dated 2026-12-15.
+
 The lab also serves steps 8 and 9: deploy_ac_020 from the published bundle and the client-simulation
 run can run in it; the penetration test needs a network of its own (*The network*).
 
@@ -34,6 +40,7 @@ run can run in it; the penetration test needs a network of its own (*The network
 | A changed service account | A reading: what the service and the setup do when an administrator changes the account | `docs/handoff-session-85.md:50-51`; roadmap `:789` | E11 |
 | #61 | The ETW ladder, elevated, on a Windows host with four or more logical processors, against a server; P read on representative hosts | `docs/product/sizing-note.md:222-251`, `:276-277` | E12 |
 | D6's readings | The agent on the domain controller, sleep and resume, WDAC, a pre-created `C:\CyberGuardSetup` | Manuel's D6 (*What waits on Manuel*) | E13; E2 for the pre-created directory |
+| v1's detection on an endpoint (added 2026-12-15) | Each rule of the build under test raising its alert and an incident on a real Windows 11, from a benign trigger; an hour of ordinary use read for false positives | Manuel's answers of 2026-12-15 (*What waits on Manuel*) | E14 |
 
 Not in the lab:
 
@@ -250,6 +257,16 @@ back.
   server on H3 reached by a dotted name, which Windows places in the Internet zone, so the file
   carries the Mark of the Web as a client's download does.
 
+**Note, 2026-12-15.** E14 may run a second time, on a later commit of `main` that holds v1's rules
+(E14, step 5). That commit is a second build: all of its CI green, its full SHA and tree recorded as
+the first's are, standing for E14's second run alone, while every other experiment keeps the
+first. The rules run in ingest on S, so S's images and bundle are built again from that commit's
+`git archive`, as above, with `CG_VERSION` the next dry-run version, `0.9.2`, and S moves to them as
+`docs/operations/upgrade.md`'s *Upgrading to a newer release* gives it (`:5`). V-11 keeps the
+setup at `0.9.1` unless that commit changes `agent/`; then the Windows assets are built at it too,
+at `0.9.2`, each asset's SHA-256 recorded. "One commit of `main`" above stands for the campaign's
+first build.
+
 ## The evidence
 
 Each experiment's evidence, on each machine:
@@ -268,6 +285,11 @@ command's output saved by `Tee-Object` under the machine's `C:\cg-evidence\` (as
 development host is not on the lab's network: the scripts, the assets and the instruments reach H3
 and PE, and the logs come back to the development host's `C:\tmp\`, on a removable drive. Claude
 Code reads them there.
+
+**Note, 2026-12-15.** Since P1.4's amendment the scripts are written before the campaign, under
+`harness/lab/`, and land through a pull request. A session copies the scripts a run needs, with the
+run's parameter file, to the removable drive, and gives Manuel the one line that runs them. The
+`C:\tmp\s<N>-e<k>-<machine>.ps1` of the paragraph above is that copy, on the development host.
 
 The session's handoff records the literal result lines; raw logs are not committed. A debt closes
 with the evidence that meets its row, or takes the change its reading decided, under a contract of
@@ -516,6 +538,40 @@ for a physical host.
   and the service report. With signed binaries, at the campaign's last step.
 - **A pre-created `C:\CyberGuardSetup`:** E2's failure paths.
 
+### E14: the detection simulator (v1's rules; added 2026-12-15)
+
+On V-11, from the clean checkpoint E3 starts from there (a member of the domain, with no agent), the
+agent installed by the setup as E2's installation gives it and enrolled to S, with DC running and no
+other endpoint VM, with P5's simulator:
+
+1. **The hour.** An hour of ordinary use (P5.5), before any trigger runs. Every alert it raises is a
+   false positive by construction. The reading is their count per rule, each with its source event.
+2. **The triggers.** After 5 quiet minutes, each rule's benign trigger, once, one at a time (P5.1,
+   P5.2).
+3. **The verifier,** on S, at least 120 s after the last trigger ends (P5.3), then the comparison on
+   the development host (P5.4).
+4. **The readings.**
+   - Each rule's trigger gives exactly one alert of that rule, from V-11's agent, with the rule's
+     severity, held by an incident that it opened or joined. A rule with no alert, or another count,
+     is a finding about the rule or the capture, for a change under a contract of its own.
+   - The delay from each trigger's event to its alert's `created_at`, against the detection driver's
+     interval (`CG_DETECT_INTERVAL_MS`, 5000 by default).
+   - The alerts of other rules in each trigger's window.
+   - Microsoft Defender's detections of a trigger, if any. Defender stays as Windows installs it.
+     A trigger that Defender blocks or removes before the rule's event is made is recorded as
+     blocked, with Defender's detection: the exactly-one reading does not apply to its rule, which
+     stays unread on V-11 until a trigger under P5.1's terms reaches it. A blocked trigger is not a
+     finding about the rule.
+5. **The rule set.** The rules are the build under test's. When v1's rules (Manuel's answer (2) of
+   2026-12-15: P1 to P11, N5, and L4 to L7) land after the campaign's build, E14 runs again on a
+   build of `main` that holds them, all of whose CI is green, recorded as a second build beside the
+   first, with S's images and bundle built from it (*The build under test*, its note of
+   2026-12-15).
+
+The hour's events are kept with the evidence, as the corpus a later rule is measured against: among
+them P12, which Manuel's answer (2) holds back until a lab measurement. How that measurement runs is
+that rule's contract.
+
 ## The order of the campaign
 
 1. **The lab, on the home network.** Manuel installs H3 and PE, downloads the ISOs, installs the
@@ -526,8 +582,9 @@ for a physical host.
 4. **The domain.** H3 and PE move to the phone's hotspot (D4); then DC, the members and the
    certification authority.
 5. **E1's installation.**
-6. **E2 and E3 on V-11,** the platform closest to the development host's evidence; then V-10, V-2019
-   and PE. #59 closes with the Windows 10 run, V-10's or PE's, and V-2019's.
+6. **E2 and E3 on V-11,** the platform closest to the development host's evidence; then **E14 on
+   V-11**; then E2 and E3 on V-10, V-2019 and PE. #59 closes with the Windows 10 run, V-10's or PE's,
+   and V-2019's.
 7. **E4** on PE and V-2019.
 8. **E5, E6 and E8,** on the virtual machines from their checkpoints, then E6's physical part on PE.
 9. **E7, E9, E10, E11 and E13.**
@@ -538,11 +595,27 @@ for a physical host.
 Each step is a session, or several. Its handoff records the evidence and the debts closed or
 changed.
 
+**Note, 2026-12-15.** Step 6 read, before this amendment: "**E2 and E3 on V-11,** the platform
+closest to the development host's evidence; then V-10, V-2019 and PE." E14 enters it after E2 and E3
+on V-11, from the clean checkpoint E3 starts from on V-11, a member of the domain with no agent. It
+needs S, DC and V-11 alone, which E2 and E3 on V-11 already run, and a rule it finds silent or noisy
+is known before the other platforms run. Step 2's scripts are P1.4's, amended, and P5's simulator.
+
 ## What Claude Code prepares
 
 Each instrument is a change of its own, through a branch and a pull request, with these criteria
 as its contract. Each lives beside the code it serves: ADR-0001 keeps one-off helpers next to the
 service that uses them (`docs/adr/0001-monorepo-layout.md:61`). None is part of the product.
+
+**Note, 2026-12-15.** P1.4's scripts and P5's simulator are the exception to the sentence above:
+they serve no one service, but the product as a client installs it, end to end, on the lab's
+machines. They live under `harness/lab/`. ADR-0001 gives `harness/` to the scenario-based
+end-to-end harness (`docs/adr/0001-monorepo-layout.md:41`), and a folder inside an existing
+top-level one is not a new top-level directory, which its criteria govern (`:53-59`). Its rule
+on one-off helpers (`:61`) places a helper that one service uses, which these are not. Their
+first change adds `lab/` to `harness/README.md`'s *Layout*. `ts-ci` runs on `harness/**`
+(`.github/workflows/ts-ci.yml:12`), so a change to them runs it; `rules_ac_003` reads
+`harness/scenarios/` alone.
 
 ### P1: the scripts
 
@@ -557,8 +630,48 @@ service that uses them (`docs/adr/0001-monorepo-layout.md:61`). None is part of 
 - **P1.3 Its limits on S.** It refuses to start while a Compose project runs on S. Its cleanup
   removes only what it brought, and lists each: Node.js, the source tree, the harness's containers
   and volumes, and the images that were not on S before it.
-- **P1.4 The other experiments' scripts** are written in the session that runs each, from the
-  preparation checks (*The evidence*).
+- **P1.4 The other experiments' scripts,** E1's installation's and E2's to E14's, are prepared before
+  the campaign, under `harness/lab/`, each folder with a README naming its experiments and this
+  plan. They serve no one service, so they sit in the end-to-end harness rather than beside a
+  service's code (the note of 2026-12-15 above, with ADR-0001's basis).
+  - **`harness/lab/endpoint/`:** what runs on an endpoint, V-2019, V-10, V-11, PE, and DC as E13's
+    endpoint: E2's runbook steps, the readings of E3 and E4, the actions and readings of E5 to E11
+    and of E13. Windows PowerShell 5.1, as the endpoints carry it.
+  - **`harness/lab/server/`:** what runs on S: E1's installation, E3's heartbeat read from ingest's
+    log, E6's paused ingest and its dropped ports (`DOCKER-USER`), the agents' listing. POSIX `sh`,
+    as root in the bundle's directory.
+  - **`harness/lab/h3/`:** what runs on H3 as the KVM host: the overlays, the copies of the UEFI
+    variables and the TPM state, and the revert (*Roles*); E9's clone and its read-only attachment;
+    the lab's web server for the setup's download; H3's free memory before each experiment. POSIX
+    `sh`.
+  - **`harness/lab/policy/`:** what DC applies: the Group Policy objects of E3's trigger, of E10's
+    permissions and of the audit policy E2 reads, and E13's App Control policies, each as the script
+    that creates it and the one that removes it.
+  - **`harness/lab/detection-sim/`:** E14's simulator (P5).
+- **P1.5 Parameterised by the preparation checks.** Each script takes its values from its machine's
+  parameter file, written from that machine's preparation checks (*Preparation checks*): its names
+  and addresses, its edition and build, S's ports, the evidence folder. The file is kept with the
+  evidence, never committed; the repository holds its format and an example with placeholder
+  values. A script asks for no value while it runs, and a value its file lacks stops it before its
+  first action.
+- **P1.6 Only on a marked lab host.** Each script refuses to act outside a marked lab host.
+  - The mark is a file that Manuel creates on each machine of the lab once its preparation checks
+    are returned: `C:\cg-lab\lab-host.json` on Windows, `/etc/cg-lab/lab-host.json` on H3. It names
+    the machine's lab role, S and H3 together on H3, and its computer name. No script creates or
+    changes it.
+  - Before its first action, a script exits with code 2 and one line naming the reason when the mark
+    is absent, names another role than the script's, or another computer name than the machine's, or
+    when its parameter file is another machine's.
+  - A script that breaks a machine's state (E5, E6's filled log volume, E8, E10, E11) also refuses on
+    PE and DC: the disposable machines alone carry those (*Roles*).
+  - The development host carries no mark, so every script refuses there.
+- **P1.7 Before they land.** Claude Code checks every PowerShell script with PowerShell's parser and
+  every shell script with `sh -n`, and runs each on the development host, where it must refuse with
+  the mark's reason and change nothing. The handoff records the lines.
+
+**Note, 2026-12-15.** P1.4 read, before this amendment: "**P1.4 The other experiments' scripts** are
+written in the session that runs each, from the preparation checks (*The evidence*)." P1.5 to P1.7
+are new.
 
 ### P2: #61's and r's instrument against a deployed server
 
@@ -634,6 +747,54 @@ integrity in the administrator's session (SPEC-024 `:2663-2664`, `:2716-2718`):
 The Windows assets at `0.9.0` and `0.9.1`, with the SHA-256 of each, when the lab is ready. The
 development host frees room on C: for it first.
 
+### P5: E14's detection simulator (added 2026-12-15)
+
+`harness/lab/detection-sim/`, under P1.5 to P1.7's terms, its endpoint part for V-11 alone:
+
+- **P5.1 One trigger per rule.** For each rule of the build's `rules/windows/`, one trigger, named by
+  the rule's id, that makes V-11 produce what the rule's positive scenario in `harness/scenarios/`
+  describes, with benign content.
+  - Its means: a renamed copy of a Windows binary that exits at once, an empty script, a connection
+    to a lab address on H3's network, a logon of the lab's own test account. Where a rule matches a
+    tool by its name (`rule.credential_theft_tool`, for one), the trigger is such a copy under that
+    name.
+  - No trigger runs, downloads or writes a real attack tool, connects to the internet, or changes
+    Microsoft Defender: no exclusion, no switch-off. Defender's detection of a trigger is recorded as
+    that trigger's outcome.
+  - A trigger removes what it wrote.
+  - The simulator refuses to run when a rule of the build has no trigger, and names the rule, as
+    `rules_ac_003` fails for a rule with no positive scenario (`harness/README.md`).
+- **P5.2 The trigger record.** For each trigger: the rule's id, its start and end on V-11's clock,
+  which DC synchronizes; the processes it started, with their ids; the connections and logons it
+  made; its exit. JSON lines under the evidence folder. The triggers run one at a time, in the
+  rules' id order, 30 s apart.
+- **P5.3 The verifier,** on S. Given the agent's id, as the dashboard lists it for V-11, and a
+  window, it reads ingest's `alerts` and `incidents` for that agent whose event time lies in the
+  window, in a read-only transaction (`BEGIN READ ONLY`) inside the postgres container, as the
+  bundle's Postgres superuser through the container's own socket, with no password in a process's
+  arguments, as P2.4 reads ClickHouse. ADR-0022 §4 keeps the superuser to the database's
+  initialisation and the backup and restore scripts: that is the product's use, and the verifier is
+  a lab instrument outside it, which reads as `backup.sh` reads (`deploy/docker/backup.sh:76`),
+  rather than bring a runtime role's password into a command. It writes, for each alert, its rule's
+  id, severity, `event_time`, `created_at` and `source_events`, the incident that holds it, and
+  whether that
+  incident's first alert is this one; for each incident, its alert ids and severity. It changes
+  nothing.
+- **P5.4 The comparison,** on the development host, from P5.2's and P5.3's records, as P2.2's
+  analysis runs. For each rule: its trigger; that rule's alerts in the trigger's window, one
+  expected; the delay from the trigger's event to the alert's `created_at`; the incident the alert
+  opened or joined; the other rules' alerts in the window. Then the hour's alerts, by rule.
+- **P5.5 The hour.** An hour of ordinary use by the lab's standard domain user on V-11, with no
+  trigger: the browser, File Explorer, Notepad, Settings, a lock and an unlock, a sign-out and a
+  sign-in, and Windows Update as it runs. The verifier lists its alerts. Its events, read from S's
+  `cges_events` for that agent and hour as P2.4 reads them, are kept with the evidence, never
+  committed. The lab's accounts are its own (*The network*), so the corpus holds no person's data.
+- **P5.6 A list mode,** which runs nothing, names each rule's trigger and checks that every rule of
+  the build has one. It is the one mode that runs outside a marked lab host, and Claude Code runs it
+  on the development host before the simulator lands.
+- **P5.7 Nothing stays on V-11** but the agent: the run's script removes the simulator's folder
+  after the run, and the record gives the SHA-256 of each of its files.
+
 ## What waits on Manuel
 
 Decided by Manuel on 2026-12-09, answering Session 120's D1 to D7 in Session 121:
@@ -668,10 +829,25 @@ Decided by Manuel on 2026-12-09, before Session 120's plan:
   and the agent on it is E13's;
 - the experiments run in a window he sets, elevated, by him.
 
+Decided by Manuel on 2026-12-15, answering Session 122's four questions on v1, of which two bear on
+this plan:
+
+- **(1) v1's scope.** "B ahora, C en v1.1 (Recomendado)": v1 adds eleven process rules,
+  single-event detection over the network and logon classes, and a webhook notification, among
+  other items; real response waits for v1.1. E14 reads the rules on an endpoint.
+- **(2) v1's rules.** "P1-P11 + red/logon (Recomendado)": P1 to P11, and N5, L4, L5, L6 and L7 over
+  the network and logon classes, in v1; P12 only after a lab measurement. E14 runs them, and its hour
+  is a corpus for that measurement.
+
+The scripts' preparation before the campaign (P1.4) and E14 are this plan's, Session 122's under
+those answers.
+
 Waiting on Manuel:
 
 - the preparation checks of H3, before Ubuntu replaces its Windows, and of H2, its edition and its
   licence among them;
+- the lab mark on each machine once its checks are returned (P1.6), and E14's hour of ordinary use on
+  V-11 (P5.5);
 - whether Microsoft's Evaluation Center offers a Windows 10 Enterprise evaluation, and each
   evaluation's window on its page;
 - the phone's data allowance, and the hotspot's check between PE and H3;
