@@ -1,0 +1,223 @@
+# E6: the service's limits (docs/product/validation-plan.md :410-415; install_ac_007 and
+# install_ac_010, SPEC-024 :339, :342; #145's stop deadline, persistent log failure under the SCM
+# and rotated production archive, docs/debts.md #145). On V-10, V-11 and V-2019, each case from a
+# checkpoint of an enrolled, reporting endpoint, in an elevated Windows PowerShell.
+#
+#   -Case stall      a stalled final request: with ingest's container paused on S (docker pause;
+#                    -ServerPaused says it is), the service is stopped (sc.exe stop) and timed
+#                    from CIM: the stop's 60-second deadline expiring and its diagnostics, the
+#                    service's code (12 when it expires, install.md :772) and entry 1003, which
+#                    names the work pending and counts the events not delivered (:781); the
+#                    agent's stop lines. -Phase restart, once ingest runs again (docker unpause):
+#                    the service starts and reports, as a normal stop permits (:339).
+#   -Case log-fill   a persistent log failure under the SCM: the log's volume filled with files of
+#                    its own (fsutil file createnew, under C:\cg-lab-fill) on a disposable
+#                    checkpoint (-Disposable): the service stops with 13 (:773) and a bounded
+#                    entry 1002 (SPEC-024 :268-270), and is not restarted; the fillers are then
+#                    removed and the service starts again.
+#   -Case rotation   a rotated production archive: the agent's [log] level raised (-Level, debug
+#                    by default) as configuration.md :563-600 changes a key, the agent run until
+#                    agent.5.jsonl exists and one more rotation followed, then the readings: one
+#                    active file and five archives, each at most 10 MiB, every line valid JSON
+#                    under 64 KiB, and each file's owner and DACL, read as SYSTEM, as they were
+#                    (install_ac_010; install.md :781). The level is set back to info after it.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e6-limits.ps1 -LabHost <name>
+#     -Case stall|log-fill|rotation [-Phase run|restart] [-ServerPaused] [-Disposable]
+#     [-Level debug|trace] [-TimeoutMinutes 240] [-FailWaitSeconds 600] [-Dir C:\CyberGuardSetup]
+#     [-TimeServer <DC>] [-Commit <sha>] [-Tree <sha>] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+#
+# Exit codes: 0 done (each reading is a result), 1 failed, 2 usage, 3 refused.
+[CmdletBinding()]
+param(
+    [string]$LabHost,
+    [ValidateSet('stall', 'log-fill', 'rotation')]
+    [string]$Case,
+    [ValidateSet('run', 'restart')]
+    [string]$Phase = 'run',
+    [switch]$ServerPaused,
+    [switch]$Disposable,
+    [ValidateSet('debug', 'trace')]
+    [string]$Level = 'debug',
+    [int]$TimeoutMinutes = 240,
+    [int]$FailWaitSeconds = 600,
+    [string]$Dir = 'C:\CyberGuardSetup',
+    [string]$TimeServer,
+    [string]$Commit,
+    [string]$Tree,
+    [string]$EvidenceRoot = 'C:\cg-evidence',
+    [switch]$DryRun
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+Enter-Lab -Experiment 'e6' -Step "$Case-$Phase" -LabHost $LabHost -EvidenceRoot $EvidenceRoot -DryRun:$DryRun -Parameters $PSBoundParameters
+if (-not $Case) { Exit-Lab -Code 2 -Message '-Case is required' }
+
+$tenMiB = 10485760
+# Run as SYSTEM: the log files' names, lengths, owners and DACLs.
+$logReader = @'
+param([string]$Out)
+$result = [ordered]@{ readAtUtc = [DateTime]::UtcNow.ToString('o'); files = @(); error = $null }
+try {
+    $logs = Join-Path $env:ProgramData 'CyberGuard\agent\logs'
+    foreach ($file in @(Get-ChildItem -Force -LiteralPath $logs)) {
+        $result.files += , [ordered]@{ name = $file.Name; length = $file.Length; lastWriteUtc = $file.LastWriteTimeUtc.ToString('o'); sddl = $file.GetAccessControl('Owner, Access').GetSecurityDescriptorSddlForm('Owner, Access') }
+    }
+} catch { $result.error = $_.Exception.GetType().FullName + ': ' + $_.Exception.Message }
+[IO.File]::WriteAllText($Out, (ConvertTo-Json -InputObject $result -Depth 4), (New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText($Out + '.done', 'done')
+'@
+
+function Assert-Running {
+    if (Test-LabDry) { return }
+    $service = Get-LabService
+    Add-LabResult -Name 'service before the case' -Observed $service.State -Expected 'Running'
+    if ($service.State -ne 'Running') { Exit-Lab -Code 1 -Message 'start from an enrolled, reporting endpoint: revert its checkpoint' }
+}
+
+function Invoke-Stall {
+    if ($Phase -eq 'restart') {
+        $since = [DateTime]::UtcNow
+        $took = Start-LabService
+        $beat = Wait-LabCondition -Describe 'an acknowledged heartbeat after the start' -TimeoutSeconds 180 -IntervalSeconds 5 -Condition {
+            @(Select-LabAgentLine -Lines (Read-LabAgentLog -SinceUtc $since -Label 'agent-log-poll') -Message 'signed heartbeat sent' | Where-Object { "$(Get-LabField $_ 'response_status')" -eq '200' }).Count -gt 0
+        }
+        if (-not (Test-LabDry)) { Add-LabResult -Name 'stall: the service starts again and reports' -Observed ('{0},{1}' -f (Get-LabService).State, ($null -ne $beat)) -Expected 'Running,True' -Note "running after $took s" }
+        [void](Save-LabState -Label 'after-restart' -SinceUtc $since)
+        return
+    }
+    if (-not $ServerPaused) { Exit-Lab -Code 2 -Message 'pause ingest''s container on S first (docker pause), then pass -ServerPaused' }
+    Assert-Running
+    Add-LabNote -Text 'the operator paused ingest''s container on S before the stop'
+    $since = [DateTime]::UtcNow
+    [void](Invoke-LabNative -Name 'sc-stop' -FilePath 'sc.exe' -Arguments "stop $($script:CgService)")
+    $took = Wait-LabCondition -Describe 'the service is stopped' -TimeoutSeconds 150 -Condition { (Get-LabService).State -eq 'Stopped' }
+    if (Test-LabDry) { [void](Save-LabState -Label 'after-stall'); return }
+    $service = Get-LabService
+    Add-LabResult -Name 'stall: seconds from the stop request to STOPPED' -Observed $took -Note 'the agent''s deadline is 60 s'
+    Add-LabResult -Name 'stall: state, Win32 exit code, service-specific code' -Observed ('{0},{1},{2}' -f $service.State, $service.ExitCode, $service.ServiceSpecificExitCode) -Expected 'Stopped,1066,12' -Note 'a final request that the deadline bounds may also end it otherwise: the entry says which'
+    $events = Get-LabEvents -LogName 'Application' -ProviderName $script:CgService -Id 1001, 1002, 1003 -SinceUtc $since
+    Save-LabJson -Name 'events-stall' -Object $events
+    $entry = Get-LabLast @($events.events)
+    Add-LabResult -Name 'stall: the stop''s entry' -Observed (Get-LabProp $entry 'id') -Expected 1003 -Note "$(Get-LabProp $entry 'message')"
+    $lines = Read-LabAgentLog -SinceUtc $since -Label 'agent-log-stall'
+    Save-LabText -Name 'stall-lines.txt' -Lines @($lines | ForEach-Object { '{0} {1} {2}' -f (Format-LabUtc $_.Time), $_.Level, $_.Message })
+    Add-LabResult -Name 'stall: the agent logged the expired deadline' -Observed (@(Select-LabAgentLine -Lines $lines -Message 'the stop deadline expired').Count -gt 0) -Expected $true
+    $etw = Test-LabEtwSession
+    Add-LabResult -Name 'stall: agent ETW session after the stop (logman exit, 0 present)' -Observed $etw['logmanExit']
+    [void](Save-LabState -Label 'after-stall' -SinceUtc $since)
+    Write-LabLog 'now unpause ingest on S (docker unpause), then run this case with -Phase restart'
+}
+
+function Invoke-LogFill {
+    if (-not $Disposable) { Exit-Lab -Code 2 -Message 'filling the system volume is for a disposable checkpoint: pass -Disposable on one' }
+    Assert-Running
+    $volume = Split-Path -Qualifier $env:ProgramData
+    $folder = Join-Path $volume 'cg-lab-fill'
+    $since = [DateTime]::UtcNow
+    [void](Save-LabState -Label 'before' -SinceUtc $since.AddMinutes(-5))
+    $fillers = @()
+    try {
+        $fillers = New-LabFiller -Folder $folder -LeaveBytes 0
+        $stopped = Wait-LabCondition -Describe 'the service stops on its log''s failure' -TimeoutSeconds $FailWaitSeconds -IntervalSeconds 2 -Condition { (Get-LabService).State -eq 'Stopped' }
+        if (-not (Test-LabDry)) {
+            $service = Get-LabService
+            Add-LabResult -Name 'log-fill: state, Win32 exit code, service-specific code' -Observed ('{0},{1},{2}' -f $service.State, $service.ExitCode, $service.ServiceSpecificExitCode) -Expected 'Stopped,1066,13' -Note "after $stopped s full"
+            # Watched a while longer while the volume is still full: no restart of a code.
+            $pids = New-Object System.Collections.Generic.List[int]
+            $end = [DateTime]::UtcNow.AddSeconds(120)
+            while ([DateTime]::UtcNow -lt $end) { $now = Get-LabService; if ($now.ProcessId -gt 0 -and -not $pids.Contains($now.ProcessId)) { $pids.Add($now.ProcessId) }; Start-Sleep -Seconds 2 }
+            Add-LabResult -Name 'log-fill: processes started while full, over 120 s' -Observed $pids.Count -Expected 0
+        }
+    } finally {
+        Remove-LabFiller -Files $fillers -Folder $folder
+    }
+    if (Test-LabDry) { return }
+    $events = Get-LabEvents -LogName 'Application' -ProviderName $script:CgService -Id 1002 -SinceUtc $since
+    Save-LabJson -Name 'events-log-fill' -Object $events
+    $message = "$(Get-LabProp (Get-LabLast @($events.events)) 'message')"
+    Add-LabResult -Name 'log-fill: entry 1002 names the service log' -Observed ($message -match 'the service log cannot be written') -Expected $true -Note "length $($message.Length): $message"
+    $lines = Read-LabAgentLog -SinceUtc $since -Label 'agent-log-log-fill'
+    Add-LabResult -Name 'log-fill: agent log lines written while it filled' -Observed @($lines).Count
+    $took = Start-LabService
+    Add-LabResult -Name 'log-fill: the service starts again once there is room' -Observed (Get-LabService).State -Expected 'Running' -Note "after $took s"
+    [void](Save-LabState -Label 'after' -SinceUtc $since)
+}
+
+# Every line of a log file: valid JSON, under 64 KiB with its newline.
+function Test-LogFile {
+    param([string]$Path)
+    $bytes = Read-LabSharedBytes -Path $Path
+    $invalid = 0
+    $long = 0
+    $count = 0
+    foreach ($raw in ($script:CgUtf8.GetString($bytes) -split "`n")) {
+        $line = $raw.TrimEnd("`r")
+        if (-not $line) { continue }
+        $count++
+        if ($script:CgUtf8.GetByteCount($line) + 1 -ge 65536) { $long++ }
+        try { [void](ConvertFrom-Json -InputObject $line) } catch { $invalid++ }
+    }
+    return [ordered]@{ lines = $count; invalid = $invalid; oversized = $long }
+}
+
+function Invoke-Rotation {
+    Assert-Running
+    $since = [DateTime]::UtcNow
+    if (-not (Test-LabDry) -and ([System.IO.File]::ReadAllText((Join-Path $script:CgAgentDir 'agent.toml')) -match '(?m)^\[log\]')) {
+        Exit-Lab -Code 2 -Message 'agent.toml has a [log] table already: set the level by hand, as configuration.md :563-600 says'
+    }
+    $before = Invoke-LabAsSystem -Name 'logs-before' -ScriptText $logReader
+    # Named apart from Set-LabAgentConfig's own variables, which its -Edit block would see first.
+    $rotationFormer = Set-LabAgentConfig -Dir $Dir -Describe "[log] level = $Level" -Edit {
+        param($text)
+        $text.TrimEnd() + "`n`n[log]`nlevel = `"$Level`"`n"
+    }
+    [void](Start-LabService)
+    $logs = $script:CgLogDir
+    $fifth = Join-Path $logs 'agent.5.jsonl'
+    $first = Join-Path $logs 'agent.1.jsonl'
+    $appeared = Wait-LabCondition -Describe 'agent.5.jsonl exists' -TimeoutSeconds ($TimeoutMinutes * 60) -IntervalSeconds 60 -Condition { [System.IO.File]::Exists($fifth) }
+    $rotatedAgain = $null
+    if ($null -ne $appeared) {
+        $mark = (Get-Item -Force -LiteralPath $first).LastWriteTimeUtc
+        $rotatedAgain = Wait-LabCondition -Describe 'one more rotation (agent.1.jsonl replaced)' -TimeoutSeconds ($TimeoutMinutes * 60) -IntervalSeconds 30 -Condition { (Get-Item -Force -LiteralPath $first).LastWriteTimeUtc -gt $mark.AddSeconds(5) -and (Get-Item -Force -LiteralPath $first).Length -ge 10000000 }
+    }
+    if (-not (Test-LabDry)) {
+        Add-LabResult -Name 'rotation: agent.5.jsonl appeared, then one more rotation' -Observed ('{0},{1}' -f ($null -ne $appeared), ($null -ne $rotatedAgain)) -Expected 'True,True' -Note "level $Level"
+        $after = Invoke-LabAsSystem -Name 'logs-after' -ScriptText $logReader
+        $files = @(Get-LabProp $after 'files')
+        $names = (@($files | ForEach-Object { Get-LabProp $_ 'name' } | Sort-Object) -join ',')
+        Add-LabResult -Name 'rotation: the log files' -Observed $names -Expected 'agent.1.jsonl,agent.2.jsonl,agent.3.jsonl,agent.4.jsonl,agent.5.jsonl,agent.jsonl'
+        Add-LabResult -Name 'rotation: every file at most 10 MiB' -Observed (@($files | Where-Object { [int64](Get-LabProp $_ 'length') -gt $tenMiB }).Count -eq 0) -Expected $true -Note ((@($files | ForEach-Object { '{0}={1}' -f (Get-LabProp $_ 'name'), (Get-LabProp $_ 'length') })) -join ' ')
+        $referenceSddl = Get-LabProp (Get-LabFirst (@(Get-LabProp $before 'files') | Where-Object { (Get-LabProp $_ 'name') -eq 'agent.jsonl' })) 'sddl'
+        $differing = @($files | Where-Object { (Get-LabProp $_ 'sddl') -ne $referenceSddl } | ForEach-Object { Get-LabProp $_ 'name' })
+        Add-LabResult -Name 'rotation: each file''s owner and DACL as agent.jsonl''s before' -Observed ($differing -join ',') -Expected '' -Note "$referenceSddl"
+        $checks = [ordered]@{}
+        foreach ($name in 'agent.jsonl', 'agent.1.jsonl', 'agent.2.jsonl', 'agent.3.jsonl', 'agent.4.jsonl', 'agent.5.jsonl') {
+            $path = Join-Path $logs $name
+            if ([System.IO.File]::Exists($path)) { $checks[$name] = Test-LogFile -Path $path }
+        }
+        Save-LabJson -Name 'rotation-lines' -Object $checks
+        $bad = @($checks.Keys | Where-Object { $checks[$_]['invalid'] -gt 0 -or $checks[$_]['oversized'] -gt 0 })
+        Add-LabResult -Name 'rotation: files with an invalid or oversized line' -Observed ($bad -join ',') -Expected ''
+    }
+    [void](Set-LabAgentConfig -Dir $Dir -Describe 'the former agent.toml, level info' -Edit { param($text) if ($null -ne $rotationFormer) { $rotationFormer } else { $text } })
+    [void](Start-LabService)
+    [void](Save-LabState -Label 'after' -SinceUtc $since)
+}
+
+try {
+    Save-LabMachine -TimeServer $TimeServer
+    Save-LabBuild -Commit $Commit -Tree $Tree -Files @()
+    switch ($Case) {
+        'stall' { Invoke-Stall }
+        'log-fill' { Invoke-LogFill }
+        'rotation' { Invoke-Rotation }
+    }
+    Exit-Lab -Code 0
+} catch {
+    Write-LabLog "failed: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+    Exit-Lab -Code 1
+}
