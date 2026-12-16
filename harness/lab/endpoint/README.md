@@ -1,0 +1,193 @@
+# The lab's Windows endpoints
+
+The endpoint scripts of step 7's validation campaign
+([validation-plan.md](../../../docs/product/validation-plan.md), P1.4 to P1.7): E2, E3, E4, E5,
+E6, E8 and E9 on V-2019, V-10, V-11 and PE. E13's agent on DC is E2's installation and E3's timing
+run there, so E2's and E3's scripts also run on DC; E13's own scripts, E7, E10 and E11, and the
+Group Policy objects DC applies, E3's trigger among them, are in [`../policy/`](../policy/). H3's
+side of the lab is in [`../h3/`](../h3/), S's in [`../server/`](../server/), and E14's simulator
+in [`../detection-sim/`](../detection-sim/) (P5). None of these scripts is part of the product.
+
+The lab mark, the guard, the parameter file's keys, the enrollment token's exception and the exit
+codes are the kit's, in [`../README.md`](../README.md).
+
+Each script is Windows PowerShell 5.1 and runs elevated, from Windows PowerShell opened with *Run
+as administrator* (`powershell -NoProfile -ExecutionPolicy Bypass -File <script> -ParameterFile
+<file> ...`), but for `e2-access-probe.ps1`, the create phase of `e2-failure.ps1 -Case
+precreated-dir` and `e4-wizard.ps1`'s `motw` and `run` steps, which run unelevated, and
+`e3-system-run.ps1` and `e6-ladder.ps1 -Mode Resume`, which run as SYSTEM at startup.
+
+## The guard here
+
+Before its first action, `-DryRun` included, every script exits with code 2 and one line on
+standard error, `<experiment> <step>: refused: <reason>`, when the mark `C:\cg-lab\lab-host.json`
+or the parameter file refuses the run (`../README.md`, *The guard*), and when the run's arguments
+do not fit its step, the token is not elevated (or not SYSTEM, for the startup runs), the evidence
+root lies outside the lab's folders or could be changed by another account (`../README.md`, *The
+evidence*), or the run writes a real token and none was typed at the prompt. The development host
+has no mark, so every script refuses there with the mark's reason (P1.7).
+
+Each script runs on the roles the plan gives it, and refuses on the others:
+
+| Script | Roles |
+|---|---|
+| `e2-runbook.ps1`, `e2-access-probe.ps1`, `e3-arm.ps1`, `e3-system-run.ps1` | V-2019, V-10, V-11, PE, and DC for E13 |
+| `e2-failure.ps1` | V-2019, V-10, V-11, PE |
+| `e4-wizard.ps1` | PE, V-2019 |
+| `e5-crash.ps1`, `e6-limits.ps1` | V-10, V-11, V-2019 |
+| `e6-ladder.ps1` | V-2019, V-10, V-11, PE |
+| `e8-interrupt.ps1` | V-10, V-11 |
+| `e9-copy.ps1` | V-11 (and its copy), PE |
+
+The scripts that break a machine's state, E5, E6's filled log volume and E8, therefore refuse on PE
+and DC: the virtual machines' checkpoints are their way back. The unelevated steps read the mark
+too, which the kit's mark admits (its folder is readable by the machine's users).
+
+## The parameter file
+
+Each script takes its values from the machine's parameter file, `-ParameterFile`: a JSON object,
+kept with the evidence (each run copies it into its folder as `parameters.json`), never
+committed. [`lab-params.example.json`](lab-params.example.json) gives every key these scripts read,
+with a value of the right form, and no other; `../README.md` says what each key is and which
+script reads it. A script reads the keys its step needs and refuses (2) before its first action
+when one is absent or of the wrong form. The machine's one file may also hold `../policy/`'s and
+`../detection-sim/`'s keys, which these scripts neither read nor check.
+
+The enrollment token is the one value the file never holds. A step that writes a real token into
+a bootstrap file reads it before its first action, at the runbook's own prompt (`Enrollment
+token`, without echo, install.md's *Install with a bootstrap file*), so that the run asks for
+nothing once it acts; nothing typed refuses (2). The token is written into `bootstrap.toml` alone,
+which the step removes after the setup, and each Burn and MSI log is read for it before it is
+copied into the evidence: a log that holds it is not copied, and the reading is recorded
+(install.md says no log holds it). The script's process holds the token until it exits, at the
+run's end, as the runbook's PowerShell holds it until it is closed. The failure paths and E8's
+interrupted runs write a token that is no token (`cg-lab-not-a-token`), so that no real one is
+spent where none is needed; `bootstrap-acl`, whose file BUILTIN\Users can read by design, never
+takes a real one.
+
+## Runs
+
+`-DryRun` runs the guard and the parameter file's checks, then prints each action and changes
+nothing: it writes no evidence and prompts for nothing, and it reads what decides which action it
+prints, a file's existence among them. Exit code 1 also covers the runbook saying to stop; a
+reading that differs from the runbook is a result, recorded, not an exit code.
+
+The two startup runs act with no one signed in, as SYSTEM, from copies in folders only SYSTEM and
+Administrators can change, under the same guard:
+
+- `e3-arm.ps1` copies `e3-system-run.ps1`, `common.ps1` and the parameter file (as
+  `e3-params.json`) into the inputs' directory, writes `bootstrap.toml`, confirms the trigger (the
+  task registered, or the GPO in gpresult's report) or else disarms at once and removes the token,
+  and restarts the endpoint 30 s later. `e3-system-run.ps1` runs once, and on every exit removes
+  the bootstrap file and the startup task. A run that never fires leaves the token in the
+  protected bootstrap file until `e3-arm.ps1 -Disarm`.
+- `e6-ladder.ps1 -Mode Arm` copies itself, `common.ps1` and the parameter file (as
+  `e6-params.json`) into `<evidenceRoot>\e6\ladder\`, checks that no other account can change
+  them, and registers `CG-Lab-E6-Resume`. Each `Resume` checks that the ladder's `state.json` names
+  this machine before it acts.
+
+`common.ps1` is also dot-sourced by `../policy/e3-dc-gpo.ps1`, E3's trigger on DC, whose run these
+scripts complete: the two folders travel together.
+
+## What runs outside the lab
+
+`e3-evaluate.ps1` is the analysis Claude Code runs where the logs come back, the development
+host's `C:\tmp\` (*The evidence*), as P5.4's comparison runs there: it reads the files it is
+given, runs no command, connects to nothing and changes nothing, prints its verdict, and writes it
+only to `-Out` when given. It has no lab guard, as `../README.md` lists the kit's readers.
+
+`endpoint.test.mjs` tests the guard and the parameter file's checks on the development host
+(`node --test harness/lab/endpoint/endpoint.test.mjs`, Windows alone): it dot-sources `common.ps1`
+in a Windows PowerShell of its own and calls its pure functions with fixtures, and runs each
+script with `-DryRun`, which must refuse (2) with the mark's reason. It runs no script past its
+guard. CI does not run it.
+
+## The evidence
+
+Each run writes a folder of its own, `<evidenceRoot>\<experiment>\<UTC stamp>-<step>\` (the plan's
+*The evidence*), the kit's Windows layout, which `../policy/`'s scripts write too (`../README.md`,
+*The evidence*), in UTF-8, every time in UTC. `evidenceRoot` is a local path with a `cg-lab*`,
+`cglab*` or `cg-evidence*` folder. An existing root is used only when no account but SYSTEM,
+Administrators and TrustedInstaller can change it; an absent one is made owned by Administrators
+(by SYSTEM, for the startup runs) with a protected DACL for SYSTEM and Administrators, and read
+again once made. The run's folder inherits that DACL, and holds:
+
+- `parameters.json`, the parameter file; `run.json`, the run, its arguments and the parameter
+  file's SHA-256;
+- `run.log`, each line stamped; `results.jsonl`, each reading with what the runbook or the
+  criterion expects and whether it matches; `notes.txt`, the operator's readings;
+- `machine.json` (edition, build, UBR, Defender, the token's elevation and mandatory level) with
+  `whoami /groups` and `w32tm /query /source` saved raw, and `clock-offset.json`, an SNTP reading
+  of the clock's offset to `timeServer` (DC);
+- `build.json`: `commit`, `tree` and the SHA-256 of the setup and of the installed
+  `cg-agent.exe`;
+- `cmd\`, each native command's output whole with its exit code; `burn\`, Burn's and the MSI's
+  logs; `setup-<label>.json`, the setup's command, times, exit code and Burn's result lines;
+- `system\`, the data directory read as SYSTEM through a one-off scheduled task: owners, DACLs,
+  entries, `cert.pem`'s and `identity.json`'s SHA-256 and `identity.json`'s public fields
+  (`key.dat` is never read);
+- `state-<label>.json`, `service-<label>.json`, `events-<label>.json` and `agent-log-<label>.jsonl`:
+  the service (CIM, the failure actions from the registry), the ETW session, the registered
+  setups, Windows Installer's interrupted work, the Application and System entries by id, and the
+  agent's log lines, read by opening and closing each file.
+
+The unelevated runs (`e2-access-probe.ps1`, `e2-failure.ps1`'s create phase, `e4-wizard.ps1`'s
+`motw` and `run`) write under the user's `%TEMP%\cg-evidence`, which an elevated step copies in.
+A write that a full volume refuses (E6's log-fill, E8's low disk) is kept in memory and written
+once the fillers are removed; what still cannot be written is named at the exit.
+
+No script parses Windows' localized text: they read exit codes, CIM, the registry, entries by id
+and the product's own ASCII lines. The scripts write their files themselves, in UTF-8, each native
+command's output whole under `cmd\`, not through `Tee-Object`, as the plan's note of 2026-12-16
+says.
+
+## Scripts
+
+| Script | What it does | Plan |
+|---|---|---|
+| `common.ps1` | Dot-sourced by the others and by `../policy/e3-dc-gpo.ps1`, and changing nothing itself: the guard, the parameter file, the evidence, the runbook's blocks (the inputs' directory, the bootstrap file, the setup, Burn's lines, the logs read for the token, the custody verb's show and dry run, a change to `agent.toml`), the SYSTEM reading, the collector. | P1.5, P1.6; *The evidence* |
+| `lab-params.example.json` | The parameter file's keys these scripts read, with values of their form. | P1.5 |
+| `e2-runbook.ps1` | The endpoint runbook's steps (`-Step`): `install`, `check` (with `-Generate`, one event of each capture class), `audit`, `rerun`, `upgrade`, `downgrade`, `uninstall`, `reinstall`, `purge`, `custody`, `import-probe`, `note`, `collect`. | E2 |
+| `e2-failure.ps1` | The failure paths (`-Case`): `anchor` (25), `http` (24), `bootstrap-acl` (23), `used-token` (42, the service's 3), `precreated-dir` (`-Phase create`, `check`, `cleanup`), `programdata-dacl` (#167, `-Variant inherited`, `protected`, `user-ace`). | E2; E13 |
+| `e2-access-probe.ps1` | install_ac_001's and install_ac_004's effective access of an unelevated token, the standard user's and the administrator's filtered one: each path and the service opened with one right at a time, nothing changed. | E2 |
+| `e3-arm.ps1` | Prepares E3 on a clean endpoint: the inputs, the bootstrap file, the SYSTEM run's copies, and the trigger: a startup task (`-Trigger task`, a workgroup PE) or the GPO's script (`-Trigger gpo`, made by `../policy/e3-dc-gpo.ps1`); then the restart; `-Disarm`. | E3; *Licences* |
+| `e3-system-run.ps1` | Runs once at the startup, as SYSTEM, with no one signed in: the setup, Burn's log (with `-BurnLog default`, where Burn writes it as SYSTEM), the agent's lines, the identity. | E3 |
+| `e3-evaluate.ps1` | Reads E3's evidence (or E4's `collect`), ingest's log and `lab-evaluate.sh`'s agents for the host: the commit bounded by Burn's Configure line and the agent's first line, the first accepted heartbeat on S's clock, both clocks moved to DC's; PASS, FAIL or INCONCLUSIVE. | E3; E4 |
+| `e4-wizard.ps1` | `-Step motw` (the Mark of the Web), `run` (the setup started from the desktop with its window, per `-Scenario`: its exit code, its processes' lifetimes, Burn's logs), `collect` (elevated: the run's records with the agent's log and identity, for `e3-evaluate.ps1`), `note`. | E4 |
+| `e5-crash.ps1` | `-Step kills` (60, 120 and 300 s), `reset`, `stop`, and the permanent failures `config` (2), `identity` (5), `anchor` (6), `revoked`: no loop of restarts, no new enrollment. | E5 |
+| `e6-ladder.ps1` | The reboot ladder: `reboot`, `shutdown-delivery`, `shutdown-enrollment`, `shutdown-retry`, `power-loss`, driven by the startup task `CG-Lab-E6-Resume`, which resumes after each restart; `-Mode Arm`, `Continue`, `Status`, `Disarm`. | E6 |
+| `e6-limits.ps1` | `-Case stall` (ingest paused: the stop's deadline, 12 and entry 1003), `log-fill` (the log's volume full: 13), `rotation` (one active file and five archives of 10 MiB; the former `agent.toml` written back on every exit). | E6; #145 |
+| `e8-interrupt.ps1` | `-Case install-poweroff`, `install-kill`, `upgrade-poweroff`, `upgrade-kill`, `low-disk`, each in `-Phase run`, `state` (what the next setup and the verb's show read) and `recover` (the runbook's way back); only the transaction's `msiexec.exe` processes are suspended or killed. | E8 |
+| `e9-copy.ps1` | `-Step read` on each copy (`-Label original`, `copy`: the identity, the MAC addresses, the heartbeats by the server's answer), `bitlocker` (the volume's encryption and the TPM protector), `note`. | E9 |
+| `endpoint.test.mjs` | The guard's and the parameter file's tests, on the development host. | P1.7 |
+
+## Order
+
+The plan's order (*The order of the campaign*): E2 and E3 on V-11, then V-10, V-2019 and PE; E4 on
+PE and V-2019; then E5, E6 and E8 from the virtual machines' checkpoints
+(`../h3/lab-checkpoint.sh`), then E6's physical part on PE; then E9 and E13.
+
+1. **E3 first**, on each machine from its clean checkpoint. On DC:
+   `../policy/e3-dc-gpo.ps1 -Action create -Computer <member>`; on the member:
+   `e3-arm.ps1 -Trigger gpo` (on a workgroup PE, `-Trigger task`), which restarts it, and no one
+   signs in until the `system-run` folder holds `end.json`. Then on DC, `-Action remove`. On S,
+   save ingest's log, `lab-evaluate.sh --hostname`'s evaluation and S's clock offset; on the
+   development host, `e3-evaluate.ps1`.
+2. **E2 goes on** from that installation: `check -Generate`, `audit`, the access probe (as the
+   standard user and as the administrator, unelevated, then `import-probe`), `rerun`, `custody`,
+   `uninstall`, `reinstall`, `upgrade`, `downgrade`, `purge` and `install` with a new token. The
+   failure paths each from the clean checkpoint.
+3. **E4** on PE and V-2019: `motw`, then `run` once per scenario from a clean state, `collect`
+   after an `install`, and `note` for what the eye reads.
+4. **E5, E6, E8**, each case from the checkpoint the script's header names. The E6 ladder's
+   `shutdown-enrollment` needs an agent that never enrolled: run it as a ladder of its own.
+5. **E9**: `read` on V-11 before the copy, then on each copy, `bitlocker` on PE.
+
+## Not read here
+
+- The scripts run on no lab yet. Each was parsed, and each refused on the development host with
+  the mark's reason (2); `endpoint.test.mjs` keeps both checks. Their first real run is the lab's.
+- A Start-menu shutdown on Windows 10 and 11 is hybrid and keeps the services' session: E6 uses
+  `shutdown.exe /r` or `/s`, which stop the services.
+- The server's half of each reading (ingest's lines, the dashboard's agents and events, pausing
+  ingest, dropping the agents' ports) is S's and the operator's.

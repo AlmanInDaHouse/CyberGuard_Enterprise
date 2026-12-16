@@ -1,0 +1,18 @@
+{
+  "computerName": "<DC's computer name, as $env:COMPUTERNAME prints it>",
+  "role": "DC",
+  "editionId": "<EditionID from the preparation checks, such as ServerStandardEval>",
+  "build": "17763",
+  "evidenceRoot": "C:\\cg-evidence",
+  "timeServer": "<the internet NTP server DC takes its time from>",
+  "commit": "<the build under test's full commit SHA, 40 lowercase hexadecimal digits>",
+  "tree": "<that commit's tree SHA, 40 lowercase hexadecimal digits>",
+  "setupSource": "<the setup's absolute path on DC, without spaces>",
+  "setupSha256": "<the setup's SHA-256, its line in SHA256SUMS>",
+  "e2AuditLinkTarget": "DC=cglab,DC=internal",
+  "e3Members": ["<V-11's computer name>", "<V-10's computer name>", "<V-2019's computer name>"],
+  "e3MemberInputsDir": "C:\\CyberGuardSetup",
+  "e3LinkTarget": "DC=cglab,DC=internal",
+  "e10TargetComputer": "<V-10's computer name, or V-11's where there is no V-10>",
+  "e10LinkTarget": "<the distinguished name of an OU that holds that computer and no domain controller, such as OU=E10,DC=cglab,DC=internal>"
+}

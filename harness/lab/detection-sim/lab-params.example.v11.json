@@ -1,0 +1,8 @@
+{
+  "computerName": "<V-11's computer name, as $env:COMPUTERNAME prints it>",
+  "role": "V-11",
+  "evidenceRoot": "C:\\cg-evidence",
+  "commit": "<the build under test's full commit SHA, 40 lowercase hexadecimal digits>",
+  "version": "0.9.1",
+  "serverParameterFile": "<H3's parameter file, its absolute path on H3, such as /root/cg-lab/lab-params.json>"
+}

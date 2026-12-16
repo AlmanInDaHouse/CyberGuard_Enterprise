@@ -1,0 +1,13 @@
+; E10 of step 7's validation plan (docs/product/validation-plan.md:484-496): the security template
+; that sets %ProgramData%'s permissions with "Replace existing permissions on all subfolders and
+; files with inheritable permissions", the propagation mode 2 of a [File Security] entry. The DACL
+; is the one %ProgramData% already has on the endpoint: e10-endpoint.ps1 -Phase Before reads it,
+; writes this template filled to its run's folder, and e10-dc-gpo.ps1 -Action Create puts the
+; filled template in a Group Policy object on DC as its GptTmpl.inf. No other setting is in it.
+[Unicode]
+Unicode=yes
+[Version]
+signature="$CHICAGO$"
+Revision=1
+[File Security]
+"%SystemDrive%\ProgramData",2,"@PROGRAMDATA_DACL@"
