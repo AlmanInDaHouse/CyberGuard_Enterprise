@@ -634,26 +634,28 @@ first change adds `lab/` to `harness/README.md`'s *Layout*. `ts-ci` runs on `har
   the campaign, under `harness/lab/`, each folder with a README naming its experiments and this
   plan. They serve no one service, so they sit in the end-to-end harness rather than beside a
   service's code (the note of 2026-12-15 above, with ADR-0001's basis).
-  - **`harness/lab/endpoint/`:** what runs on an endpoint, V-2019, V-10, V-11, PE, and DC as E13's
-    endpoint: E2's runbook steps, the readings of E3 and E4, the actions and readings of E5 to E11
-    and of E13. Windows PowerShell 5.1, as the endpoints carry it.
+  - **`harness/lab/endpoint/`:** what runs on an endpoint, V-2019, V-10, V-11 and PE: E2's runbook
+    steps, the readings of E3 and E4, the actions and readings of E5, E6, E8 and E9. Windows
+    PowerShell 5.1, as the endpoints carry it.
   - **`harness/lab/server/`:** what runs on S: E1's installation, E3's heartbeat read from ingest's
-    log, E6's paused ingest and its dropped ports (`DOCKER-USER`), the agents' listing. POSIX `sh`,
-    as root in the bundle's directory.
+    log, E6's paused ingest and its dropped ports (`DOCKER-USER`), the agents' listing. Bash, as
+    root in the bundle's directory.
   - **`harness/lab/h3/`:** what runs on H3 as the KVM host: the overlays, the copies of the UEFI
     variables and the TPM state, and the revert (*Roles*); E9's clone and its read-only attachment;
-    the lab's web server for the setup's download; H3's free memory before each experiment. POSIX
-    `sh`.
-  - **`harness/lab/policy/`:** what DC applies: the Group Policy objects of E3's trigger, of E10's
-    permissions and of the audit policy E2 reads, and E13's App Control policies, each as the script
-    that creates it and the one that removes it.
+    the lab's web server for the setup's download; H3's free memory before each experiment. Bash.
+  - **`harness/lab/policy/`:** the experiments that act through a policy or a system service, E7,
+    E10, E11 and E13, each whole: its endpoint's part, DC as E13's endpoint included, and S's
+    readings; and what DC applies: the Group Policy objects of E3's trigger, of E10's permissions and
+    of the audit policy E2 reads, and E13's App Control policies, each as the script that creates it
+    and the one that removes it.
   - **`harness/lab/detection-sim/`:** E14's simulator (P5).
 - **P1.5 Parameterised by the preparation checks.** Each script takes its values from its machine's
   parameter file, written from that machine's preparation checks (*Preparation checks*): its names
   and addresses, its edition and build, S's ports, the evidence folder. The file is kept with the
   evidence, never committed; the repository holds its format and an example with placeholder
   values. A script asks for no value while it runs, and a value its file lacks stops it before its
-  first action.
+  first action. One exception: an enrollment token, which the file would keep with the evidence, is
+  read at the runbook's prompt before the first action, and an empty one refuses.
 - **P1.6 Only on a marked lab host.** Each script refuses to act outside a marked lab host.
   - The mark is a file that Manuel creates on each machine of the lab once its preparation checks
     are returned: `C:\cg-lab\lab-host.json` on Windows, `/etc/cg-lab/lab-host.json` on H3. It names
@@ -666,8 +668,14 @@ first change adds `lab/` to `harness/README.md`'s *Layout*. `ts-ci` runs on `har
     PE and DC: the disposable machines alone carry those (*Roles*).
   - The development host carries no mark, so every script refuses there.
 - **P1.7 Before they land.** Claude Code checks every PowerShell script with PowerShell's parser and
-  every shell script with `sh -n`, and runs each on the development host, where it must refuse with
+  every shell script with `bash -n`, and runs each on the development host, where it must refuse with
   the mark's reason and change nothing. The handoff records the lines.
+
+**Note, 2026-12-16.** The kit as written: the server's and H3's scripts are Bash, not POSIX `sh`
+(Ubuntu Server carries Bash, and the scripts use its arrays); `policy/` holds E7, E10, E11 and E13
+whole; an enrollment token is read at the prompt (P1.5); and the scripts write their evidence in
+UTF-8 with their own records, not through `Tee-Object`, whose UTF-16 the paragraph on the scripts
+above names for the development host's own runs.
 
 **Note, 2026-12-15.** P1.4 read, before this amendment: "**P1.4 The other experiments' scripts** are
 written in the session that runs each, from the preparation checks (*The evidence*)." P1.5 to P1.7
