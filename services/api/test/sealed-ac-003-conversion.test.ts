@@ -144,6 +144,7 @@ test("sealed_ac_003: the api converts what pgcrypto wrote, and a second start co
       const exported = await sealTimeline(services, {
         incident_id: globalThis.crypto.randomUUID(),
         events: [],
+        missing_cited_events: 0,
       });
       const file = join(dir, "export.json");
       writeFileSync(file, JSON.stringify(exported));

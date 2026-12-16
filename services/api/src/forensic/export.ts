@@ -37,6 +37,10 @@ export interface ForensicExport {
   incident_id: string;
   /** The canonicalized-evidence events in total order (time ASC, event_id ASC). */
   events: TimelineEvent[];
+  /** SPEC-010 Amendment 2026-12-15, item 3: how many ids the alerts cite the store did not
+   *  return. Carried beside `events` and outside the chain, as `forensic_pubkey_sha256` is: it
+   *  vouches for nothing, and the verifier does not read it. */
+  missing_cited_events: number;
   /** `chain_N` (the chain head) as lowercase hex. */
   chain_root: string;
   /** Ed25519 signature over the 32 bytes of `chain_N`, base64url. */
@@ -53,7 +57,15 @@ export async function buildForensicExport(
   orgId: string,
   incidentId: string,
 ): Promise<ForensicExport | null> {
-  const timeline = await getIncidentEventTimeline(services.pg, services.ch, orgId, incidentId);
+  // An admin's or an analyst's document alone: a logon's user name and domain are sealed
+  // (ADR-0016 Amendment 2026-12-15, item 5).
+  const timeline = await getIncidentEventTimeline(
+    services.pg,
+    services.ch,
+    orgId,
+    incidentId,
+    true,
+  );
   if (!timeline) {
     return null;
   }
@@ -75,6 +87,7 @@ export async function sealTimeline(
   return {
     incident_id: timeline.incident_id,
     events: timeline.events,
+    missing_cited_events: timeline.missing_cited_events,
     chain_root: toHex(chainN),
     root_signature: Buffer.from(signature).toString("base64url"),
     forensic_pubkey: Buffer.from(services.forensicKey.publicKeyRaw).toString("base64url"),

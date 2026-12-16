@@ -80,6 +80,7 @@ test('report_ac_004 (2): null cg_mitre degrades cleanly to "none mapped"', async
   const exp: ForensicExport = {
     incident_id: detail.incident_id,
     events: [],
+    missing_cited_events: 0,
     chain_root: chain0Hex,
     root_signature: "c2lnbmF0dXJl", // placeholder base64url; not under test here
     forensic_pubkey: "cHVibGlja2V5",

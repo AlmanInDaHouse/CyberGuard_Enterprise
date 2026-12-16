@@ -104,7 +104,7 @@ test("hashchain_ac_001: chain recomputes and root_signature verifies for a real 
   // recompute-and-verify (the chain head changes, so the original signature no longer
   // verifies over it).
   const tampered = exp.events.map((e, i) =>
-    i === 0 ? { ...e, process_pid: e.process_pid + 1 } : e,
+    i === 0 ? { ...e, process_pid: (e.process_pid ?? 0) + 1 } : e,
   );
   const tamperedChain = await computeChain(tampered);
   expect(toHex(tamperedChain)).not.toBe(exp.chain_root);

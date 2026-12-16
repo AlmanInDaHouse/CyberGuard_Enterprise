@@ -60,21 +60,55 @@ export interface Page<T> {
 // they are not projected — read-model.ts:114-115). `EventTimeline` is the
 // `GET /v1/incidents/:id/events` response. These are additive: the SPEC-009
 // `IncidentDetail` / `ResolvedAlert` contracts are unchanged by the drill.
+//
+// SPEC-010 Amendment 2026-12-15, item 1: the row also carries its `class_uid` and the members
+// of classes 4001 and 3002, each named as its `cges_events` column. Every row carries every
+// member: a member of the row's class holds its column as stored, a member of another class is
+// `null`, never absent (the canonical form of the sealed unit depends on the stored columns
+// alone). The class is `class_uid`, never inferred from the members.
 export interface TimelineEvent {
+  /** 1007, 4001 or 3002. */
+  class_uid: number;
+  // Every class.
   event_id: string;
   agent_id: string;
   activity_id: number;
-  process_pid: number;
-  process_uid: string;
-  process_name: string;
-  image_file_name: string;
-  process_parent_pid: number | null;
   event_time: string;
+  // 1007; 4001, its actor's (`process_uid` "" when it had none).
+  process_pid: number | null;
+  process_uid: string | null;
+  // 1007.
+  process_name: string | null;
+  image_file_name: string | null;
+  process_parent_pid: number | null;
+  // 4001 and 3002.
+  src_ip: string | null;
+  // 4001.
+  dst_ip: string | null;
+  net_protocol: string | null;
+  net_direction: string | null;
+  src_port: number | null;
+  dst_port: number | null;
+  // 3002; `user_name` and `user_domain` are `null` in a viewer's drill (item 4).
+  user_uid: string | null;
+  user_name: string | null;
+  user_domain: string | null;
+  status_code: string | null;
+  status_detail: string | null;
+  auth_protocol: string | null;
+  src_hostname: string | null;
+  logon_type_id: number | null;
+  status_id: number | null;
+  auth_protocol_id: number | null;
+  elevated_token: boolean | null;
 }
 
 export interface EventTimeline {
   incident_id: string;
   events: TimelineEvent[];
+  /** SPEC-010 Amendment 2026-12-15, item 3: how many distinct ids the alerts cite that no
+   *  returned row carries. Outside the chain: it vouches for nothing. */
+  missing_cited_events: number;
 }
 
 // SPEC-022 §Data contracts §4 — the playbook executions of an incident, as ingest's

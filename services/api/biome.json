@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
   "files": {
-    "ignore": ["dist", "node_modules", "coverage"]
+    "ignore": ["dist", "node_modules", "coverage", "test/fixtures/export-before-2026-12-15.json"]
   },
   "organizeImports": { "enabled": true },
   "formatter": {

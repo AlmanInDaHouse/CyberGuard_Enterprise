@@ -59,6 +59,9 @@ export interface SeedCgesEvent {
   processParentPid?: number | null;
   classUid?: number;
   orgId?: string;
+  /** Further columns, set over the others: a row of class 4001 or 3002 as ingest writes it
+   *  (SPEC-019, SPEC-020; `services/ingest/src/routes/heartbeat.ts`). */
+  columns?: Record<string, unknown>;
 }
 
 /** Insert one `cges_events` row (as `insertCgesEvent` in services/ingest/test/helpers/db.ts does). */
@@ -80,6 +83,7 @@ export async function insertCgesEvent(config: Config, ev: SeedCgesEvent): Promis
           process_parent_pid: ev.processParentPid ?? null,
           image_file_name: ev.imageFileName ?? "C:\\Windows\\System32\\powershell.exe",
           time: ev.time,
+          ...ev.columns,
         },
       ],
       format: "JSONEachRow",
@@ -87,4 +91,10 @@ export async function insertCgesEvent(config: Config, ev: SeedCgesEvent): Promis
   } finally {
     await ch.close();
   }
+}
+
+/** A client of the test ClickHouse as its administrator, for what a test reads or changes
+ *  beside the api: `query_log`, a deletion. The caller closes it. */
+export function adminClickHouse(config: Config): ClickHouseClient {
+  return chClient(config);
 }

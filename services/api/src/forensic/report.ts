@@ -64,11 +64,48 @@ function mitreLines(cg: IncidentDetail["cg_mitre"]): ReactElement[] {
   ];
 }
 
+/** An address and its port, an IPv6 address in brackets. */
+function endpoint(ip: string | null, port: number | null): string {
+  return `${ip?.includes(":") ? `[${ip}]` : (ip ?? "")}:${port ?? ""}`;
+}
+
+/** A logon's status: success, or failure with its code and detail (SPEC-020: `status_id` 1 or
+ *  2), else its number. */
+function logonStatus(e: TimelineEvent): string {
+  if (e.status_id === 1) return "success";
+  if (e.status_id === 2) return `failure code=${e.status_code} detail=${e.status_detail}`;
+  return String(e.status_id);
+}
+
+/**
+ * One event's line, by its class (SPEC-010 Amendment 2026-12-15, item 6): a process's as
+ * before; a connection's direction, protocol, source and destination, pid and uid; a logon's
+ * type and status, the user's domain, name and uid, the source address and host name, the
+ * protocol and the elevated token.
+ */
 function eventLine(e: TimelineEvent, i: number): ReactElement {
+  const tail = `act=${e.activity_id}  agent=${e.agent_id}`;
+  if (e.class_uid === 4001) {
+    return line(
+      `ev-${i}`,
+      `${e.event_time}  connection ${e.net_direction} ${e.net_protocol}  ${endpoint(e.src_ip, e.src_port)} -> ${endpoint(e.dst_ip, e.dst_port)}  pid=${e.process_pid} uid=${e.process_uid}  ${tail}`,
+    );
+  }
+  if (e.class_uid === 3002) {
+    const elevated = e.elevated_token === null ? "—" : String(e.elevated_token);
+    return line(
+      `ev-${i}`,
+      `${e.event_time}  logon type=${e.logon_type_id} status=${logonStatus(e)}  user=${e.user_domain}\\${e.user_name} uid=${e.user_uid}  src=${e.src_ip} host=${e.src_hostname}  protocol=${e.auth_protocol} elevated=${elevated}  ${tail}`,
+    );
+  }
+  if (e.class_uid !== 1007) {
+    // A class no rule cites: its common members alone.
+    return line(`ev-${i}`, `${e.event_time}  class=${e.class_uid}  ${tail}`);
+  }
   const ppid = e.process_parent_pid === null ? "—" : String(e.process_parent_pid);
   return line(
     `ev-${i}`,
-    `${e.event_time}  ${e.process_name}  pid=${e.process_pid} ppid=${ppid} act=${e.activity_id}  agent=${e.agent_id}  ${e.image_file_name}`,
+    `${e.event_time}  ${e.process_name}  pid=${e.process_pid} ppid=${ppid} ${tail}  ${e.image_file_name}`,
   );
 }
 
@@ -101,10 +138,16 @@ function reportDocument(detail: IncidentDetail, exp: ForensicExport) {
         line("inc-times", `Created: ${detail.created_at}   Updated: ${detail.updated_at}`),
       ]),
       section("MITRE ATT&CK", mitreLines(detail.cg_mitre)),
-      section(
-        `Timeline (${events.length} event${events.length === 1 ? "" : "s"})`,
-        events.length > 0 ? events.map(eventLine) : [line("ev-none", "No events.")],
-      ),
+      section(`Timeline (${events.length} event${events.length === 1 ? "" : "s"})`, [
+        ...(events.length > 0 ? events.map(eventLine) : [line("ev-none", "No events.")]),
+        // SPEC-010 Amendment 2026-12-15, item 3: under the timeline, outside the integrity
+        // block; it says that cited events are missing, not which.
+        h(
+          Text,
+          { key: "ev-missing", style: styles.note },
+          `Cited events the store did not return: ${exp.missing_cited_events}`,
+        ),
+      ]),
       section(
         `Alerts (${detail.alerts.length})`,
         detail.alerts.length > 0 ? detail.alerts.map(alertLine) : [line("al-none", "No alerts.")],
@@ -165,7 +208,9 @@ export async function composeReport(
   if (!read) {
     return null;
   }
-  const timeline = await eventTimelineOf(services.ch, orgId, incidentId, read.eventIds);
+  // An admin's or an analyst's document alone: a logon's user name and domain are sealed
+  // (ADR-0016 Amendment 2026-12-15, item 5).
+  const timeline = await eventTimelineOf(services.ch, orgId, incidentId, read.eventIds, true);
   const exp = await sealTimeline(services, timeline);
   return { pdf: await renderReport(read.detail, exp), seal: exp };
 }
