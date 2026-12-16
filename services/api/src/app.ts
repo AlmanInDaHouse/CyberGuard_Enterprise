@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import { appendAudit } from "./auth/audit.js";
 import { requestContext } from "./auth/context.js";
 import { registerAuthRoutes } from "./auth/routes.js";
+import { registerDetectionRoutes } from "./detection/routes.js";
 import {
   AuthError,
   BadRequestError,
@@ -158,5 +159,6 @@ export function buildApp(
   registerTriageRoutes(app, services);
   registerFleetRoutes(app, services);
   registerExploreRoutes(app, services, { ...EXPLORE_LIMITS, ...options.exploreLimits });
+  registerDetectionRoutes(app, services);
   return app;
 }
