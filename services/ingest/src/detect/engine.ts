@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { parse as parseYaml } from "yaml";
+import { type Document, isAlias, isMap, isScalar, isSeq, parseDocument } from "yaml";
 import { z } from "zod";
 import {
   type IpAddress,
@@ -384,9 +384,24 @@ function stringValues(field: string, block: string, raw: unknown): string[] {
   return values;
 }
 
+/**
+ * A YAML float among a rule file's field values, held as its source text. `3389.0` and
+ * `1e3` parse to the JS numbers 3389 and 1000, which a number or port field would take
+ * for YAML integers; held apart, they are refused as any other YAML type is (SPEC-030
+ * §Data contracts §4). Only a rule file can carry one (parseRuleYaml).
+ */
+class YamlFloat {
+  constructor(readonly source: string) {}
+}
+
+/** A value as an error message shows it: a YAML float as written, anything else as JSON. */
+function shown(value: unknown): string {
+  return value instanceof YamlFloat ? value.source : JSON.stringify(value);
+}
+
 /** Where a value sits, for an error message: `value <v> of <type> field "<f>" in block "<b>"`. */
 function valueAt(value: unknown, type: SigmaFieldType, field: string, block: string): string {
-  return `value ${JSON.stringify(value)} of ${type} field "${field}" in block "${block}"`;
+  return `value ${shown(value)} of ${type} field "${field}" in block "${block}"`;
 }
 
 /** A value that must be a YAML string, for a flag, code or address field. */
@@ -569,7 +584,7 @@ function parseFieldMatcher(
   if (modifier === "exists") {
     if (typeof raw !== "boolean") {
       throw new UnsupportedRuleError(
-        `exists on field "${field}" in block "${block}" takes one YAML boolean, not ${JSON.stringify(raw)}`,
+        `exists on field "${field}" in block "${block}" takes one YAML boolean, not ${shown(raw)}`,
       );
     }
     return { kind: "exists", field, type, modifier, values: [raw] };
@@ -725,6 +740,46 @@ export function parseRule(raw: unknown): SigmaRule {
   };
 }
 
+/** The forms of a YAML 1.2 core-schema integer: decimal, octal and hexadecimal. */
+const YAML_INT_RE = /^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$/;
+
+/** The tag an explicit `!!float` names. */
+const YAML_FLOAT_TAG = "tag:yaml.org,2002:float";
+
+/** Hold a field value's YAML floats, itself or the items of its list, as YamlFloat. */
+function holdFloats(doc: Document, node: unknown): void {
+  if (isAlias(node)) {
+    holdFloats(doc, node.resolve(doc));
+  } else if (isSeq(node)) {
+    for (const item of node.items) holdFloats(doc, item);
+  } else if (isScalar(node) && typeof node.value === "number") {
+    const source = node.source ?? String(node.value);
+    if (node.tag === YAML_FLOAT_TAG || !YAML_INT_RE.test(source)) {
+      node.value = new YamlFloat(source);
+    }
+  }
+}
+
+/**
+ * Parse a rule file's YAML, throwing its first error as `yaml`'s `parse` does. Every
+ * YAML float among the values of a detection block's fields becomes a YamlFloat, so
+ * that parseRule refuses it where a YAML integer is due; the rest of the document,
+ * `cg.heuristic_score` among it, parses as before.
+ */
+function parseRuleYaml(text: string): unknown {
+  const doc = parseDocument(text);
+  const [error] = doc.errors;
+  if (error !== undefined) throw error;
+  const detection = doc.get("detection", true);
+  if (isMap(detection)) {
+    for (const block of detection.items) {
+      if (!isMap(block.value)) continue;
+      for (const field of block.value.items) holdFloats(doc, field.value);
+    }
+  }
+  return doc.toJS();
+}
+
 /**
  * Load + validate every `*.yml` / `*.yaml` rule directly in `rulesDir` (no
  * recursion), in file-name order. On top of parseRule, each `id` must be
@@ -740,7 +795,7 @@ export function loadRules(rulesDir: string): SigmaRule[] {
   for (const file of files) {
     let rule: SigmaRule;
     try {
-      rule = parseRule(parseYaml(readFileSync(join(rulesDir, file), "utf-8")));
+      rule = parseRule(parseRuleYaml(readFileSync(join(rulesDir, file), "utf-8")));
     } catch (err) {
       if (err instanceof UnsupportedRuleError) {
         throw new UnsupportedRuleError(`rule file "${file}": ${err.detail}`);

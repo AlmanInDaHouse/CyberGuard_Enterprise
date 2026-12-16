@@ -203,11 +203,11 @@ const addressOrNull = (value: string): string | null =>
 /**
  * One row as the normalized event of its class (SPEC-030 §Data contracts §2), told
  * apart by `class_uid`. `parentImages` holds each process child's resolved parent
- * image by event id.
+ * image by its row.
  */
 function normalize(
   row: ReadRow,
-  parentImages: ReadonlyMap<string, string | null>,
+  parentImages: ReadonlyMap<ReadRow, string | null>,
 ): NormalizedEvent {
   const base = {
     eventId: row.event_id,
@@ -250,7 +250,7 @@ function normalize(
     processName: row.process_name,
     imageFileName: row.image_file_name,
     parentPid: row.process_parent_pid,
-    parentImage: parentImages.get(row.event_id) ?? null,
+    parentImage: parentImages.get(row) ?? null,
   };
 }
 
@@ -276,13 +276,15 @@ function normalize(
  * batch's rows of class 1007 that carry a parent pid, and both queries select
  * `class_uid = 1007`: a row of class 4001, whose `activity_id` 1 means Open, is
  * never a candidate (SPEC-030 §Data contracts §1). A batch with no child runs
- * neither query. Returns each child's parent image by its event id.
+ * neither query. Returns each child's parent image by its row, never by its event
+ * id: a row that reuses another's event id, an enrolled agent's forgery among them,
+ * resolves from its own agent and parent pid and never lends the other row its parent.
  */
 async function resolveParents(
   ch: ClickHouseClient,
   config: DetectConfig,
   children: ChildRow[],
-): Promise<Map<string, string | null>> {
+): Promise<Map<ChildRow, string | null>> {
   if (children.length === 0) return new Map();
 
   // The batch's pairs, each once: the only list either query sends.
@@ -398,8 +400,9 @@ async function resolveParents(
     }
     return parent.image_file_name;
   };
-  // A resent child's copies share its event id and its columns, so they resolve alike.
-  return new Map(children.map((c) => [c.event_id, parentOf(c)]));
+  // Each row resolves on its own; a resent child's copies, whose columns are the same,
+  // resolve alike.
+  return new Map(children.map((c) => [c, parentOf(c)]));
 }
 
 /** Read the per-org cursor (SPEC-018 §Data contracts); the start when no row exists yet. */

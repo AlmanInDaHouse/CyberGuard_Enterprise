@@ -27,10 +27,10 @@
       "expected_match": true
     },
     {
-      "name": "near miss: putty.exe -> no match",
+      "name": "near miss: putty.exe from the same parent as rclone.exe -> no match",
       "event": {
         "Image": "C:\\Program Files\\PuTTY\\putty.exe",
-        "ParentImage": "C:\\Windows\\explorer.exe"
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
       },
       "expected_match": false
     },

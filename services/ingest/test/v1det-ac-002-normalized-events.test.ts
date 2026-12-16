@@ -4,9 +4,9 @@ import type { Config } from "../src/config.js";
 import { evaluateRule, parseRule } from "../src/detect/engine.js";
 import { getCursor, readNewEvents } from "../src/detect/read-model.js";
 import type { NormalizedEvent } from "../src/detect/types.js";
-import { insertLogonEvents, insertNetworkEvents } from "./helpers/db.js";
-import { detectConfig } from "./helpers/detect.js";
-import { rawCategoryRule } from "./helpers/eval.js";
+import { insertCgesEvents, insertLogonEvents, insertNetworkEvents } from "./helpers/db.js";
+import { detectConfig, processEvents } from "./helpers/detect.js";
+import { IMAGE_PS, IMAGE_WINWORD, rawCategoryRule } from "./helpers/eval.js";
 
 // SPEC-030 v1det_ac_002 — the normalized events (§Data contracts §2, §3). Rows of
 // classes 4001 and 3002, stored as the route writes them, are read by the forward
@@ -248,4 +248,64 @@ test("authentication: Status and SubStatus are absent on a success, IpAddress an
   }
   // An address that does not parse (a zone) is absent.
   expect(auth({ EventID: 4624, "IpAddress|exists": false }, ids.unparsedLogon)).toBe(true);
+});
+
+test("1007: each process child resolves its own row's parent, when another row of the batch carries its event id", async () => {
+  // SPEC-016 §Operational §1, unchanged (SPEC-030 §Data contracts §1): the parent is
+  // resolved per child, from the child's own agent and parent pid. A row of another
+  // agent that reuses the child's event id, with a parent pid nothing launched, is read
+  // after it and must not lend it its unresolved parent. The two rows differ in `time`,
+  // so cges_events never collapses them (ORDER BY org_id, time, event_id).
+  const org = "v1det-ac-002-own-parent";
+  const agentA = randomUUID();
+  const agentB = randomUUID();
+  const shared = randomUUID();
+  const launch = {
+    activityId: 1,
+    orgId: org,
+    processName: "winword.exe",
+    imageFileName: IMAGE_WINWORD,
+  };
+  await insertCgesEvents(config, [
+    {
+      ...launch,
+      agentId: agentA,
+      eventId: randomUUID(),
+      processPid: 4100,
+      processUid: "uid-4100",
+      time: "2026-12-01 09:00:00.000000000",
+    },
+  ]);
+  await insertCgesEvents(config, [
+    {
+      ...launch,
+      agentId: agentA,
+      eventId: shared,
+      processPid: 4200,
+      processParentPid: 4100,
+      processName: "powershell.exe",
+      imageFileName: IMAGE_PS,
+      time: "2026-12-01 09:00:01.000000000",
+    },
+  ]);
+  await insertCgesEvents(config, [
+    {
+      ...launch,
+      agentId: agentB,
+      eventId: shared,
+      processPid: 4300,
+      processParentPid: 4999,
+      processName: "notepad.exe",
+      imageFileName: "C:\\Windows\\System32\\notepad.exe",
+      time: "2026-12-01 09:00:02.000000000",
+    },
+  ]);
+
+  const cfg = detectConfig(config, org);
+  const batch = await readNewEvents(cfg, await getCursor(cfg), 1000);
+  const sharing = processEvents(batch.events).filter((e) => e.eventId === shared);
+  expect(sharing.map((e) => [e.agentId, e.parentImage])).toEqual([
+    [agentA, IMAGE_WINWORD],
+    [agentB, null],
+  ]);
 });

@@ -7,7 +7,7 @@ import type { Config } from "../src/config.js";
 import { loadRules } from "../src/detect/engine.js";
 import { runDetectionCycle } from "../src/detect/index.js";
 import { enrollTestAgent, getAlerts, getCursor, insertCgesRows } from "./helpers/db.js";
-import { RULES_WINDOWS_DIR, detectConfig } from "./helpers/detect.js";
+import { NEW_RULES, RULES_WINDOWS_DIR, detectConfig } from "./helpers/detect.js";
 
 // SPEC-016 rules_ac_003 — scenarios wired (§Data contracts §4), as SPEC-030
 // v1det_ac_010 amends it (§Data contracts §9): every
@@ -25,26 +25,6 @@ const SCENARIOS_DIR = join(RULES_WINDOWS_DIR, "..", "..", "harness", "scenarios"
 
 /** The fixed event-time base of every scenario (the position adds seconds). */
 const TIME_BASE_MS = Date.parse("2026-09-27T10:00:00Z");
-
-/** SPEC-030's sixteen new rules (§Data contracts §7, P1 to P11, N5 and L4 to L7). */
-const NEW_RULES = [
-  "rule.uac_bypass_helper_spawns_child",
-  "rule.web_or_db_server_spawns_shell",
-  "rule.remote_execution_parent_spawns_shell",
-  "rule.browser_or_reader_spawns_shell",
-  "rule.backup_destruction_binary_from_script_parent",
-  "rule.anti_forensics_binary_from_remote_parent",
-  "rule.offensive_discovery_tool_names",
-  "rule.credential_dumping_dual_use_tools",
-  "rule.exfiltration_and_tunnel_tool_names",
-  "rule.script_host_spawns_lolbin",
-  "rule.script_host_spawns_persistence_tool",
-  "rule.inbound_remote_admin_from_public_ip",
-  "rule.rdp_logon_from_public_ip",
-  "rule.network_logon_from_public_ip",
-  "rule.logon_attempt_on_locked_out_account",
-  "rule.new_credentials_logon",
-];
 
 /** A Process Activity row (SPEC-006 §Data contracts); `class_uid` 1007, or left out. */
 const processRow = z

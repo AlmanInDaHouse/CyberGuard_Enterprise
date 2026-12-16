@@ -45,10 +45,10 @@
       "expected_match": false
     },
     {
-      "name": "near miss: a disabled account, 0xc0000072 -> no match",
+      "name": "near miss: a disabled account, SubStatus 0xc0000072 -> no match",
       "event": {
         "EventID": 4625,
-        "LogonType": 3,
+        "LogonType": 10,
         "Status": "0xc000006e",
         "SubStatus": "0xc0000072"
       },

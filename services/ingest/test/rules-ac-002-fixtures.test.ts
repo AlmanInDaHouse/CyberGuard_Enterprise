@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { z } from "zod";
 import { evaluateRule, loadRules } from "../src/detect/engine.js";
 import type { NormalizedEvent, SigmaRule } from "../src/detect/types.js";
-import { RULES_WINDOWS_DIR } from "./helpers/detect.js";
+import { NEW_RULES, RULES_WINDOWS_DIR } from "./helpers/detect.js";
 import { evt, logonEvt, netEvt } from "./helpers/eval.js";
 
 // SPEC-016 rules_ac_002 — fixtures wired (§Data contracts §3), as SPEC-030
@@ -13,7 +13,9 @@ import { evt, logonEvt, netEvt } from "./helpers/eval.js";
 // evaluates as expected, as an event of the rule's class, every key of a case belongs
 // to its rule's category, and every fixture has its rule. No rule sits in a
 // subdirectory of rules/windows/: the loader does not recurse, so it would be ignored
-// in silence. (The near-miss requirement is an authoring rule, pinned by review.)
+// in silence. A new rule's near miss, "the right event with the wrong port, logon
+// type, status, range or parent" (§8), is read as a negative case that differs from
+// one of the fixture's positive cases in exactly one field.
 
 const RULES_TESTS_DIR = join(RULES_WINDOWS_DIR, "..", "tests");
 
@@ -148,6 +150,12 @@ const testsFailure = (rule: SigmaRule): boolean =>
 
 const caseValue = (c: Case, field: string): unknown => c.event[field] ?? null;
 
+/** The fields whose values differ between two cases, a field omitted counting as null. */
+function differingFields(a: Case, b: Case): string[] {
+  const fields = new Set([...Object.keys(a.event), ...Object.keys(b.event)]);
+  return [...fields].filter((f) => caseValue(a, f) !== caseValue(b, f));
+}
+
 test("every rule has a fixture, and every fixture has its rule", () => {
   expect(rules.length).toBeGreaterThan(0);
   const fixtureNames = fixtureFiles.map((f) => f.replace(/\.test\.json$/, "")).sort();
@@ -173,6 +181,14 @@ test.each(rules.map((rule) => [rule.id, rule] as const))(
 
     expect(positives.length, "positive cases").toBeGreaterThanOrEqual(2);
     expect(negatives.length, "negative cases").toBeGreaterThanOrEqual(2);
+
+    // A new rule's fixture has a near miss: a negative one field away from a positive.
+    if (NEW_RULES.includes(rule.id)) {
+      const nearMiss = negatives.some((n) =>
+        positives.some((p) => differingFields(n, p).length === 1),
+      );
+      expect(nearMiss, "a negative case one field away from a positive (a near miss)").toBe(true);
+    }
 
     if (category === "process_creation") {
       const deviceForm = positives.filter((c) => {

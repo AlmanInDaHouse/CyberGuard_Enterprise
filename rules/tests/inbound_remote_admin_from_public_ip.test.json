@@ -75,11 +75,11 @@
       "expected_match": false
     },
     {
-      "name": "near miss: HTTPS accepted from a public peer (port 443) -> no match",
+      "name": "near miss: the same public peer's connection accepted on HTTPS (port 443) -> no match",
       "event": {
         "Initiated": "false",
         "SourceIp": "203.0.113.50",
-        "SourcePort": 50004,
+        "SourcePort": 51515,
         "DestinationIp": "10.0.0.5",
         "DestinationPort": 443,
         "Protocol": "tcp"

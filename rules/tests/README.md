@@ -32,4 +32,4 @@ In a `network_connection` or `authentication` fixture a key omitted or `null` is
 - for a rule that tests an address, a positive case with an IPv4 address and one with an IPv6 address, and a negative case with the address absent; for the non-public list, a negative case on `172.31.255.255` and a positive case on `172.32.0.1`, the two sides of the edge of `172.16.0.0/12`;
 - for a rule over failures (`EventID: 4625`), a negative case on a success.
 
-`rules_ac_002` fails when a rule has no fixture, a fixture has no rule, a fixture misses a minimum, a case holds a key of another category, or a case does not evaluate as expected. The near miss is checked in review, not by the test.
+`rules_ac_002` fails when a rule has no fixture, a fixture has no rule, a fixture misses a minimum, a case holds a key of another category, or a case does not evaluate as expected. For the sixteen rules of SPEC-030, it reads the near miss as a negative case that differs from one of the fixture's positive cases in exactly one key; for SPEC-016's ten, the near miss is checked in review.

@@ -1,5 +1,8 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { parseRule } from "../src/detect/engine.js";
+import { loadRules, parseRule } from "../src/detect/engine.js";
 import { UnsupportedRuleError } from "../src/detect/errors.js";
 import { rawCategoryRule } from "./helpers/eval.js";
 
@@ -110,6 +113,70 @@ test("a quoted number on a port, and an unquoted true on Initiated, are refused"
   expect(refusal(oneBlock(NET, { Initiated: true, DestinationPort: 3389 }))).toMatch(
     /value true of flag field "Initiated" in block "probe" is not a YAML string/,
   );
+});
+
+/**
+ * Load `rule.test` from a rule file whose one block, `probe`, has `field: <yamlValue>`,
+ * written as YAML text: a YAML float of an integer's value parses to the same JS number,
+ * so only the file tells `3389.0` from `3389`.
+ */
+function loadOneField(category: string, field: string, yamlValue: string): unknown {
+  const dir = mkdtempSync(join(tmpdir(), "cg-v1det-ac-003-"));
+  writeFileSync(
+    join(dir, "test.yml"),
+    [
+      "id: rule.test",
+      "title: Test rule",
+      "level: medium",
+      "logsource:",
+      "  product: windows",
+      `  category: ${category}`,
+      "detection:",
+      "  probe:",
+      `    ${field}: ${yamlValue}`,
+      "  condition: probe",
+      "cg:",
+      "  heuristic_score: 0.5",
+      "  severity_id: 3",
+      "  cg_detection_source: rule",
+      "  cg_mitre:",
+      "    tactics: [initial-access]",
+      "    techniques: [T1133]",
+      "",
+    ].join("\n"),
+  );
+  return loadRules(dir);
+}
+
+/** The detail of the UnsupportedRuleError loading that file throws; fails if it loads. */
+function fileRefusal(category: string, field: string, yamlValue: string): string {
+  try {
+    loadOneField(category, field, yamlValue);
+  } catch (err) {
+    if (err instanceof UnsupportedRuleError) return err.detail;
+    throw err;
+  }
+  throw new Error("expected an UnsupportedRuleError, but the rule loaded");
+}
+
+test("a YAML float on a number or port field is refused, whatever its value", () => {
+  for (const [category, field, type, value] of [
+    [NET, "DestinationPort", "port", "3389.0"],
+    [NET, "SourcePort", "port", "1e3"],
+    [AUTH, "LogonType", "number", "10.0"],
+    [AUTH, "EventID", "number", "4624.0"],
+  ] as const) {
+    expect(fileRefusal(category, field, value), `${field}: ${value}`).toMatch(
+      new RegExp(
+        `value ${value.replace(".", "\\.")} of ${type} field "${field}" in block "probe" is not a YAML integer`,
+      ),
+    );
+  }
+  // Control: the same values written as YAML integers load.
+  expect(() => loadOneField(NET, "DestinationPort", "3389")).not.toThrow();
+  expect(() => loadOneField(NET, "SourcePort", "1000")).not.toThrow();
+  expect(() => loadOneField(AUTH, "LogonType", "10")).not.toThrow();
+  expect(() => loadOneField(AUTH, "EventID", "4624")).not.toThrow();
 });
 
 test("a modifier the field's type does not allow is refused", () => {
