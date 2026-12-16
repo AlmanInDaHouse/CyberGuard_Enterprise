@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { recordRuleCatalog } from "../src/detect/catalog.js";
 import { loadRules } from "../src/detect/engine.js";
-import type { SigmaRule } from "../src/detect/types.js";
+import type { SigmaCategory, SigmaRule } from "../src/detect/types.js";
 import { startIngest } from "../src/server.js";
 import { RULES_WINDOWS_DIR } from "./helpers/detect.js";
 import { createPgDatabase, dropPgDatabase, pgDatabaseUrl } from "./helpers/throwaway.js";
@@ -140,11 +140,13 @@ test("suppress_ac_006: each rule's class is its category's, and a category witho
   await startAndClose(startConfig(RULES_WINDOWS_DIR, 0));
   const [model] = loadRules(RULES_WINDOWS_DIR);
   if (model === undefined) throw new Error("the bundle holds no rule");
+  // SPEC-030 types a rule's category as the three it evaluates; the last case below hands the
+  // catalog a fourth on purpose, as a loader that admitted it would.
   const ruleOf = (id: string, logsourceCategory: string): SigmaRule => ({
     ...model,
     id,
     title: id,
-    logsourceCategory,
+    logsourceCategory: logsourceCategory as SigmaCategory,
   });
   await recordRuleCatalog(pool, [
     ruleOf("rule.suppress_ac_006_process", "process_creation"),
