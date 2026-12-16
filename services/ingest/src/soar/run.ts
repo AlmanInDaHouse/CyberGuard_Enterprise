@@ -126,7 +126,9 @@ async function webhookStep(
       execution_id: ctx.executionId,
       step_id: step.id,
     });
-    await webhook.sender.post(webhookPayload(body), limitMs);
+    // In the deployment's shape, as SPEC-014's notification posts; the four ids
+    // become facts there.
+    await webhook.sender.post(webhookPayload(body, webhook.format), limitMs);
     return { outcome: "done", detail: "posted" };
   } catch (err) {
     return sendFailed(err);

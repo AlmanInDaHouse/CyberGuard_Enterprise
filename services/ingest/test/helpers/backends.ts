@@ -92,6 +92,8 @@ export async function startBackends(): Promise<Backends> {
       INGEST_RETENTION_NETWORK_DAYS: RETENTION_DEFAULTS.networkDays,
       INGEST_RETENTION_LOGON_DAYS: RETENTION_DEFAULTS.logonDays,
       INGEST_RETENTION_HEARTBEAT_DAYS: RETENTION_DEFAULTS.heartbeatDays,
+      // SPEC-014 Amendment 2026-12-15 §3: the webhook's default shape; no URL is set.
+      INGEST_NOTIFY_WEBHOOK_FORMAT: "generic",
     };
 
     await runMigrations(config);

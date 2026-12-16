@@ -7,6 +7,7 @@
 // and never load nodemailer (the real transports live in ./transport.ts,
 // ./bounded-send.ts and ./webhook.ts).
 
+import type { WebhookFormat } from "../config.js";
 import { sendFailureCode } from "./errors.js";
 import { incidentCreatedText, webhookBody, webhookPayload } from "./webhook.js";
 
@@ -55,9 +56,13 @@ export interface NotifyEmail {
   recipient: string;
 }
 
-/** The webhook part: the send to INGEST_NOTIFY_WEBHOOK_URL. */
+/**
+ * The webhook part: the send to INGEST_NOTIFY_WEBHOOK_URL, and the shape it posts in,
+ * INGEST_NOTIFY_WEBHOOK_FORMAT's (§3).
+ */
 export interface NotifyWebhook {
   sender: WebhookSender;
+  format: WebhookFormat;
 }
 
 /**
@@ -141,7 +146,7 @@ async function sendWebhook(
 ): Promise<void> {
   try {
     const body = webhookBody(incidentCreatedText(incident), "incident.created", incident);
-    await webhook.sender.post(webhookPayload(body), limitMs);
+    await webhook.sender.post(webhookPayload(body, webhook.format), limitMs);
   } catch (err) {
     logFailure(notify, "webhook", incident, err);
   }

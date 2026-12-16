@@ -1,4 +1,5 @@
 import { type RequestOptions, request } from "node:https";
+import type { WebhookFormat } from "../config.js";
 import { SEND_TIMEOUT_CODE, WEBHOOK_CODES, isWebhookCode } from "./errors.js";
 import type { WebhookSender } from "./index.js";
 
@@ -86,9 +87,76 @@ export function incidentCreatedText(incident: WebhookIncident): string {
   return `[CyberGuard] New incident ${incident.incidentId}, severity ${severityCaption(incident.severityId)} (${incident.severityId}): ${incident.title}`;
 }
 
-/** The text the send posts: the body as JSON. */
-export function webhookPayload(body: WebhookBody): string {
-  return JSON.stringify(body);
+/**
+ * The body's facts: one per member but `text` and `kind`, in the body's order, titled
+ * with the member's name and holding its value as text (§3, *Two fixed shapes*).
+ */
+function facts(body: WebhookBody): { title: string; value: string }[] {
+  return Object.entries(body)
+    .filter(([name]) => name !== "text" && name !== "kind")
+    .map(([name, value]) => ({
+      title: name,
+      value: Array.isArray(value) ? value.join(", ") : String(value),
+    }));
+}
+
+/**
+ * The card of Microsoft's example for a Teams Workflows webhook: `text`'s first line in
+ * a bold TextBlock, the rest of it, where SPEC-022's step gives more lines, in a second,
+ * then the facts.
+ */
+function teamsCard(body: WebhookBody): unknown {
+  const newline = body.text.indexOf("\n");
+  const first = newline === -1 ? body.text : body.text.slice(0, newline);
+  const rest = newline === -1 ? "" : body.text.slice(newline + 1);
+  return {
+    type: "message",
+    attachments: [
+      {
+        contentType: "application/vnd.microsoft.card.adaptive",
+        contentUrl: null,
+        content: {
+          $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+          type: "AdaptiveCard",
+          version: "1.2",
+          body: [
+            { type: "TextBlock", text: first, weight: "Bolder", wrap: true },
+            ...(rest === "" ? [] : [{ type: "TextBlock", text: rest, wrap: true }]),
+            { type: "FactSet", facts: facts(body) },
+          ],
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * A Slack incoming webhook's message: `text`, then a line per fact, with `&`, `<` and
+ * `>` written as Slack requires, so that no part of it reads as a link or a mention.
+ */
+function slackMessage(body: WebhookBody): unknown {
+  const lines = [body.text, ...facts(body).map((f) => `${f.title}: ${f.value}`)];
+  const text = lines
+    .join("\n")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  return { text };
+}
+
+/**
+ * The text the send posts: the body as JSON, in the shape `format` names (§3). Each
+ * shape carries the generic body's values and no other; none is a template.
+ */
+export function webhookPayload(body: WebhookBody, format: WebhookFormat): string {
+  switch (format) {
+    case "generic":
+      return JSON.stringify(body);
+    case "teams":
+      return JSON.stringify(teamsCard(body));
+    case "slack":
+      return JSON.stringify(slackMessage(body));
+  }
 }
 
 /**

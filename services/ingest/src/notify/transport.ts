@@ -50,13 +50,17 @@ function buildEmail(config: Config, tlsOption: SmtpServer["tls"] | undefined): N
 
 /**
  * The webhook part, from INGEST_NOTIFY_WEBHOOK_URL (SPEC-014 Amendment 2026-12-15 §2),
- * independent of the SMTP block. It never reads INGEST_SMTP_CA_FILE, the relay's CA:
- * the receiver's certificate is verified against Node's roots (§4).
+ * independent of the SMTP block, posting in INGEST_NOTIFY_WEBHOOK_FORMAT's shape (§3).
+ * It never reads INGEST_SMTP_CA_FILE, the relay's CA: the receiver's certificate is
+ * verified against Node's roots (§4).
  */
 function buildWebhook(config: Config, tls: SmtpServer["tls"] | undefined): NotifyWebhook | null {
   const url = config.INGEST_NOTIFY_WEBHOOK_URL;
   if (url === undefined) return null;
-  return { sender: createWebhookSender({ url, ...(tls === undefined ? {} : { tls }) }) };
+  return {
+    sender: createWebhookSender({ url, ...(tls === undefined ? {} : { tls }) }),
+    format: config.INGEST_NOTIFY_WEBHOOK_FORMAT,
+  };
 }
 
 /**

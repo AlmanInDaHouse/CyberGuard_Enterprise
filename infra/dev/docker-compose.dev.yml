@@ -136,8 +136,10 @@ services:
       INGEST_SMTP_FROM: ${CG_INGEST_SMTP_FROM:-}
       INGEST_NOTIFY_RECIPIENT: ${CG_INGEST_NOTIFY_RECIPIENT:-}
       # SPEC-014 Amendment 2026-12-15 — the webhook beside the email, independent of
-      # the SMTP block: an https URL, empty ⇒ no webhook.
+      # the SMTP block: an https URL, empty ⇒ no webhook; its shape, generic (empty),
+      # teams or slack.
       INGEST_NOTIFY_WEBHOOK_URL: ${CG_INGEST_NOTIFY_WEBHOOK_URL:-}
+      INGEST_NOTIFY_WEBHOOK_FORMAT: ${CG_INGEST_NOTIFY_WEBHOOK_FORMAT:-}
     volumes:
       - cg_ingest_certs:/certs
     depends_on:

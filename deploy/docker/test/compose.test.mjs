@@ -253,6 +253,13 @@ test("CG_NOTIFY_WEBHOOK_URL reaches ingest as ${CG_NOTIFY_WEBHOOK_URL}, with no 
   }
 });
 
+test("CG_NOTIFY_WEBHOOK_FORMAT reaches ingest as ${CG_NOTIFY_WEBHOOK_FORMAT:-}, empty in .env.example (SPEC-014 Amendment 2026-12-15)", () => {
+  assert.equal(env("ingest").INGEST_NOTIFY_WEBHOOK_FORMAT, "${CG_NOTIFY_WEBHOOK_FORMAT:-}");
+  const example = readFileSync(join(BUNDLE, ".env.example"), "utf8");
+  assert.match(example, /^CG_NOTIFY_WEBHOOK_FORMAT=\r?$/m);
+  assert.match(example, /^CG_NOTIFY_WEBHOOK_URL=\r?$/m);
+});
+
 test("each service connects as its runtime credential, each one-shot as its owner (Amendment 2026-10-25, item 6)", () => {
   // Each user with its own password.
   const url = (user, secret) => new RegExp(`^[a-z]+://${user}:\\$\\{${secret}:\\?`);

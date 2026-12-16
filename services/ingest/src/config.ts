@@ -170,6 +170,11 @@ function caFileProblem(path: string): string | null {
   return null;
 }
 
+/** The webhook's shapes (SPEC-014 Amendment 2026-12-15 §3): CyberGuard's own body, the
+ *  Adaptive Card a Teams Workflows webhook reads, and a Slack incoming webhook's text. */
+export const WEBHOOK_FORMATS = ["generic", "teams", "slack"] as const;
+export type WebhookFormat = (typeof WEBHOOK_FORMATS)[number];
+
 /** The webhook URL's longest value (SPEC-014 Amendment 2026-12-15 §2). */
 const WEBHOOK_URL_MAX_LENGTH = 2048;
 
@@ -336,6 +341,12 @@ const Fields = z.object({
         const reason = webhookUrlProblem(value);
         if (reason) ctx.addIssue({ code: z.ZodIssueCode.custom, message: reason });
       }),
+  ),
+  // SPEC-014 Amendment 2026-12-15 §3 (approved by Manuel on 2026-12-16) — the shape the
+  // webhook posts; empty or unset is `generic`. Without the URL it has no effect.
+  INGEST_NOTIFY_WEBHOOK_FORMAT: z.preprocess(
+    blankToUndefined,
+    z.enum(WEBHOOK_FORMATS).default("generic"),
   ),
 });
 

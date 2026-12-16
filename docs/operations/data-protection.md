@@ -173,6 +173,8 @@ With `CG_NOTIFY_WEBHOOK_URL` set, ingest also posts to the receiver that URL nam
 - for each new incident: its id, its org, its title, its severity and the severity's name, the id of the rule that raised it, its agent's id, and the time of the event that raised it;
 - by the playbook the image carries, for the same incidents as its email: the same members, the playbook's text, which holds what its email holds, and the playbook's, the execution's and the step's ids.
 
+`CG_NOTIFY_WEBHOOK_FORMAT` changes the shape of what is posted, a Teams card or a Slack message, not what it holds.
+
 The supplied notification templates include no account name, IP address or event body, and the webhook's body holds no field an endpoint writes: no host name, user name, process name, image path or command line. Review any operator-supplied playbook's email or webhook template separately; a playbook names no destination, and its webhook steps post to `CG_NOTIFY_WEBHOOK_URL` alone. The send authenticates to the relay only over TLS; a message to a relay that asks no credentials and offers no TLS travels in clear. `CG_SOAR_PLAYBOOKS_DIR=/app/playbooks-none` leaves the playbooks idle ([configuration.md](configuration.md)).
 
 ## Encryption

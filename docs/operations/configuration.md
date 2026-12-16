@@ -122,6 +122,7 @@ Left empty, a variable of the tables below takes its default, except the two hos
 | `CG_NOTIFY_RECIPIENT` | empty | The mailbox an email goes to when an incident is created, and the recipient of the playbooks' `notify.email` steps. |
 | `CG_SMTP_CA_FILE` | empty | The name of a PEM file in the bundle's `relay/` directory holding the relay's private CA (→ `INGEST_SMTP_CA_FILE`; [The relay's CA](#the-relays-ca)). |
 | `CG_NOTIFY_WEBHOOK_URL` | empty | An `https:` URL ingest posts a JSON notification to when an incident is created, and the playbooks' `notify.webhook` steps post to (→ `INGEST_NOTIFY_WEBHOOK_URL`; [The webhook](#the-webhook)). |
+| `CG_NOTIFY_WEBHOOK_FORMAT` | empty | The shape the webhook posts: `generic`, `teams` or `slack`; empty is `generic` (→ `INGEST_NOTIFY_WEBHOOK_FORMAT`). Without `CG_NOTIFY_WEBHOOK_URL` it has no effect. |
 
 Set all six of `CG_SMTP_HOST`, `CG_SMTP_PORT`, `CG_SMTP_USER`, `CG_SMTP_PASS`, `CG_SMTP_FROM` and `CG_NOTIFY_RECIPIENT`, or none: with none, the email is off, and detection runs. An empty value counts as unset.
 
@@ -133,7 +134,7 @@ The send authenticates only when the relay's EHLO reply names PLAIN, LOGIN or CR
 
 The URL is a credential: Teams and Slack put the token that admits a post in the URL itself, so whoever holds it posts into the channel. Keep it in `.env`, as `CG_SMTP_PASS` is kept. Ingest writes no part of it to a log line, a record or a start-up refusal. Should it leak, have the receiver issue a new URL, and set that one.
 
-Ingest posts one JSON object, `Content-Type: application/json; charset=utf-8`, with `User-Agent: CyberGuard` and no cookie or `Authorization` header:
+Ingest posts one JSON object, `Content-Type: application/json; charset=utf-8`, with `User-Agent: CyberGuard` and no cookie or `Authorization` header. With `CG_NOTIFY_WEBHOOK_FORMAT` empty or `generic`, it is CyberGuard's own body:
 
 ```json
 {
@@ -155,8 +156,13 @@ The title names the incident's tactics and its agent's id. The body holds no fie
 Which receivers read it:
 
 - A Slack app's incoming webhook shows `text` as the message, and so does a Teams incoming webhook that takes that shape.
-- A Teams Workflows flow made from the template "Post to a channel when a webhook request is received" expects an `attachments` array of Adaptive Cards: add to the flow a step that maps the body's members into a card.
+- A Teams Workflows flow made from the template "Post to a channel when a webhook request is received" expects an `attachments` array of Adaptive Cards: set `CG_NOTIFY_WEBHOOK_FORMAT=teams`, or add to the flow a step that maps the body's members into a card.
 - A receiver that takes any JSON, a SOAR or ticketing tool, or a Slack workflow's webhook trigger, reads the members directly.
+
+The two other shapes carry the same values and no other. Each member but `text` and `kind` is a fact, titled with its name, its value as text, `rule_ids` joined by a comma and a space:
+
+- `teams`: one Adaptive Card, as Microsoft's example for a Teams Workflows webhook writes it: `text`'s first line in bold, the rest of it, where a playbook's message gives more lines, below, then the facts.
+- `slack`: one `text` member, the body's `text` then a line `<name>: <value>` per fact, with `&`, `<` and `>` written `&amp;`, `&lt;` and `&gt;`, so that nothing in it reads as a link or a mention.
 
 The send verifies the receiver's certificate against Node's built-in roots and the URL's host name, and never turns that check off. The bundle sets no `NODE_EXTRA_CA_CERTS`, and `CG_SMTP_CA_FILE` names the relay's CA alone: a receiver whose certificate a private CA issued is not reached. The send uses no proxy, follows no redirect, and reads the answer's status alone: a `2xx` is a success. It connects within 5 seconds, waits at most 10 seconds of silence after that, and ends at 15 seconds in all; a body over 32 768 bytes is refused before any connection.
 
@@ -317,6 +323,7 @@ The compose sets the service variables from the bundle variables. A service vari
 | `INGEST_NOTIFY_RECIPIENT` | `${CG_NOTIFY_RECIPIENT:-}` |
 | `INGEST_SMTP_CA_FILE` | `${CG_SMTP_CA_FILE:+/run/cyberguard/relay/${CG_SMTP_CA_FILE}}` |
 | `INGEST_NOTIFY_WEBHOOK_URL` | `${CG_NOTIFY_WEBHOOK_URL}`; ingest takes an empty value as unset |
+| `INGEST_NOTIFY_WEBHOOK_FORMAT` | `${CG_NOTIFY_WEBHOOK_FORMAT:-}`; ingest takes an empty value as `generic` |
 
 The compose leaves these unset, so they keep their defaults:
 
@@ -389,6 +396,7 @@ What a bundle variable can make them refuse:
 | `CG_SMTP_PORT` | `INGEST_SMTP_PORT` | Not an integer from 1 to 65535 | `must be an integer from 1 to 65535` |
 | `CG_SMTP_CA_FILE` | `INGEST_SMTP_CA_FILE` | A file ingest cannot read; one with no PEM certificate block, or whose first one does not parse | `must name a readable file`, `must hold at least one PEM certificate` |
 | `CG_NOTIFY_WEBHOOK_URL` | `INGEST_NOTIFY_WEBHOOK_URL` | Not a URL, a scheme other than `https:`, or no host; a user name or a password in it; over 2048 characters. The line quotes no part of the URL | `must be an https URL`, `must not hold a user name or password`, `must be at most 2048 characters` |
+| `CG_NOTIFY_WEBHOOK_FORMAT` | `INGEST_NOTIFY_WEBHOOK_FORMAT` | Not one of `generic`, `teams` and `slack` | `must be one of generic, teams, slack` |
 | `CG_RETENTION_*` | `INGEST_RETENTION_*` | Not an integer from 7 to 3650; refused by `ingest-migrate` before it sets a time-to-live, and by ingest | `must be an integer from 7 to 3650` |
 | `CG_SESSION_IDLE_MINUTES` | `API_SESSION_IDLE_MINUTES` | Not an integer from 5 to 480; above the cap | `must be an integer from 5 to 480`, `must not be above API_SESSION_MAX_HOURS` |
 | `CG_SESSION_MAX_HOURS` | `API_SESSION_MAX_HOURS` | Not an integer from 1 to 24 | `must be an integer from 1 to 24` |
