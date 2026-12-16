@@ -171,7 +171,8 @@ export type ExplorerRead =
   | { ok: false; status: number; error: string | null };
 
 /** `GET /v1/events/timeline` from an incident page's server, with the session cookie alone and
- *  the request's `X-Forwarded-For` (§Operational §6). */
+ *  the request's `X-Forwarded-For` (§Operational §6). A refusal carries the api's `error`, so that
+ *  the tab shows its status's message (§Data contracts §4). */
 export async function getAgentTimeline(
   client: ApiClient,
   cookieHeader: string | undefined,
@@ -184,7 +185,8 @@ export async function getAgentTimeline(
     forwarded,
   );
   if (res.status === 200) return { ok: true, data: res.body as ExplorerPage };
-  return { ok: false, status: res.status, error: null };
+  const error = (res.body as { error?: unknown } | undefined)?.error;
+  return { ok: false, status: res.status, error: typeof error === "string" ? error : null };
 }
 
 /** §6: each status of §Data contracts §4 has its message; the 422s ask for a narrower range,

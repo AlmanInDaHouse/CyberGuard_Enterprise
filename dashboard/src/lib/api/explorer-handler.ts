@@ -21,8 +21,8 @@ export const EXPLORER_BODY_LIMIT = 16 * 1024;
 
 export interface ExplorerApiResponse {
   status: number;
-  /** The JSON body, or `undefined` when it is not JSON. */
-  body: unknown;
+  /** The body as the api sent it. */
+  text: string;
 }
 
 /** The api's explorer routes, read from a handler. Production uses `httpExplorerApi`; the tests
@@ -46,14 +46,7 @@ export function httpExplorerApi(
         redirect: "manual",
         signal: AbortSignal.timeout(boundMs),
       });
-      const text = await res.text();
-      let body: unknown;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        body = undefined;
-      }
-      return { status: res.status, body };
+      return { status: res.status, text: await res.text() };
     },
   };
 }
@@ -92,7 +85,7 @@ export const EXPLORER_ROUTES = {
 const FORBIDDEN: Answer = { status: 403, body: { error: "forbidden" } };
 const BAD_REQUEST: Answer = { status: 400, body: { error: "bad_request" } };
 const UNAVAILABLE: Answer = { status: 503, body: { error: "unavailable" } };
-const UPSTREAM: Answer = { status: 502, body: { error: "upstream" } };
+const NULL_BODY = new Set([204, 205, 304]);
 
 /** A member's value as the query string carries it: a string, or an integer; `class_uid` a list
  *  of them. */
@@ -102,12 +95,11 @@ function scalar(value: unknown): string | null {
   return null;
 }
 
-/** `application/json` (any parameters), up to the limit, an object whose members the route
- *  takes, each a string or an integer, `class_uid` a list of them: as the api's query string,
- *  `class_uid` repeated. Null for any other body. */
+/** A body up to the limit that is a JSON object whose members the route takes, each a string or
+ *  an integer, `class_uid` an array of them: as the api's query string, `class_uid` repeated.
+ *  Null for any other body. The body is refused by what it holds, whatever its media type says
+ *  (§8). */
 async function readQuery(req: Request, route: ExplorerRoute): Promise<string | null> {
-  const mediaType = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
-  if (mediaType !== "application/json") return null;
   let text: string | null;
   try {
     text = await boundedText(req, EXPLORER_BODY_LIMIT);
@@ -126,7 +118,9 @@ async function readQuery(req: Request, route: ExplorerRoute): Promise<string | n
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
     if (!route.members.includes(name)) return null;
-    const values = name === "class_uid" && Array.isArray(value) ? value : [value];
+    const list = name === "class_uid";
+    if (list !== Array.isArray(value)) return null;
+    const values: unknown[] = list ? (value as unknown[]) : [value];
     for (const v of values) {
       const s = scalar(v);
       if (s === null) return null;
@@ -140,8 +134,9 @@ async function readQuery(req: Request, route: ExplorerRoute): Promise<string | n
  * An explorer handler (§Data contracts §8). In order: the same-origin check (`403`, before the
  * body or a cookie is read); the body (`400`); then the api's route with the body's members in
  * its query string, `Cookie: cgsess=<token>` alone when the browser holds a session, and the
- * request's `X-Forwarded-For`. The api's status and body are answered as they are, `no-store`;
- * an answer that is not a JSON object, `502`; no answer, `503`.
+ * request's `X-Forwarded-For`. The api's status and body are answered as they are, `no-store`,
+ * a body that is not a JSON object as text, so that nothing the api sends is served as a page;
+ * no answer, `503`.
  */
 export async function handleExplorer(
   req: Request,
@@ -162,7 +157,24 @@ export async function handleExplorer(
   } catch {
     return respond(UNAVAILABLE);
   }
-  const body = res.body;
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return respond(UPSTREAM);
-  return respond({ status: res.status, body: body as Record<string, unknown> });
+  const body = jsonObject(res.text);
+  if (body !== null) return respond({ status: res.status, body });
+  // A status that carries no body (204, 205, 304) is answered without one.
+  return new Response(NULL_BODY.has(res.status) ? null : res.text, {
+    status: res.status,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+/** `text` as a JSON object, or null when it is not one. */
+function jsonObject(text: string): Record<string, unknown> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : null;
 }

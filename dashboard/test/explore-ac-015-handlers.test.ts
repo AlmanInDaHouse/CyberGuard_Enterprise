@@ -147,6 +147,8 @@ describe.each(CASES)("explore_ac_015 — POST /api/$name", (c) => {
     ["an array", () => JSON.stringify([c.body])],
     ["a member of the wrong type", () => JSON.stringify({ ...c.body, from: { at: FROM } })],
     ["a null member", () => JSON.stringify({ ...c.body, to: null })],
+    // §8: `class_uid` is an array.
+    ["a class_uid that is not an array", () => JSON.stringify({ ...c.body, class_uid: "1007" })],
   ])("%s answers 400 without calling the api", async (_n, body) => {
     const res = await call(c, {}, body());
     expect(res.status).toBe(400);
@@ -155,10 +157,13 @@ describe.each(CASES)("explore_ac_015 — POST /api/$name", (c) => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test("a body of another media type answers 400 without calling the api", async () => {
+  // §8 refuses a body by what it holds: a JSON object of the route's members, whatever its media
+  // type says.
+  test("a JSON object sent as another media type calls the api", async () => {
+    answer(200, { items: [], next_cursor: null });
     const res = await call(c, { "content-type": "text/plain" });
-    expect(res.status).toBe(400);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect([...sent().url.searchParams.entries()].sort()).toEqual([...c.pairs].sort());
   });
 
   test("calls the api's route with the members in its query string, the session alone and the client's address", async () => {
@@ -199,6 +204,26 @@ describe.each(CASES)("explore_ac_015 — POST /api/$name", (c) => {
     expect(await res.json()).toEqual(body);
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
+
+  // §8: the handler's own answers are the 403, the 400 and the 503 alone; any answer of the api is
+  // passed on with its status and its body, one that is not a JSON object as text.
+  test.each([
+    [502, "<html>bad gateway</html>", "text/html"],
+    [200, "[1]", "application/json"],
+    [500, "", "text/plain"],
+  ])(
+    "answers the api's %i whose body is not a JSON object with that body, as text",
+    async (status, text, type) => {
+      fetchMock.mockResolvedValue(
+        new Response(text === "" ? null : text, { status, headers: { "content-type": type } }),
+      );
+      const res = await call(c);
+      expect(res.status).toBe(status);
+      expect(await res.text()).toBe(text);
+      expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    },
+  );
 
   test("answers 503 when the api does not answer", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));

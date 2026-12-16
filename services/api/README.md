@@ -18,7 +18,9 @@ Realises **SPEC-008 (auth-core)**:
 
 The incident/alert read surface and the dashboard are **SPEC-009** (the read-slice).
 The event explorer, `GET /v1/events` and `GET /v1/events/timeline`, an org-scoped and
-audited search of `cges_events` under hard limits, is **SPEC-032** (`src/explore/`).
+audited search of `cges_events` under hard limits, is **SPEC-032** (`src/explore/`); its
+measurement on the sizing volume, explore_ac_013, is `bench/events-sizing.ts`
+([bench/README.md](bench/README.md)).
 
 **Status:** scaffolded at the SPEC-008 harness-first RED gate — the structure
 (migrations + Fastify scaffold) is green; the auth logic is stubbed and the nine

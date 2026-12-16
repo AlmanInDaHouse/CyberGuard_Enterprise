@@ -219,6 +219,31 @@ test("a span over 7 days reads the last 7", async () => {
   expect(read?.searchParams.get("from")).toBe("2026-11-05T00:30:00.000Z");
 });
 
+// §Operational §6: each status of §Data contracts §4 has its message, on the tab as on `/events`:
+// the 422s ask for a narrower range, `rate_limited` for a minute's wait, `busy` for the running
+// search's end.
+const TAB_MESSAGES: [number, string, RegExp][] = [
+  [422, "too_many_rows", /narrower range/],
+  [422, "timeout", /took too long.*narrower range/],
+  [429, "rate_limited", /wait a minute/],
+  [429, "busy", /still running.*end/],
+  [400, "range_too_wide", /7 days.*narrower range/],
+  [503, "unavailable", /cannot be read now/],
+];
+
+test.each(TAB_MESSAGES)("the tab shows a %i %s's message", async (status, error, message) => {
+  answerByPath(fetchMock, {
+    "/v1/auth/session": [200, { user_id: "u", email: "a@explore017.test", role: "analyst" }],
+    [`/v1/incidents/${ID}`]: [200, incident([alertAt(1, "2026-11-03T10:15:00.000Z")])],
+    [`/v1/incidents/${ID}/events`]: [200, { incident_id: ID, events: [] }],
+    "/v1/events/timeline": [status, { error }],
+  });
+  render(await timelinePage());
+  const region = screen.getByRole("region", { name: "Timeline" });
+  expect(within(region).getByRole("alert")).toHaveTextContent(message);
+  expect(within(region).queryAllByTestId("explorer-row")).toEqual([]);
+});
+
 test("the tab pages Later with the cursor in the address, and a viewer reads it too", async () => {
   answers([alertAt(1, "2026-11-03T10:15:00.000Z")], "viewer");
   answerByPath(fetchMock, {

@@ -37,6 +37,12 @@ node --import tsx bench/detect-sizing.ts --launch <r> --terminate <r> --network 
   connection to `localhost` that goes to `::1` now and then hangs.
 - It prints one JSON line per step, `sizing_step`, after a `sizing_start` line with the
   connection costs, and appends them to `--out`.
+- `--attach <file>` runs it on stores another harness started, which hold ingest's tables, named
+  in a JSON file (`pgUrl`, with ingest's search path, `chUrl`, `chUser`, `chPassword`, `chDb`,
+  `redisUrl`): it neither starts, migrates nor stops them. `--hold` prints `sizing_history`
+  (the org, its agents and the history's end) once a step's history and cursor are in place,
+  waits for a line on stdin, and prints `sizing_load_start` when the load starts. The api's
+  `bench/events-sizing.ts` (SPEC-032's explore_ac_013) runs it so.
 - A step places its history and reads `system.query_log` on ClickHouse's clock, the Docker VM's,
   and records the VM's offset from the host (`clock_offset_ms`).
 - On Docker Desktop a step at T takes the VM to its memory ceiling within two minutes: the page

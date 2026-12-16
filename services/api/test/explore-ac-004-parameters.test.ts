@@ -1,6 +1,7 @@
 import { createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
+import { parseSearch } from "../src/explore/params.js";
 import {
   DAY,
   type ExplorerApp,
@@ -150,6 +151,16 @@ test.each(TIMELINE)("the timeline refuses %s", async (_name, params, code) => {
   const res = await get(stopped.app, token, "/v1/events/timeline", params);
   expect(res.statusCode).toBe(400);
   expect(res.json()).toEqual({ error: code });
+});
+
+// §1 refuses a text for its length and for U+0000 to U+001F and U+007F alone. A lone surrogate
+// is a code point, which no decoded query string carries (Fastify keeps a sequence it cannot
+// decode as its percent-encoded text), so the parser is read directly.
+test("a text is refused for its length and its control characters alone", () => {
+  const lone = String.fromCharCode(0xd800);
+  const p = parseSearch({ ...RANGE, image: `a${lone}b`, user_uid: lone });
+  expect(p.image).toBe(`a${lone}b`);
+  expect(p.userUid).toBe(lone);
 });
 
 test("none of the refusals wrote an events.* row", async () => {

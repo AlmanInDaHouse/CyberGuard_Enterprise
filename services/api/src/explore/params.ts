@@ -119,13 +119,12 @@ function chLiteral(iso: string): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 23)}000000`;
 }
 
-/** A text of 1 to `max` code points, none a control character (U+0000 to U+001F, U+007F) nor
- *  half of a surrogate pair. */
+/** A text of 1 to `max` code points, none a control character (U+0000 to U+001F, U+007F). */
 function text(name: string, value: string, max: number): string {
   let n = 0;
   for (const ch of value) {
     const c = ch.codePointAt(0) ?? 0;
-    if (c <= 0x1f || c === 0x7f || (c >= 0xd800 && c <= 0xdfff)) bad(name);
+    if (c <= 0x1f || c === 0x7f) bad(name);
     n += 1;
   }
   if (n < 1 || n > max) bad(name);

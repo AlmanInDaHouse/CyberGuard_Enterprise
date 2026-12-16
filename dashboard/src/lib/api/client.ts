@@ -44,7 +44,9 @@ export function apiBaseUrl(env: Record<string, string | undefined> = process.env
 
 /** The production client: sends the `Cookie` header it is given, the session alone
  *  (`sessionCookieHeader`, SPEC-009's second Amendment 2026-10-15, item 6), to the
- *  read-API over HTTP, never caching (every read reflects current auth + data). */
+ *  read-API over HTTP, never caching (every read reflects current auth + data). A refusal's
+ *  JSON body is read too, for its `error` (SPEC-032 §Operational §6); one that is not JSON reads
+ *  as `undefined`. */
 export function httpApiClient(baseUrl: string): ApiClient {
   return {
     async get(path, cookieHeader, forwarded = {}) {
@@ -52,7 +54,7 @@ export function httpApiClient(baseUrl: string): ApiClient {
         headers: { ...forwarded, ...(cookieHeader ? { cookie: cookieHeader } : {}) },
         cache: "no-store",
       });
-      const body = res.status === 200 ? await res.json() : undefined;
+      const body = res.status === 200 ? await res.json() : await res.json().catch(() => undefined);
       return { status: res.status, body };
     },
   };
