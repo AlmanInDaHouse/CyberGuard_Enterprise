@@ -7,6 +7,7 @@ import { type TrustedProxies, parseTrustedProxies } from "./auth/source-address.
 import { convertTotpSecrets, totpSealingKey } from "./auth/totp-at-rest.js";
 import type { Config } from "./config.js";
 import { type ForensicKey, ensureForensicKey } from "./forensic/key.js";
+import { type LevelLog, clickHouseLogClass, clickHouseLogLevel } from "./log-redaction.js";
 import type { SealedLog } from "./sealed.js";
 import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
 
@@ -89,6 +90,31 @@ export function createRedisClient(url: string, log?: StoreLog): Redis {
 }
 
 /**
+ * The api's ClickHouse reader (ADR-0015): lazy, no connection until its first query. Its lines go
+ * to `log` at the api's level, each error with its type, its code and its frames and never its
+ * message, which can quote a value of a search (SPEC-032 §Operational §5); the client's own
+ * logger would print it whole on the console.
+ */
+export function createClickHouseReader(
+  config: Pick<
+    Config,
+    "API_CH_URL" | "API_CH_USER" | "API_CH_PASSWORD" | "API_CH_DB" | "API_LOG_LEVEL"
+  >,
+  log: LevelLog,
+): ClickHouseClient {
+  return createClient({
+    url: config.API_CH_URL,
+    username: config.API_CH_USER,
+    password: config.API_CH_PASSWORD,
+    database: config.API_CH_DB,
+    log: {
+      LoggerClass: clickHouseLogClass(log),
+      level: clickHouseLogLevel(config.API_LOG_LEVEL),
+    },
+  });
+}
+
+/**
  * The api's services. Before any listener opens, and after the migrations when the api runs
  * them, the start loads or makes the forensic key and converts the TOTP secrets pgcrypto
  * wrote (SPEC-028 §Operational §2), logging on `log` (pino at API_LOG_LEVEL by default). A
@@ -99,12 +125,7 @@ export async function buildServices(config: Config, log?: SealedLog): Promise<Se
   const storeLog = pino({ name: "api-stores", level: config.API_LOG_LEVEL });
   const pool = createPgPool(config.API_PG_URL, storeLog);
   const redis = createRedisClient(config.API_REDIS_URL, storeLog);
-  const ch = createClient({
-    url: config.API_CH_URL,
-    username: config.API_CH_USER,
-    password: config.API_CH_PASSWORD,
-    database: config.API_CH_DB,
-  });
+  const ch = createClickHouseReader(config, storeLog);
   const startLog = log ?? pino({ name: "api-boot", level: config.API_LOG_LEVEL });
   let forensicKey: ForensicKey;
   let auth: AuthService;

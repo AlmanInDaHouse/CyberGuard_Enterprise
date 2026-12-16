@@ -165,3 +165,27 @@ export function invitationFailed(redis: Redis, tokenSha256Hex: string, ip: strin
 export function releaseInvitation(redis: Redis, tokenSha256Hex: string, ip: string) {
   return release(redis, [invitationKey(tokenSha256Hex), ipKey(ip)]);
 }
+
+/** The explorer's per-user counter of searches, both routes together (SPEC-032 §Data contracts
+ *  §6), under the api's `rl:` prefix. */
+function searchKey(userId: string): string {
+  return `rl:search:${userId}`;
+}
+
+/** Count one search in the user's window, which the window's first search starts; every search
+ *  that reaches the count is counted, one refused there included. KEYS[1] is the counter, ARGV[1]
+ *  the window. */
+const COUNT = `
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return n
+`;
+
+/** Count a search: the user's searches in the window, this one included. */
+export async function countSearch(
+  redis: Redis,
+  userId: string,
+  windowSeconds: number,
+): Promise<number> {
+  return Number(await redis.eval(COUNT, 1, searchKey(userId), windowSeconds));
+}
