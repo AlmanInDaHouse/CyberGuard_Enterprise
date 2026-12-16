@@ -7,6 +7,9 @@ import {
   findSuppression,
 } from "../src/detect/controls.js";
 
+// A prefix drawn per run, so this file's ids name no other file's rows (harness-uuid-literals).
+const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
+
 // suppress_ac_002 — SPEC-031 §Data contracts §2: `findSuppression` over a table of cases. A
 // suppression applies to a match of its rule when every condition it sets holds; a path or a
 // user name equals the event's whole, case-insensitively; an address lies in the network, of the
@@ -28,7 +31,7 @@ let seq = 0;
 function row(over: Partial<SuppressionRow> = {}): SuppressionRow {
   seq += 1;
   return {
-    suppression_id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`,
+    suppression_id: `${ID_PREFIX}-0000-4000-8000-${String(seq).padStart(12, "0")}`,
     rule_id: RULE,
     agent_id: null,
     image: null,

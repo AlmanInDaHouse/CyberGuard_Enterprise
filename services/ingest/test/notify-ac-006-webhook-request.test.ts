@@ -14,6 +14,9 @@ import { seedOfficeSpawn } from "./helpers/soar.js";
 import { loopbackCert } from "./helpers/tls-cert.js";
 import { type WebhookListener, webhookCarrier, webhookListener } from "./helpers/webhook.js";
 
+// A prefix drawn per run, so this file's ids name no other file's rows (harness-uuid-literals).
+const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
+
 // SPEC-014 Amendment 2026-12-15 notify_ac_006 / SC-NTF-006 — the request a receiver
 // reads: a POST to the URL's path and query, with the three headers §4 names beside
 // those Node's client writes itself, no cookie and no authorization, and, with no
@@ -100,7 +103,7 @@ test("severity is OCSF's caption of severity_id, for each of 0 to 6", async () =
   const before = listener.posts.length;
   for (let severityId = 0; severityId <= 6; severityId += 1) {
     await notifyIncidentCreated(notify, {
-      incidentId: `0193b3c0-0000-7000-8000-00000000000${severityId}`,
+      incidentId: `${ID_PREFIX}-0000-7000-8000-00000000000${severityId}`,
       orgId: "notify-ac-006-severity",
       title: "execution activity on agent",
       severityId,
@@ -116,7 +119,7 @@ test("severity is OCSF's caption of severity_id, for each of 0 to 6", async () =
   expect(bodies.map((b) => b.text)).toEqual(
     CAPTIONS.map(
       (caption, id) =>
-        `[CyberGuard] New incident 0193b3c0-0000-7000-8000-00000000000${id}, severity ${caption} (${id}): execution activity on agent`,
+        `[CyberGuard] New incident ${ID_PREFIX}-0000-7000-8000-00000000000${id}, severity ${caption} (${id}): execution activity on agent`,
     ),
   );
   expect(new Set(bodies.map((b) => b.first_seen))).toEqual(new Set(["2026-12-15T10:00:00.123Z"]));

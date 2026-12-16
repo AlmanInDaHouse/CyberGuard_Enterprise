@@ -138,15 +138,15 @@ test("suppress_ac_005: with 1001 active suppressions the cycle applies the earli
   await enrollTestAgent(config, last, org);
   // One insert: one creation time, so the order is the ids'. The earliest names `first`, the
   // 1001st names `last`, the 999 between them agents of no event.
-  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const id = (n: number) => `${ID_PREFIX}-0000-4000-8000-${String(n).padStart(12, "0")}`;
   await pool.query(
     `INSERT INTO alert_suppressions
        (suppression_id, org_id, rule_id, agent_id, reason, created_by, expires_at)
-     SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $1, $2,
+     SELECT ($5 || '-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $1, $2,
             CASE n WHEN 0 THEN $3::uuid WHEN 1000 THEN $4::uuid ELSE gen_random_uuid() END,
             'one of many', gen_random_uuid(), now() + interval '30 days'
        FROM generate_series(0, 1000) AS n`,
-    [org, RULE, first, last],
+    [org, RULE, first, last, ID_PREFIX],
   );
   await officeSpawn(org, first);
   await officeSpawn(org, last);
