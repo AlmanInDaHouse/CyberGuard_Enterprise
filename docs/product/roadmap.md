@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-121.md](../handoff-session-121.md)).
+([handoff-session-122.md](../handoff-session-122.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -698,7 +698,10 @@ recommended option:
    threat model's Amendment 2026-12-03 (`347425f`) landed, #166 and R17
    closed, and a flake of `etw_reclaim`'s probe fixed (`b6dfc87`): step 5
    is done; step 6 is next (`docs/handoff-session-105.md`).
-6. **Release preparation:** the protection of `main` with required checks,
+6. **Release preparation, and v1's product scope** (since Manuel's decisions of 2026-12-15:
+   SPEC-030 to SPEC-034; S122 landed SPEC-030 to SPEC-033 with the webhook, `7546e98`, `9066fef`,
+   `753cf7d`, under one elevated gate; SPEC-034, wave 2, is on its branch; the response channel is
+   v1.1, ADR-0023 on owner review): the protection of `main` with required checks,
    failing closed and compatible with the workflows' path filters (#181,
    SPEC-027's Open question 1; Manuel's D8, 2026-12-04), #162 and #113,
    #42's connection reuse (moved
@@ -795,7 +798,9 @@ recommended option:
    the phone's hotspot for the campaign, Microsoft's evaluations, E13;
    its instruments landed, P2 (`d429e49`), P3 (`bca7d07`) and P1
    (`0c71d99`); the lab waits on Manuel's preparation checks
-   (`docs/handoff-session-121.md`).
+   (`docs/handoff-session-121.md`). S122: the per-run scripts of E2 to E14 prepared before the
+   campaign under `harness/lab/` (`bca4117`), E14 the detection simulator
+   (`docs/handoff-session-122.md`).
 8. **Manuel's approval, the freeze lifted** as
    `docs/security/release-protection.md` says, the first release,
    deploy_ac_019's release half and deploy_ac_020 from the published
