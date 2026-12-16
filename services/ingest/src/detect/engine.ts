@@ -14,6 +14,7 @@ import {
 import { IDENTIFIER_RE, RESERVED_WORDS, evaluateCondition, parseCondition } from "./condition.js";
 import { UnsupportedRuleError } from "./errors.js";
 import type {
+  CorrelationType,
   NormalizedEvent,
   NormalizedLogonEvent,
   NormalizedNetworkEvent,
@@ -21,6 +22,7 @@ import type {
   RuleMatch,
   SigmaBlock,
   SigmaCategory,
+  SigmaCorrelation,
   SigmaFieldMatcher,
   SigmaFieldType,
   SigmaModifier,
@@ -65,6 +67,14 @@ import type {
 //     holds a matcher other than `exists` is false, whatever the blocks made only of
 //     `exists` matchers are (at most eight of them). With none, this is SPEC-016's
 //     check: a rule must need at least one block to match.
+// SPEC-034 widens it: a network_connection rule reads `Image`, the image of its
+// connection's process (§Data contracts §1), and a network_connection or authentication
+// rule may carry a top-level `correlation` block (§2), which the loader validates whole:
+// its type, one to three group-by fields of the correlation vocabulary (the category's
+// fields but Image, and ProcessId or TargetUserName), a timespan of 10 s to 1 h, a gte
+// from 2 to 1000, value_count's field, temporal_ordered's two-step sequence, no other
+// key. A correlation rule raises no alert per event: its `detection` selects what it
+// counts, and correlate.ts counts it.
 // Anything outside is REJECTED at load (UnsupportedRuleError naming the
 // construct): a security evaluator that silently accepts a rule it cannot
 // evaluate is worse than one that does not detect. The SPEC-006 MVP rule
@@ -124,6 +134,9 @@ const NETWORK_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedNetworkEvent>> = n
   ["DestinationIp", { type: "address", read: (e) => parseAddress(e.dstIp) }],
   ["DestinationPort", { type: "port", read: (e) => e.dstPort }],
   ["Protocol", { type: "string", read: (e) => nonEmpty(e.protocol) }],
+  // SPEC-034 §Data contracts §1: the image of the Launch of the connection's process,
+  // absent when it does not resolve.
+  ["Image", { type: "string", read: (e) => nonEmpty(e.image) }],
 ]);
 
 /** SPEC-020 §Operational §4: the logon types the agent writes. */
@@ -173,6 +186,76 @@ const ACCOUNT_FIELDS: ReadonlySet<string> = new Set([
   "TargetUserSid",
   "TargetDomainName",
 ]);
+
+/**
+ * A logon's user name as Windows writes it for no account: `-`, and `<withheld>`, which the
+ * agent writes for a failure whose code names no existing account (SPEC-034 §Data contracts
+ * §2). With '' they make TargetUserName absent.
+ */
+const ABSENT_USER_NAMES: ReadonlySet<string> = new Set(["", "-", "<withheld>"]);
+
+/**
+ * SPEC-034 §Data contracts §2, the fields a correlation groups by or counts in a
+ * `network_connection` rule: the category's but Image, whose window rows are not joined to
+ * their process, and ProcessId, the actor's pid.
+ */
+const NETWORK_CORRELATION_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedNetworkEvent>> = new Map<
+  string,
+  FieldSpec<NormalizedNetworkEvent>
+>([
+  ...[...NETWORK_FIELDS].filter(([field]) => field !== "Image"),
+  ["ProcessId", { type: "number", read: (e) => e.pid }],
+]);
+
+/**
+ * SPEC-034 §Data contracts §2, in an `authentication` rule: the category's, and
+ * TargetUserName, the logon's user name, read to group and count alone and absent when it is
+ * '', `-` or `<withheld>` (§Open questions 1, answered 2026-12-16).
+ */
+const LOGON_CORRELATION_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedLogonEvent>> = new Map<
+  string,
+  FieldSpec<NormalizedLogonEvent>
+>([
+  ...LOGON_FIELDS,
+  [
+    "TargetUserName",
+    {
+      type: "string",
+      read: (e) => (e.userName === null || ABSENT_USER_NAMES.has(e.userName) ? null : e.userName),
+    },
+  ],
+]);
+
+/** The categories that correlate, and their correlation fields. */
+const CORRELATION_FIELDS: Readonly<Partial<Record<SigmaCategory, ReadonlyMap<string, FieldDef>>>> =
+  {
+    network_connection: NETWORK_CORRELATION_FIELDS,
+    authentication: LOGON_CORRELATION_FIELDS,
+  };
+
+/** The keys a `correlation` block takes (SPEC-034 §Data contracts §2). */
+const CORRELATION_KEYS: ReadonlySet<string> = new Set([
+  "type",
+  "group-by",
+  "timespan",
+  "condition",
+  "sequence",
+]);
+
+const CORRELATION_TYPES: readonly CorrelationType[] = [
+  "event_count",
+  "value_count",
+  "temporal_ordered",
+];
+
+/** A timespan: decimal digits and a unit, seconds, minutes or hours. */
+const TIMESPAN_RE = /^([0-9]+)(s|m|h)$/;
+const TIMESPAN_UNIT_SECONDS: Readonly<Record<string, number>> = { s: 1, m: 60, h: 3600 };
+const MIN_TIMESPAN_SECONDS = 10;
+const MAX_TIMESPAN_SECONDS = 3600;
+const MIN_GTE = 2;
+const MAX_GTE = 1000;
+const MAX_GROUP_BY = 3;
 
 /** The explicit modifiers (the no-modifier case is `exact`). */
 const SUPPORTED_MODIFIERS: ReadonlySet<string> = new Set([
@@ -538,7 +621,12 @@ function refuseField(field: string, block: string, category: SigmaCategory): nev
   }
   if (ACCOUNT_FIELDS.has(field)) {
     throw new UnsupportedRuleError(
-      `field "${field}" in block "${block}" names a logon's account, which no rule reads in v1 (SPEC-030 §Open questions 3)`,
+      `field "${field}" in block "${block}" names a logon's account, which no rule reads in v1 (SPEC-030 §Open questions 3; a correlation may group or count by TargetUserName alone, SPEC-034 §Data contracts §2)`,
+    );
+  }
+  if (field === "ProcessId") {
+    throw new UnsupportedRuleError(
+      `field "${field}" in block "${block}" is a correlation's group-by or counted key alone, which no detection block reads (SPEC-034 §Data contracts §2)`,
     );
   }
   const owner = (Object.keys(CATEGORY_FIELDS) as SigmaCategory[]).find((c) =>
@@ -677,6 +765,204 @@ function checkTestsAValue(
   }
 }
 
+/** Whether `value` is a plain map, as YAML parses one. */
+function isPlainMap(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Refuse the first key of `map` that `keys` does not hold. */
+function refuseUnknownKeys(map: Record<string, unknown>, keys: readonly string[], where: string) {
+  for (const key of Object.keys(map)) {
+    if (!keys.includes(key)) {
+      throw new UnsupportedRuleError(`${where} has an unknown key "${key}"`);
+    }
+  }
+}
+
+/** A correlation's threshold: a YAML integer from 2 to 1000. */
+function correlationGte(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < MIN_GTE || value > MAX_GTE) {
+    throw new UnsupportedRuleError(
+      `${where} ${shown(value)} is not an integer from ${MIN_GTE} to ${MAX_GTE}`,
+    );
+  }
+  return value;
+}
+
+/** A correlation field of `category`, or a refusal naming `where`. */
+function correlationField(
+  value: unknown,
+  category: SigmaCategory,
+  vocabulary: ReadonlyMap<string, FieldDef>,
+  where: string,
+): string {
+  if (typeof value !== "string" || !vocabulary.has(value)) {
+    throw new UnsupportedRuleError(
+      `${where} ${describe(value)} is not a correlation field of "${category}" (its correlation fields are ${[...vocabulary.keys()].join(", ")})`,
+    );
+  }
+  return value;
+}
+
+/**
+ * SPEC-034 §Data contracts §2: a rule's `correlation` block, validated whole. Refused, naming
+ * the construct: a correlation in a process_creation rule; another type; zero or more than
+ * three group-by fields, or one outside the vocabulary; a timespan outside 10 s to 1 h; a gte
+ * not an integer from 2 to 1000; a value_count without field, or counting a grouped field;
+ * field or sequence where the type takes none; a sequence not of two steps, naming a block the
+ * rule lacks or one block twice, with gte on the second step or none on the first; any other
+ * key.
+ */
+function parseCorrelation(
+  raw: unknown,
+  category: SigmaCategory,
+  blocks: readonly SigmaBlock[],
+): SigmaCorrelation {
+  const vocabulary = CORRELATION_FIELDS[category];
+  if (vocabulary === undefined) {
+    throw new UnsupportedRuleError(
+      `correlation in a "${category}" rule is not supported (a correlation counts the events of a network_connection or authentication rule)`,
+    );
+  }
+  // A correlation counts rows the window read returns, which are not joined to their process.
+  for (const block of blocks) {
+    if (block.fields.some((f) => f.field === "Image")) {
+      throw new UnsupportedRuleError(
+        `field "Image" in block "${block.name}" of a correlation rule is refused (its window rows are not joined to their process)`,
+      );
+    }
+  }
+  if (!isPlainMap(raw)) {
+    throw new UnsupportedRuleError("correlation is not a map");
+  }
+  refuseUnknownKeys(raw, [...CORRELATION_KEYS], "correlation");
+
+  const type = raw.type;
+  if (typeof type !== "string" || !(CORRELATION_TYPES as readonly string[]).includes(type)) {
+    throw new UnsupportedRuleError(
+      `correlation.type ${describe(type)} is not one of ${CORRELATION_TYPES.join(", ")}`,
+    );
+  }
+
+  const groupByRaw = raw["group-by"];
+  if (!Array.isArray(groupByRaw)) {
+    throw new UnsupportedRuleError(
+      `correlation.group-by is not a list of field names (${describe(groupByRaw)})`,
+    );
+  }
+  if (groupByRaw.length < 1 || groupByRaw.length > MAX_GROUP_BY) {
+    throw new UnsupportedRuleError(
+      `correlation.group-by has ${groupByRaw.length} fields (one to three)`,
+    );
+  }
+  const groupBy = groupByRaw.map((f) =>
+    correlationField(f, category, vocabulary, "correlation.group-by field"),
+  );
+
+  const timespan = raw.timespan;
+  const parts = typeof timespan === "string" ? TIMESPAN_RE.exec(timespan) : null;
+  if (parts === null) {
+    throw new UnsupportedRuleError(
+      `correlation.timespan ${describe(timespan)} is not <n>s, <n>m or <n>h`,
+    );
+  }
+  const timespanSeconds = Number(parts[1]) * (TIMESPAN_UNIT_SECONDS[parts[2] ?? "s"] ?? 1);
+  if (timespanSeconds < MIN_TIMESPAN_SECONDS || timespanSeconds > MAX_TIMESPAN_SECONDS) {
+    throw new UnsupportedRuleError(
+      `correlation.timespan ${describe(timespan)} is outside 10s to 1h`,
+    );
+  }
+
+  if (type === "temporal_ordered") {
+    if (raw.condition !== undefined) {
+      throw new UnsupportedRuleError(
+        "correlation.condition is not taken by temporal_ordered (its sequence holds the steps)",
+      );
+    }
+    const sequence = raw.sequence;
+    if (!Array.isArray(sequence)) {
+      throw new UnsupportedRuleError(
+        `correlation.sequence is required for temporal_ordered, a list of two steps (${describe(sequence)})`,
+      );
+    }
+    if (sequence.length !== 2) {
+      throw new UnsupportedRuleError(
+        `correlation.sequence has ${sequence.length} step${sequence.length === 1 ? "" : "s"} (two)`,
+      );
+    }
+    const names = new Set(blocks.map((b) => b.name));
+    const steps = sequence.map((step, i) => {
+      const where = `correlation.sequence[${i}]`;
+      if (!isPlainMap(step)) {
+        throw new UnsupportedRuleError(`${where} is not a map`);
+      }
+      refuseUnknownKeys(step, ["block", "gte"], where);
+      if (typeof step.block !== "string" || !names.has(step.block)) {
+        throw new UnsupportedRuleError(
+          `${where}.block ${describe(step.block)} is not a block of the rule`,
+        );
+      }
+      return { block: step.block, gte: step.gte };
+    });
+    const [first, second] = steps as [(typeof steps)[number], (typeof steps)[number]];
+    if (first.block === second.block) {
+      throw new UnsupportedRuleError(`correlation.sequence names block "${first.block}" twice`);
+    }
+    if (second.gte !== undefined) {
+      throw new UnsupportedRuleError(
+        "correlation.sequence[1].gte is not taken (the second step is one event)",
+      );
+    }
+    if (first.gte === undefined) {
+      throw new UnsupportedRuleError("correlation.sequence[0].gte is required");
+    }
+    return {
+      type,
+      groupBy,
+      timespanSeconds,
+      gte: correlationGte(first.gte, "correlation.sequence[0].gte"),
+      first: first.block,
+      second: second.block,
+    };
+  }
+
+  if (raw.sequence !== undefined) {
+    throw new UnsupportedRuleError(`correlation.sequence is not taken by ${type}`);
+  }
+  const condition = raw.condition;
+  if (!isPlainMap(condition)) {
+    throw new UnsupportedRuleError(
+      `correlation.condition is required for ${type}, a map with gte (${describe(condition)})`,
+    );
+  }
+  refuseUnknownKeys(condition, ["gte", "field"], "correlation.condition");
+  if (condition.gte === undefined) {
+    throw new UnsupportedRuleError("correlation.condition.gte is required");
+  }
+  const gte = correlationGte(condition.gte, "correlation.condition.gte");
+  if (type === "event_count") {
+    if (condition.field !== undefined) {
+      throw new UnsupportedRuleError("correlation.condition.field is not taken by event_count");
+    }
+    return { type, groupBy, timespanSeconds, gte };
+  }
+  if (condition.field === undefined) {
+    throw new UnsupportedRuleError("correlation.condition.field is required for value_count");
+  }
+  const field = correlationField(
+    condition.field,
+    category,
+    vocabulary,
+    "correlation.condition.field",
+  );
+  if (groupBy.includes(field)) {
+    throw new UnsupportedRuleError(
+      `correlation.condition.field "${field}" is a group-by field (a value_count counts a field it does not group by)`,
+    );
+  }
+  return { type: "value_count", groupBy, timespanSeconds, gte, field };
+}
+
 /** Validate and narrow a raw parsed rule into a SigmaRule, or throw UnsupportedRuleError. */
 export function parseRule(raw: unknown): SigmaRule {
   const shell = ruleShellSchema.safeParse(raw);
@@ -727,6 +1013,11 @@ export function parseRule(raw: unknown): SigmaRule {
   }
   checkTestsAValue(blocks, ast, conditionRaw);
 
+  // SPEC-034 §Data contracts §2: a top-level `correlation` block, when the rule carries one.
+  const correlationRaw: unknown = (r as Record<string, unknown>).correlation;
+  const correlation =
+    correlationRaw === undefined ? undefined : parseCorrelation(correlationRaw, category, blocks);
+
   return {
     id: r.id,
     title: r.title,
@@ -737,6 +1028,7 @@ export function parseRule(raw: unknown): SigmaRule {
     heuristicScore: r.cg.heuristic_score,
     severityId: r.cg.severity_id,
     cgMitre: { tactics: r.cg.cg_mitre.tactics, techniques: r.cg.cg_mitre.techniques },
+    ...(correlation === undefined ? {} : { correlation }),
   };
 }
 
@@ -775,6 +1067,18 @@ function parseRuleYaml(text: string): unknown {
     for (const block of detection.items) {
       if (!isMap(block.value)) continue;
       for (const field of block.value.items) holdFloats(doc, field.value);
+    }
+  }
+  // A correlation's thresholds are YAML integers too (SPEC-034 §Data contracts §2).
+  const correlation = doc.get("correlation", true);
+  if (isMap(correlation)) {
+    const condition = correlation.get("condition", true);
+    if (isMap(condition)) holdFloats(doc, condition.get("gte", true));
+    const sequence = correlation.get("sequence", true);
+    if (isSeq(sequence)) {
+      for (const step of sequence.items) {
+        if (isMap(step)) holdFloats(doc, step.get("gte", true));
+      }
     }
   }
   return doc.toJS();
@@ -879,14 +1183,12 @@ function matcherMatches(matcher: SigmaFieldMatcher, value: FieldValue): boolean 
 }
 
 /**
- * Evaluate one event against one rule. Returns a RuleMatch on match, else null: an
- * event of another class or activity than the rule's category evaluates matches
- * nothing (SPEC-030 §Operational §1). Each block is the AND of its matchers (a matcher
- * over an absent field is false — the documented v0.1 unknown-parent case, which
- * never suppresses — but `exists: false`); the parsed condition combines the block
- * results.
+ * Each block's result for `event`, or null when `rule`'s category does not evaluate the event's
+ * class and activity. Each block is the AND of its matchers (a matcher over an absent field is
+ * false — the documented v0.1 unknown-parent case, which never suppresses — but `exists:
+ * false`).
  */
-export function evaluateRule(rule: SigmaRule, event: NormalizedEvent): RuleMatch | null {
+function blockResults(rule: SigmaRule, event: NormalizedEvent): Map<string, boolean> | null {
   const read = fieldReader(rule.logsourceCategory, event);
   if (read === null) {
     return null;
@@ -898,7 +1200,34 @@ export function evaluateRule(rule: SigmaRule, event: NormalizedEvent): RuleMatch
       block.fields.every((matcher) => matcherMatches(matcher, read(matcher.field))),
     );
   }
-  if (!evaluateCondition(rule.condition, results)) {
+  return results;
+}
+
+/**
+ * Whether `rule`'s detection selects `event`: an event of its category's class and activity,
+ * for which its condition holds, and, when `block` is given, that block too (SPEC-034 §Data
+ * contracts §3: what a correlation counts, and a temporal_ordered step's events). The same
+ * evaluator as a single-event rule's (SPEC-015).
+ */
+export function ruleSelects(rule: SigmaRule, event: NormalizedEvent, block?: string): boolean {
+  const results = blockResults(rule, event);
+  if (results === null || !evaluateCondition(rule.condition, results)) return false;
+  return block === undefined || results.get(block) === true;
+}
+
+/**
+ * Evaluate one event against one rule. Returns a RuleMatch on match, else null: an
+ * event of another class or activity than the rule's category evaluates matches
+ * nothing (SPEC-030 §Operational §1); the parsed condition combines the block results. A
+ * rule that carries a correlation raises no alert per event (SPEC-034 §Data contracts §2):
+ * correlate.ts counts what it selects.
+ */
+export function evaluateRule(rule: SigmaRule, event: NormalizedEvent): RuleMatch | null {
+  if (rule.correlation !== undefined) {
+    return null;
+  }
+  const results = blockResults(rule, event);
+  if (results === null || !evaluateCondition(rule.condition, results)) {
     return null;
   }
   return {
@@ -908,4 +1237,43 @@ export function evaluateRule(rule: SigmaRule, event: NormalizedEvent): RuleMatch
     cgMitre: rule.cgMitre,
     sourceEvent: event,
   };
+}
+
+/** A correlation field's value: a string, a number, an address, or null when absent. */
+export type CorrelationValue = FieldValue;
+
+/**
+ * The value of correlation field `field` of `category` on `event` (SPEC-034 §Data contracts
+ * §2): null when it is absent, or when `event` is not of the category's class and activity.
+ */
+export function correlationValue(
+  category: SigmaCategory,
+  field: string,
+  event: NormalizedEvent,
+): CorrelationValue {
+  if (event.activityId !== 1) return null;
+  if (category === "network_connection" && event.classUid === 4001) {
+    return NETWORK_CORRELATION_FIELDS.get(field)?.read(event) ?? null;
+  }
+  if (category === "authentication" && event.classUid === 3002) {
+    return LOGON_CORRELATION_FIELDS.get(field)?.read(event) ?? null;
+  }
+  return null;
+}
+
+/**
+ * The key a correlation groups or counts a value by (SPEC-034 §Data contracts §3): a string
+ * lowercased, an address parsed (its family and bytes: `2001:DB8::5` is `2001:db8::5`), a
+ * number as its integer; null when the value is absent.
+ */
+export function correlationKey(
+  category: SigmaCategory,
+  field: string,
+  event: NormalizedEvent,
+): string | null {
+  const value = correlationValue(category, field, event);
+  if (value === null) return null;
+  if (typeof value === "string") return `s:${value.toLowerCase()}`;
+  if (typeof value === "number") return `n:${value}`;
+  return `a${value.family}:${Buffer.from(value.bytes).toString("hex")}`;
 }

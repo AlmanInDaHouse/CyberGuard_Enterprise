@@ -1,0 +1,39 @@
+{
+  "id": "SC055",
+  "title": "SMB to an internal host from an unexpected process",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.remote_admin_port_from_unexpected_process",
+  "description": "Positive: rundll32.exe, launched with its process_uid, opens a TCP connection to 10.0.0.5:445, SMB on a private address, which none of the remote administration clients opened. rule.remote_admin_port_from_unexpected_process matches: exactly one alert with final_score 0.4; rule.lolbin_or_script_host_outbound_public does not, the address being private, and no other rule of the 34 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "rundll32.exe",
+        "image_file_name": "C:\\Windows\\System32\\rundll32.exe",
+        "process_pid": 7208,
+        "process_parent_pid": null,
+        "process_uid": "sc055-rundll32-7208"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 7208,
+        "process_uid": "sc055-rundll32-7208",
+        "src_ip": "10.0.0.23",
+        "src_port": 50413,
+        "dst_ip": "10.0.0.5",
+        "dst_port": 445,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.remote_admin_port_from_unexpected_process",
+    "detection_source": "rule",
+    "final_score": 0.4
+  }
+}

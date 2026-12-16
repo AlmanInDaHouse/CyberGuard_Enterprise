@@ -53,8 +53,24 @@ End-to-end scenarios driving the harness.
 | [SC049](SC049-benign-network-logon-from-private-ip/) | Network logon from a private address (false positive) | rule |
 | [SC050](SC050-benign-wrong-password/) | Logon fails on a wrong password (false positive) | rule |
 | [SC051](SC051-benign-interactive-logon/) | Interactive logon (false positive) | rule |
+| [SC052](SC052-lolbin-or-script-host-outbound-public/) | Proxy binary reaches a public address | rule |
+| [SC053](SC053-office-outbound-nonweb-port-public/) | Office reaches a public address off the web ports | rule |
+| [SC054](SC054-outbound-to-c2-typical-port/) | Connection to a public address on a default C2 port | rule |
+| [SC055](SC055-remote-admin-port-from-unexpected-process/) | SMB to an internal host from an unexpected process | rule |
+| [SC056](SC056-internal-host-sweep/) | One process sweeps 25 internal hosts in under a minute | rule |
+| [SC057](SC057-failed-logon-burst-from-source/) | Ten failed logons from one address in four minutes | rule |
+| [SC058](SC058-password-spray-from-source/) | Wrong passwords for five accounts from one address | rule |
+| [SC059](SC059-logon-success-after-failures/) | A logon succeeds after five wrong passwords | rule |
+| [SC060](SC060-benign-certutil-to-private-address/) | Proxy binary reaches an internal server (false positive) | rule |
+| [SC061](SC061-benign-office-https/) | Office reaches a public address over HTTPS (false positive) | rule |
+| [SC062](SC062-benign-python-to-private-c2-port/) | Connection to an internal host on port 4444 (false positive) | rule |
+| [SC063](SC063-benign-rdp-client/) | Remote Desktop client reaches an internal host (false positive) | rule |
+| [SC064](SC064-benign-slow-internal-sweep/) | One process reaches 25 internal hosts over 70 seconds (false positive) | rule |
+| [SC065](SC065-benign-nine-failed-logons/) | Nine failed logons from one address (false positive) | rule |
+| [SC066](SC066-benign-four-account-failures/) | Wrong passwords for four accounts from one address (false positive) | rule |
+| [SC067](SC067-benign-logon-before-failures/) | A logon succeeds before five wrong passwords (false positive) | rule |
 
-Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1); SC020–SC051 land with SPEC-030, which makes the set 26 rules: a positive scenario for each of its sixteen rules (SC020–SC035) and a false-positive one, its nearest benign case (SC036–SC051). SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4, as SPEC-030 §Data contracts §9 amends it): a positive scenario raises its rule alone, and a false-positive one no alert of any rule.
+Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1); SC020–SC051 land with SPEC-030, which makes the set 26 rules: a positive scenario for each of its sixteen rules (SC020–SC035) and a false-positive one, its nearest benign case (SC036–SC051). SC052–SC067 land with SPEC-034, which makes it 34: a positive scenario for each of its eight rules (SC052–SC059) and a false-positive one (SC060–SC067). SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4, as SPEC-030 §Data contracts §9 and SPEC-034 §Data contracts §7 amend it): a positive scenario raises its rule alone, and a false-positive one no alert of any rule.
 
 ## Scenario format
 
@@ -126,4 +142,6 @@ A row of class 3002, Authentication, lists the columns of SPEC-020 §Data contra
 }
 ```
 
-The runner inserts each row as the heartbeat route would write one of its class, the process columns of a 4001 or 3002 row set as the route sets them, and derives the org, the agent, the event ids and the times. A false-positive scenario sets `expected.alert: false` with `expected.alert_count: 0` and `expected_detection_source: null`. Per ADR-0005 §Harness obligation, every scenario declares its `expected_detection_source`.
+The runner inserts each row as the heartbeat route would write one of its class, the process columns of a 4001 or 3002 row set as the route sets them, and derives the org, the agent, the event ids and the times: each row in an insert of its own, in the listed order, its time a fixed base plus its position in seconds.
+
+Two optional keys serve SPEC-034's rules (§Data contracts §7). A row of any class may carry its `time`, a DateTime64(9) literal in UTC (`"2026-09-27 10:00:01.600000000"`), in place of the derived one: a burst or a sweep sets its own pace. A connection whose process a rule reads (`Image`) carries the `process_uid` of the Launch it joins, and that Launch, a row of class 1007 before it, carries the same `process_uid`: the detection joins a connection to the Launch of its agent, pid and uid (SPEC-034 §Data contracts §1). A row without a `process_uid` stores `''`, as the route does for a connection whose Launch the agent did not dispatch first. A false-positive scenario sets `expected.alert: false` with `expected.alert_count: 0` and `expected_detection_source: null`. Per ADR-0005 §Harness obligation, every scenario declares its `expected_detection_source`.

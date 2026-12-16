@@ -1,0 +1,75 @@
+title: Proxy Binary or Script Host Reaches a Public Address
+id: rule.lolbin_or_script_host_outbound_public
+status: test
+description: >
+  A signed proxy binary or a script host (certutil, mshta, regsvr32, rundll32,
+  msbuild, installutil, cmstp, odbcconf, wscript, cscript, msiexec) opened a TCP
+  connection to a public address: a payload fetched or a channel opened by a
+  binary that defences trust. The process is the connection's, joined to its
+  Launch by pid and uid (SPEC-034 §Data contracts §1): a process started before
+  the agent, or more than a day before the connection, has no image and is not
+  seen. bitsadmin is not listed: BITS transfers from its own service. The URL,
+  the command line and the bytes sent are not visible. An organisation that
+  numbers its networks from public space sees its own connections as public
+  (SPEC-030 §Data contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1105/
+  - https://attack.mitre.org/techniques/T1218/
+  - https://attack.mitre.org/techniques/T1071/001/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  outbound:
+    Initiated: 'true'
+    DestinationIp|exists: true
+  proxy_binary:
+    Image|endswith:
+      - '\certutil.exe'
+      - '\mshta.exe'
+      - '\regsvr32.exe'
+      - '\rundll32.exe'
+      - '\msbuild.exe'
+      - '\installutil.exe'
+      - '\cmstp.exe'
+      - '\odbcconf.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\msiexec.exe'
+  non_public_destination:
+    DestinationIp|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: outbound and proxy_binary and not non_public_destination
+falsepositives:
+  - Installers run by rundll32 or msiexec reaching their vendor; certutil fetching a public CA's revocation list.
+level: medium
+tags:
+  - attack.command-and-control
+  - attack.defense-evasion
+  - attack.t1105
+  - attack.t1218
+  - attack.t1071.001
+# CyberGuard extension (SPEC-034 §Data contracts §6): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.65
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - command-and-control
+      - defense-evasion
+    techniques:
+      - T1105
+      - T1218
+      - T1071.001

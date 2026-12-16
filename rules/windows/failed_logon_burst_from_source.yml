@@ -1,0 +1,51 @@
+title: Burst of Failed Logons from One Address
+id: rule.failed_logon_burst_from_source
+status: test
+description: >
+  Ten logons failed on one host from one address in five minutes: a password
+  guessed by brute force. A correlation (SPEC-034 §Data contracts §2): each
+  failure with an address is counted by its source, within the host, over the
+  five minutes that end at it; by source and not by account, since the agent
+  withholds the name of an account that does not exist. Loopback is left out, a
+  local service's retries. A burst under ten, slower than ten in five minutes, or
+  spread over hosts is not seen, nor a failure Windows logs with no address. A
+  device retrying a stale credential raises it. One alert per host and 5-minute
+  bucket; it holds no account name.
+references:
+  - https://attack.mitre.org/techniques/T1110/001/
+logsource:
+  product: windows
+  category: authentication
+detection:
+  failed_logon:
+    EventID: 4625
+    IpAddress|exists: true
+  loopback_source:
+    IpAddress|cidr:
+      - '127.0.0.0/8'
+      - '::1/128'
+  condition: failed_logon and not loopback_source
+correlation:
+  type: event_count
+  group-by:
+    - IpAddress
+  timespan: 5m
+  condition:
+    gte: 10
+falsepositives:
+  - A device or a service retrying a stale saved credential.
+level: medium
+tags:
+  - attack.credential-access
+  - attack.t1110.001
+# CyberGuard extension (SPEC-034 §Data contracts §6): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - credential-access
+    techniques:
+      - T1110.001

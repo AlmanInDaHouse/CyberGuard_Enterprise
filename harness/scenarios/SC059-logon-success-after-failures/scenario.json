@@ -1,0 +1,25 @@
+{
+  "id": "SC059",
+  "title": "A logon succeeds after five wrong passwords",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.logon_success_after_failures",
+  "description": "Positive: from 10.20.0.15, five network logons fail on a wrong password for alice, one a minute, then her network logon succeeds, eight minutes after the first: a guessed password. rule.logon_success_after_failures counts five wrong passwords of the account from the address before its success, in ten minutes: exactly one alert with final_score 0.65, which holds neither her name nor her domain. The address is private and five failures are no burst, so no other rule of the 34 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "10.20.0.15", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-04", "elevated_token": null, "time": "2026-09-27 10:00:00.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "10.20.0.15", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-04", "elevated_token": null, "time": "2026-09-27 10:01:00.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "10.20.0.15", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-04", "elevated_token": null, "time": "2026-09-27 10:02:00.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "10.20.0.15", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-04", "elevated_token": null, "time": "2026-09-27 10:03:00.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "10.20.0.15", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-04", "elevated_token": null, "time": "2026-09-27 10:04:00.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "10.20.0.15", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 1, "status_code": "", "status_detail": "", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-04", "elevated_token": false, "time": "2026-09-27 10:08:00.000000000" }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.logon_success_after_failures",
+    "detection_source": "rule",
+    "final_score": 0.65
+  }
+}

@@ -71,10 +71,11 @@ export interface EventAttributes {
 
 /** The members of a source event the attributes are taken from; an event carries those of its
  *  class (a process's image and resolved parent, a connection's or a logon's addresses, a logon's
- *  user). */
+ *  user, a connection's actor's image, SPEC-034 §Data contracts §1). */
 export interface SourceEventMembers {
   imageFileName?: string | null;
   parentImage?: string | null;
+  image?: string | null;
   srcIp?: string | null;
   dstIp?: string | null;
   userUid?: string | null;
@@ -213,19 +214,26 @@ export function findSuppression(
 }
 
 /** The attributes of a source event a condition reads, by its rule's class (§Data contracts §2):
- *  a process's image and resolved parent; a connection's two addresses; a logon's source address,
- *  SID and user name. A class a later SPEC adds carries none until a SPEC gives it some. */
-export function eventAttributes(classUid: number, event: SourceEventMembers): EventAttributes {
+ *  a process's image and resolved parent; a connection's actor's image (SPEC-034 §Operational §2;
+ *  none when it did not resolve) and its two addresses; a logon's source address, SID and user
+ *  name. A class a later SPEC adds carries none until a SPEC gives it some. For a correlation's
+ *  end (`correlation`), no user name: a `user_name` condition holds for no correlation alert
+ *  (SPEC-034 §Operational §2, §Open questions 1). */
+export function eventAttributes(
+  classUid: number,
+  event: SourceEventMembers,
+  correlation = false,
+): EventAttributes {
   switch (classUid) {
     case 1007:
       return { image: event.imageFileName ?? null, parentImage: event.parentImage ?? null };
     case 4001:
-      return { srcIp: event.srcIp ?? null, dstIp: event.dstIp ?? null };
+      return { image: event.image ?? null, srcIp: event.srcIp ?? null, dstIp: event.dstIp ?? null };
     case 3002:
       return {
         srcIp: event.srcIp ?? null,
         userUid: event.userUid ?? null,
-        userName: event.userName ?? null,
+        userName: correlation ? null : (event.userName ?? null),
       };
     default:
       return {};
@@ -234,8 +242,9 @@ export function eventAttributes(classUid: number, event: SourceEventMembers): Ev
 
 /**
  * An alert's matched attributes (SPEC-031 §Data contracts §3), by its rule's class: a process's
- * `image` and `parent_image`, a connection's `src_ip` and `dst_ip`, a logon's `user_uid` and
- * `src_ip` and never its user name. A key is absent when its value is empty or unknown.
+ * `image` and `parent_image`, a connection's actor's `image` (SPEC-034 §Operational §2) and its
+ * `src_ip` and `dst_ip`, a logon's `user_uid` and `src_ip` and never its user name. A key is
+ * absent when its value is empty or unknown.
  */
 export function matchFields(classUid: number, attributes: EventAttributes): Record<string, string> {
   const pairs: [string, string | null | undefined][] =
@@ -246,6 +255,7 @@ export function matchFields(classUid: number, attributes: EventAttributes): Reco
         ]
       : classUid === 4001
         ? [
+            ["image", attributes.image],
             ["src_ip", attributes.srcIp],
             ["dst_ip", attributes.dstIp],
           ]

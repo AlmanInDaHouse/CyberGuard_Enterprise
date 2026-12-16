@@ -1,0 +1,81 @@
+{
+  "rule": "rule.failed_logon_burst_from_source",
+  "description": "L1: ten failed logons from one address in five minutes (event_count by IpAddress). Pins the threshold met exactly, by IPv4 and by an IPv6 address written two ways, and past it; one short; the count past five minutes; two addresses and two hosts each short; a failure without an address; and loopback, which the block leaves out.",
+  "cases": [
+    {
+      "name": "met: ten failures from one address in three minutes",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 10, "every_ms": 20000 }
+      ],
+      "fires_at": [9]
+    },
+    {
+      "name": "met: ten failures from 2001:DB8::7 and 2001:db8::7, one address",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "2001:DB8::7", "repeat": 5, "every_ms": 20000 },
+        { "offset_ms": 100000, "EventID": 4625, "IpAddress": "2001:db8::7", "repeat": 5, "every_ms": 20000 }
+      ],
+      "fires_at": [9]
+    },
+    {
+      "name": "eleven failures fire at the tenth and the eleventh",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "198.51.100.70", "repeat": 11, "every_ms": 15000 }
+      ],
+      "fires_at": [9, 10]
+    },
+    {
+      "name": "short: nine failures",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 9, "every_ms": 20000 }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "past timespan: ten failures over 306 s",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 10, "every_ms": 34000 }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "two groups: five failures from each of two addresses",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 5, "every_ms": 20000 },
+        { "offset_ms": 10000, "EventID": 4625, "IpAddress": "203.0.113.8", "repeat": 5, "every_ms": 20000 }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "two agents: five failures on each of two hosts from one address",
+      "events": [
+        { "offset_ms": 0, "agent": "a", "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 5, "every_ms": 20000 },
+        { "offset_ms": 10000, "agent": "b", "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 5, "every_ms": 20000 }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "group-by absent: ten failures, one without an address",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 9, "every_ms": 20000 },
+        { "offset_ms": 180000, "EventID": 4625 }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "loopback: ten failures from 127.0.0.1",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "127.0.0.1", "repeat": 10, "every_ms": 20000 }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "successes are not counted: nine failures and a success",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "IpAddress": "203.0.113.7", "repeat": 9, "every_ms": 20000 },
+        { "offset_ms": 180000, "EventID": 4624, "IpAddress": "203.0.113.7" }
+      ],
+      "fires_at": []
+    }
+  ]
+}

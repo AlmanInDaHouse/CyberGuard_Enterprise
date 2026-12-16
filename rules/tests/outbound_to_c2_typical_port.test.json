@@ -1,0 +1,46 @@
+{
+  "rule": "rule.outbound_to_c2_typical_port",
+  "description": "N3: a TCP connection to a public address on a default C2, IRC or Tor port, whatever the process. Pins the port list, the non-public list's 172.16.0.0/12 edge on both sides, an absent destination, the inbound direction and an unresolved actor, which still matches.",
+  "cases": [
+    {
+      "name": "a public IPv4 address on 4444",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.22", "SourcePort": 50312, "DestinationIp": "203.0.113.66", "DestinationPort": 4444, "Protocol": "tcp", "Image": "C:\\Program Files\\Python312\\python.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "a public IPv6 address on Tor's 9001",
+      "event": { "Initiated": "true", "SourceIp": "fd00::22", "SourcePort": 50313, "DestinationIp": "2001:db8::66", "DestinationPort": 9001, "Protocol": "tcp" },
+      "expected_match": true
+    },
+    {
+      "name": "172.32.0.1 on 31337, an actor that did not resolve",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.22", "SourcePort": 50314, "DestinationIp": "172.32.0.1", "DestinationPort": 31337, "Protocol": "tcp", "Image": null },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the same address on 4445",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.22", "SourcePort": 50312, "DestinationIp": "203.0.113.66", "DestinationPort": 4445, "Protocol": "tcp", "Image": "C:\\Program Files\\Python312\\python.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "an internal address on 4444",
+      "event": { "Initiated": "true", "SourceIp": "192.168.1.22", "SourcePort": 50312, "DestinationIp": "192.168.1.10", "DestinationPort": 4444, "Protocol": "tcp", "Image": "C:\\Program Files\\Python312\\python.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "172.31.255.255 on 4444",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.22", "SourcePort": 50312, "DestinationIp": "172.31.255.255", "DestinationPort": 4444, "Protocol": "tcp" },
+      "expected_match": false
+    },
+    {
+      "name": "no destination address on 4444",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.22", "SourcePort": 50312, "DestinationIp": null, "DestinationPort": 4444, "Protocol": "tcp" },
+      "expected_match": false
+    },
+    {
+      "name": "a connection accepted on 4444 from a public peer",
+      "event": { "Initiated": "false", "SourceIp": "203.0.113.66", "SourcePort": 50312, "DestinationIp": "10.0.0.22", "DestinationPort": 4444, "Protocol": "tcp" },
+      "expected_match": false
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+title: Office Application Reaches a Public Address off the Web Ports
+id: rule.office_outbound_nonweb_port_public
+status: test
+description: >
+  Word, Excel or PowerPoint opened a TCP connection to a public address on a
+  port other than 80 and 443: a payload's own channel, or SMB to the internet,
+  which leaks the user's NTLM hash to whoever answers. The process is the
+  connection's, joined to its Launch by pid and uid (SPEC-034 §Data contracts
+  §1); an Office instance started before the agent, or more than a day before,
+  is not seen. Add-ins that talk to their own service raise it. The document
+  that caused it is not visible. An organisation that numbers its networks from
+  public space sees its own connections as public (SPEC-030 §Data contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1571/
+  - https://attack.mitre.org/techniques/T1187/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  outbound:
+    Initiated: 'true'
+    DestinationIp|exists: true
+    DestinationPort|exists: true
+  office:
+    Image|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\powerpnt.exe'
+  web_port:
+    DestinationPort: [80, 443]
+  non_public_destination:
+    DestinationIp|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: outbound and office and not web_port and not non_public_destination
+falsepositives:
+  - Add-ins reaching their own service on another port.
+level: medium
+tags:
+  - attack.command-and-control
+  - attack.credential-access
+  - attack.t1571
+  - attack.t1187
+# CyberGuard extension (SPEC-034 §Data contracts §6): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - command-and-control
+      - credential-access
+    techniques:
+      - T1571
+      - T1187

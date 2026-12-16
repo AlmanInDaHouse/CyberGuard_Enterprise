@@ -1,0 +1,54 @@
+title: Connection to a Public Address on a Default C2 Port
+id: rule.outbound_to_c2_typical_port
+status: test
+description: >
+  A process opened a TCP connection to a public address on a port that
+  command-and-control listeners, IRC or Tor use by default (1337, 4444, 6667,
+  6697, 9001, 9030, 31337). A weak signal: it reads no image, and a listener on
+  any other port is not seen. Tor Browser, a hosted Selenium grid (4444) and IRC
+  clients raise it. An organisation that numbers its networks from public space
+  sees its own connections as public (SPEC-030 §Data contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1571/
+  - https://attack.mitre.org/techniques/T1090/003/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  outbound_to_port:
+    Initiated: 'true'
+    DestinationIp|exists: true
+    DestinationPort: [1337, 4444, 6667, 6697, 9001, 9030, 31337]
+  non_public_destination:
+    DestinationIp|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: outbound_to_port and not non_public_destination
+falsepositives:
+  - Tor Browser, a hosted Selenium grid on 4444, IRC clients.
+level: low
+tags:
+  - attack.command-and-control
+  - attack.t1571
+  - attack.t1090.003
+# CyberGuard extension (SPEC-034 §Data contracts §6): severity_id 2 = OCSF Low
+# for level low; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.35
+  severity_id: 2
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - command-and-control
+    techniques:
+      - T1571
+      - T1090.003

@@ -1,0 +1,39 @@
+{
+  "id": "SC052",
+  "title": "Proxy binary reaches a public address",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.lolbin_or_script_host_outbound_public",
+  "description": "Positive: certutil.exe, launched after the agent with its process_uid, opens a TCP connection to 203.0.113.80:443, a public address. The connection joins its Launch by pid and uid (SPEC-034 §Data contracts §1), so its Image is certutil's, and rule.lolbin_or_script_host_outbound_public matches: exactly one alert with final_score 0.65; no other rule of the 34 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "certutil.exe",
+        "image_file_name": "C:\\Windows\\System32\\certutil.exe",
+        "process_pid": 5208,
+        "process_parent_pid": null,
+        "process_uid": "sc052-certutil-5208"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 5208,
+        "process_uid": "sc052-certutil-5208",
+        "src_ip": "10.0.0.20",
+        "src_port": 50123,
+        "dst_ip": "203.0.113.80",
+        "dst_port": 443,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.lolbin_or_script_host_outbound_public",
+    "detection_source": "rule",
+    "final_score": 0.65
+  }
+}

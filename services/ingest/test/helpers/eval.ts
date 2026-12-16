@@ -44,6 +44,8 @@ export function netEvt(over: Partial<NormalizedNetworkEvent> = {}): NormalizedNe
     activityId: 1,
     pid: 1188,
     uid: null,
+    image: null,
+    processName: null,
     direction: "inbound",
     srcIp: "203.0.113.50",
     srcPort: 51515,

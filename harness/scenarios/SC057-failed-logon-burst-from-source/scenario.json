@@ -1,0 +1,29 @@
+{
+  "id": "SC057",
+  "title": "Ten failed logons from one address in four minutes",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.failed_logon_burst_from_source",
+  "description": "Positive: ten network logons fail on a wrong password for one account from 203.0.113.7, 25 s apart, in 3 min 45 s. rule.failed_logon_burst_from_source counts ten failures from the address in five minutes at the tenth: exactly one alert with final_score 0.55. One account is no spray and no logon succeeds, so no other rule of the 34 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:00:00.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:00:25.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:00:50.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:01:15.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:01:40.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:02:05.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:02:30.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:02:55.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:03:20.000000000" },
+      { "class_uid": 3002, "activity_id": 1, "src_ip": "203.0.113.7", "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001", "user_name": "alice", "user_domain": "EXAMPLE", "logon_type_id": 3, "status_id": 2, "status_code": "0xc000006d", "status_detail": "0xc000006a", "auth_protocol": "NTLM", "auth_protocol_id": 1, "src_hostname": "WS-TEST-02", "elevated_token": null, "time": "2026-09-27 10:03:45.000000000" }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.failed_logon_burst_from_source",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

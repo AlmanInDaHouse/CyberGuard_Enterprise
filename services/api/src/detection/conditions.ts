@@ -22,10 +22,11 @@ export const CONDITION_KEYS = [
 ] as const;
 export type ConditionKey = (typeof CONDITION_KEYS)[number];
 
-/** The classes whose rules carry each condition; `agent_id` is every class's. */
+/** The classes whose rules carry each condition; `agent_id` is every class's. `image` is a
+ *  connection's too, its actor's image (SPEC-034 §Operational §2). */
 const CONDITION_CLASSES: Readonly<Record<ConditionKey, readonly number[] | "any">> = {
   agent_id: "any",
-  image: [1007],
+  image: [1007, 4001],
   parent_image: [1007],
   src_ip: [4001, 3002],
   dst_ip: [4001],

@@ -113,14 +113,14 @@ export const CONDITION_LABELS: Readonly<Record<ConditionKey, string>> = {
 };
 
 /** The conditions a rule of `classUid` carries (§Data contracts §2): the agent for every class;
- *  a process's image and parent image; a connection's two addresses; a logon's source address and
- *  user name. */
+ *  a process's image and parent image; a connection's actor's image (SPEC-034 §Operational §2)
+ *  and its two addresses; a logon's source address and user name. */
 export function conditionsOfClass(classUid: number): ConditionKey[] {
   switch (classUid) {
     case 1007:
       return ["agent_id", "image", "parent_image"];
     case 4001:
-      return ["agent_id", "src_ip", "dst_ip"];
+      return ["agent_id", "image", "src_ip", "dst_ip"];
     case 3002:
       return ["agent_id", "src_ip", "user_name"];
     default:

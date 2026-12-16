@@ -3,14 +3,20 @@ import type { Config } from "../src/config.js";
 import { parseRule } from "../src/detect/engine.js";
 import { runDetectionCycle } from "../src/detect/index.js";
 import type { SigmaRule } from "../src/detect/types.js";
-import { alertControls, ensureCatalogRules, setRuleState } from "./helpers/controls.js";
 import {
+  alertControls,
+  ensureCatalogRules,
+  insertSuppression,
+  setRuleState,
+} from "./helpers/controls.js";
+import {
+  type InsertLogonEventRow,
   enrollTestAgent,
   insertCgesEvents,
   insertLogonEvents,
   insertNetworkEvents,
 } from "./helpers/db.js";
-import { detectConfig } from "./helpers/detect.js";
+import { detectConfig, spiedStores } from "./helpers/detect.js";
 import { POWERSHELL } from "./helpers/soar.js";
 
 // suppress_ac_004 — SPEC-031 §Operational §2 step 3 and §5: the rules a cycle evaluates are the
@@ -160,4 +166,147 @@ test("suppress_ac_004: a network rule and a logon rule disabled for an org store
   expect(await alertsOf(orgP)).toEqual(
     [`${N5} ${ids[orgP]?.net}`, `${L4} ${ids[orgP]?.logon}`].sort(),
   );
+});
+
+// SPEC-034 corr_ac_007 (§Operational §1, §2): a correlation rule disabled for an org runs no
+// window read for it; a suppression's conditions hold for a correlation's end, `src_ip` marking
+// an L1 alert, while a `user_name` naming an L3 end's account leaves its alert unmarked; `image`
+// marks an N1 alert, read on the connection's actor, and the alert's matched attributes hold it.
+
+const L1 = "rule.failed_logon_burst_from_source";
+const L3 = "rule.logon_success_after_failures";
+const N1 = "rule.lolbin_or_script_host_outbound_public";
+const CERTUTIL = "C:\\Windows\\System32\\certutil.exe";
+
+/** A failed logon of `agentId` in `orgId` from `srcIp`, `seconds` after 12:00 of 2026-12-15. */
+function failedLogon(
+  orgId: string,
+  agentId: string,
+  srcIp: string,
+  seconds: number,
+  over: Partial<InsertLogonEventRow> = {},
+): InsertLogonEventRow {
+  const iso = new Date(Date.parse("2026-12-15T12:00:00Z") + seconds * 1000).toISOString();
+  return {
+    agentId,
+    orgId,
+    eventId: globalThis.crypto.randomUUID(),
+    userUid: "S-1-5-21-1414213562-3730950488-0168872420-1001",
+    userName: "alice",
+    statusId: 2,
+    logonTypeId: 3,
+    statusCode: "0xc000006d",
+    statusDetail: "0xc000006a",
+    srcIp,
+    time: `${iso.slice(0, 10)} ${iso.slice(11, 19)}.000000000`,
+    ...over,
+  };
+}
+
+async function storeInOrder(rows: InsertLogonEventRow[]): Promise<void> {
+  for (const row of rows) await insertLogonEvents(config, [row]);
+}
+
+test("suppress_ac_004: a correlation rule disabled for an org runs no window read for it", async () => {
+  await ensureCatalogRules(config, [{ ruleId: L1, classUid: 3002 }]);
+  const reads: Record<string, number> = {};
+  for (const [orgId, enabled] of [
+    [`suppress-ac-004-corr-o-${ID_PREFIX}`, false],
+    [`suppress-ac-004-corr-p-${ID_PREFIX}`, true],
+  ] as const) {
+    const agentId = globalThis.crypto.randomUUID();
+    await enrollTestAgent(config, agentId, orgId);
+    // Failures for an account that does not exist: L1's alone among the correlation rules.
+    await storeInOrder(
+      Array.from({ length: 10 }, (_, i) =>
+        failedLogon(orgId, agentId, "203.0.113.7", 10 * i, {
+          userName: "<withheld>",
+          statusDetail: "0xc0000064",
+        }),
+      ),
+    );
+    if (!enabled) await setRuleState(config, orgId, L1, false);
+    const spied = spiedStores(config);
+    try {
+      await runDetectionCycle({ ...detectConfig(config, orgId), stores: spied.stores });
+    } finally {
+      await spied.close();
+    }
+    reads[orgId] = spied.queries.filter((q) => q.includes("LIMIT 10000 BY")).length;
+    expect((await alertControls(config, orgId)).map((a) => a.rule_id)).toEqual(enabled ? [L1] : []);
+  }
+  expect(Object.values(reads)).toEqual([0, 1]);
+});
+
+test("suppress_ac_004: src_ip marks an L1 alert, a user_name naming an L3 end's account leaves it unmarked, and image marks an N1 alert", async () => {
+  await ensureCatalogRules(config, [
+    { ruleId: L1, classUid: 3002 },
+    { ruleId: L3, classUid: 3002 },
+    { ruleId: N1, classUid: 4001 },
+  ]);
+  const orgId = `suppress-ac-004-corr-marks-${ID_PREFIX}`;
+  const agentId = globalThis.crypto.randomUUID();
+  await enrollTestAgent(config, agentId, orgId);
+  const bySource = await insertSuppression(config, { orgId, ruleId: L1, srcIp: "203.0.113.0/24" });
+  await insertSuppression(config, { orgId, ruleId: L3, userName: "alice" });
+  const byImage = await insertSuppression(config, { orgId, ruleId: N1, image: CERTUTIL });
+
+  // L1: ten failures from 203.0.113.7. L3: five wrong passwords for alice from 10.20.0.15, then
+  // her logon.
+  await storeInOrder([
+    ...Array.from({ length: 10 }, (_, i) => failedLogon(orgId, agentId, "203.0.113.7", 10 * i)),
+    ...Array.from({ length: 5 }, (_, i) => failedLogon(orgId, agentId, "10.20.0.15", 400 + 10 * i)),
+    failedLogon(orgId, agentId, "10.20.0.15", 460, {
+      statusId: 1,
+      statusCode: "",
+      statusDetail: "",
+    }),
+  ]);
+  // N1: certutil's Launch, then its connection to a public address.
+  const uid = `${agentId}:7710:suppress-ac-004`;
+  await insertCgesEvents(config, [
+    {
+      agentId,
+      orgId,
+      eventId: globalThis.crypto.randomUUID(),
+      activityId: 1,
+      processPid: 7710,
+      processUid: uid,
+      processName: "certutil.exe",
+      imageFileName: CERTUTIL,
+      time: "2026-12-15 12:10:00.000000000",
+    },
+  ]);
+  await insertNetworkEvents(config, [
+    {
+      agentId,
+      orgId,
+      eventId: globalThis.crypto.randomUUID(),
+      processPid: 7710,
+      processUid: uid,
+      srcIp: "10.0.0.20",
+      srcPort: 50_777,
+      dstIp: "203.0.113.80",
+      dstPort: 443,
+      direction: "outbound",
+      time: "2026-12-15 12:10:05.000000000",
+    },
+  ]);
+
+  await runDetectionCycle(detectConfig(config, orgId));
+
+  const alerts = new Map((await alertControls(config, orgId)).map((a) => [a.rule_id, a]));
+  expect([...alerts.keys()].sort()).toEqual([L1, L3, N1].sort());
+  expect(alerts.get(L1)?.suppression_id).toBe(bySource);
+  expect(alerts.get(L3)?.suppression_id).toBeNull();
+  expect(alerts.get(L3)?.match_fields).toEqual({
+    user_uid: "S-1-5-21-1414213562-3730950488-0168872420-1001",
+    src_ip: "10.20.0.15",
+  });
+  expect(alerts.get(N1)?.suppression_id).toBe(byImage);
+  expect(alerts.get(N1)?.match_fields).toEqual({
+    image: CERTUTIL,
+    src_ip: "10.0.0.20",
+    dst_ip: "203.0.113.80",
+  });
 });

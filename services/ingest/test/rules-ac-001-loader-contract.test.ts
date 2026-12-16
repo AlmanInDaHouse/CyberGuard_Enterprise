@@ -11,7 +11,8 @@ import { rawRule } from "./helpers/eval.js";
 // SPEC-016 rules_ac_001 — the loader contract (§Data contracts §1): each
 // rejection happens at load and names the construct in the error's detail; the
 // repo's rules load. SPEC-030 v1det_ac_008 amends the rule-set table to the 26
-// rules of its §Data contracts §7 and adds §6's non-public list.
+// rules of its §Data contracts §7 and adds §6's non-public list; SPEC-034
+// corr_ac_008 to the 34 of its §Data contracts §6, with the list's private prefixes.
 
 const SELECTION = { selection: { "Image|endswith": ["\\a.exe"] }, condition: "selection" };
 const CG = {
@@ -443,11 +444,84 @@ const RULE_SET: Array<[string, string, string, number, number, string[], string[
     ["defense-evasion", "lateral-movement"],
     ["T1550.002", "T1134.003"],
   ],
+  // SPEC-034 §Data contracts §6 (corr_ac_008): N1 to N4, N6 and L1 to L3.
+  [
+    "rule.lolbin_or_script_host_outbound_public",
+    "network_connection",
+    "medium",
+    3,
+    0.65,
+    ["command-and-control", "defense-evasion"],
+    ["T1105", "T1218", "T1071.001"],
+  ],
+  [
+    "rule.office_outbound_nonweb_port_public",
+    "network_connection",
+    "medium",
+    3,
+    0.6,
+    ["command-and-control", "credential-access"],
+    ["T1571", "T1187"],
+  ],
+  [
+    "rule.outbound_to_c2_typical_port",
+    "network_connection",
+    "low",
+    2,
+    0.35,
+    ["command-and-control"],
+    ["T1571", "T1090.003"],
+  ],
+  [
+    "rule.remote_admin_port_from_unexpected_process",
+    "network_connection",
+    "low",
+    2,
+    0.4,
+    ["lateral-movement"],
+    ["T1021.001", "T1021.002", "T1021.006"],
+  ],
+  [
+    "rule.internal_host_sweep",
+    "network_connection",
+    "medium",
+    3,
+    0.5,
+    ["discovery"],
+    ["T1046", "T1018"],
+  ],
+  [
+    "rule.failed_logon_burst_from_source",
+    "authentication",
+    "medium",
+    3,
+    0.55,
+    ["credential-access"],
+    ["T1110.001"],
+  ],
+  [
+    "rule.password_spray_from_source",
+    "authentication",
+    "medium",
+    3,
+    0.6,
+    ["credential-access"],
+    ["T1110.003"],
+  ],
+  [
+    "rule.logon_success_after_failures",
+    "authentication",
+    "medium",
+    3,
+    0.65,
+    ["credential-access", "initial-access"],
+    ["T1110", "T1078"],
+  ],
 ];
 
-test("the twenty-six rules of the v1 rule set load, with the table's category, level, severity, score and ATT&CK mapping", () => {
+test("the thirty-four rules of the v1 rule set and wave 2 load, with the table's category, level, severity, score and ATT&CK mapping", () => {
   const rules = loadRules(RULES_WINDOWS_DIR);
-  expect(RULE_SET).toHaveLength(26);
+  expect(RULE_SET).toHaveLength(34);
   expect(rules.map((r) => r.id).sort()).toEqual(RULE_SET.map(([id]) => id).sort());
   for (const [id, category, level, severityId, score, tactics, techniques] of RULE_SET) {
     const rule = rules.find((r) => r.id === id);
@@ -477,12 +551,29 @@ const NON_PUBLIC = [
   "fe80::/10",
 ];
 
-test("the three rules that test a public address carry the non-public list, the same in each", () => {
+// SPEC-034 §Data contracts §6: its private prefixes, the seven of the list that are RFC 1918,
+// 6598, link-local and unique-local, in the list's order; and L1's loopback.
+const PRIVATE = [
+  "10.0.0.0/8",
+  "100.64.0.0/10",
+  "169.254.0.0/16",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "fc00::/7",
+  "fe80::/10",
+];
+const LOOPBACK = ["127.0.0.0/8", "::1/128"];
+
+test("the six rules that test a public address carry the non-public list, the two that test a private one its private prefixes, the same in each", () => {
   const publicAddressRules = [
     "inbound_remote_admin_from_public_ip",
     "rdp_logon_from_public_ip",
     "network_logon_from_public_ip",
+    "lolbin_or_script_host_outbound_public",
+    "office_outbound_nonweb_port_public",
+    "outbound_to_c2_typical_port",
   ];
+  const privateAddressRules = ["remote_admin_port_from_unexpected_process", "internal_host_sweep"];
   const lists = new Map<string, unknown[]>();
   for (const file of readdirSync(RULES_WINDOWS_DIR).filter((f) => /\.ya?ml$/.test(f))) {
     const doc = parse(readFileSync(join(RULES_WINDOWS_DIR, file), "utf-8")) as {
@@ -495,8 +586,16 @@ test("the three rules that test a public address carry the non-public list, the 
       }
     }
   }
-  expect([...lists.keys()].sort()).toEqual([...publicAddressRules].sort());
+  expect([...lists.keys()].sort()).toEqual(
+    [...publicAddressRules, ...privateAddressRules, "failed_logon_burst_from_source"].sort(),
+  );
   for (const name of publicAddressRules) {
     expect(lists.get(name), name).toEqual(NON_PUBLIC);
   }
+  for (const name of privateAddressRules) {
+    expect(lists.get(name), name).toEqual(PRIVATE);
+  }
+  expect(lists.get("failed_logon_burst_from_source")).toEqual(LOOPBACK);
+  // The private prefixes are the non-public list's, in its order.
+  expect(NON_PUBLIC.filter((p) => PRIVATE.includes(p))).toEqual(PRIVATE);
 });

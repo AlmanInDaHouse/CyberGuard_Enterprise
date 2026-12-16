@@ -1,0 +1,60 @@
+title: One Process Sweeps Internal Hosts
+id: rule.internal_host_sweep
+status: test
+description: >
+  One process (one pid on one host) opened TCP connections to 25 distinct
+  private addresses in a minute: a discovery sweep of the internal network. A
+  correlation (SPEC-034 §Data contracts §2): each connection the detection block
+  selects is counted by its destination, within the host and pid, over the
+  minute that ends at it. Only what the TCP stack opened is seen: a raw-packet
+  SYN scan is not; a sweep slower than 25 a minute, spread over processes or
+  over hosts, or of public addresses is not either (browsers reach public ones
+  by dozens). A pid reused inside the minute joins two processes. The process's
+  image is not read. Inventory and monitoring agents raise it. One alert per
+  host and 5-minute bucket.
+references:
+  - https://attack.mitre.org/techniques/T1046/
+  - https://attack.mitre.org/techniques/T1018/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  outbound:
+    Initiated: 'true'
+  private_destination:
+    DestinationIp|cidr:
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: outbound and private_destination
+correlation:
+  type: value_count
+  group-by:
+    - ProcessId
+  timespan: 1m
+  condition:
+    field: DestinationIp
+    gte: 25
+falsepositives:
+  - Inventory, monitoring and vulnerability-management agents.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1046
+  - attack.t1018
+# CyberGuard extension (SPEC-034 §Data contracts §6): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - discovery
+    techniques:
+      - T1046
+      - T1018

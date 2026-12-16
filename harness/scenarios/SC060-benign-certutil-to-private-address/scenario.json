@@ -1,0 +1,36 @@
+{
+  "id": "SC060",
+  "title": "Proxy binary reaches an internal server (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.lolbin_or_script_host_outbound_public",
+  "description": "False-positive: SC052's certutil.exe, joined to its Launch, connects to 10.0.0.20:80, an internal certificate server, as fetching a revocation list from the enterprise's own PKI does. The address is private, so rule.lolbin_or_script_host_outbound_public must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "certutil.exe",
+        "image_file_name": "C:\\Windows\\System32\\certutil.exe",
+        "process_pid": 5208,
+        "process_parent_pid": null,
+        "process_uid": "sc060-certutil-5208"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 5208,
+        "process_uid": "sc060-certutil-5208",
+        "src_ip": "10.0.0.31",
+        "src_port": 50123,
+        "dst_ip": "10.0.0.20",
+        "dst_port": 80,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "id": "SC053",
+  "title": "Office reaches a public address off the web ports",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.office_outbound_nonweb_port_public",
+  "description": "Positive: WINWORD.EXE, launched with its process_uid, opens a TCP connection to 198.51.100.9:445, a public address on SMB, which can leak the user's NTLM hash. rule.office_outbound_nonweb_port_public matches: exactly one alert with final_score 0.6; no other rule of the 34 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "WINWORD.EXE",
+        "image_file_name": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+        "process_pid": 6120,
+        "process_parent_pid": null,
+        "process_uid": "sc053-winword-6120"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 6120,
+        "process_uid": "sc053-winword-6120",
+        "src_ip": "10.0.0.21",
+        "src_port": 50211,
+        "dst_ip": "198.51.100.9",
+        "dst_port": 445,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.office_outbound_nonweb_port_public",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "rule": "rule.office_outbound_nonweb_port_public",
+  "description": "N2: Word, Excel or PowerPoint, joined to its Launch, opening a TCP connection to a public address off ports 80 and 443. Pins the web ports, the non-public list's 172.16.0.0/12 edge on both sides, an absent destination or port, another process and the device form.",
+  "cases": [
+    {
+      "name": "WINWORD.EXE to a public IPv4 address on SMB",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": "198.51.100.9", "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE" },
+      "expected_match": true
+    },
+    {
+      "name": "excel to a public IPv6 address on 8080",
+      "event": { "Initiated": "true", "SourceIp": "fd00::21", "SourcePort": 50212, "DestinationIp": "2001:db8::9", "DestinationPort": 8080, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE" },
+      "expected_match": true
+    },
+    {
+      "name": "powerpnt in the device form to 172.32.0.1 on 25",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50213, "DestinationIp": "172.32.0.1", "DestinationPort": 25, "Protocol": "tcp", "Image": "\\Device\\HarddiskVolume3\\Program Files\\Microsoft Office\\root\\Office16\\POWERPNT.EXE" },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: WINWORD.EXE to the same address on 443",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": "198.51.100.9", "DestinationPort": 443, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE" },
+      "expected_match": false
+    },
+    {
+      "name": "WINWORD.EXE on 80",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": "198.51.100.9", "DestinationPort": 80, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE" },
+      "expected_match": false
+    },
+    {
+      "name": "WINWORD.EXE to 172.31.255.255 on SMB",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": "172.31.255.255", "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE" },
+      "expected_match": false
+    },
+    {
+      "name": "WINWORD.EXE with no destination address",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": null, "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE" },
+      "expected_match": false
+    },
+    {
+      "name": "WINWORD.EXE with no destination port",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": "198.51.100.9", "DestinationPort": null, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE" },
+      "expected_match": false
+    },
+    {
+      "name": "Outlook, which is not listed, on SMB",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": "198.51.100.9", "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE" },
+      "expected_match": false
+    },
+    {
+      "name": "an actor whose Launch did not resolve, on SMB",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.21", "SourcePort": 50211, "DestinationIp": "198.51.100.9", "DestinationPort": 445, "Protocol": "tcp", "Image": null },
+      "expected_match": false
+    }
+  ]
+}

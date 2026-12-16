@@ -14,7 +14,8 @@ const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 // suppression applies to a match of its rule when every condition it sets holds; a path or a
 // user name equals the event's whole, case-insensitively; an address lies in the network, of the
 // same family; a condition the event's class does not carry never holds; of two that apply, the
-// earliest created, in the order the controls' read returns them.
+// earliest created, in the order the controls' read returns them. SPEC-034 corr_ac_007 amends it:
+// `image` on a connection's actor, and a correlation's end, for which `user_name` never holds.
 
 const win = (...parts: string[]) => parts.join(String.fromCharCode(92));
 const POWERSHELL = win("C:", "Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -62,6 +63,31 @@ const LOGON_EMPTY = eventAttributes(3002, {
   srcIp: "",
 });
 const NETWORK = eventAttributes(4001, { srcIp: "10.0.0.5", dstIp: "203.0.113.9" });
+
+// SPEC-034 corr_ac_007 (§Operational §2): `image` applies to a class 4001 rule, read on the
+// actor's image, an unresolved one never matching; a correlation alert's conditions hold for
+// its end's attributes, but a `user_name` condition, which holds for none.
+const CERTUTIL = win("C:", "Windows", "System32", "certutil.exe");
+const CONNECTION = eventAttributes(4001, {
+  image: CERTUTIL,
+  srcIp: "10.0.0.20",
+  dstIp: "203.0.113.80",
+});
+const UNRESOLVED_CONNECTION = eventAttributes(4001, {
+  image: null,
+  srcIp: "10.0.0.20",
+  dstIp: "203.0.113.80",
+});
+const BURST_END = eventAttributes(
+  3002,
+  { userUid: "S-1-5-21-1-2-3-1001", userName: "alice", srcIp: "203.0.113.7" },
+  true,
+);
+const SEQUENCE_END = eventAttributes(
+  3002,
+  { userUid: "S-1-5-21-1-2-3-1001", userName: "alice", srcIp: "10.20.0.15" },
+  true,
+);
 
 interface Case {
   name: string;
@@ -120,6 +146,21 @@ const found: Case[] = [
     attributes: NETWORK,
     agentId: OTHER_AGENT,
   },
+  {
+    name: "an image equal but for case to a connection's actor's (N1)",
+    rows: [row({ image: CERTUTIL.toUpperCase() })],
+    attributes: CONNECTION,
+  },
+  {
+    name: "an image and a destination network on a connection (N1)",
+    rows: [row({ image: CERTUTIL, dst_ip: "203.0.113.0/24" })],
+    attributes: CONNECTION,
+  },
+  {
+    name: "a source network on a correlation's end (L1)",
+    rows: [row({ src_ip: "203.0.113.0/24" })],
+    attributes: BURST_END,
+  },
 ];
 
 const none: Case[] = [
@@ -165,6 +206,26 @@ const none: Case[] = [
     attributes: PROCESS,
   },
   { name: "another rule's suppression", rows: [row({ rule_id: OTHER_RULE })], attributes: PROCESS },
+  {
+    name: "an image against a connection whose actor did not resolve",
+    rows: [row({ image: CERTUTIL })],
+    attributes: UNRESOLVED_CONNECTION,
+  },
+  {
+    name: "a parent_image condition against a connection",
+    rows: [row({ parent_image: CERTUTIL })],
+    attributes: CONNECTION,
+  },
+  {
+    name: "a user_name condition naming a correlation's end's account (L3)",
+    rows: [row({ user_name: "alice" })],
+    attributes: SEQUENCE_END,
+  },
+  {
+    name: "a user_name condition and a source network on a correlation's end (L3)",
+    rows: [row({ user_name: "ALICE", src_ip: "10.20.0.0/16" })],
+    attributes: SEQUENCE_END,
+  },
   {
     name: "a suppression of the rule, asked for another rule's match",
     rows: [row()],
