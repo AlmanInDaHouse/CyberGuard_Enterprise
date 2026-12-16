@@ -30,6 +30,19 @@ const SAME_ORIGIN = { origin: ORIGIN, host: "soc.example", "sec-fetch-site": "sa
 const COOKIES = "theme=dark; __Host-cgsess=tok-009; __Host-cgcsrf=csrf-009";
 const ID = "3f2b8c1e-5a4d-4e6f-9a7b-1c2d3e4f5a6b";
 
+// An invited user spends three codes: the completion the current step's, the login the next
+// step's, the password change the step before's. A step boundary between the change's code
+// and the api's check makes that code two steps old, refused with 401 (debt 197, as debt 185
+// in the api). So the three are taken in one step: with less than TOTP_MARGIN_MS of the current
+// step left, the test waits for the next step to begin.
+const TOTP_STEP_MS = 30_000;
+const TOTP_MARGIN_MS = 10_000;
+
+async function inOneTotpStep(): Promise<void> {
+  const left = TOTP_STEP_MS - (Date.now() % TOTP_STEP_MS);
+  if (left < TOTP_MARGIN_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
+}
+
 type Handler = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
 
 interface Case {
@@ -580,6 +593,7 @@ describe("dash_ac_009 — the handlers against the api", () => {
     expect(setup.email).toBe("analyst@dash009.test");
     const secret = new URL(setup.provisioning_uri).searchParams.get("secret") ?? "";
 
+    await inOneTotpStep();
     const chosen = "analyst password 9";
     const done = await handleMutation(
       post("/api/invitations/complete", {
