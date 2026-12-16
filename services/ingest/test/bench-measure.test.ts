@@ -520,7 +520,9 @@ describe("P2.4: the server's export", () => {
     expect(sh).toMatch(/agent_id = \{id:String\}/);
     // No password is passed: clickhouse-client reads it from the container's environment.
     expect(code).not.toMatch(/--password|PASSWORD/);
-    const bash = spawnSync("bash", ["-n", join(BENCH, "lab-export.sh")], { encoding: "utf8" });
+    // The file is named relative to its folder: a Windows shell may find WSL's bash.exe first,
+    // which reads a Windows path's backslashes as escapes (debt 198).
+    const bash = spawnSync("bash", ["-n", "lab-export.sh"], { cwd: BENCH, encoding: "utf8" });
     if (bash.error === undefined) {
       expect(bash.status, bash.stderr).toBe(0);
     }
