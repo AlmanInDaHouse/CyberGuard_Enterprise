@@ -13,10 +13,10 @@ a lighter process, and v1's product work landed through parallel agents under on
   ADR-0022's amendment and the webhook's format (`8dc2a10`); the buyer's documents (`056dbe9`); the
   lab kit, PR #241 (`bca4117`); the drill and `cg_api`'s row policy, PR #242 (`7546e98`); SPEC-031
   and SPEC-033 Amendments 2026-12-16 (`f8e4416`); the explorer, PR #243 (`9066fef`); ADR-0012's
-  amendment and SPEC-034 (`855d4b7`); the v1 detection batch, PR #244 (`753cf7d`).
+  amendment and SPEC-034 (`855d4b7`); the v1 detection batch, PR #244 (`753cf7d`); this close
+  (`101f15f`); ADR-0023, ratified (`3652dda`).
 - **Open:** `feat/s122-wave2` (worktree `cg-s122-wave2`), SPEC-034's code, building; it needs an
-  elevated gate. `docs/s122-adr0023` (owner review, `NOT YET RATIFIED`): ADR-0023, v1.1's response
-  channel. The CI line's `cg-ci-land` as before. Catalogs on `main`: 22 ADRs / 33 SPECs; ADR-0023 is Proposed on its branch.
+  elevated gate. The CI line's `cg-ci-land` as before. Catalogs on `main`: 23 ADRs / 33 SPECs.
 
 ## Decisions
 
@@ -25,7 +25,8 @@ a lighter process, and v1's product work landed through parallel agents under on
   ratifico todo, adelante con el código" (`f101571`). 2026-12-16 "sí a los dos, ratifico ADR-0022 y
   la variable"; on the gate's one red, "Arregla y repito la prueba"; "Sí, solo para contar" (L2/L3's
   account) and "Sí, escríbelo" then "si ratifico adr-0012"; ADR-0023's questions "1- no", and, the
-  consequence explained, "No, que confirme una persona" after "2 -si". "Háblame claro".
+  consequence explained, "No, que confirme una persona" after "2 -si"; "La da el instalador" (its
+  question 1) and "Apruebo adr--0023" (`3652dda`). "Háblame claro".
 - **Anticipated (Claude Code):** parallel tracks per SPEC in worktrees, test-first builders, a
   Sonnet reviewer and one fix round each (discarded: serial sessions); one gated batch for every
   detect/ change (discarded: a gate per feature); the lab kit under `harness/lab/` (discarded:
@@ -64,9 +65,9 @@ with 5 in *Post-pilot*.
 
 ## How Session 123 resumes
 
-1. **Waits on Manuel:** ADR-0023's ratification (its question 1, the command key's distribution);
-   the wave-2 elevated gate, when its branch is ready; the lab from 2026-12-19 (the plan's
+1. **Waits on Manuel:** the wave-2 elevated gate, when its branch is ready; the lab from 2026-12-19 (the plan's
    preparation checks, then E1).
 2. **Next:** finish SPEC-034's branch (gates, PR, CI), a gate script for it; P4, the Windows assets
    at `0.9.0` and `0.9.1` on the final SHA; the campaign's scripts copied to the lab per
-   `harness/lab/README.md`; ADR-0023's SPEC after its ratification.
+   `harness/lab/README.md`; after the lab, ADR-0023's SPEC (with SPEC-024's setup input for the
+   command key) and the threat model's amendment, both before v1.1's code.
