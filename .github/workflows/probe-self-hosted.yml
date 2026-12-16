@@ -1,0 +1,19 @@
+name: probe-self-hosted
+
+# Session 122 probe, closed without landing: does a job start on the owner's self-hosted
+# runner while the account's billing holds GitHub-hosted jobs, and at what integrity does it run?
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: self-hosted probe
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Who runs the job, and at what integrity (S-1-16-8192 medium, S-1-16-12288 high)
+        shell: cmd
+        run: whoami & whoami /groups | findstr /c:"S-1-16-"
