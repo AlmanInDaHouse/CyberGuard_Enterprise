@@ -1,6 +1,7 @@
 import { v7 as uuidv7 } from "uuid";
 import { isSendTimeout, sendFailureCode } from "../notify/errors.js";
 import type { NotifyConfig } from "../notify/index.js";
+import { webhookBody, webhookPayload } from "../notify/webhook.js";
 import { type UnlinkedStep, chainSteps } from "./chain.js";
 import { type TemplateContext, renderSubject, renderTemplate } from "./template.js";
 import {
@@ -18,13 +19,19 @@ import {
 // awaited; it never throws (ADR-0017 §2's fire-and-forget terms).
 
 const DETAIL_MAX_CODE_POINTS = 500;
+/** The webhook step's cuts of its title and its text (SPEC-022 Amendment 2026-12-15). */
+const WEBHOOK_TITLE_MAX_CODE_POINTS = 200;
+const WEBHOOK_TEXT_MAX_CODE_POINTS = 3000;
+
+/** Cut to `max` Unicode code points. */
+function cutTo(text: string, max: number): string {
+  const points = Array.from(text);
+  return points.length <= max ? text : points.slice(0, max).join("");
+}
 
 /** Cut to 500 Unicode code points (SPEC-022 §Data contracts §2). */
 function cut(text: string): string {
-  const points = Array.from(text);
-  return points.length <= DETAIL_MAX_CODE_POINTS
-    ? text
-    : points.slice(0, DETAIL_MAX_CODE_POINTS).join("");
+  return cutTo(text, DETAIL_MAX_CODE_POINTS);
 }
 
 /** In the MVP only a rule-sourced incident matches, through `rule` (§Operational §2). */
@@ -56,35 +63,93 @@ async function withLimit<T>(work: Promise<T>, ms: number): Promise<T | typeof TI
   }
 }
 
+/** How a send's failure reads: cut at its limit, or failed with its code. */
+function sendFailed(err: unknown): StepResult | typeof TIMED_OUT {
+  if (isSendTimeout(err)) return TIMED_OUT;
+  return { outcome: "failed", detail: `send failed: ${sendFailureCode(err)}` };
+}
+
+async function emailStep(
+  step: Extract<PlaybookStep, { action: "notify.email" }>,
+  ctx: TemplateContext,
+  notify: NotifyConfig | undefined,
+  limitMs: number,
+): Promise<StepResult | typeof TIMED_OUT> {
+  const subject = renderSubject(step.params.subject, ctx);
+  if (step.mode === "dry_run") return { outcome: "would_do", detail: `would send: ${subject}` };
+  // A carrier with no email part is an absent one (SPEC-022 Amendment 2026-12-15).
+  const email = notify?.email;
+  if (email === undefined) {
+    return { outcome: "skipped", detail: "notification is not configured" };
+  }
+  try {
+    await email.mailer.sendMail(
+      {
+        from: email.from,
+        to: email.recipient,
+        subject,
+        text: renderTemplate(step.params.body, ctx),
+      },
+      limitMs,
+    );
+    return { outcome: "done", detail: "sent" };
+  } catch (err) {
+    return sendFailed(err);
+  }
+}
+
+/**
+ * SPEC-022 Amendment 2026-12-15 — the step posts SPEC-014's body, kind
+ * `playbook.notify`, to the deployment's URL, the carrier's webhook part; a playbook
+ * names no URL. Its `text` is the rendered title cut to 200 code points, LF, then the
+ * rendered text cut to 3000, so that no body can reach the send's bound.
+ */
+async function webhookStep(
+  step: Extract<PlaybookStep, { action: "notify.webhook" }>,
+  ctx: TemplateContext,
+  notify: NotifyConfig | undefined,
+  limitMs: number,
+): Promise<StepResult | typeof TIMED_OUT> {
+  const title = renderSubject(step.params.title, ctx);
+  if (step.mode === "dry_run") return { outcome: "would_do", detail: `would post: ${title}` };
+  // The step reads its own part alone, so its detail names the webhook.
+  const webhook = notify?.webhook;
+  if (webhook === undefined) return { outcome: "skipped", detail: "webhook is not configured" };
+  try {
+    const text = `${cutTo(title, WEBHOOK_TITLE_MAX_CODE_POINTS)}\n${cutTo(
+      renderTemplate(step.params.text, ctx),
+      WEBHOOK_TEXT_MAX_CODE_POINTS,
+    )}`;
+    const body = webhookBody(text, "playbook.notify", ctx.incident, {
+      playbook_id: ctx.playbookId,
+      playbook_version: ctx.playbookVersion,
+      execution_id: ctx.executionId,
+      step_id: step.id,
+    });
+    await webhook.sender.post(webhookPayload(body), limitMs);
+    return { outcome: "done", detail: "posted" };
+  } catch (err) {
+    return sendFailed(err);
+  }
+}
+
 async function executeStep(
   step: PlaybookStep,
   ctx: TemplateContext,
   notify: NotifyConfig | undefined,
   limitMs: number,
 ): Promise<StepResult | typeof TIMED_OUT> {
-  if (step.action === "agent.isolate") {
-    // dry_run only (ADR-0021 §3; the loader refuses a live one). Nothing leaves.
-    return {
-      outcome: "would_do",
-      detail: `would isolate agent ${ctx.incident.agentId}; no command channel to the agent exists (ADR-0021 §Context 6)`,
-    };
-  }
-  const params = step.params;
-  if (!params) return { outcome: "failed", detail: "notify.email has no params" };
-  const subject = renderSubject(params.subject, ctx);
-  if (step.mode === "dry_run") return { outcome: "would_do", detail: `would send: ${subject}` };
-  if (notify === undefined) {
-    return { outcome: "skipped", detail: "notification is not configured" };
-  }
-  try {
-    await notify.mailer.sendMail(
-      { from: notify.from, to: notify.recipient, subject, text: renderTemplate(params.body, ctx) },
-      limitMs,
-    );
-    return { outcome: "done", detail: "sent" };
-  } catch (err) {
-    if (isSendTimeout(err)) return TIMED_OUT;
-    return { outcome: "failed", detail: `send failed: ${sendFailureCode(err)}` };
+  switch (step.action) {
+    case "agent.isolate":
+      // dry_run only (ADR-0021 §3; the loader refuses a live one). Nothing leaves.
+      return {
+        outcome: "would_do",
+        detail: `would isolate agent ${ctx.incident.agentId}; no command channel to the agent exists (ADR-0021 §Context 6)`,
+      };
+    case "notify.email":
+      return emailStep(step, ctx, notify, limitMs);
+    case "notify.webhook":
+      return webhookStep(step, ctx, notify, limitMs);
   }
 }
 
@@ -162,6 +227,7 @@ async function runOne(
     const ctx: TemplateContext = {
       incident,
       playbookId: playbook.id,
+      playbookVersion: playbook.version,
       executionId,
       stepsSoFar: [...steps],
     };

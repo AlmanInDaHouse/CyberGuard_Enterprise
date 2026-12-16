@@ -25,7 +25,7 @@ A command runs as root in the bundle's directory. `<project>` is the installatio
 | The container logs | Each container's output, written by Docker's `json-file` logging driver and rotated by size ([Logs](#logs)). |
 | The `clickhouse` container | The ClickHouse server's own log, in files that no volume holds ([ClickHouse's own logs](#clickhouses-own-logs)). |
 | `CG_BACKUP_DIR` | The encrypted backups: the directory `backups` of the bundle's directory, unless `.env` names another ([Backups](#backups)). |
-| `.env` | The secrets, the relay's credentials and the notification recipient's address. |
+| `.env` | The secrets, the relay's credentials, the notification recipient's address and the webhook's URL. |
 
 ## The endpoints' events
 
@@ -168,7 +168,12 @@ With the relay set (`CG_SMTP_HOST`, `CG_SMTP_PORT`, `CG_SMTP_USER`, `CG_SMTP_PAS
 - for each new incident: its id, its severity, its title, which names its tactics and its agent's id, and its org;
 - by the playbook the image carries, for a new incident of severity 4 or more that a rule raised: the incident's title, id and severity, its agent's id, the playbook's and the execution's ids, and the outcome of the steps run before the email.
 
-The supplied notification templates include no account name, IP address or event body. Review any operator-supplied playbook's email template separately. The send authenticates to the relay only over TLS; a message to a relay that asks no credentials and offers no TLS travels in clear. `CG_SOAR_PLAYBOOKS_DIR=/app/playbooks-none` leaves the playbooks idle ([configuration.md](configuration.md)).
+With `CG_NOTIFY_WEBHOOK_URL` set, ingest also posts to the receiver that URL names, often a third party's service such as Teams or Slack ([configuration.md](configuration.md#the-webhook)):
+
+- for each new incident: its id, its org, its title, its severity and the severity's name, the id of the rule that raised it, its agent's id, and the time of the event that raised it;
+- by the playbook the image carries, for the same incidents as its email: the same members, the playbook's text, which holds what its email holds, and the playbook's, the execution's and the step's ids.
+
+The supplied notification templates include no account name, IP address or event body, and the webhook's body holds no field an endpoint writes: no host name, user name, process name, image path or command line. Review any operator-supplied playbook's email or webhook template separately; a playbook names no destination, and its webhook steps post to `CG_NOTIFY_WEBHOOK_URL` alone. The send authenticates to the relay only over TLS; a message to a relay that asks no credentials and offers no TLS travels in clear. `CG_SOAR_PLAYBOOKS_DIR=/app/playbooks-none` leaves the playbooks idle ([configuration.md](configuration.md)).
 
 ## Encryption
 
@@ -193,6 +198,7 @@ Not encrypted by CyberGuard:
 - Browsers reach the proxy over HTTPS, its responses for the dashboard's hostname carrying HSTS; the HTTP port answers with a redirect.
 - Inside the host, the proxy reaches the dashboard, the dashboard the api, and the services the stores, in plain text, on the compose's internal networks. The leg from the dashboard to the api carries the session token, and a sign-in's password and TOTP code. The bundle deploys to one host alone.
 - The relay, as [Notifications](#notifications) says.
+- The webhook's receiver over HTTPS, its certificate verified against Node's built-in roots and the URL's host name.
 
 ## Backups
 

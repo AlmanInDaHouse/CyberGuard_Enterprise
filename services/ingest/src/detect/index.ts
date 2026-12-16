@@ -1,7 +1,7 @@
 import { type NotifyConfig, notifyIncidentCreated } from "../notify/index.js";
 import { runPlaybooks } from "../soar/run.js";
 import type { SoarConfig } from "../soar/types.js";
-import { upsertAlert } from "./alerts.js";
+import { eventUnixSeconds, upsertAlert } from "./alerts.js";
 import { evaluateRule, loadRules } from "./engine.js";
 import { upsertIncident } from "./incidents.js";
 import { advanceCursor, getCursor, readNewEvents } from "./read-model.js";
@@ -38,9 +38,10 @@ export const BATCH_LIMIT = 1000;
  *
  * SPEC-014 — `notify` is an OPTIONAL, SEPARATE carrier (DetectConfig is untouched,
  * so the existing detect_ac cycles are unaffected). When present and a NEW incident
- * is created, an email is sent fire-and-forget AFTER the upsert committed (ADR-0017
- * §2). `notifyIncidentCreated` self-swallows + logs any send failure, so a flaky
- * SMTP can never abort this cycle — which has no surrounding try/catch.
+ * is created, an email, a webhook post or both (its Amendment 2026-12-15) are sent
+ * fire-and-forget AFTER the upsert committed (ADR-0017 §2). `notifyIncidentCreated`
+ * self-swallows + logs any send failure, so a flaky relay or receiver can never abort
+ * this cycle — which has no surrounding try/catch.
  *
  * SPEC-022 — `soar` is a third OPTIONAL carrier (ADR-0021). When present and a NEW
  * incident is created, the matching playbooks run AFTER SPEC-014's notification,
@@ -84,29 +85,29 @@ export async function runDetectionCycle(
           // upsertAlert persisted two lines up (NOT NULL, range-checked).
           severityId: match.severityId,
         });
+        // SPEC-014 Amendment 2026-12-15 §6 — the creating alert's rule id and its
+        // event_time, as upsertAlert stored it (whole seconds), which the webhook's
+        // body carries as `rule_ids` and `first_seen`.
+        const fields = {
+          incidentId: incident.incidentId,
+          orgId: incident.orgId,
+          agentId: match.sourceEvent.agentId,
+          title: incident.title,
+          severityId: incident.severityId,
+          ruleId: match.ruleId,
+          eventTime: new Date(eventUnixSeconds(match.sourceEvent.time) * 1000),
+        };
         // SPEC-014 — notify-on-CREATE only (never a correlated DO UPDATE). The
         // incident row already committed; the await cannot abort the cycle because
         // notifyIncidentCreated never throws (fire-and-forget, ADR-0017 §2).
         if (notify !== undefined && incident.created) {
-          await notifyIncidentCreated(notify, {
-            incidentId: incident.incidentId,
-            severityId: incident.severityId,
-            title: incident.title,
-            orgId: incident.orgId,
-          });
+          await notifyIncidentCreated(notify, fields);
         }
         // SPEC-022 §Operational §2 — the playbooks of a newly created incident, after
         // the notification. Every MVP rule's cg_detection_source is `rule` (the
         // engine refuses any other, engine.ts), so the creating alert's is too.
         if (soar !== undefined && incident.created) {
-          await runPlaybooks(soar, notify, {
-            incidentId: incident.incidentId,
-            orgId: incident.orgId,
-            agentId: match.sourceEvent.agentId,
-            title: incident.title,
-            severityId: incident.severityId,
-            detectionSource: "rule",
-          });
+          await runPlaybooks(soar, notify, { ...fields, detectionSource: "rule" });
         }
       }
     }

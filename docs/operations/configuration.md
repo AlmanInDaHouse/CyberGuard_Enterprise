@@ -26,7 +26,7 @@ Open the proxy's two ports to the browsers that use the dashboard, and ingest's 
 
 Agents connect to ingest's ports directly. Ingest terminates their TLS itself, and its heartbeat listener authenticates each agent by its client certificate: put no proxy that terminates TLS in front of these two ports.
 
-When notification is on, ingest connects to the relay, `CG_SMTP_HOST` on `CG_SMTP_PORT`. The api, the dashboard and the stores sit on internal networks alone, with no route out of the host.
+When notification is on, ingest connects to the relay, `CG_SMTP_HOST` on `CG_SMTP_PORT`. With `CG_NOTIFY_WEBHOOK_URL` set, ingest connects to the URL's host on the URL's port, 443 when it names none, over HTTPS, directly: it uses no proxy. Open both to ingest where an egress filter stands. The api, the dashboard and the stores sit on internal networks alone, with no route out of the host.
 
 ### Client addresses and the Docker daemon
 
@@ -121,10 +121,55 @@ Left empty, a variable of the tables below takes its default, except the two hos
 | `CG_SMTP_FROM` | empty | The sender address the email is sent as. |
 | `CG_NOTIFY_RECIPIENT` | empty | The mailbox an email goes to when an incident is created, and the recipient of the playbooks' `notify.email` steps. |
 | `CG_SMTP_CA_FILE` | empty | The name of a PEM file in the bundle's `relay/` directory holding the relay's private CA (→ `INGEST_SMTP_CA_FILE`; [The relay's CA](#the-relays-ca)). |
+| `CG_NOTIFY_WEBHOOK_URL` | empty | An `https:` URL ingest posts a JSON notification to when an incident is created, and the playbooks' `notify.webhook` steps post to (→ `INGEST_NOTIFY_WEBHOOK_URL`; [The webhook](#the-webhook)). |
 
-Set all six of `CG_SMTP_HOST`, `CG_SMTP_PORT`, `CG_SMTP_USER`, `CG_SMTP_PASS`, `CG_SMTP_FROM` and `CG_NOTIFY_RECIPIENT`, or none: with none, notification is off, and detection runs. An empty value counts as unset.
+Set all six of `CG_SMTP_HOST`, `CG_SMTP_PORT`, `CG_SMTP_USER`, `CG_SMTP_PASS`, `CG_SMTP_FROM` and `CG_NOTIFY_RECIPIENT`, or none: with none, the email is off, and detection runs. An empty value counts as unset.
 
-The send authenticates only when the relay's EHLO reply names PLAIN, LOGIN or CRAM-MD5. It gives its credentials only over TLS: a relay that asks for them on a connection in clear gets none, and the send fails with the code `ENOTLS`. A relay whose reply names none of the three receives the email without credentials; on a port other than 465, from a relay that offers no STARTTLS, the email travels in clear. A failed send is logged at `warn` by ingest, `incident notification send failed`, with its code and the incident's id, and does not stop detection.
+The send authenticates only when the relay's EHLO reply names PLAIN, LOGIN or CRAM-MD5. It gives its credentials only over TLS: a relay that asks for them on a connection in clear gets none, and the send fails with the code `ENOTLS`. A relay whose reply names none of the three receives the email without credentials; on a port other than 465, from a relay that offers no STARTTLS, the email travels in clear. A failed send is logged at `warn` by ingest, `incident notification send failed`, with `channel: "email"`, its code and the incident's id, and does not stop detection.
+
+#### The webhook
+
+`CG_NOTIFY_WEBHOOK_URL` is independent of the six: email, webhook, both or neither. Empty, there is no webhook. When both are set, the email and the post start together when an incident is created, and one's failure changes nothing of the other.
+
+The URL is a credential: Teams and Slack put the token that admits a post in the URL itself, so whoever holds it posts into the channel. Keep it in `.env`, as `CG_SMTP_PASS` is kept. Ingest writes no part of it to a log line, a record or a start-up refusal. Should it leak, have the receiver issue a new URL, and set that one.
+
+Ingest posts one JSON object, `Content-Type: application/json; charset=utf-8`, with `User-Agent: CyberGuard` and no cookie or `Authorization` header:
+
+```json
+{
+  "text": "[CyberGuard] New incident <incident_id>, severity High (4): <title>",
+  "kind": "incident.created",
+  "incident_id": "<incident_id>",
+  "org_id": "<org_id>",
+  "title": "<title>",
+  "severity_id": 4,
+  "severity": "High",
+  "rule_ids": ["rule.office_spawns_script_host"],
+  "agent_id": "<agent_id>",
+  "first_seen": "2026-12-15T10:00:00.000Z"
+}
+```
+
+The title names the incident's tactics and its agent's id. The body holds no field an endpoint writes: no host name, user name, process name, image path or command line. A playbook's `notify.webhook` step posts the same members, with `kind` `playbook.notify`, its title and message in `text`, and `playbook_id`, `playbook_version`, `execution_id` and `step_id` after them.
+
+Which receivers read it:
+
+- A Slack app's incoming webhook shows `text` as the message, and so does a Teams incoming webhook that takes that shape.
+- A Teams Workflows flow made from the template "Post to a channel when a webhook request is received" expects an `attachments` array of Adaptive Cards: add to the flow a step that maps the body's members into a card.
+- A receiver that takes any JSON, a SOAR or ticketing tool, or a Slack workflow's webhook trigger, reads the members directly.
+
+The send verifies the receiver's certificate against Node's built-in roots and the URL's host name, and never turns that check off. The bundle sets no `NODE_EXTRA_CA_CERTS`, and `CG_SMTP_CA_FILE` names the relay's CA alone: a receiver whose certificate a private CA issued is not reached. The send uses no proxy, follows no redirect, and reads the answer's status alone: a `2xx` is a success. It connects within 5 seconds, waits at most 10 seconds of silence after that, and ends at 15 seconds in all; a body over 32 768 bytes is refused before any connection.
+
+One attempt is made, with no retry. A failure is logged at `warn` by ingest, `incident notification send failed`, with `channel: "webhook"`, its code and the incident's id, and does not stop detection; the incident is in the dashboard. The codes:
+
+- `ENOTFOUND` or `EAI_AGAIN`: the URL's host does not resolve.
+- `ECONNREFUSED`, `ECONNRESET`: the connection was refused or reset.
+- `ETIMEDOUT`: no connection within 5 seconds, or 10 seconds of silence.
+- A certificate's verification code, such as `UNABLE_TO_VERIFY_LEAF_SIGNATURE` or `ERR_TLS_CERT_ALTNAME_INVALID`: Node's roots do not verify the receiver's certificate for the URL's host.
+- `EREDIRECT <status>`: a `3xx`; set the URL the receiver redirects to.
+- `EHTTP <status>`: another answer outside `2xx`, such as `404` for a URL the receiver does not know, `400` for a body it refuses, or `429` for its rate limit.
+- `ESENDLIMIT`: the 15 seconds passed.
+- `unknown`: anything else.
 
 ### Backups
 
@@ -271,6 +316,7 @@ The compose sets the service variables from the bundle variables. A service vari
 | `INGEST_SMTP_FROM` | `${CG_SMTP_FROM:-}` |
 | `INGEST_NOTIFY_RECIPIENT` | `${CG_NOTIFY_RECIPIENT:-}` |
 | `INGEST_SMTP_CA_FILE` | `${CG_SMTP_CA_FILE:+/run/cyberguard/relay/${CG_SMTP_CA_FILE}}` |
+| `INGEST_NOTIFY_WEBHOOK_URL` | `${CG_NOTIFY_WEBHOOK_URL}`; ingest takes an empty value as unset |
 
 The compose leaves these unset, so they keep their defaults:
 
@@ -342,6 +388,7 @@ What a bundle variable can make them refuse:
 | `CG_SMTP_*`, `CG_NOTIFY_RECIPIENT` | `INGEST_SMTP_*`, `INGEST_NOTIFY_RECIPIENT` | Some of the six set and others not; the line names the first one missing | `incident notification (SMTP) is all-or-nothing: set all six INGEST_SMTP_* / INGEST_NOTIFY_RECIPIENT vars, or none` |
 | `CG_SMTP_PORT` | `INGEST_SMTP_PORT` | Not an integer from 1 to 65535 | `must be an integer from 1 to 65535` |
 | `CG_SMTP_CA_FILE` | `INGEST_SMTP_CA_FILE` | A file ingest cannot read; one with no PEM certificate block, or whose first one does not parse | `must name a readable file`, `must hold at least one PEM certificate` |
+| `CG_NOTIFY_WEBHOOK_URL` | `INGEST_NOTIFY_WEBHOOK_URL` | Not a URL, a scheme other than `https:`, or no host; a user name or a password in it; over 2048 characters. The line quotes no part of the URL | `must be an https URL`, `must not hold a user name or password`, `must be at most 2048 characters` |
 | `CG_RETENTION_*` | `INGEST_RETENTION_*` | Not an integer from 7 to 3650; refused by `ingest-migrate` before it sets a time-to-live, and by ingest | `must be an integer from 7 to 3650` |
 | `CG_SESSION_IDLE_MINUTES` | `API_SESSION_IDLE_MINUTES` | Not an integer from 5 to 480; above the cap | `must be an integer from 5 to 480`, `must not be above API_SESSION_MAX_HOURS` |
 | `CG_SESSION_MAX_HOURS` | `API_SESSION_MAX_HOURS` | Not an integer from 1 to 24 | `must be an integer from 1 to 24` |

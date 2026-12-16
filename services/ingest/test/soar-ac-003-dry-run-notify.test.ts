@@ -48,9 +48,12 @@ test("the record holds the dry-run isolation and the sent email", async () => {
   expect(execution?.steps.map((s) => [s.step_id, s.action, s.mode, s.outcome])).toEqual([
     ["isolate", "agent.isolate", "dry_run", "would_do"],
     ["notify", "notify.email", "live", "done"],
+    // SPEC-022 Amendment 2026-12-15: the webhook step, with no URL set.
+    ["notify_webhook", "notify.webhook", "live", "skipped"],
   ]);
   expect(execution?.steps[0]?.detail).toContain(`would isolate agent ${agent}`);
   expect(execution?.steps[1]?.detail).toBe("sent");
+  expect(execution?.steps[2]?.detail).toBe("webhook is not configured");
 
   // Two emails: SPEC-014's announcement, then the playbook's.
   expect(notify.sent).toHaveLength(2);
@@ -73,6 +76,8 @@ test("a subject has its line breaks replaced with spaces", async () => {
       agentId: agent,
       title: "first line\nsecond line\r\nthird\u2028fourth\u0085fifth",
       severityId: 4,
+      ruleId: "rule.office_spawns_script_host",
+      eventTime: new Date("2026-05-31T12:00:01.000Z"),
       detectionSource: "rule",
     });
   } finally {
@@ -83,7 +88,7 @@ test("a subject has its line breaks replaced with spaces", async () => {
   ]);
 });
 
-test("with no notify carrier the email step is skipped and the run completes", async () => {
+test("with no notify carrier the email and webhook steps are skipped and the run completes", async () => {
   const org = "soar-ac-003-unconfigured";
   const agent = globalThis.crypto.randomUUID();
   await enrollTestAgent(config, agent, org);
@@ -97,5 +102,10 @@ test("with no notify carrier the email step is skipped and the run completes", a
     step_id: "notify",
     outcome: "skipped",
     detail: "notification is not configured",
+  });
+  expect(execution?.steps[2]).toMatchObject({
+    step_id: "notify_webhook",
+    outcome: "skipped",
+    detail: "webhook is not configured",
   });
 });

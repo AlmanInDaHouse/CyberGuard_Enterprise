@@ -24,8 +24,9 @@ export interface Services {
   ch: ClickHouseClient;
   ca: ServerCa;
   /**
-   * SPEC-014 — the incident email notify dependency, or `null` when SMTP is
-   * unconfigured (notify disabled cleanly). Built once at boot (ADR-0017
+   * SPEC-014 — the incident notify dependency, its email part, its webhook part
+   * (Amendment 2026-12-15) or both, or `null` when neither the SMTP block nor
+   * INGEST_NOTIFY_WEBHOOK_URL is set (notify disabled cleanly). Built once at boot (ADR-0017
    * §Decision §2); consumed by the production detection driver (`driver.ts`) —
    * the inherited test-validated-altitude gap is now resolved by the prod-driver
    * merge (ADR-0017 §Consequences).

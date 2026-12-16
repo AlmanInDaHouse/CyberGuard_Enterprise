@@ -14,13 +14,15 @@ import {
   shippedPlaybooks,
   soarHarness,
 } from "./helpers/soar.js";
-import { type LoopbackCert, loopbackCert } from "./helpers/tls-cert.js";
+import { type LoopbackCert, loopbackCert, namedCert } from "./helpers/tls-cert.js";
+import { resolveToLoopback, webhookCarrier, webhookListener } from "./helpers/webhook.js";
 
 // soar_ac_008 — SPEC-022 NFR-022-003: no record field and no log line holds an SMTP
 // credential or the configured recipient's address. A failed send is reported by
 // its code only, even when the server's error quotes the address. The mailer is
 // the production one, configured with a password, against a local SMTP server that
-// asks for it.
+// asks for it. With SPEC-022's Amendment 2026-12-15, no record field and no log line
+// holds the webhook URL or any part of it either.
 
 const RECIPIENT = "soc-team@cyberguard.test";
 const PASSWORD = "s3cret-smtp-pass";
@@ -118,8 +120,10 @@ test("a send the server refuses, quoting the address, is recorded and logged by 
   try {
     const carrier = realCarrier(smtp, cert);
     // The error the mailer gives here quotes the address.
-    const err = await carrier.notify.mailer
-      .sendMail({ from: carrier.notify.from, to: RECIPIENT, subject: "s", text: "t" }, 5000)
+    const email = carrier.notify.email;
+    if (!email) throw new Error("no email part");
+    const err = await email.mailer
+      .sendMail({ from: email.from, to: RECIPIENT, subject: "s", text: "t" }, 5000)
       .then(
         () => null,
         (e: unknown) => e,
@@ -135,10 +139,11 @@ test("a send the server refuses, quoting the address, is recorded and logged by 
       outcome: "failed",
       detail: "send failed: EENVELOPE 550",
     });
-    // SPEC-014's own failure log carries the code too.
+    // SPEC-014's own failure log carries the code too, and its channel (SPEC-014
+    // Amendment 2026-12-15 §5).
     expect(carrier.logs).toEqual([
       {
-        obj: { code: "EENVELOPE 550", incident_id: expect.any(String) },
+        obj: { channel: "email", code: "EENVELOPE 550", incident_id: expect.any(String) },
         msg: "incident notification send failed",
       },
     ]);
@@ -170,7 +175,7 @@ test("a failed send whose error quotes the address and a secret is recorded and 
   });
   expect(spy.logs).toEqual([
     {
-      obj: { code: "EENVELOPE 550", incident_id: expect.any(String) },
+      obj: { channel: "email", code: "EENVELOPE 550", incident_id: expect.any(String) },
       msg: "incident notification send failed",
     },
   ]);
@@ -178,3 +183,35 @@ test("a failed send whose error quotes the address and a secret is recorded and 
   expect(seen).not.toContain(RECIPIENT);
   expect(seen).not.toContain(PASSWORD);
 });
+
+test.each([
+  [200, "completed", "done", "posted"],
+  [500, "failed", "failed", "send failed: EHTTP 500"],
+])(
+  "a run whose webhook URL holds markers, its receiver answering %i, records and logs none of them",
+  async (status, runStatus, outcome, detail) => {
+    const domain = "cg-soar-webhook.test";
+    const markers = ["hostmkr2s4d", "pathmkr6f8g", "querymkr1j3k"];
+    const host = `${markers[0]}.${domain}`;
+    const restore = resolveToLoopback(domain);
+    const cert = await namedCert(host);
+    const receiver = await webhookListener({ cert, status });
+    try {
+      const url = `https://${host}:${receiver.port}/hooks/${markers[1]}?token=${markers[2]}`;
+      const spy = spyNotify();
+      const carrier = await webhookCarrier(config, url, { ca: cert.cert, email: spy.notify.email });
+      const before = harness.logs.length;
+      const execution = await runFor(`soar-ac-008-webhook-${status}`, carrier.notify);
+
+      expect(execution.status).toBe(runStatus);
+      expect(execution.steps[2]).toMatchObject({ step_id: "notify_webhook", outcome, detail });
+      // SPEC-014's post and the step's both reached the receiver.
+      expect(receiver.bodies().map((b) => b.kind)).toEqual(["incident.created", "playbook.notify"]);
+      const seen = everything(execution, harness.logs.slice(before), carrier.logs, spy.logs);
+      for (const marker of markers) expect(seen).not.toContain(marker);
+    } finally {
+      restore();
+      await receiver.close();
+    }
+  },
+);

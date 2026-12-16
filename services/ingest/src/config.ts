@@ -170,6 +170,27 @@ function caFileProblem(path: string): string | null {
   return null;
 }
 
+/** The webhook URL's longest value (SPEC-014 Amendment 2026-12-15 §2). */
+const WEBHOOK_URL_MAX_LENGTH = 2048;
+
+/** Why a webhook URL is refused, or null when it is an absolute `https:` URL with a host,
+ *  no user name and no password, of at most 2048 characters. The URL is a credential, so
+ *  the reasons quote no part of it (SPEC-014 Amendment 2026-12-15 §2, §5). */
+function webhookUrlProblem(value: string): string | null {
+  if (value.length > WEBHOOK_URL_MAX_LENGTH) {
+    return `must be at most ${WEBHOOK_URL_MAX_LENGTH} characters`;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "must be an https URL";
+  }
+  if (url.protocol !== "https:" || url.hostname === "") return "must be an https URL";
+  if (url.username !== "" || url.password !== "") return "must not hold a user name or password";
+  return null;
+}
+
 /** Whether two paths name one file: one canonical path, or one file on disk (a hard link). */
 function sameFile(a: string, b: string): boolean {
   if (canonicalPath(a) === canonicalPath(b)) return true;
@@ -299,6 +320,20 @@ const Fields = z.object({
       .superRefine((path, ctx) => {
         if (path === undefined) return;
         const reason = caFileProblem(path);
+        if (reason) ctx.addIssue({ code: z.ZodIssueCode.custom, message: reason });
+      }),
+  ),
+  // SPEC-014 Amendment 2026-12-15 §2 — the webhook beside the email, set by the
+  // operator: optional, outside the SMTP block's all-or-nothing rule, and the empty
+  // string counts as unset. The URL is a credential, which no refusal quotes.
+  INGEST_NOTIFY_WEBHOOK_URL: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .optional()
+      .superRefine((value, ctx) => {
+        if (value === undefined) return;
+        const reason = webhookUrlProblem(value);
         if (reason) ctx.addIssue({ code: z.ZodIssueCode.custom, message: reason });
       }),
   ),

@@ -51,6 +51,8 @@ function created(org: string, agent: string, incidentId: string) {
     agentId: agent,
     title: "t",
     severityId: 4,
+    ruleId: "rule.office_spawns_script_host",
+    eventTime: new Date("2026-05-31T12:00:01.000Z"),
     detectionSource: "rule",
   };
 }

@@ -74,6 +74,25 @@
               }
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "action", "params"],
+          "properties": {
+            "id": { "$ref": "#/$defs/stepId" },
+            "action": { "const": "notify.webhook" },
+            "mode": { "$ref": "#/$defs/mode" },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["title", "text"],
+              "properties": {
+                "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "text": { "type": "string", "minLength": 1, "maxLength": 4000 }
+              }
+            }
+          }
         }
       ]
     }

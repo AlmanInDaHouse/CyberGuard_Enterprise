@@ -244,6 +244,15 @@ test("CG_SMTP_PASS reaches ingest as ${CG_SMTP_PASS}, with no default", () => {
   assert.equal(env("ingest").INGEST_SMTP_PASS, "${CG_SMTP_PASS}");
 });
 
+test("CG_NOTIFY_WEBHOOK_URL reaches ingest as ${CG_NOTIFY_WEBHOOK_URL}, with no default (SPEC-014 Amendment 2026-12-15)", () => {
+  assert.equal(env("ingest").INGEST_NOTIFY_WEBHOOK_URL, "${CG_NOTIFY_WEBHOOK_URL}");
+  // ingest alone reads it.
+  for (const [name, service] of Object.entries(services)) {
+    if (name === "ingest") continue;
+    assert.equal(JSON.stringify(service).includes("CG_NOTIFY_WEBHOOK_URL"), false, name);
+  }
+});
+
 test("each service connects as its runtime credential, each one-shot as its owner (Amendment 2026-10-25, item 6)", () => {
   // Each user with its own password.
   const url = (user, secret) => new RegExp(`^[a-z]+://${user}:\\$\\{${secret}:\\?`);

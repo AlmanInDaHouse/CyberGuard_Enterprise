@@ -38,22 +38,25 @@ export function spyNotify(opts: SpyOptions = {}): NotifySpy {
   const sent: NotifyMessage[] = [];
   const logs: { obj: Record<string, unknown>; msg: string }[] = [];
   const notify: NotifyConfig = {
-    from: "soc-noreply@cyberguard.test",
-    recipient: "soc-team@cyberguard.test",
-    mailer: {
-      sendMail: async (message, timeoutMs) => {
-        opts.limits?.push(timeoutMs);
-        if (opts.throwOnSend instanceof Error) throw opts.throwOnSend;
-        if (opts.throwOnSend) {
-          throw new Error("smtp unreachable (fake)");
-        }
-        if (applies(opts.hang, message)) await new Promise(() => {});
-        if (opts.delay && applies(opts.delay.which ?? true, message)) {
-          await new Promise((resolve) => setTimeout(resolve, opts.delay?.ms));
-        }
-        if (opts.onSend) await opts.onSend(message);
-        sent.push(message);
-        return { messageId: "fake-test-message" };
+    // The email part alone (SPEC-014 Amendment 2026-12-15 §6): no webhook.
+    email: {
+      from: "soc-noreply@cyberguard.test",
+      recipient: "soc-team@cyberguard.test",
+      mailer: {
+        sendMail: async (message, timeoutMs) => {
+          opts.limits?.push(timeoutMs);
+          if (opts.throwOnSend instanceof Error) throw opts.throwOnSend;
+          if (opts.throwOnSend) {
+            throw new Error("smtp unreachable (fake)");
+          }
+          if (applies(opts.hang, message)) await new Promise(() => {});
+          if (opts.delay && applies(opts.delay.which ?? true, message)) {
+            await new Promise((resolve) => setTimeout(resolve, opts.delay?.ms));
+          }
+          if (opts.onSend) await opts.onSend(message);
+          sent.push(message);
+          return { messageId: "fake-test-message" };
+        },
       },
     },
     log: {

@@ -2,33 +2,20 @@ import { readFileSync } from "node:fs";
 import { pino } from "pino";
 import type { Config } from "../config.js";
 import { type SmtpServer, createBoundedSmtpMailer } from "./bounded-send.js";
-import type { NotifyConfig } from "./index.js";
+import type { NotifyConfig, NotifyEmail, NotifyWebhook } from "./index.js";
+import { createWebhookSender } from "./webhook.js";
 
 // This module is imported ONLY by services.ts (the boot graph), never by the
 // detect-cycle tests, so the tests never load nodemailer. The send is the bounded
 // one of ./bounded-send.ts (SPEC-022 §Operational §6), one SMTP connection per
-// send, closed at its time limit.
+// send, closed at its time limit; the webhook's is ./webhook.ts's.
 
 /**
- * Build the production NotifyConfig from the optional SMTP block (SPEC-014
- * §Data contracts §3). config.ts's superRefine guarantees the block is
- * all-or-nothing, so a single present field implies all are present.
- *
- * Returns `null` when SMTP is unconfigured — notification is then disabled
- * cleanly and the boot does NOT fail (ADR-0017: test-validated altitude,
- * resolved by the prod-driver — the production detection driver now consumes
- * this). Constructed once per process,
- * mirroring api's `forensicKey` (ADR-0017 §Decision §2).
- *
- * The send trusts, for the relay's certificate, the certificates of `INGEST_SMTP_CA_FILE`
- * when it is set, and Node's roots otherwise (SPEC-023 §Operational §14, debt #78;
- * SPEC-022 Amendment 2026-10-15). `options.tls`, which only the tests pass, takes the
- * place of both.
+ * The email part, from the optional SMTP block (SPEC-014 §Data contracts §3).
+ * config.ts's superRefine guarantees the block is all-or-nothing, so a single present
+ * field implies all are present.
  */
-export function buildNotifyConfig(
-  config: Config,
-  options: { tls?: SmtpServer["tls"] } = {},
-): NotifyConfig | null {
+function buildEmail(config: Config, tlsOption: SmtpServer["tls"] | undefined): NotifyEmail | null {
   const host = config.INGEST_SMTP_HOST;
   const port = config.INGEST_SMTP_PORT;
   const user = config.INGEST_SMTP_USER;
@@ -50,7 +37,7 @@ export function buildNotifyConfig(
   // (smtp.gmail.com) among many, never the Gmail REST API / OAuth.
   const caFile = config.INGEST_SMTP_CA_FILE;
   const tls =
-    options.tls ?? (caFile === undefined ? undefined : { ca: readFileSync(caFile, "utf8") });
+    tlsOption ?? (caFile === undefined ? undefined : { ca: readFileSync(caFile, "utf8") });
   const mailer = createBoundedSmtpMailer({
     host,
     port,
@@ -58,12 +45,48 @@ export function buildNotifyConfig(
     pass,
     ...(tls === undefined ? {} : { tls }),
   });
+  return { mailer, from, recipient };
+}
+
+/**
+ * The webhook part, from INGEST_NOTIFY_WEBHOOK_URL (SPEC-014 Amendment 2026-12-15 §2),
+ * independent of the SMTP block. It never reads INGEST_SMTP_CA_FILE, the relay's CA:
+ * the receiver's certificate is verified against Node's roots (§4).
+ */
+function buildWebhook(config: Config, tls: SmtpServer["tls"] | undefined): NotifyWebhook | null {
+  const url = config.INGEST_NOTIFY_WEBHOOK_URL;
+  if (url === undefined) return null;
+  return { sender: createWebhookSender({ url, ...(tls === undefined ? {} : { tls }) }) };
+}
+
+/**
+ * Build the production NotifyConfig: the email part from the optional SMTP block, the
+ * webhook part from INGEST_NOTIFY_WEBHOOK_URL, either, both or neither (SPEC-014
+ * Amendment 2026-12-15 §1).
+ *
+ * Returns `null` when neither is configured — notification is then disabled
+ * cleanly and the boot does NOT fail (ADR-0017: test-validated altitude,
+ * resolved by the prod-driver — the production detection driver now consumes
+ * this). Constructed once per process,
+ * mirroring api's `forensicKey` (ADR-0017 §Decision §2).
+ *
+ * The SMTP send trusts, for the relay's certificate, the certificates of
+ * `INGEST_SMTP_CA_FILE` when it is set, and Node's roots otherwise (SPEC-023
+ * §Operational §14, debt #78; SPEC-022 Amendment 2026-10-15); the webhook's send,
+ * Node's roots. `options.tls`, which only the tests pass, takes the place of each.
+ */
+export function buildNotifyConfig(
+  config: Config,
+  options: { tls?: SmtpServer["tls"] } = {},
+): NotifyConfig | null {
+  const email = buildEmail(config, options.tls);
+  const webhook = buildWebhook(config, options.tls);
+  if (email === null && webhook === null) return null;
   const log = pino({ name: "ingest-notify", level: config.INGEST_LOG_LEVEL });
 
   return {
-    mailer,
-    from,
-    recipient,
+    ...(email === null ? {} : { email }),
+    ...(webhook === null ? {} : { webhook }),
     log,
   };
 }

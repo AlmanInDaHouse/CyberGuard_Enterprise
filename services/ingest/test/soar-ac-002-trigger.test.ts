@@ -41,8 +41,9 @@ test("a High incident from a rule runs the shipped playbook once", async () => {
   expect(incidents).toHaveLength(1);
   expect(incidents[0]?.severity_id).toBe(4);
   const executions = await getExecutions(config, incidents[0]?.incident_id ?? "");
+  // Version 2 since SPEC-022 Amendment 2026-12-15 (its webhook step).
   expect(executions.map((e) => [e.playbook_id, e.playbook_version])).toEqual([
-    ["pb_high_severity_containment", 1],
+    ["pb_high_severity_containment", 2],
   ]);
 });
 
