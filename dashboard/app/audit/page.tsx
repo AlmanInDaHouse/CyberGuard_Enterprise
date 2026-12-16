@@ -3,9 +3,14 @@ import {
   AuditLogTable,
   AuditTabs,
   type AuditView,
+  DetectionHistoryTable,
   TriageHistoryTable,
 } from "@/components/audit-views";
-import { AuditLogFilter, TriageHistoryFilter } from "@/components/list-filters";
+import {
+  AuditLogFilter,
+  DetectionHistoryFilter,
+  TriageHistoryFilter,
+} from "@/components/list-filters";
 import { Pager } from "@/components/pager";
 import {
   auditLogFilters,
@@ -14,6 +19,7 @@ import {
   getTriageHistory,
   triageHistoryFilters,
 } from "@/lib/api/audit";
+import { detectionHistoryFilters, getDetectionHistory } from "@/lib/api/detection";
 import type { ReadResult } from "@/lib/api/result";
 import { signedIn } from "@/lib/signed-in";
 import { searchParam } from "@/lib/triage";
@@ -39,15 +45,16 @@ function refused(result: ReadResult<unknown>, base: string): void {
   notFound();
 }
 
-/** `/audit` (SPEC-026 §Operational §9, phase 4), an admin's: `audit_log` and the triage history,
- *  each a view of its own with its filters and its pages by the api's cursor. Each read is the
- *  api's to record (`audit.read`, §Operational §8), so the page reads one view at a time, with
+/** `/audit` (SPEC-026 §Operational §9, phase 4), an admin's: `audit_log`, the triage history and
+ *  the detection controls' history (SPEC-031 §Operational §7), each a view of its own with its
+ *  filters and its pages by the api's cursor. Each read is the api's to record (`audit.read`, §Operational §8), so the page reads one view at a time, with
  *  the session cookie alone and the request's `X-Forwarded-For`. Another role's request is not
  *  found and reads nothing; the api's checks decide (its 403 is not found too). */
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Params> }) {
   const raw = await searchParams;
   const given = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, searchParam(v)]));
-  const view: AuditView = given.view === "triage" ? "triage" : "log";
+  const view: AuditView =
+    given.view === "triage" ? "triage" : given.view === "detection" ? "detection" : "log";
   const cursor = given.cursor;
   const { user, client, cookieHeader } = await signedIn();
   if (!canReadAudit(user.role)) notFound();
@@ -65,6 +72,28 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <Pager
           base="/audit"
           filters={{ ...filters }}
+          cursor={cursor}
+          nextCursor={result.data.next_cursor}
+        />
+      </>
+    ) : (
+      <Unavailable />
+    );
+  } else if (view === "detection") {
+    // SPEC-031 §Operational §7: the detection controls' history, the third view.
+    const filters = detectionHistoryFilters(given);
+    const result = await getDetectionHistory(client, cookieHeader, forwarded, {
+      ...filters,
+      cursor,
+    });
+    refused(result, "/audit?view=detection");
+    body = result.ok ? (
+      <>
+        <DetectionHistoryFilter query={filters} />
+        <DetectionHistoryTable items={result.data.items} />
+        <Pager
+          base="/audit"
+          filters={{ view: "detection", ...filters }}
           cursor={cursor}
           nextCursor={result.data.next_cursor}
         />
@@ -95,8 +124,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   return (
     <AppShell user={user} section="/audit">
       <PageHeader kicker="Administration" title="Audit">
-        The org's audit log and triage history, the newest first. Each read of this page is recorded
-        in the audit log.
+        The org's audit log, triage history and detection controls' history, the newest first. Each
+        read of this page is recorded in the audit log.
       </PageHeader>
       <AuditTabs view={view} />
       {body}

@@ -1,0 +1,47 @@
+import { AlertDetailView } from "@/components/alert-detail";
+import { AppShell } from "@/components/app-nav";
+import { canManageControls, getAlertDetail, getRule } from "@/lib/api/detection";
+import { UUID } from "@/lib/auth/mutations";
+import { signedIn } from "@/lib/signed-in";
+import { canTriage } from "@/lib/triage";
+import { ArrowLeft } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
+
+/** `/alerts/[id]` (SPEC-031 §Operational §7), every role's: the alert's fields, its matched
+ *  attributes and its suppression, its status control for an admin or an analyst, and an
+ *  admin's *Suppress similar alerts* form. The alert first, then its rule, whose class names the
+ *  form's conditions; an alert outside the session's org is not found. */
+export default async function AlertPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!UUID.test(id)) notFound();
+  const { user, client, cookieHeader } = await signedIn();
+  const alert = await getAlertDetail(client, cookieHeader, id);
+  if (!alert.ok) {
+    if (alert.reason === "unauthenticated") redirect("/login");
+    if (alert.reason === "not_found") notFound();
+    throw new Error(`read-API GET /v1/alerts/:id: ${alert.reason}`);
+  }
+  const ruleId = alert.data.rule_id;
+  const rule = ruleId === null ? null : await getRule(client, cookieHeader, ruleId);
+  if (rule !== null && !rule.ok && rule.reason === "unauthenticated") redirect("/login");
+
+  return (
+    <AppShell user={user} section="/alerts">
+      <a
+        href="/alerts"
+        className="cg-link inline-flex w-fit items-center gap-1.5 text-[12.5px] text-ink-muted"
+      >
+        <ArrowLeft aria-hidden="true" className="size-3.5" />
+        Alerts
+      </a>
+      <AlertDetailView
+        alert={alert.data}
+        rule={rule?.ok ? rule.data : null}
+        canTriage={canTriage(user.role)}
+        canManage={canManageControls(user.role)}
+      />
+    </AppShell>
+  );
+}

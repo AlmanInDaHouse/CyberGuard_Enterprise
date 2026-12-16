@@ -1,0 +1,207 @@
+import { SuppressionForm, SuppressionRevoke } from "@/components/detection-controls";
+import { Tags } from "@/components/incidents-table";
+import { Conditions } from "@/components/suppressions-table";
+import { AlertStatusControl } from "@/components/triage-controls";
+import {
+  ScoreMeter,
+  SeverityBadge,
+  StatusBadge,
+  Timestamp,
+  railStyle,
+} from "@/components/ui/badges";
+import {
+  type AlertDetail,
+  CONDITION_KEYS,
+  type ConditionKey,
+  type RuleObject,
+} from "@/lib/api/detection";
+import { statusLabel } from "@/lib/triage";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+// SPEC-031 §Operational §7: an alert's page — its fields, its status control for an admin or an
+// analyst, its matched attributes, and its suppression with a link to its rule's page and, for
+// an admin, its revocation. For an admin, on an alert without a suppression whose rule is loaded,
+// the *Suppress similar alerts* form, its conditions the matched attributes and the agent,
+// prefilled and checked. A viewer reads a logon's SID and never its user name (Manuel's a1).
+// Machine data is not translated (dashboard/README.md, *Visual design*).
+
+/** Each matched attribute's label. */
+const ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
+  image: "Image",
+  parent_image: "Parent image",
+  src_ip: "Source address",
+  dst_ip: "Destination address",
+  user_uid: "User SID",
+};
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="cg-eyebrow">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="contents">
+      <dt className="text-ink-muted">{label}</dt>
+      <dd className="m-0">{children}</dd>
+    </div>
+  );
+}
+
+const data = (value: string) => (
+  <span translate="no" className="cg-data break-all">
+    {value}
+  </span>
+);
+
+/** The conditions the form offers prefilled: the agent, the matched attributes that are
+ *  conditions, and a logon's user name when the answer carries it. */
+function prefillOf(alert: AlertDetail): Partial<Record<ConditionKey, string>> {
+  const prefill: Partial<Record<ConditionKey, string>> = { agent_id: alert.agent_id };
+  for (const key of CONDITION_KEYS) {
+    const value = alert.match_fields?.[key];
+    if (value !== undefined && value !== "") prefill[key] = value;
+  }
+  if (alert.user_name !== null && alert.user_name !== "") prefill.user_name = alert.user_name;
+  return prefill;
+}
+
+export function AlertDetailView({
+  alert,
+  rule,
+  canTriage,
+  canManage,
+}: {
+  alert: AlertDetail;
+  rule: RuleObject | null;
+  canTriage: boolean;
+  canManage: boolean;
+}) {
+  const logon = rule?.class_uid === 3002;
+  const attributes = Object.entries(alert.match_fields ?? {});
+  const suppression = alert.suppression;
+  return (
+    <article className="flex flex-col gap-8">
+      <header
+        className="cg-panel cg-rail flex flex-wrap items-start justify-between gap-4 py-4 pl-5 pr-4"
+        style={railStyle(alert.severity_id)}
+      >
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className="cg-eyebrow">Alert</span>
+          <h1 className="cg-display break-words text-[24px]">{alert.title}</h1>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px]">
+            <SeverityBadge severityId={alert.severity_id} />
+            <StatusBadge status={alert.status} />
+            {alert.suppression_id !== null && alert.suppression_id !== undefined && (
+              <span data-testid="suppressed-badge" className="font-semibold">
+                Suppressed
+              </span>
+            )}
+            <ScoreMeter score={alert.final_score} />
+            <Timestamp value={alert.event_time} />
+          </div>
+          {alert.cg_mitre !== null && <Tags items={alert.cg_mitre.tactics} />}
+        </div>
+        {canTriage && (
+          <AlertStatusControl
+            alertId={alert.alert_id}
+            status={alert.status}
+            revision={alert.revision}
+          />
+        )}
+      </header>
+
+      <Section title="Detection">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12.5px]">
+          <Row label="Rule">
+            {alert.rule_id === null ? (
+              "—"
+            ) : (
+              <Link translate="no" href={`/rules/${alert.rule_id}`} className="cg-link cg-data">
+                {alert.rule_id}
+              </Link>
+            )}
+          </Row>
+          <Row label="Alert id">{data(alert.alert_id)}</Row>
+          <Row label="Source events">
+            <span className="flex flex-col gap-0.5">
+              {alert.source_events.map((e) => (
+                <span key={e}>{data(e)}</span>
+              ))}
+            </span>
+          </Row>
+        </dl>
+      </Section>
+
+      <Section title="Matched attributes">
+        <dl
+          data-testid="matched-attributes"
+          className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12.5px]"
+        >
+          <Row label="Agent">{data(alert.agent_id)}</Row>
+          {attributes.map(([key, value]) => (
+            <Row key={key} label={ATTRIBUTE_LABELS[key] ?? key}>
+              {data(value)}
+            </Row>
+          ))}
+          {logon && (
+            <Row label="User name">
+              {alert.withheld.includes("user_name") ? (
+                <span className="text-ink-faint">withheld</span>
+              ) : alert.user_name === null ? (
+                <span className="text-ink-faint">no longer kept</span>
+              ) : (
+                data(alert.user_name)
+              )}
+            </Row>
+          )}
+        </dl>
+        {alert.match_fields === null && (
+          <p className="cg-quiet">
+            This alert was written before its matched attributes were kept.
+          </p>
+        )}
+      </Section>
+
+      {suppression !== null && (
+        <Section title="Suppression">
+          <div data-testid="alert-suppression" className="cg-panel flex flex-col gap-3 p-4">
+            <p className="text-[12.5px]">
+              {"Suppressed by a suppression of "}
+              <Link href={`/rules/${suppression.rule_id}`} className="cg-link font-semibold">
+                {suppression.rule_title}
+              </Link>
+              {`, ${statusLabel(suppression.state).toLowerCase()}.`}
+            </p>
+            <Conditions suppression={suppression} />
+            <p className="text-[12.5px]">{suppression.reason}</p>
+            <p className="text-[12px] text-ink-muted">
+              {"Created by "}
+              <span translate="no">{suppression.created_by_email ?? "—"}</span>
+              {"; expires "}
+              <Timestamp value={suppression.expires_at} />
+            </p>
+            {canManage && suppression.state === "active" && (
+              <SuppressionRevoke suppressionId={suppression.suppression_id} />
+            )}
+          </div>
+        </Section>
+      )}
+
+      {canManage && suppression === null && rule !== null && rule.loaded && (
+        <SuppressionForm
+          name="Suppress similar alerts"
+          ruleId={rule.rule_id}
+          classUid={rule.class_uid}
+          prefill={prefillOf(alert)}
+          note="The alert shown is unchanged; the suppression applies from the next detection cycle."
+        />
+      )}
+    </article>
+  );
+}

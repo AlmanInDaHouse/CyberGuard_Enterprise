@@ -8,6 +8,8 @@ export interface AlertsQuery {
   status?: string;
   severity_id?: string;
   agent_id?: string;
+  /** SPEC-031: `include` or `only`; absent, the api leaves the suppressed alerts out. */
+  suppressed?: string;
   cursor?: string;
 }
 
@@ -24,6 +26,7 @@ export async function getAlerts(
       status: query.status,
       severity_id: query.severity_id,
       agent_id: query.agent_id,
+      suppressed: query.suppressed,
       cursor: query.cursor,
     }),
     cookieHeader,

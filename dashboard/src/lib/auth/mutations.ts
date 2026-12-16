@@ -34,6 +34,13 @@ export interface MutationRoute {
   readonly integers?: readonly string[];
   /** The fields among them that may be absent. */
   readonly optional?: readonly string[];
+  /** The fields among them that are booleans (SPEC-031: a rule's `enabled`). */
+  readonly booleans?: readonly string[];
+  /** The fields among them that are objects, each with any of the keys named, every value a
+   *  string (SPEC-031: a suppression's `conditions`). */
+  readonly objects?: Readonly<Record<string, readonly string[]>>;
+  /** What the route's `[id]` is, a UUID unless it names another form (SPEC-031: a rule's id). */
+  readonly idPattern?: RegExp;
   /** Whether the call carries the session and its CSRF token. */
   readonly session: boolean;
   /** The api's `200` ended every session of the user: both cookies are cleared. */
@@ -122,10 +129,53 @@ export const MUTATIONS = {
     fields: [],
     session: true,
   },
+  // SPEC-031 §Operational §7: the detection controls' four handlers.
+  suppressionCreate: {
+    path: () => "/v1/suppressions",
+    hasId: false,
+    fields: ["rule_id", "conditions", "days", "reason"],
+    integers: ["days"],
+    objects: {
+      conditions: ["agent_id", "image", "parent_image", "src_ip", "dst_ip", "user_name"],
+    },
+    session: true,
+  },
+  suppressionExpiry: {
+    path: (id) => `/v1/suppressions/${id}/expiry`,
+    hasId: true,
+    fields: ["days"],
+    integers: ["days"],
+    session: true,
+  },
+  suppressionRevoke: {
+    path: (id) => `/v1/suppressions/${id}/revoke`,
+    hasId: true,
+    fields: [],
+    session: true,
+  },
+  ruleState: {
+    path: (id) => `/v1/rules/${id}/state`,
+    hasId: true,
+    idPattern: /^rule[.][a-z0-9_]+$/,
+    fields: ["enabled", "reason"],
+    booleans: ["enabled"],
+    session: true,
+  },
 } as const satisfies Record<string, MutationRoute>;
 
 /** An `[id]` as the api writes ids. Any other text, a `/` among them, reaches no api path. */
 export const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/** An object whose keys are among `keys`, every value a string, or null. */
+function stringRecord(value: unknown, keys: readonly string[]): Record<string, string> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const out: Record<string, string> = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (!keys.includes(key) || typeof v !== "string") return null;
+    out[key] = v;
+  }
+  return out;
+}
 
 const FORBIDDEN: Answer = { status: 403, body: { error: "forbidden" } };
 const UNAUTHORIZED: Answer = { status: 401, body: { error: "unauthorized" } };
@@ -150,7 +200,14 @@ const PASSED_THROUGH: Record<number, string> = {
  *  or `null` where the route admits it. The body sent on holds those fields alone, in the
  *  route's order. */
 async function readBody(req: Request, route: MutationRoute): Promise<string | null> {
-  const { fields, nullable = [], integers = [], optional = [] } = route;
+  const {
+    fields,
+    nullable = [],
+    integers = [],
+    optional = [],
+    booleans = [],
+    objects = {},
+  } = route;
   const mediaType = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") return null;
   let text: string | null;
@@ -170,19 +227,28 @@ async function readBody(req: Request, route: MutationRoute): Promise<string | nu
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (Object.keys(record).some((key) => !fields.includes(key))) return null;
-  const out: Record<string, string | number | null> = {};
+  const out: Record<string, string | number | boolean | null | Record<string, string>> = {};
   for (const field of fields) {
     if (!Object.hasOwn(record, field)) {
       if (optional.includes(field)) continue;
       return null;
     }
     const value = record[field];
+    const keys = Object.hasOwn(objects, field) ? objects[field] : undefined;
+    if (keys !== undefined) {
+      const object = stringRecord(value, keys);
+      if (object === null) return null;
+      out[field] = object;
+      continue;
+    }
     if (integers.includes(field)) {
       if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
+    } else if (booleans.includes(field)) {
+      if (typeof value !== "boolean") return null;
     } else if (typeof value !== "string" && !(value === null && nullable.includes(field))) {
       return null;
     }
-    out[field] = value as string | number | null;
+    out[field] = value as string | number | boolean | null;
   }
   return JSON.stringify(out);
 }
@@ -217,7 +283,7 @@ export async function handleMutation(
 
   let path: AuthPath;
   if (route.hasId) {
-    if (id === undefined || !UUID.test(id)) return respond(NOT_FOUND);
+    if (id === undefined || !(route.idPattern ?? UUID).test(id)) return respond(NOT_FOUND);
     path = route.path(id);
   } else {
     path = route.path("");

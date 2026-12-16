@@ -9,14 +9,17 @@ import type { ReactNode } from "react";
 
 /** The navigation's entries for a role (SPEC-026 §Operational §1 and §9): every role reads the
  *  incidents, the alerts, the events (SPEC-032 §Operational §6, directly after the alerts while
- *  SPEC-033's entries are absent, after *Playbooks* once they are) and its own account; an admin
- *  and an analyst reach the agents' page; only an admin reaches the tokens', the users' and the
- *  audit view's pages. The role shows or hides an entry; the api's checks decide. */
+ *  SPEC-033's entries are absent, after *Playbooks* once they are), the rules (SPEC-031
+ *  §Operational §7, after the events) and its own account; an admin and an analyst reach the
+ *  agents' page; only an admin reaches the tokens', the users' and the audit view's pages. The
+ *  role shows or hides an entry; the api's checks decide. */
 export function navEntries(role: string): { href: string; label: string }[] {
   return [
     { href: "/incidents", label: "Incidents" },
     { href: "/alerts", label: "Alerts" },
     { href: "/events", label: "Events" },
+    // SPEC-031 §Operational §7: the rules and their state, every role's.
+    { href: "/rules", label: "Rules" },
     ...(canReadAgents(role) ? [{ href: "/agents", label: "Agents" }] : []),
     ...(canManageTokens(role) ? [{ href: "/tokens", label: "Tokens" }] : []),
     ...(role === "admin" ? [{ href: "/users", label: "Users" }] : []),
