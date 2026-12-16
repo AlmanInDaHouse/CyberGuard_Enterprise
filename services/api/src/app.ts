@@ -17,6 +17,7 @@ import {
 import { EXPLORE_LIMITS, type ExploreLimits, registerExploreRoutes } from "./explore/routes.js";
 import { registerFleetRoutes } from "./fleet/routes.js";
 import { redactedError, serializeRequest } from "./log-redaction.js";
+import { registerOverviewRoutes } from "./overview/routes.js";
 import { registerReadRoutes } from "./read/routes.js";
 import type { Services } from "./services.js";
 import { fromStore } from "./stores.js";
@@ -160,5 +161,6 @@ export function buildApp(
   registerFleetRoutes(app, services);
   registerExploreRoutes(app, services, { ...EXPLORE_LIMITS, ...options.exploreLimits });
   registerDetectionRoutes(app, services);
+  registerOverviewRoutes(app, services);
   return app;
 }

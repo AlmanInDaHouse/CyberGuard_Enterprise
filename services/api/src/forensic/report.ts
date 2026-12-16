@@ -1,5 +1,6 @@
-import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Page, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { type ReactElement, createElement as h } from "react";
+import { line, section, styles } from "../pdf.js";
 import { eventTimelineOf, readIncidentForReport } from "../read/queries.js";
 import type { IncidentDetail, ResolvedAlert, TimelineEvent } from "../read/types.js";
 import type { Services } from "../services.js";
@@ -31,28 +32,8 @@ export const INTEGRITY_LIMITATION_NOTE =
   "must equal it. forensic_pubkey_sha256 above is that SHA-256 as this server computed " +
   "it, shown for convenience; it vouches for nothing.";
 
-const styles = StyleSheet.create({
-  page: {
-    paddingVertical: 28,
-    paddingHorizontal: 32,
-    fontFamily: "Helvetica",
-    fontSize: 9,
-    color: "#111111",
-  },
-  h1: { fontSize: 16, marginBottom: 10 },
-  h2: { fontSize: 12, marginTop: 10, marginBottom: 4 },
-  section: { marginBottom: 8 },
-  mono: { fontFamily: "Courier", fontSize: 8 },
-  note: { fontSize: 8, marginTop: 6, color: "#444444" },
-});
-
-function line(key: string, text: string): ReactElement {
-  return h(Text, { key }, text);
-}
-
-function section(title: string, children: ReactElement[]): ReactElement {
-  return h(View, { style: styles.section }, h(Text, { style: styles.h2 }, title), ...children);
-}
+// The page's styles, a line and a section are SPEC-013's builder, shared with the period report
+// (`../pdf.ts`, SPEC-033 §Scope item 7); this document is unchanged.
 
 function mitreLines(cg: IncidentDetail["cg_mitre"]): ReactElement[] {
   if (!cg || (cg.tactics.length === 0 && cg.techniques.length === 0)) {
