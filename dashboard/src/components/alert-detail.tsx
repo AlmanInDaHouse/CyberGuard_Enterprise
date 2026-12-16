@@ -71,18 +71,32 @@ function prefillOf(alert: AlertDetail): Partial<Record<ConditionKey, string>> {
   return prefill;
 }
 
+/** Whether the alert is a logon's: its rule's class, or, without the rule, what only a logon's
+ *  answer carries (a user name withheld or read, its SID among the matched attributes). */
+function isLogon(alert: AlertDetail, rule: RuleObject | null): boolean {
+  return (
+    rule?.class_uid === 3002 ||
+    alert.withheld.includes("user_name") ||
+    alert.user_name !== null ||
+    alert.match_fields?.user_uid !== undefined
+  );
+}
+
 export function AlertDetailView({
   alert,
   rule,
+  ruleUnavailable = false,
   canTriage,
   canManage,
 }: {
   alert: AlertDetail;
   rule: RuleObject | null;
+  /** The rule's read failed: the page says so, and offers no form. */
+  ruleUnavailable?: boolean;
   canTriage: boolean;
   canManage: boolean;
 }) {
-  const logon = rule?.class_uid === 3002;
+  const logon = isLogon(alert, rule);
   const attributes = Object.entries(alert.match_fields ?? {});
   const suppression = alert.suppression;
   return (
@@ -136,6 +150,11 @@ export function AlertDetailView({
             </span>
           </Row>
         </dl>
+        {ruleUnavailable && (
+          <p data-testid="rule-unavailable" className="cg-quiet">
+            The alert's rule could not be read.
+          </p>
+        )}
       </Section>
 
       <Section title="Matched attributes">

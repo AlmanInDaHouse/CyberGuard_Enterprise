@@ -2,7 +2,7 @@ import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
-import { ensureCatalogRule } from "./helpers/detection.js";
+import { ensureCatalogRule, insertSuppressionRow } from "./helpers/detection.js";
 import { ensureAgent } from "./helpers/read-schema.js";
 import { allowAudit, refuseAudit } from "./helpers/triage.js";
 
@@ -53,6 +53,16 @@ const valid = (over: Record<string, unknown> = {}) => ({
 async function count(org = ORG): Promise<number> {
   const r = await pool.query<{ n: number }>(
     "SELECT count(*)::int AS n FROM ingest.alert_suppressions WHERE org_id = $1",
+    [org],
+  );
+  return r.rows[0]?.n ?? 0;
+}
+
+/** The org's active suppressions, by the database's clock. */
+async function active(org: string): Promise<number> {
+  const r = await pool.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM ingest.alert_suppressions
+      WHERE org_id = $1 AND revoked_at IS NULL AND expires_at > now()`,
     [org],
   );
   return r.rows[0]?.n ?? 0;
@@ -196,6 +206,12 @@ test("suppressapi_ac_002: the org's 501st active suppression answers 409 suppres
        FROM generate_series(1, 500)`,
     [org, PROCESS_RULE],
   );
+  await insertSuppressionRow(config, {
+    orgId: org,
+    ruleId: PROCESS_RULE,
+    backdated: { createdAt: "now() - interval '20 days'", expiresAt: "now() - interval '1 day'" },
+  });
+  await insertSuppressionRow(config, { orgId: org, ruleId: PROCESS_RULE, revokedBy: user });
   const send = () =>
     apph.app.inject({
       method: "POST",
@@ -207,15 +223,71 @@ test("suppressapi_ac_002: the org's 501st active suppression answers 409 suppres
   const res = await send();
   expect(res.statusCode).toBe(409);
   expect(res.json()).toEqual({ error: "suppression_limit" });
-  expect(await count(org)).toBe(500);
-  // One revoked, and the next creation passes.
+  expect(await count(org)).toBe(502);
+  expect(await active(org)).toBe(500);
+  // One of the active ones revoked, and the next creation passes.
   await pool.query(
     `UPDATE ingest.alert_suppressions SET revoked_at = now(), revoked_by = gen_random_uuid()
       WHERE suppression_id = (SELECT suppression_id FROM ingest.alert_suppressions
-                               WHERE org_id = $1 LIMIT 1)`,
+                               WHERE org_id = $1 AND revoked_at IS NULL AND expires_at > now()
+                               LIMIT 1)`,
     [org],
   );
   expect((await send()).statusCode).toBe(201);
+});
+
+// SPEC-031 Amendment 2026-12-16: the creations of one org are serialized by the transaction's
+// isolation, so that two that read the same count cannot both commit. Each of the org's inserts
+// waits 300 ms in a trigger of the test's, so that every creation reads the count before any
+// commits.
+test("suppressapi_ac_002: concurrent creations for the org's 500th active suppression pass one, the others 409", async () => {
+  const org = `suppressapi-002-race-${PREFIX}`;
+  const user = await insertUserDirect(config, {
+    email: `admin-race-${PREFIX}@suppressapi002.test`,
+    role: "admin",
+    orgId: org,
+  });
+  const token = `${TOKEN}-race`;
+  await seedSession(config, { token, userId: user, role: "admin", orgId: org });
+  await pool.query(
+    `INSERT INTO ingest.alert_suppressions
+       (suppression_id, org_id, rule_id, reason, created_by, expires_at)
+     SELECT gen_random_uuid(), $1, $2, 'one of many', gen_random_uuid(), now() + interval '30 days'
+       FROM generate_series(1, 499)`,
+    [org, PROCESS_RULE],
+  );
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION public.suppressapi_002_slow_insert() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+    BEGIN
+      PERFORM pg_sleep(0.3);
+      RETURN NEW;
+    END
+    $$`);
+  await pool.query(`
+    CREATE TRIGGER suppressapi_002_slow_insert BEFORE INSERT ON ingest.alert_suppressions
+      FOR EACH ROW WHEN (NEW.org_id = '${org}')
+      EXECUTE FUNCTION public.suppressapi_002_slow_insert()`);
+  try {
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, (_, n) =>
+        apph.app.inject({
+          method: "POST",
+          url: "/v1/suppressions",
+          cookies: { cgsess: token },
+          headers: { "x-csrf-token": `csrf-${token}` },
+          payload: { rule_id: PROCESS_RULE, conditions: {}, days: 30, reason: `racer ${n}` },
+        }),
+      ),
+    );
+    expect(answers.map((a) => a.statusCode).sort()).toEqual([201, 409, 409, 409, 409]);
+    for (const a of answers.filter((x) => x.statusCode === 409)) {
+      expect(a.json()).toEqual({ error: "suppression_limit" });
+    }
+  } finally {
+    await pool.query("DROP TRIGGER suppressapi_002_slow_insert ON ingest.alert_suppressions");
+  }
+  expect(await active(org)).toBe(500);
 });
 
 test("suppressapi_ac_002: suppression.create holds the rule, the fields' names and the expiry, no value and no reason", async () => {

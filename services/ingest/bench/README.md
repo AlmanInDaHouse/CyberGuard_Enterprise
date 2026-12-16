@@ -98,7 +98,12 @@ load*) and `measure-61.test.ts` (#61). The suite does not run them; each runs al
 ```
 
 They use the suite's backends and helpers. Session 111 ran them copied into `test/`, before they
-had a place here. Their ladder is `measure/ladder.json`, their generators the scripts of
+had a place here.
+
+`measure-suppressions.test.ts` is SPEC-031's cost of the suppressions (its §Operational §2, *Its
+cost*): one detection cycle of 1000 events without active suppressions and with 500, each 3 times
+(`CG_MEASURE_SUPPRESSIONS_RUNS`), and the matcher alone over the same 500. It runs the same way,
+unelevated: it needs Docker and no agent. Their ladder is `measure/ladder.json`, their generators the scripts of
 `measure/generators/`, and their counts `measure/analysis.ts`'s, which the lab's measurements
 share.
 

@@ -26,6 +26,9 @@ export default async function AlertPage({ params }: { params: Promise<{ id: stri
   const ruleId = alert.data.rule_id;
   const rule = ruleId === null ? null : await getRule(client, cookieHeader, ruleId);
   if (rule !== null && !rule.ok && rule.reason === "unauthenticated") redirect("/login");
+  // A rule the catalog does not hold is no failure: the alert has no form. Any other failure is
+  // a part of the page the api could not answer, which the page says, the alert shown.
+  const ruleUnavailable = rule !== null && !rule.ok && rule.reason !== "not_found";
 
   return (
     <AppShell user={user} section="/alerts">
@@ -39,6 +42,7 @@ export default async function AlertPage({ params }: { params: Promise<{ id: stri
       <AlertDetailView
         alert={alert.data}
         rule={rule?.ok ? rule.data : null}
+        ruleUnavailable={ruleUnavailable}
         canTriage={canTriage(user.role)}
         canManage={canManageControls(user.role)}
       />

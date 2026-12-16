@@ -244,6 +244,53 @@ describe("suppressdash_ac_003 — an alert's page", () => {
     expect(screen.queryByRole("combobox", { name: "New status of the alert" })).toBeNull();
   });
 
+  test("when the rule cannot be read, the page says so, and a viewer's user name stays withheld", async () => {
+    answerByPath(fetchMock, {
+      "/v1/auth/session": [200, session("viewer")],
+      [`/v1/alerts/${ALERT}`]: [
+        200,
+        alertOf({
+          rule_id: LOGON_RULE.rule_id,
+          match_fields: { user_uid: SID, src_ip: "10.1.2.3" },
+          user_name: null,
+          withheld: ["user_name"],
+        }),
+      ],
+      [`/v1/rules/${LOGON_RULE.rule_id}`]: [503, { error: "unavailable" }],
+    });
+    await page();
+    const attributes = within(screen.getByTestId("matched-attributes"));
+    expect(attributes.getByText(SID)).toBeInTheDocument();
+    expect(attributes.getByText("withheld")).toBeInTheDocument();
+    expect(screen.getByTestId("rule-unavailable")).toHaveTextContent(
+      "The alert's rule could not be read.",
+    );
+  });
+
+  test("when the rule cannot be read, an admin has no form, and the page says why", async () => {
+    answerByPath(fetchMock, {
+      "/v1/auth/session": [200, session("admin")],
+      [`/v1/alerts/${ALERT}`]: [200, alertOf()],
+      [`/v1/rules/${RULE.rule_id}`]: [503, { error: "unavailable" }],
+    });
+    await page();
+    expect(screen.queryByRole("form", { name: "Suppress similar alerts" })).toBeNull();
+    expect(screen.getByTestId("rule-unavailable")).toHaveTextContent(
+      "The alert's rule could not be read.",
+    );
+    // A rule the catalog does not hold is no failure: no form, and nothing to say.
+    cleanup();
+    fetchMock.mockReset();
+    answerByPath(fetchMock, {
+      "/v1/auth/session": [200, session("admin")],
+      [`/v1/alerts/${ALERT}`]: [200, alertOf()],
+      [`/v1/rules/${RULE.rule_id}`]: [404, { error: "not_found" }],
+    });
+    await page();
+    expect(screen.queryByRole("form", { name: "Suppress similar alerts" })).toBeNull();
+    expect(screen.queryByTestId("rule-unavailable")).toBeNull();
+  });
+
   test("another org's alert is not found", async () => {
     answerByPath(fetchMock, {
       "/v1/auth/session": [200, session("admin")],

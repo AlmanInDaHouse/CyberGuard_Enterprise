@@ -477,7 +477,9 @@ export function createDetectionService(rawPool: Pool, ch: ClickHouseClient) {
    * `agent_id` an agent of the org (`400 unknown_agent`), fewer than 500 active suppressions in
    * the org (`409 suppression_limit`), the insert, its expiry `days` after the database's
    * present, and `suppression.create`. The transaction is serializable, so that two creations of
-   * the org cannot both pass the count; one a concurrent creation made fail runs again.
+   * the org cannot both pass the count; one a concurrent creation made fail runs again, three
+   * times in all, then answers 503 (SPEC-031 Amendment 2026-12-16: a runtime role takes no
+   * advisory lock, SPEC-023 Amendment 2026-10-25).
    */
   async function createSuppression(
     body: z.infer<typeof SuppressionBody>,

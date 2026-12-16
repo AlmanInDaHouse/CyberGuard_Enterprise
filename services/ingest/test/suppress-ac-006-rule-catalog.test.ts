@@ -4,7 +4,9 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
+import { recordRuleCatalog } from "../src/detect/catalog.js";
 import { loadRules } from "../src/detect/engine.js";
+import type { SigmaRule } from "../src/detect/types.js";
 import { startIngest } from "../src/server.js";
 import { RULES_WINDOWS_DIR } from "./helpers/detect.js";
 import { createPgDatabase, dropPgDatabase, pgDatabaseUrl } from "./helpers/throwaway.js";
@@ -131,6 +133,41 @@ test("suppress_ac_006: a start records its rules; a later start without one unlo
   const off = await catalog();
   expect(off).toHaveLength(first.length);
   expect(off.filter((r) => r.loaded)).toEqual([]);
+});
+
+test("suppress_ac_006: each rule's class is its category's, and a category without one refuses the write whole", async () => {
+  // The schema, and a start that loads no rule.
+  await startAndClose(startConfig(RULES_WINDOWS_DIR, 0));
+  const [model] = loadRules(RULES_WINDOWS_DIR);
+  if (model === undefined) throw new Error("the bundle holds no rule");
+  const ruleOf = (id: string, logsourceCategory: string): SigmaRule => ({
+    ...model,
+    id,
+    title: id,
+    logsourceCategory,
+  });
+  await recordRuleCatalog(pool, [
+    ruleOf("rule.suppress_ac_006_process", "process_creation"),
+    ruleOf("rule.suppress_ac_006_network", "network_connection"),
+    ruleOf("rule.suppress_ac_006_logon", "authentication"),
+  ]);
+  const loaded = (await catalog()).filter((r) => r.loaded);
+  expect(loaded.map((r) => [r.rule_id, r.category, r.class_uid])).toEqual([
+    ["rule.suppress_ac_006_logon", "authentication", 3002],
+    ["rule.suppress_ac_006_network", "network_connection", 4001],
+    ["rule.suppress_ac_006_process", "process_creation", 1007],
+  ]);
+
+  // A category no SPEC gives a CGES class: the write is refused, the rule before it included,
+  // and the catalog is left as it was.
+  const before = await catalog();
+  await expect(
+    recordRuleCatalog(pool, [
+      ruleOf("rule.suppress_ac_006_second", "process_creation"),
+      ruleOf("rule.suppress_ac_006_file", "file_event"),
+    ]),
+  ).rejects.toThrow('rule rule.suppress_ac_006_file: logsource.category "file_event"');
+  expect(await catalog()).toEqual(before);
 });
 
 test("suppress_ac_006: a failure of the catalog's write stops the start", async () => {

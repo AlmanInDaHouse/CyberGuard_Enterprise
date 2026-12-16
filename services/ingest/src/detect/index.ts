@@ -79,6 +79,9 @@ export async function runDetectionCycle(
     });
   }
   const rules = loaded.filter((rule) => !controls.disabledRules.has(rule.id));
+  // Each rule's class, which names the attributes its matches carry (§Data contracts §2, §3); a
+  // rule whose category has none throws here, before any event is read.
+  const classOf = new Map(rules.map((rule) => [rule.id, ruleClassUid(rule)]));
   const cursor = await getCursor(config);
   const { events, cursor: processedThrough } = await readNewEvents(config, cursor, BATCH_LIMIT);
   if (processedThrough === null) {
@@ -94,7 +97,7 @@ export async function runDetectionCycle(
       const finalScore = scoreAlert({ heuristicScore: match.heuristicScore });
       // The source event's attributes a condition reads, a logon's user name among them, held
       // here alone; the alert keeps those of its matched attributes (§Data contracts §3).
-      const classUid = ruleClassUid(rule);
+      const classUid = classOf.get(rule.id) as number;
       const attributes = eventAttributes(classUid, match.sourceEvent);
       const suppression = findSuppression(controls, rule.id, match.sourceEvent.agentId, attributes);
       const alertId = await upsertAlert(

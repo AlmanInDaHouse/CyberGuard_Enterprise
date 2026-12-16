@@ -13,11 +13,22 @@ export const CATEGORY_CLASS: Readonly<Record<string, number>> = {
   authentication: 3002,
 };
 
-/** The class a rule's category evaluates; 0 for a category no SPEC gives one. */
-export function ruleClassUid(rule: Pick<SigmaRule, "logsourceCategory">): number {
-  return Object.hasOwn(CATEGORY_CLASS, rule.logsourceCategory)
-    ? (CATEGORY_CLASS[rule.logsourceCategory] as number)
-    : 0;
+/**
+ * The class a rule's category evaluates (§Data contracts §1: 1007, 4001 or 3002). A category no
+ * SPEC gives a class is refused rather than catalogued with another: the loader admits only the
+ * categories it evaluates, so a refusal here is a category added to the loader and not to
+ * CATEGORY_CLASS, which stops the start at the catalog's write.
+ */
+export function ruleClassUid(rule: Pick<SigmaRule, "id" | "logsourceCategory">): number {
+  const classUid = Object.hasOwn(CATEGORY_CLASS, rule.logsourceCategory)
+    ? CATEGORY_CLASS[rule.logsourceCategory]
+    : undefined;
+  if (classUid === undefined) {
+    throw new Error(
+      `rule ${rule.id}: logsource.category "${rule.logsourceCategory}" has no CGES class (SPEC-031 §Data contracts §1)`,
+    );
+  }
+  return classUid;
 }
 
 /**
