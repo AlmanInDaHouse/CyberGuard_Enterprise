@@ -1,3 +1,9 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { type AddressInfo, type Socket, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { runDetectionCycle } from "../src/detect/index.js";
@@ -5,12 +11,15 @@ import { notifyIncidentCreated } from "../src/notify/index.js";
 import { enrollTestAgent, getAlerts, getIncidents } from "./helpers/db.js";
 import { detectConfig } from "./helpers/detect.js";
 import { seedOfficeSpawn } from "./helpers/soar.js";
+import { loopbackCert } from "./helpers/tls-cert.js";
 import { type WebhookListener, webhookCarrier, webhookListener } from "./helpers/webhook.js";
 
 // SPEC-014 Amendment 2026-12-15 notify_ac_006 / SC-NTF-006 — the request a receiver
 // reads: a POST to the URL's path and query, with the three headers §4 names beside
 // those Node's client writes itself, no cookie and no authorization, and, with no
-// format set, the generic body of §3, member for member.
+// format set, the generic body of §3, member for member. Two statements of §4 are read
+// in a child process, since Node reads their variables at its start: the send reads no
+// proxy variable, and it trusts the roots NODE_EXTRA_CA_CERTS adds to Node's.
 
 const TARGET = "/services/T0001/B0002/abcDEF?team=soc&channel=alerts";
 const MEMBERS = [
@@ -111,4 +120,127 @@ test("severity is OCSF's caption of severity_id, for each of 0 to 6", async () =
     ),
   );
   expect(new Set(bodies.map((b) => b.first_seen))).toEqual(new Set(["2026-12-15T10:00:00.123Z"]));
+});
+
+const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
+const MODULE = pathToFileURL(join(PACKAGE_DIR, "src", "notify", "webhook.ts")).href;
+
+/** The variables a child could read a proxy or extra roots from, left out of its environment. */
+const DROPPED = new Set([
+  "HTTPS_PROXY",
+  "HTTP_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "NODE_USE_ENV_PROXY",
+  "NODE_EXTRA_CA_CERTS",
+]);
+
+/** The send, in a child: it posts `{}` to CG_TEST_URL and prints `posted` or its error. */
+const SEND_IN_CHILD = [
+  'const { readFileSync } = await import("node:fs");',
+  "const { createWebhookSender } = await import(process.env.CG_TEST_MODULE);",
+  "const ca = process.env.CG_TEST_CA_FILE;",
+  'const tls = ca ? { tls: { ca: readFileSync(ca, "utf8") } } : {};',
+  "const sender = createWebhookSender({ url: process.env.CG_TEST_URL, ...tls });",
+  'try { await sender.post("{}", 5000); console.log("posted"); } catch (e) { console.log(e.message); }',
+].join("\n");
+
+/** The control: a request through Node's own agent, which the proxy variables route. */
+const GLOBAL_AGENT_IN_CHILD = [
+  'const { readFileSync } = await import("node:fs");',
+  'const { request } = await import("node:https");',
+  'const ca = readFileSync(process.env.CG_TEST_CA_FILE, "utf8");',
+  'const req = request(process.env.CG_TEST_URL, { method: "POST", ca });',
+  'req.on("error", (e) => console.log(e.code));',
+  'req.on("response", (res) => console.log(res.statusCode));',
+  'req.end("{}");',
+].join("\n");
+
+/** `code`, an ES module, run by a child Node that loads the sources through tsx: its output. */
+function runChild(code: string, env: Record<string, string>): Promise<string> {
+  const base = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !DROPPED.has(name.toUpperCase())),
+  );
+  return new Promise((resolve, reject) => {
+    // Not spawnSync: the listener answering the child runs on this process's loop.
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], {
+      cwd: PACKAGE_DIR,
+      env: { ...base, ...env },
+      timeout: 20_000,
+    });
+    let out = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      out += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      out += chunk.toString("utf8");
+    });
+    child.once("error", reject);
+    child.once("exit", () => resolve(out.trim()));
+  });
+}
+
+/** The listener's certificate in a file, as NODE_EXTRA_CA_CERTS names one. */
+async function certFile(): Promise<string> {
+  const file = join(mkdtempSync(join(tmpdir(), "cg-hook-ca-")), "ca.pem");
+  writeFileSync(file, (await loopbackCert()).cert);
+  return file;
+}
+
+/** A proxy that counts the connections it is offered and closes each at its first bytes. */
+async function countingProxy() {
+  let offered = 0;
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => {
+    offered += 1;
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.once("data", () => socket.destroy());
+    socket.once("close", () => sockets.delete(socket));
+  });
+  await new Promise<void>((resolve) => server.listen({ host: "127.0.0.1", port: 0 }, resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    offered: () => offered,
+    close: () => {
+      for (const socket of sockets) socket.destroy();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+test("the send reads no proxy variable: with NODE_USE_ENV_PROXY and HTTPS_PROXY set, it connects to the receiver", async () => {
+  const proxy = await countingProxy();
+  try {
+    const env = {
+      NODE_USE_ENV_PROXY: "1",
+      HTTPS_PROXY: proxy.url,
+      CG_TEST_MODULE: MODULE,
+      CG_TEST_URL: listener.url("/hook/proxy"),
+      CG_TEST_CA_FILE: await certFile(),
+    };
+    const before = listener.posts.length;
+    expect(await runChild(SEND_IN_CHILD, env)).toBe("posted");
+    expect(listener.posts.length - before).toBe(1);
+    expect(proxy.offered()).toBe(0);
+    // The control: under the same variables, Node's own agent goes to the proxy.
+    await runChild(GLOBAL_AGENT_IN_CHILD, env);
+    expect(proxy.offered()).toBeGreaterThan(0);
+    expect(listener.posts.length - before).toBe(1);
+  } finally {
+    await proxy.close();
+  }
+});
+
+test("the receiver's certificate is verified against Node's roots and those NODE_EXTRA_CA_CERTS adds", async () => {
+  const env = { CG_TEST_MODULE: MODULE, CG_TEST_URL: listener.url("/hook/extra-ca") };
+  const before = listener.posts.length;
+  // Without the variable, the listener's self-signed certificate is among no roots.
+  expect(await runChild(SEND_IN_CHILD, env)).toBe(
+    "webhook send failed: DEPTH_ZERO_SELF_SIGNED_CERT",
+  );
+  expect(await runChild(SEND_IN_CHILD, { ...env, NODE_EXTRA_CA_CERTS: await certFile() })).toBe(
+    "posted",
+  );
+  expect(listener.posts.length - before).toBe(1);
 });

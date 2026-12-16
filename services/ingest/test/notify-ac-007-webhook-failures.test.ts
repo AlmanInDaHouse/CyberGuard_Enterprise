@@ -123,6 +123,23 @@ test("a listener that never answers the TLS handshake is ETIMEDOUT, at the conne
   }
 });
 
+test("a TLS handshake never answered is cut at the send's limit, ESENDLIMIT, when that limit is the shorter", async () => {
+  // Both bounds run from the start: the send's limit does not wait for the connection.
+  const tcp = await silentListener();
+  try {
+    const { code, elapsed } = await failingRun(
+      "notify-ac-007-handshake-limit",
+      `https://127.0.0.1:${tcp.port}/hook`,
+      { sendLimitMs: 300 },
+    );
+    expect(code).toBe("ESENDLIMIT");
+    expect(elapsed).toBeGreaterThanOrEqual(250);
+    expect(elapsed).toBeLessThan(300 + 1500);
+  } finally {
+    await tcp.close();
+  }
+});
+
 test("a certificate the trusted roots did not issue fails with its verification's code", async () => {
   const pki = await relayPki();
   const untrusted = await listener({ cert: pki.relay });

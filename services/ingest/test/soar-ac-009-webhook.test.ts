@@ -121,6 +121,9 @@ test.each([
     /\/steps\/1/,
   ],
 ])("the loader refuses %s, naming the file", (_what, text, why) => {
+  // The playbook without the one change loads, so the change is what the loader refuses:
+  // a loader that refused every notify.webhook step would fail here.
+  expect(loadPlaybooks(dirWith({ "good.yml": VALID })).playbooks).toHaveLength(1);
   const dir = dirWith({ "bad.yml": text });
   expect(() => loadPlaybooks(dir)).toThrow(PlaybookLoadError);
   expect(() => loadPlaybooks(dir)).toThrow(/^playbook bad\.yml: /);
@@ -355,3 +358,74 @@ test("a title over 200 code points and a text over 3000 arrive cut to 200 and 30
   expect(body?.text).toBe(expected);
   expect(Array.from(String(body?.text))).toHaveLength(200 + 1 + 3000);
 });
+
+test("a live title has its line breaks replaced with a space, as a subject's", async () => {
+  const target = await listener();
+  const { notify } = await webhookCarrier(config, target.url());
+  const created = await bareIncident("soar-ac-009-live-title");
+  const own = soarHarness(config, [
+    testPlaybook({
+      id: "pb_hook_live_title",
+      steps: [
+        {
+          id: "post",
+          action: "notify.webhook",
+          mode: "live",
+          params: { title: "Pending:\r\n{{incident.title}}\nnow", text: "Contain the host." },
+        },
+      ],
+    }),
+  ]);
+  try {
+    await runPlaybooks(own.soar, notify, created);
+  } finally {
+    await own.close();
+  }
+  const [execution] = await getExecutions(config, created.incidentId);
+  expect(execution?.steps[0]).toMatchObject({ outcome: "done", detail: "posted" });
+  const [body] = target.bodies();
+  // The title is the text's first line alone; the LF after it is the step's own.
+  expect(body?.text).toBe(`Pending: ${created.title} now\nContain the host.`);
+});
+
+// SPEC-022 Amendment 2026-12-15: the two cuts keep every body under SPEC-014's 32 768
+// bytes, in each shape, so EBODYTOOLARGE cannot arise from a step. A control character
+// takes six bytes in the body's JSON, the most a code point can take, and a title and a
+// text past their cuts make the largest `text` a step can post.
+test.each(["generic", "teams", "slack"] as const)(
+  "in the %s shape, the largest text a step can post stays within the body's bound",
+  async (format) => {
+    const target = await listener();
+    const { notify } = await webhookCarrier(config, target.url(), {
+      extra: { INGEST_NOTIFY_WEBHOOK_FORMAT: format },
+    });
+    const created = await bareIncident(`soar-ac-009-worst-${format}`);
+    const control = String.fromCharCode(1);
+    const own = soarHarness(config, [
+      testPlaybook({
+        id: "pb_hook_worst",
+        steps: [
+          {
+            id: "post",
+            action: "notify.webhook",
+            mode: "live",
+            params: { title: control.repeat(300), text: control.repeat(6000) },
+          },
+        ],
+      }),
+    ]);
+    try {
+      await runPlaybooks(own.soar, notify, created);
+    } finally {
+      await own.close();
+    }
+    const [execution] = await getExecutions(config, created.incidentId);
+    expect(execution?.steps[0]).toMatchObject({ outcome: "done", detail: "posted" });
+    const [post] = target.posts;
+    if (!post) throw new Error("no POST");
+    const bytes = Buffer.byteLength(post.body);
+    // More than the cut text's 3201 code points at six bytes each: the worst case was built.
+    expect(bytes).toBeGreaterThan((200 + 1 + 3000) * 6);
+    expect(bytes).toBeLessThanOrEqual(32_768);
+  },
+);
