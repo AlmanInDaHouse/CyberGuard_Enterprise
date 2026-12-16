@@ -667,6 +667,15 @@ first change adds `lab/` to `harness/README.md`'s *Layout*. `ts-ci` runs on `har
   - A script that breaks a machine's state (E5, E6's filled log volume, E8, E10, E11) also refuses on
     PE and DC: the disposable machines alone carry those (*Roles*).
   - The development host carries no mark, so every script refuses there.
+  - The readers that act on no machine, but read evidence the campaign brought back and print or
+    write a report, carry no mark's guard and run on the development host: E3's evaluator
+    (`endpoint/e3-evaluate.ps1`), E13's logon comparison (`policy/compare-logons.mjs`), E14's
+    verifier (`detection-sim/verify.mjs`) and the simulator's list mode (P5.6). Each refuses with
+    code 2 a missing or malformed input.
+  - A script that writes evidence keeps its evidence root as P1.5's file names it, refuses one
+    outside the lab's folders, gives the root a protected access list (SYSTEM and Administrators on
+    Windows, root on Linux) and keeps no enrollment token in it: a log that holds the token is not
+    copied.
 - **P1.7 Before they land.** Claude Code checks every PowerShell script with PowerShell's parser and
   every shell script with `bash -n`, and runs each on the development host, where it must refuse with
   the mark's reason and change nothing. The handoff records the lines.
