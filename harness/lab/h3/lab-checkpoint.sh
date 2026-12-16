@@ -1,31 +1,38 @@
 #!/usr/bin/env bash
 # The powered-off checkpoints of the lab's virtual machines on H3 (docs/product/validation-plan.md,
-# *Roles* :73-80): each is a frozen qcow2 layer of the machine's disk with copies of its UEFI
+# *Roles* :80-87): each is a frozen qcow2 layer of the machine's disk with copies of its UEFI
 # variables and its TPM state. The machine runs on an overlay of that layer; a revert discards
 # the overlay, creates a new one on the layer and restores the copies, so a machine reverted
-# always boots anew and never resumes a running agent. E5, E6, E8, E9 and E13 start from one
-# (:63-65, :387, :403, :434, :511).
+# always boots anew and never resumes a running agent. E3, E5, E6, E8, E9, E13 and E14 start
+# from one (:369, :409, :425, :456, E9 :70-71, :533, :543).
 #
-#   sudo bash lab-checkpoint.sh take|revert|list|delete --lab-host <H3's name> --vm <vm>
-#     [--label <label>] [--power-off] [--start] [--evidence-root /var/lib/cg-evidence]
-#     [--experiment prep] [--dry-run]
+#   sudo bash lab-checkpoint.sh take|revert|list|delete --params <H3's parameter file>
+#     --vm dc|v2019|v10|v11 [--label <label>] [--power-off] [--start] [--experiment prep]
+#     [--dry-run]
 #
-# The machine's disk is <dir>/disk.qcow2, as lab-vm-create.sh makes it; a checkpoint <label>
-# (lowercase letters, digits and '-') is, beside it:
+# From the parameter file (../README.md): evidenceRoot, h3.poolDir and h3.machines.<vm>.name.
+# It acts on the lab's machines alone: --vm is a machine of the file, and its disk must be
+# <poolDir>/<name>/disk.qcow2, as lab-vm-create.sh makes it. A checkpoint <label> (lowercase
+# letters, digits and '-') is, beside the disk:
 #   cp-<label>.qcow2   the frozen layer, mode 0444, which nothing writes again;
 #   cp-<label>.vars.fd the UEFI variables; cp-<label>.tpm2/ the TPM state (swtpm's directory);
 #   cp-<label>.sha256  the SHA-256 of both copies; cp-<label>.info its record.
 # take  needs the machine shut off. The disk becomes cp-<label>.qcow2 and a new disk.qcow2 is an
 #       overlay on it; the copies are made. Checkpoints chain: a later take freezes the overlay.
+#       A take that fails part-way puts the disk back as it was and removes what it made.
 # revert needs the machine shut off, or --power-off, which turns it off at once (virsh destroy,
 #       a power cut: what the overlay held is discarded anyway). It checks the copies' SHA-256,
-#       refuses a disk.qcow2 that is not an overlay, then replaces it and restores the copies.
-#       --start boots the machine after it.
+#       refuses a disk.qcow2 that is not an overlay, stages the copies beside the live files,
+#       then replaces the disk and swaps the copies in. --start boots the machine after it. The
+#       revert's UTC time is in run.log: a copy signal the server raises after it is recorded,
+#       not read as E9's (:86-87, ../server/lab-evaluate.sh).
 # list  prints the checkpoints and the disk's backing chain.
-# delete refuses a checkpoint that any qcow2 of the pool still has as a backing file.
+# delete refuses a checkpoint that any qcow2 of the pool still has as a backing file, or when a
+#       qcow2 of the pool cannot be read.
 # Its evidence: the backing chain before and after, the SHA-256 lists and the records.
 #
-# Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+# Exit codes: 0 done, 1 failed, 2 refused (the usage, the mark, the parameter file, or the
+# action's own precondition), with one line naming the reason.
 set -euo pipefail
 LAB_SCRIPT=lab-checkpoint
 # shellcheck source=lab-lib.sh
@@ -35,22 +42,20 @@ LAB_ARGS=("$@")
 action=${1-}
 case "$action" in
   take | revert | list | delete) shift; LAB_SCRIPT=lab-checkpoint-$action ;;
-  -h | --help | "") lab_usage ;;
+  -h | --help) lab_usage ;;
   *) lab_usage_error "the action is take, revert, list or delete" ;;
 esac
-lab_host=""
-vm=""
+params=""
+vm_key=""
 label=""
 power_off=0
 start=0
-evidence_root=/var/lib/cg-evidence
 experiment=prep
 while [ $# -gt 0 ]; do
   case "$1" in
-    --lab-host) lab_host=${2-} ;;
-    --vm) vm=${2-} ;;
+    --params) params=${2-} ;;
+    --vm) vm_key=${2-} ;;
     --label) label=${2-} ;;
-    --evidence-root) evidence_root=${2-} ;;
     --experiment) experiment=${2-} ;;
     --power-off) power_off=1; shift; continue ;;
     --start) start=1; shift; continue ;;
@@ -60,20 +65,22 @@ while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || lab_usage_error "$1 needs a value"
   shift 2
 done
-lab_is_name "$vm" || lab_usage_error "--vm is a machine's name"
+case "$vm_key" in dc | v2019 | v10 | v11) ;; *) lab_usage_error "--vm is dc, v2019, v10 or v11" ;; esac
 [ "$action" = list ] || lab_is_label "$label" || lab_usage_error "--label is lowercase letters, digits and '-', at most 40"
-lab_is_path "$evidence_root" || lab_usage_error "--evidence-root is an absolute path"
 lab_is_name "$experiment" || lab_usage_error "--experiment is a name such as prep or E5"
 
-lab_guard "$lab_host"
+lab_guard H3 "$params"
+lab_param evidence_root evidenceRoot lab_is_lab_path "an absolute path with a cg-lab, cglab or cg-evidence folder"
+lab_param pool_dir h3.poolDir lab_is_lab_path "an absolute path with a cg-lab, cglab or cg-evidence folder"
+lab_param vm "h3.machines.$vm_key.name" lab_is_name "a machine name of letters, digits, '.', '_' and '-'"
+
 lab_require_root
 lab_require_cmd virsh qemu-img sha256sum
-[ "$LAB_DRY_RUN" -eq 1 ] || lab_vm_defined "$vm" || lab_die 3 "refused: libvirt holds no machine named $vm"
+[ "$LAB_DRY_RUN" -eq 1 ] || lab_vm_defined "$vm" || lab_die 2 "refused: libvirt holds no machine named $vm"
 lab_evidence_init "$evidence_root" "$experiment" H3
 
-disk=$(lab_vm_disk "$vm")
+disk=$(lab_vm_lab_disk "$vm" "$pool_dir")
 dir=$(dirname "$disk")
-[ "$(basename "$disk")" = disk.qcow2 ] || lab_die 3 "refused: $vm's disk is $disk, not <dir>/disk.qcow2 (lab-vm-create.sh)"
 cp_disk="$dir/cp-$label.qcow2"
 cp_vars="$dir/cp-$label.vars.fd"
 cp_tpm="$dir/cp-$label.tpm2"
@@ -96,10 +103,28 @@ copy_sums() {
 
 require_shut_off() {
   [ "$LAB_DRY_RUN" -eq 1 ] && return 0
-  lab_vm_shut_off "$vm" || lab_die 3 "refused: $vm is not shut off"
+  lab_vm_shut_off "$vm" || lab_die 2 "refused: $vm is not shut off"
 }
 
 chain() { qemu-img info -U --backing-chain "$disk"; }
+
+# A take that stops after the disk was moved: the disk back as it was, and the checkpoint's
+# files, which did not exist before it (take refuses otherwise), removed.
+take_moved=0
+take_done=0
+take_rollback() {
+  local code=$?
+  if [ "$take_moved" -eq 0 ] || [ "$take_done" -eq 1 ]; then return 0; fi
+  set +e
+  lab_log "take stopped (exit $code): $vm's disk is put back and the partial checkpoint removed"
+  lab_run rm -f "$disk"
+  lab_run chmod 0644 "$cp_disk"
+  lab_run mv "$cp_disk" "$disk"
+  lab_run rm -f "$cp_vars" "$cp_sums" "$cp_info"
+  lab_run rm -rf "$cp_tpm"
+  lab_read backing-chain-rolled-back chain
+  exit "$code"
+}
 
 case "$action" in
   list)
@@ -114,23 +139,20 @@ case "$action" in
   take)
     require_shut_off
     for f in "$cp_disk" "$cp_vars" "$cp_tpm" "$cp_sums" "$cp_info"; do
-      [ ! -e "$f" ] || lab_die 3 "refused: $f exists"
+      [ ! -e "$f" ] || lab_die 2 "refused: $f exists"
     done
     nvram=$(lab_vm_nvram "$vm")
     if [ "$LAB_DRY_RUN" -eq 0 ]; then
-      [ -f "$disk" ] || lab_die 3 "refused: $disk does not exist"
-      [ -f "$nvram" ] || lab_die 3 "refused: $nvram does not exist (the machine never started?)"
-      [ "$has_tpm" -eq 0 ] || [ -d "$tpm_dir" ] || lab_die 3 "refused: $tpm_dir does not exist (the machine never started?)"
+      [ -f "$disk" ] || lab_die 2 "refused: $disk does not exist"
+      [ -f "$nvram" ] || lab_die 2 "refused: $nvram does not exist (the machine never started?)"
+      [ "$has_tpm" -eq 0 ] || [ -d "$tpm_dir" ] || lab_die 2 "refused: $tpm_dir does not exist (the machine never started?)"
     fi
     lab_read backing-chain-before chain
+    trap take_rollback EXIT
     lab_run mv "$disk" "$cp_disk"
+    [ "$LAB_DRY_RUN" -eq 1 ] || take_moved=1
     lab_run chmod 0444 "$cp_disk"
-    lab_try qemu-img create -f qcow2 -F qcow2 -b "$cp_disk" "$disk"
-    if [ "$LAB_RC" -ne 0 ]; then
-      lab_run chmod 0644 "$cp_disk"
-      lab_run mv "$cp_disk" "$disk"
-      lab_die 1 "the overlay could not be created; the disk is back as it was"
-    fi
+    lab_run qemu-img create -f qcow2 -F qcow2 -b "$cp_disk" "$disk"
     lab_run cp --sparse=always "$nvram" "$cp_vars"
     [ "$has_tpm" -eq 0 ] || lab_run cp -a "$tpm_dir" "$cp_tpm"
     lab_run_to "$cp_sums" copy_sums
@@ -140,13 +162,15 @@ taken_utc: $(lab_now)
 frozen_layer: $cp_disk
 uefi_variables: $nvram
 tpm_state: ${tpm_dir:-none}"
+    take_done=1
+    trap - EXIT
     lab_read checkpoint-sha256 cat "$cp_sums"
     lab_read backing-chain-after chain
     ;;
 
   revert)
     if [ "$LAB_DRY_RUN" -eq 0 ] && ! lab_vm_shut_off "$vm"; then
-      [ "$power_off" -eq 1 ] || lab_die 3 "refused: $vm is not shut off; --power-off turns it off at once"
+      [ "$power_off" -eq 1 ] || lab_die 2 "refused: $vm is not shut off; --power-off turns it off at once"
       lab_run virsh destroy "$vm"
     elif [ "$LAB_DRY_RUN" -eq 1 ] && [ "$power_off" -eq 1 ]; then
       lab_log "dry run: virsh destroy $vm if it runs"
@@ -154,21 +178,31 @@ tpm_state: ${tpm_dir:-none}"
     require_shut_off
     nvram=$(lab_vm_nvram "$vm")
     if [ "$LAB_DRY_RUN" -eq 0 ]; then
-      for f in "$cp_disk" "$cp_vars" "$cp_sums"; do [ -f "$f" ] || lab_die 3 "refused: $f does not exist"; done
-      [ "$has_tpm" -eq 0 ] || [ -d "$cp_tpm" ] || lab_die 3 "refused: $cp_tpm does not exist"
+      for f in "$cp_disk" "$cp_vars" "$cp_sums"; do [ -f "$f" ] || lab_die 2 "refused: $f does not exist"; done
+      [ "$has_tpm" -eq 0 ] || [ -d "$cp_tpm" ] || lab_die 2 "refused: $cp_tpm does not exist"
       (cd "$dir" && sha256sum -c --quiet "cp-$label.sha256") || lab_die 1 "the copies do not match $cp_sums"
       if [ -e "$disk" ] && ! qemu-img info -U --output=json "$disk" | grep '"backing-filename"' > /dev/null; then
-        lab_die 3 "refused: $disk is not an overlay; reverting would lose it"
+        lab_die 2 "refused: $disk is not an overlay; reverting would lose it"
       fi
     fi
+    if [ "$has_tpm" -eq 1 ]; then
+      [[ $tpm_dir =~ ^/var/lib/libvirt/swtpm/[0-9a-f-]{36}/tpm2$ ]] || lab_die 2 "refused: unexpected TPM state path $tpm_dir"
+    fi
     lab_read backing-chain-before chain
+    # The copies are staged beside the live files first, so that a failed copy leaves the
+    # machine as it was; then the disk is replaced and the copies are swapped in.
+    lab_run cp --sparse=always "$cp_vars" "$nvram.cg-lab-new"
+    if [ "$has_tpm" -eq 1 ]; then
+      lab_run rm -rf "$tpm_dir.cg-lab-new" "$tpm_dir.cg-lab-old"
+      lab_run cp -a "$cp_tpm" "$tpm_dir.cg-lab-new"
+    fi
     lab_run rm -f "$disk"
     lab_run qemu-img create -f qcow2 -F qcow2 -b "$cp_disk" "$disk"
-    lab_run cp --sparse=always "$cp_vars" "$nvram"
+    lab_run mv -f "$nvram.cg-lab-new" "$nvram"
     if [ "$has_tpm" -eq 1 ]; then
-      [[ $tpm_dir =~ ^/var/lib/libvirt/swtpm/[0-9a-f-]{36}/tpm2$ ]] || lab_die 3 "refused: unexpected TPM state path $tpm_dir"
-      lab_run rm -rf "$tpm_dir"
-      lab_run cp -a "$cp_tpm" "$tpm_dir"
+      if [ "$LAB_DRY_RUN" -eq 1 ] || [ -e "$tpm_dir" ]; then lab_run mv "$tpm_dir" "$tpm_dir.cg-lab-old"; fi
+      lab_run mv "$tpm_dir.cg-lab-new" "$tpm_dir"
+      lab_run rm -rf "$tpm_dir.cg-lab-old"
     fi
     lab_read backing-chain-after chain
     lab_log "reverted $vm to $label"
@@ -176,16 +210,17 @@ tpm_state: ${tpm_dir:-none}"
     ;;
 
   delete)
-    [ "$LAB_DRY_RUN" -eq 1 ] || [ -f "$cp_disk" ] || lab_die 3 "refused: $cp_disk does not exist"
-    pool=$(dirname "$dir")
+    [ "$LAB_DRY_RUN" -eq 1 ] || [ -f "$cp_disk" ] || lab_die 2 "refused: $cp_disk does not exist"
     while IFS= read -r -d '' f; do
       [ "$f" = "$cp_disk" ] && continue
-      if qemu-img info -U --backing-chain --output=json "$f" 2> /dev/null | grep -F "\"$cp_disk\"" > /dev/null; then
-        lab_die 3 "refused: $f has $cp_disk in its backing chain"
+      chain_json=$(qemu-img info -U --backing-chain --output=json "$f" 2> /dev/null) || lab_die 2 "refused: the backing chain of $f cannot be read, so $cp_disk may be in it"
+      if grep -F "\"$cp_disk\"" <<< "$chain_json" > /dev/null; then
+        lab_die 2 "refused: $f has $cp_disk in its backing chain"
       fi
-    done < <(find "$pool" -name '*.qcow2' -print0 2> /dev/null)
+    done < <(find "$pool_dir" -name '*.qcow2' -print0 2> /dev/null)
     lab_run rm -f "$cp_disk" "$cp_vars" "$cp_sums" "$cp_info"
     lab_run rm -rf "$cp_tpm"
+    lab_read checkpoints-after env TZ=UTC find "$dir" -maxdepth 1 -name 'cp-*' -printf '%TY-%Tm-%TdT%TH:%TM:%TSZ %s %p\n'
     ;;
 esac
 lab_log "done: $action $vm${label:+ $label}"

@@ -9,29 +9,30 @@
 # Run it twice, from an unelevated Windows PowerShell, after E2's install: signed in as the lab's
 # standard user, and as the administrator who ran the setup (his filtered token):
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e2-access-probe.ps1 -LabHost <name>
-#     [-EvidenceRoot $env:TEMP\cg-evidence] [-DryRun]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e2-access-probe.ps1 -ParameterFile <file>
+#     [-DryRun]
 #
 # For each path it opens a handle with one access right at a time (CreateFileW, sharing
 # everything, no reparse point followed) and closes it at once, and for the service it opens a
 # handle with one service right at a time: it reads, writes, deletes and changes nothing, and
 # records each Win32 result (0 granted; 5 denied; 32, a sharing conflict after the access check
-# passed, counts as granted; 2 and 3 absent). It writes access-probe.json under its own evidence
-# folder in the user's profile and prints its path; an elevated `e2-runbook.ps1 -Step
-# import-probe -ProbeFile <path>` copies it into the endpoint's evidence and records the
-# verdicts.
+# passed, counts as granted; 2 and 3 absent). The inputs' and the verb's directories are the
+# parameter file's inputsDir and custodyDir. It writes access-probe.json under its own evidence
+# folder in the user's profile (%TEMP%\cg-evidence) and prints its path; an elevated
+# `e2-runbook.ps1 -Step import-probe -ProbeFile <path>` copies it into the endpoint's evidence and
+# records the verdicts.
 #
-# Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+# Roles: V-2019, V-10, V-11, PE, and DC as E13's endpoint.
+# Exit codes: 0 done, 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
-    [string]$LabHost,
-    [string]$EvidenceRoot = (Join-Path $env:TEMP 'cg-evidence'),
+    [string]$ParameterFile,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-Enter-Lab -Experiment 'e2' -Step 'access-probe' -LabHost $LabHost -EvidenceRoot $EvidenceRoot -DryRun:$DryRun -AllowUnelevated -UserRoot -Parameters $PSBoundParameters
+Enter-Lab -Experiment 'e2' -Step 'access-probe' -Roles 'V-2019', 'V-10', 'V-11', 'PE', 'DC' -ParameterFile $ParameterFile -Require 'inputsDir', 'custodyDir' -DryRun:$DryRun -AllowUnelevated -UserRoot -Parameters $PSBoundParameters
 
 # Access rights (winnt.h): the file and directory rights, and the standard rights.
 $read = [uint32]1          # FILE_READ_DATA, FILE_LIST_DIRECTORY
@@ -67,8 +68,8 @@ $targets += , @((Join-Path $agent 'logs\agent.jsonl'), $fileForbidden, 'install.
 $targets += , @($script:CgAgentExe, $binaryForbidden, 'install_ac_001: the binary')
 $targets += , @((Split-Path -Parent $script:CgAgentExe), $programDirForbidden, 'install_ac_001: the binary''s directory')
 $targets += , @((Split-Path -Parent (Split-Path -Parent $script:CgAgentExe)), $programDirForbidden, 'install_ac_001')
-$targets += , @('C:\CyberGuardSetup', $directoryForbidden, 'install.md :340: the inputs'' directory, SYSTEM and Administrators alone')
-$targets += , @('C:\CyberGuardCustody', $directoryForbidden, 'install.md :517: the verb''s inputs'' directory')
+$targets += , @((Get-LabParam 'inputsDir'), $directoryForbidden, 'install.md :340: the inputs'' directory, SYSTEM and Administrators alone')
+$targets += , @((Get-LabParam 'custodyDir'), $directoryForbidden, 'install.md :517: the verb''s inputs'' directory')
 
 # Service rights (winsvc.h).
 $serviceForbidden = [ordered]@{ changeConfig = [uint32]2; start = [uint32]16; stop = [uint32]32; pauseContinue = [uint32]64; delete = $delete; writeDac = $writeDac; writeOwner = $writeOwner }

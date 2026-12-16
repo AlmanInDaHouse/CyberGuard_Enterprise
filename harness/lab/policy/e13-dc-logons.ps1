@@ -1,15 +1,17 @@
 <#
 E13 of step 7's validation plan, its first reading: the agent on the domain controller, and its
-capture of the domain's logons. docs/product/validation-plan.md:510-511 (E13, the agent on DC),
-:57 (DC's role), :650-651 (Manuel's D6) and :253-274 (The evidence).
+capture of the domain's logons. docs/product/validation-plan.md:532-533 (E13, the agent on DC),
+:64 (DC's role), :811-812 (Manuel's D6) and :270-296 (The evidence).
 
 E2's installation and E3's timing on DC run from their own scripts, from a checkpoint of DC
-(validation-plan.md:510-511); this script reads what follows them, in an elevated Windows
+(validation-plan.md:532-533); this script reads what follows them, in an elevated Windows
 PowerShell 5.1 on DC with the agent installed and enrolled:
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File e13-dc-logons.ps1 -LabHost <name>
-    -Machine DC -Commit <sha> -Tree <sha> [-SetupPath <setup>] [-WindowSeconds 600]
-    [-SettleSeconds 60] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+  powershell -NoProfile -ExecutionPolicy Bypass -File e13-dc-logons.ps1 -ParameterFile <DC's
+    parameter file> [-WindowSeconds 600] [-SettleSeconds 60] [-DryRun]
+
+The lab guard runs first (README.md): the mark names DC and this computer, and the parameter
+file is DC's. The parameter file gives commit, tree, evidenceRoot, setupSource and setupSha256.
 
 It records the computer's domain role and its local accounts as CIM lists them (a controller has
 none of its own), the effective audit policy of the Logon and Account Lockout subcategories
@@ -22,54 +24,38 @@ not subscribe to (4768, 4769, 4771, 4776), the agent's log lines and its Applica
 entries. The server's side is lab-server-reading.sh's `logons` reading of the window, compared
 with compare-logons.mjs. It changes nothing.
 
-Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
 [CmdletBinding()]
 param(
-  [string]$LabHost,
-  [string]$Machine = 'DC',
-  [string]$Commit,
-  [string]$Tree,
-  [string]$SetupPath,
+  [string]$ParameterFile,
   [int]$WindowSeconds = 600,
   [int]$SettleSeconds = 60,
-  [string]$EvidenceRoot = 'C:\cg-evidence',
   [switch]$DryRun
 )
-
-# The lab guard (README.md): -LabHost names this computer and the lab marker exists, or nothing
-# runs, so that the script never acts on the development host.
-$labMarker = 'C:\cg-lab\lab-host.marker'
-if ([string]::IsNullOrEmpty($LabHost) -or ($LabHost -ne $env:COMPUTERNAME) -or
-  -not (Test-Path -LiteralPath $labMarker -PathType Leaf)) {
-  Write-Host (('refused: -LabHost must name this computer ({0}) and {1} must exist; the lab''s ' +
-      'scripts run on a lab machine alone') -f $env:COMPUTERNAME, $labMarker)
-  exit 3
-}
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-Assert-LabLabel 'Machine' $Machine
-Assert-LabSha 'Commit' $Commit
-Assert-LabSha 'Tree' $Tree
-Assert-LabEvidenceRoot $EvidenceRoot
+# The lab guard (validation-plan.md:652-669): nothing runs before it.
+$lab = Assert-LabHost -Roles @('DC') -ParameterFile $ParameterFile
 $dry = $DryRun.IsPresent
-if (-not [string]::IsNullOrEmpty($SetupPath)) { Assert-LabFile 'SetupPath' $SetupPath $dry }
+$values = Get-LabRunParams $lab $dry -Setup
 if ($WindowSeconds -lt 60 -or $SettleSeconds -lt 35) {
   Stop-LabUsage '-WindowSeconds is 60 or more, -SettleSeconds 35 or more'
 }
 
-$run = New-LabRun -Experiment 'e13' -Machine $Machine -Phase 'dc-logons' -EvidenceRoot $EvidenceRoot -DryRun $dry
-Assert-LabElevated $run
+Assert-LabElevated $dry
 if (-not $dry) {
   $role = (Get-CimInstance -ClassName Win32_ComputerSystem).DomainRole
   if ($role -ne 4 -and $role -ne 5) { Stop-LabRefusal "this computer's domain role is $role, not a domain controller (4 or 5)" }
 }
+$run = New-LabRun -Experiment 'e13' -Machine $lab.Role -Phase 'dc-logons' -EvidenceRoot $values.EvidenceRoot -DryRun $dry
+Save-LabParameterFile $run $lab
 $state = @{ agentId = '<agent id>'; counts = $null; accountLogons = @() }
 
-Write-LabMachineRecord $run $Commit $Tree $SetupPath
+Write-LabMachineRecord $run $values.Commit $values.Tree $values.SetupPath
 
 $null = Invoke-LabStep $run 'controller' 'the domain role, and the local accounts CIM lists' {
   Get-CimInstance -ClassName Win32_ComputerSystem | Select-Object Name, Domain, DomainRole | Format-List
@@ -146,7 +132,7 @@ $run.Summary.window = @{ fromUtc = (Format-LabUtc $windowStart); toUtc = (Format
 $run.Summary.logonCounts = $state.counts
 $run.Summary.accountLogonCounts = $state.accountLogons
 $run.Summary.next = @(
-  ('on S: lab-server-reading.sh --lab-host <S> --project-dir <bundle dir> --evidence <folder> ' +
+  ('on S: sudo bash lab-server-reading.sh --params <H3''s parameter file> ' +
     "logons --agent-id $($state.agentId) --from $fromMs --to $toMs"),
   ('on the development host: node harness/lab/policy/compare-logons.mjs --endpoint ' +
     '<this run>\logon-records.jsonl --server <the logons reading''s .jsonl>')

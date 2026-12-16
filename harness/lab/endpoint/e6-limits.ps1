@@ -20,17 +20,22 @@
 #                    agent.5.jsonl exists and one more rotation followed, then the readings: one
 #                    active file and five archives, each at most 10 MiB, every line valid JSON
 #                    under 64 KiB, and each file's owner and DACL, read as SYSTEM, as they were
-#                    (install_ac_010; install.md :781). The level is set back to info after it.
+#                    (install_ac_010; install.md :781). The former agent.toml is written back
+#                    after it, on every exit once the change was made, a failure's included.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e6-limits.ps1 -LabHost <name>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e6-limits.ps1 -ParameterFile <file>
 #     -Case stall|log-fill|rotation [-Phase run|restart] [-ServerPaused] [-Disposable]
-#     [-Level debug|trace] [-TimeoutMinutes 240] [-FailWaitSeconds 600] [-Dir C:\CyberGuardSetup]
-#     [-TimeServer <DC>] [-Commit <sha>] [-Tree <sha>] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+#     [-Level debug|trace] [-TimeoutMinutes 240] [-FailWaitSeconds 600] [-DryRun]
 #
-# Exit codes: 0 done (each reading is a result), 1 failed, 2 usage, 3 refused.
+# The parameter file gives commit, tree and timeServer, and inputsDir for rotation. -Disposable
+# is the operator's word that log-fill starts from a checkpoint taken for it, beside the role.
+#
+# Roles: V-10, V-11 and V-2019, each from a checkpoint; never PE or DC (P1.6: log-fill fills the
+# system volume).
+# Exit codes: 0 done (each reading is a result), 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
-    [string]$LabHost,
+    [string]$ParameterFile,
     [ValidateSet('stall', 'log-fill', 'rotation')]
     [string]$Case,
     [ValidateSet('run', 'restart')]
@@ -41,18 +46,24 @@ param(
     [string]$Level = 'debug',
     [int]$TimeoutMinutes = 240,
     [int]$FailWaitSeconds = 600,
-    [string]$Dir = 'C:\CyberGuardSetup',
-    [string]$TimeServer,
-    [string]$Commit,
-    [string]$Tree,
-    [string]$EvidenceRoot = 'C:\cg-evidence',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-Enter-Lab -Experiment 'e6' -Step "$Case-$Phase" -LabHost $LabHost -EvidenceRoot $EvidenceRoot -DryRun:$DryRun -Parameters $PSBoundParameters
-if (-not $Case) { Exit-Lab -Code 2 -Message '-Case is required' }
+$require = @('commit', 'tree')
+if ($Case -eq 'rotation') { $require += 'inputsDir' }
+Enter-Lab -Experiment 'e6' -Step "$Case-$Phase" -Roles 'V-10', 'V-11', 'V-2019' -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
+    if (-not $Case) { '-Case is required' }
+    elseif ($Phase -eq 'restart' -and $Case -ne 'stall') { '-Phase restart is the stall case''s' }
+    elseif ($Case -eq 'stall' -and $Phase -eq 'run' -and -not $ServerPaused) { 'pause ingest''s container on S first (docker pause), then pass -ServerPaused' }
+    elseif ($Case -eq 'log-fill' -and -not $Disposable) { 'filling the system volume is for a checkpoint taken for it: pass -Disposable on one' }
+}
+
+$Dir = Get-LabParam 'inputsDir'
+$TimeServer = Get-LabParam 'timeServer'
+$Commit = Get-LabParam 'commit'
+$Tree = Get-LabParam 'tree'
 
 $tenMiB = 10485760
 # Run as SYSTEM: the log files' names, lengths, owners and DACLs.
@@ -87,7 +98,6 @@ function Invoke-Stall {
         [void](Save-LabState -Label 'after-restart' -SinceUtc $since)
         return
     }
-    if (-not $ServerPaused) { Exit-Lab -Code 2 -Message 'pause ingest''s container on S first (docker pause), then pass -ServerPaused' }
     Assert-Running
     Add-LabNote -Text 'the operator paused ingest''s container on S before the stop'
     $since = [DateTime]::UtcNow
@@ -111,7 +121,6 @@ function Invoke-Stall {
 }
 
 function Invoke-LogFill {
-    if (-not $Disposable) { Exit-Lab -Code 2 -Message 'filling the system volume is for a disposable checkpoint: pass -Disposable on one' }
     Assert-Running
     $volume = Split-Path -Qualifier $env:ProgramData
     $folder = Join-Path $volume 'cg-lab-fill'
@@ -166,14 +175,40 @@ function Invoke-Rotation {
     Assert-Running
     $since = [DateTime]::UtcNow
     if (-not (Test-LabDry) -and ([System.IO.File]::ReadAllText((Join-Path $script:CgAgentDir 'agent.toml')) -match '(?m)^\[log\]')) {
-        Exit-Lab -Code 2 -Message 'agent.toml has a [log] table already: set the level by hand, as configuration.md :563-600 says'
+        Exit-Lab -Code 1 -Message 'agent.toml has a [log] table already: set the level by hand, as configuration.md :563-600 says'
     }
     $before = Invoke-LabAsSystem -Name 'logs-before' -ScriptText $logReader
     # Named apart from Set-LabAgentConfig's own variables, which its -Edit block would see first.
-    $rotationFormer = Set-LabAgentConfig -Dir $Dir -Describe "[log] level = $Level" -Edit {
-        param($text)
-        $text.TrimEnd() + "`n`n[log]`nlevel = `"$Level`"`n"
+    $script:RotationFormer = $null
+    try {
+        $script:RotationFormer = Set-LabAgentConfig -Dir $Dir -Describe "[log] level = $Level" -Edit {
+            param($text)
+            $text.TrimEnd() + "`n`n[log]`nlevel = `"$Level`"`n"
+        }
+        Invoke-RotationReadings -Before $before
+    } finally {
+        # Every exit once agent.toml changed, a failure's or a timeout's included: the former text
+        # written back as configuration.md :563-600 writes a change, and the service started.
+        if ($null -ne $script:RotationFormer) {
+            try {
+                $former = $script:RotationFormer
+                [void](Set-LabAgentConfig -Dir $Dir -Describe 'the former agent.toml, level info' -Edit { param($text) $former })
+                [void](Start-LabService)
+                $script:RotationFormer = $null
+            } catch {
+                Write-LabLog "the former agent.toml was not written back: $($_.Exception.Message); revert the checkpoint"
+            }
+        } elseif (Test-LabDry) {
+            Write-LabLog 'DRY-RUN: on every exit, write the former agent.toml back as configuration.md :563-600 writes a change, and start the service'
+        }
     }
+    [void](Save-LabState -Label 'after' -SinceUtc $since)
+}
+
+# The readings, once the level is raised: the agent run until agent.5.jsonl exists and one more
+# rotation followed.
+function Invoke-RotationReadings {
+    param($Before)
     [void](Start-LabService)
     $logs = $script:CgLogDir
     $fifth = Join-Path $logs 'agent.5.jsonl'
@@ -191,7 +226,7 @@ function Invoke-Rotation {
         $names = (@($files | ForEach-Object { Get-LabProp $_ 'name' } | Sort-Object) -join ',')
         Add-LabResult -Name 'rotation: the log files' -Observed $names -Expected 'agent.1.jsonl,agent.2.jsonl,agent.3.jsonl,agent.4.jsonl,agent.5.jsonl,agent.jsonl'
         Add-LabResult -Name 'rotation: every file at most 10 MiB' -Observed (@($files | Where-Object { [int64](Get-LabProp $_ 'length') -gt $tenMiB }).Count -eq 0) -Expected $true -Note ((@($files | ForEach-Object { '{0}={1}' -f (Get-LabProp $_ 'name'), (Get-LabProp $_ 'length') })) -join ' ')
-        $referenceSddl = Get-LabProp (Get-LabFirst (@(Get-LabProp $before 'files') | Where-Object { (Get-LabProp $_ 'name') -eq 'agent.jsonl' })) 'sddl'
+        $referenceSddl = Get-LabProp (Get-LabFirst (@(Get-LabProp $Before 'files') | Where-Object { (Get-LabProp $_ 'name') -eq 'agent.jsonl' })) 'sddl'
         $differing = @($files | Where-Object { (Get-LabProp $_ 'sddl') -ne $referenceSddl } | ForEach-Object { Get-LabProp $_ 'name' })
         Add-LabResult -Name 'rotation: each file''s owner and DACL as agent.jsonl''s before' -Observed ($differing -join ',') -Expected '' -Note "$referenceSddl"
         $checks = [ordered]@{}
@@ -203,9 +238,6 @@ function Invoke-Rotation {
         $bad = @($checks.Keys | Where-Object { $checks[$_]['invalid'] -gt 0 -or $checks[$_]['oversized'] -gt 0 })
         Add-LabResult -Name 'rotation: files with an invalid or oversized line' -Observed ($bad -join ',') -Expected ''
     }
-    [void](Set-LabAgentConfig -Dir $Dir -Describe 'the former agent.toml, level info' -Edit { param($text) if ($null -ne $rotationFormer) { $rotationFormer } else { $text } })
-    [void](Start-LabService)
-    [void](Save-LabState -Label 'after' -SinceUtc $since)
 }
 
 try {

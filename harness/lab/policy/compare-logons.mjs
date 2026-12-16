@@ -1,7 +1,7 @@
 // Compares an endpoint's Security-log logon records with the agent's logon rows on the server,
 // for E7 (#50) and E13's domain controller in step 7's validation plan
-// (docs/product/validation-plan.md:420-430, :510-511). On the development host, where the
-// evidence comes back (:268-270):
+// (docs/product/validation-plan.md:442-452, :532-533). On the development host, where the
+// evidence comes back (:285-287):
 //
 //   node compare-logons.mjs --endpoint <logon-records.jsonl> --server <logons-*.jsonl> [--split <ms>]
 //

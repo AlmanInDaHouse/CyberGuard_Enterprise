@@ -1,14 +1,25 @@
 <#
 E13 of step 7's validation plan, its third reading: App Control for Business (WDAC), first in
-audit mode, then enforced, with the unsigned setup and agent. docs/product/validation-plan.md:514-516
-(E13, WDAC), :535-536 (again with the signed setup, at the campaign's last step), :652-653
-(Manuel's D6) and :253-274 (The evidence).
+audit mode, then enforced, with the unsigned setup and agent. docs/product/validation-plan.md:536-538
+(E13, WDAC), :592-593 (again with the signed setup, at the campaign's last step), :814 (Manuel's
+D6), :648-650 (P1.4: E13's App Control policies, each created and removed by a script) and
+:270-296 (The evidence).
 
-On V-11, from a checkpoint taken before the policy (validation-plan.md:73-80), in an elevated
+On V-11, from a checkpoint taken before the policy (validation-plan.md:80-87), in an elevated
 Windows PowerShell 5.1. The phases, in order (README.md gives each command):
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File e13-wdac.ps1 -LabHost <name> -Machine V-11
-    -Commit <sha> -Tree <sha> -Phase <phase> [options] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+  powershell -NoProfile -ExecutionPolicy Bypass -File e13-wdac.ps1 -ParameterFile <V-11's parameter
+    file> -Phase <phase> [options] [-DryRun]
+
+The lab guard runs first (README.md): the mark names V-11 and this computer, and the parameter
+file is V-11's. An enforced policy can stop a machine from working, so the script also refuses
+on PE and DC. The parameter file gives commit, tree, evidenceRoot, setupSource and
+setupSha256, bootstrapPath for Install, and cgSetupSource and cgSetupSha256 (the cg-setup asset
+and its line in SHA256SUMS) for Install and Read -CustodyShow.
+
+The policy is applied on V-11 with CiTool, not by a Group Policy object from DC: E13 puts it on
+V-11 alone, and Group Policy's App Control setting deploys a policy of the single-policy format,
+which this base policy, given an ID of its own, is not.
 
 - Build: the policy, from the example base policy Windows ships beside it,
   %windir%\schemas\CodeIntegrity\ExamplePolicies\DefaultWindows_Audit.xml, which admits
@@ -23,62 +34,60 @@ Windows PowerShell 5.1. The phases, in order (README.md gives each command):
   --update-policy with that mode's binary, the policies CiTool lists before and after, and Code
   Integrity's events; Enforced then restarts the machine (-NoRestart leaves it out), so that the
   service starts at boot under the enforced policy.
-- Install -SetupPath -BootstrapPath: the setup run with a bootstrap file as install.md:422-426
-  runs it (the operator writes the file as install.md:384-406 does; this script never reads the
-  token), then the bootstrap file deleted once the setup exits 0 (install.md:430-436), the
-  service, the agent's identity lines, and what the policy reported in the phase.
-- Read [-SetupPath] [-CustodyExe]: what the policy blocks and what the product reports, since
+- Install: the setup run with the bootstrap file as install.md:422-426 runs it (the operator
+  writes the file as install.md:384-406 does; this script never reads the token), then the
+  bootstrap file deleted once the setup exits 0 (install.md:430-436), the service, the agent's
+  identity lines, and what the policy reported in the phase; then the custody verb's directory,
+  C:\CyberGuardCustodyE13, created as install.md:521-547 gives it while the policy only audits,
+  the asset copied there only when its SHA-256 is its SHA256SUMS line.
+- Read [-SetupRerun] [-CustodyShow]: what the policy blocks and what the product reports, since
   the last boot: the language mode this script runs in, the service and its entries, Code
   Integrity's events (3033, 3034, 3076, 3077, 3089, 3099) and the MSI and Script ones of
-  AppLocker's channel (8028, 8029, 8036 to 8040); with -SetupPath, the setup run again without
-  CG_BOOTSTRAP, its start refused or its exit code; with -CustodyExe, the custody verb's show.
+  AppLocker's channel (8028, 8029, 8036 to 8040); with -SetupRerun, the setup run again without
+  CG_BOOTSTRAP, its start refused or its exit code; with -CustodyShow, the custody verb's show,
+  run only when the executable's SHA-256 is still cgSetupSha256.
 - Remove -PolicyDir: CiTool.exe --remove-policy with the policy's ID in braces, the list after,
-  then a restart (-NoRestart leaves it out). Going back to the checkpoint is the cleanup.
+  then a restart (-NoRestart leaves it out). It removes only the policy the Build run made: its
+  ID is a GUID, the folder's policy-audit.xml carries that ID and the lab's policy name, and
+  CiTool lists it. Going back to the checkpoint is the cleanup.
 
 After the policy is enforced, Windows PowerShell runs this unsigned script in ConstrainedLanguage
 mode; the Read, Install and Remove phases use the helpers that run there ([CLM] in
 LabPolicy.Common.ps1), and Read records the mode.
 
-Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+The state it leaves: the policy in force until Remove, the custody directory, the bootstrap file
+when the setup did not exit 0, and the setup's logs beside the bootstrap file or the setup, where
+Burn writes them outside the evidence (Invoke-LabSetup, LabPolicy.Common.ps1); V-11 goes back to
+its checkpoint after the experiment.
+
+Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
 [CmdletBinding()]
 param(
-  [string]$LabHost,
-  [string]$Machine = 'V-11',
-  [string]$Commit,
-  [string]$Tree,
+  [string]$ParameterFile,
   [string]$Phase,
   [string]$PolicyMode,
   [string]$PolicyDir,
-  [string]$SetupPath,
-  [string]$BootstrapPath,
-  [string]$CustodyExe,
+  [switch]$SetupRerun,
+  [switch]$CustodyShow,
   [switch]$NoRestart,
-  [string]$EvidenceRoot = 'C:\cg-evidence',
   [switch]$DryRun
 )
-
-# The lab guard (README.md): -LabHost names this computer and the lab marker exists, or nothing
-# runs, so that the script never acts on the development host.
-$labMarker = 'C:\cg-lab\lab-host.marker'
-if ([string]::IsNullOrEmpty($LabHost) -or ($LabHost -ne $env:COMPUTERNAME) -or
-  -not (Test-Path -LiteralPath $labMarker -PathType Leaf)) {
-  Write-Host (('refused: -LabHost must name this computer ({0}) and {1} must exist; the lab''s ' +
-      'scripts run on a lab machine alone') -f $env:COMPUTERNAME, $labMarker)
-  exit 3
-}
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
+# The lab guard (validation-plan.md:652-669): nothing runs before it.
+$lab = Assert-LabHost -Roles @('V-11') -ParameterFile $ParameterFile -Disposable
+$dry = $DryRun.IsPresent
+$values = Get-LabRunParams $lab $dry -Setup
+
+$PolicyName = 'CyberGuard lab E13 DefaultWindows'
+$CustodyDir = 'C:\CyberGuardCustodyE13'
 $phases = @('Build', 'Deploy', 'Install', 'Read', 'Remove')
 if ($phases -notcontains $Phase) { Stop-LabUsage ('-Phase is one of ' + ($phases -join ', ')) }
-Assert-LabLabel 'Machine' $Machine
-Assert-LabSha 'Commit' $Commit
-Assert-LabSha 'Tree' $Tree
-Assert-LabEvidenceRoot $EvidenceRoot
-$dry = $DryRun.IsPresent
+$SetupPath = $values.SetupPath
 if ($Phase -eq 'Deploy' -and $PolicyMode -ne 'Audit' -and $PolicyMode -ne 'Enforced') {
   Stop-LabUsage '-PolicyMode is Audit or Enforced'
 }
@@ -87,27 +96,52 @@ if ($Phase -eq 'Deploy' -or $Phase -eq 'Remove') {
     Stop-LabUsage '-PolicyDir is the Build run''s folder, which holds policy.json'
   }
 }
+$BootstrapPath = $null
+$CustodyAsset = $null
+$CustodySha256 = $null
 if ($Phase -eq 'Install') {
-  Assert-LabFile 'SetupPath' $SetupPath $dry
-  Assert-LabFile 'BootstrapPath' $BootstrapPath $dry
+  $BootstrapPath = Get-LabParam $lab 'bootstrapPath'
+  Assert-LabFile 'bootstrapPath' $BootstrapPath $dry
 }
-if ($Phase -eq 'Read') {
-  if (-not [string]::IsNullOrEmpty($SetupPath)) { Assert-LabFile 'SetupPath' $SetupPath $dry }
-  if (-not [string]::IsNullOrEmpty($CustodyExe)) { Assert-LabFile 'CustodyExe' $CustodyExe $dry }
+if ($Phase -eq 'Install' -or ($Phase -eq 'Read' -and $CustodyShow)) {
+  $CustodySha256 = Get-LabParam $lab 'cgSetupSha256'
+  Assert-LabSha256 'cgSetupSha256' $CustodySha256
+}
+if ($Phase -eq 'Install') {
+  $CustodyAsset = Get-LabParam $lab 'cgSetupSource'
+  Assert-LabFile 'cgSetupSource' $CustodyAsset $dry
 }
 
-$run = New-LabRun -Experiment 'e13' -Machine $Machine -Phase ('wdac-' + $Phase) -EvidenceRoot $EvidenceRoot -DryRun $dry
-Assert-LabElevated $run
-$phaseStart = $run.Started
-$state = @{ policyId = '<PolicyID>'; setupExitCode = $null; service = $null; blocked = $null }
-
-Write-LabMachineRecord $run $Commit $Tree $SetupPath
-
-# [CLM] The policy's ID, from the Build run's policy.json.
+# [CLM] The policy's ID, from the Build run's policy.json: a GUID, which the folder's
+# policy-audit.xml also carries beside the lab's policy name. Anything else stops the script
+# before it acts: no other App Control policy is deployed or removed by a wrong folder.
 function Get-E13PolicyId {
-  if ($run.DryRun) { return $state.policyId }
-  (Get-Content -LiteralPath (Join-Path $PolicyDir 'policy.json') -Raw | ConvertFrom-Json).policyId
+  if ($dry) { return '<PolicyID>' }
+  $json = Get-Content -LiteralPath (Join-Path $PolicyDir 'policy.json') -Raw | ConvertFrom-Json
+  $id = "$($json.policyId)"
+  if ($id -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$') {
+    Stop-LabUsage "the policyId of $PolicyDir\policy.json is not a GUID: $id"
+  }
+  $xmlPath = Join-Path $PolicyDir 'policy-audit.xml'
+  $xml = ''
+  if (Test-Path -LiteralPath $xmlPath -PathType Leaf) { $xml = Get-Content -LiteralPath $xmlPath -Raw }
+  if (-not ($xml -like "*<PolicyID>{$id}</PolicyID>*") -or -not ($xml -like "*$PolicyName*")) {
+    Stop-LabUsage ('{0} does not carry the PolicyID {{{1}}} and the name {2}: not this script''s Build' -f
+      $xmlPath, $id, $PolicyName)
+  }
+  $id
 }
+$policyId = '<PolicyID>'
+if ($Phase -eq 'Deploy' -or $Phase -eq 'Remove') { $policyId = Get-E13PolicyId }
+
+Assert-LabElevated $dry
+$run = New-LabRun -Experiment 'e13' -Machine $lab.Role -Phase ('wdac-' + $Phase) -EvidenceRoot $values.EvidenceRoot -DryRun $dry
+Save-LabParameterFile $run $lab
+$phaseStart = $run.Started
+$state = @{ policyId = $policyId; setupExitCode = $null; service = $null; blocked = $null
+  listed = $false; custodyReady = $false; custodyRan = $false }
+
+Write-LabMachineRecord $run $values.Commit $values.Tree $SetupPath
 
 function Read-E13Policies {
   param([string]$Label)
@@ -144,7 +178,7 @@ switch ($Phase) {
       $audit = Join-Path $run.Dir 'policy-audit.xml'
       $enforced = Join-Path $run.Dir 'policy-enforced.xml'
       Copy-Item -LiteralPath $example -Destination $audit
-      Set-CIPolicyIdInfo -FilePath $audit -PolicyName 'CyberGuard lab E13 DefaultWindows' -ResetPolicyID
+      Set-CIPolicyIdInfo -FilePath $audit -PolicyName $PolicyName -ResetPolicyID
       Set-RuleOption -FilePath $audit -Option 3
       Set-RuleOption -FilePath $audit -Option 9
       Set-RuleOption -FilePath $audit -Option 10
@@ -171,10 +205,9 @@ switch ($Phase) {
     }
     Read-E13Policies 'before'
     $run.Summary.policyId = $state.policyId
-    $run.Summary.next = @("e13-wdac.ps1 -Phase Deploy -PolicyMode Audit -PolicyDir $($run.Dir)")
+    $run.Summary.next = @("e13-wdac.ps1 -ParameterFile <V-11's parameter file> -Phase Deploy -PolicyMode Audit -PolicyDir $($run.Dir)")
   }
   'Deploy' {
-    $state.policyId = Get-E13PolicyId
     $binary = Join-Path $PolicyDir ('{0}\{{{1}}}.cip' -f $PolicyMode.ToLowerInvariant(), $state.policyId)
     Read-E13Policies 'before'
     $null = Invoke-LabStep $run 'citool-update' "CiTool.exe --update-policy $binary -json ($PolicyMode)" {
@@ -187,9 +220,9 @@ switch ($Phase) {
     $run.Summary.policyId = $state.policyId
     $run.Summary.policyMode = $PolicyMode
     if ($PolicyMode -eq 'Audit') {
-      $run.Summary.next = @('e13-wdac.ps1 -Phase Install -SetupPath <setup> -BootstrapPath <bootstrap file>')
+      $run.Summary.next = @('e13-wdac.ps1 -ParameterFile <V-11''s parameter file> -Phase Install')
     } else {
-      $run.Summary.next = @('after the restart: e13-wdac.ps1 -Phase Read -SetupPath <setup> -CustodyExe <cg-setup.exe>')
+      $run.Summary.next = @('after the restart: e13-wdac.ps1 -ParameterFile <V-11''s parameter file> -Phase Read -SetupRerun -CustodyShow')
       if (-not $NoRestart) {
         Save-LabSummary $run
         $null = Invoke-LabStep $run 'restart' 'Restart-Computer -Force: the service starts at boot under the enforced policy' {
@@ -207,7 +240,8 @@ switch ($Phase) {
         "removed: $BootstrapPath"
       }
     } else {
-      Write-LabNote $run "the bootstrap file stays: $BootstrapPath (install.md:430: delete it once its token can no longer be used)"
+      Write-LabNote $run ("the bootstrap file stays: $BootstrapPath, whose token may still be usable " +
+        '(install.md:430: delete it once its token can no longer be used)')
     }
     $null = Invoke-LabStep $run 'service' 'the service, settled, its entries, and the agent''s identity lines' {
       Wait-LabServiceSettled -TimeoutSeconds 120 -StableSeconds 15
@@ -217,9 +251,11 @@ switch ($Phase) {
       Get-LabAgentIdentityLines -FromUtc $phaseStart -ToUtc (Get-LabUtcNow) | Format-Table -AutoSize
     }
     Read-E13Events 'install' $phaseStart
+    $state.custodyReady = Initialize-LabCustodyDirectory $run $CustodyDir $CustodyAsset $CustodySha256
     $run.Summary.setupExitCode = $state.setupExitCode
     $run.Summary.service = $state.service
-    $run.Summary.next = @('e13-wdac.ps1 -Phase Read, then -Phase Deploy -PolicyMode Enforced')
+    $run.Summary.custodyReady = $state.custodyReady
+    $run.Summary.next = @('e13-wdac.ps1 -ParameterFile <V-11''s parameter file> -Phase Read -CustodyShow, then -Phase Deploy -PolicyMode Enforced')
   }
   'Read' {
     $boot = $phaseStart
@@ -232,31 +268,38 @@ switch ($Phase) {
       Get-LabServiceEvents -FromUtc $boot -ToUtc (Get-LabUtcNow)
     }
     Read-E13Events 'boot' $boot
-    if (-not [string]::IsNullOrEmpty($SetupPath)) {
-      $null = Invoke-LabStep $run 'setup-attempt' "the setup run again without CG_BOOTSTRAP: $SetupPath" {
-        $burnLog = Join-Path $run.Dir 'burn-attempt.log'
+    if ($SetupRerun) {
+      # Burn's log outside the evidence, then copied into burn\, as Invoke-LabSetup writes it
+      # (LabPolicy.Common.ps1): this run gives no bootstrap file, so no token is read for.
+      $attemptLog = Get-LabSetupLogPath $run $SetupPath $null 'attempt'
+      $null = Invoke-LabStep $run 'setup-attempt' "the setup run again without CG_BOOTSTRAP: $SetupPath -quiet -norestart -log $attemptLog; its logs copied into burn\" {
+        if ($null -eq $attemptLog) {
+          "not run: Burn's log would lie in the evidence root $($run.EvidenceRoot), or its path holds a space"
+          return
+        }
         try {
-          $p = Start-Process -FilePath $SetupPath -ArgumentList @('-quiet', '-norestart', '-log', $burnLog) -Wait -PassThru
+          $p = Start-Process -FilePath $SetupPath -ArgumentList @('-quiet', '-norestart', '-log', $attemptLog) -Wait -PassThru -ErrorAction Stop
           $state.setupExitCode = $p.ExitCode
           'setup exit code: {0} (0x{0:x})' -f $p.ExitCode
-          if (Test-Path -LiteralPath $burnLog) {
-            Select-String -LiteralPath $burnLog -Pattern 'Applied execute package', 'Apply complete', 'Exit code' |
-              ForEach-Object { $_.Line }
-          } else {
-            "no Burn log at $burnLog"
-          }
         } catch {
           $state.blocked = "$($_.FullyQualifiedErrorId); HResult $($_.Exception.HResult)"
           "the setup did not start: $($state.blocked)"
           "$_"
         }
+        Save-LabSetupLogs $run $attemptLog $null 'attempt'
       }
       Read-E13Events 'setup-attempt' $phaseStart
     }
-    if (-not [string]::IsNullOrEmpty($CustodyExe)) {
-      $null = Invoke-LabStep $run 'custody-show' "the custody verb's show: $CustodyExe custody" {
+    if ($CustodyShow) {
+      $custodyExe = Join-Path $CustodyDir 'cg-setup.exe'
+      $null = Invoke-LabStep $run 'custody-show' "the custody verb's show: $custodyExe custody" {
+        if (-not (Test-LabFileSha256 -Path $custodyExe -Sha256 $CustodySha256)) {
+          "not run: $custodyExe is absent, or its SHA-256 is not cgSetupSha256 or cannot be read (Install prepares it)"
+          return
+        }
+        $state.custodyRan = $true
         try {
-          & $CustodyExe custody
+          & $custodyExe custody
           "custody exit code: $LASTEXITCODE"
         } catch {
           "the verb did not start: $($_.FullyQualifiedErrorId)"
@@ -267,10 +310,21 @@ switch ($Phase) {
     $run.Summary.service = $state.service
     $run.Summary.setupExitCode = $state.setupExitCode
     $run.Summary.setupNotStarted = $state.blocked
+    $run.Summary.custodyShowRan = $state.custodyRan
   }
   'Remove' {
-    $state.policyId = Get-E13PolicyId
     Read-E13Policies 'before'
+    $null = Invoke-LabStep $run 'policy-check' "CiTool lists the policy {$($state.policyId)} before its removal" {
+      $listed = (@(& CiTool.exe --list-policies -json) -join ' ')
+      "CiTool --list-policies exit code: $LASTEXITCODE"
+      $state.listed = ($listed -like "*$($state.policyId)*")
+      "listed: $($state.listed)"
+    }
+    if (-not $dry -and -not $state.listed) {
+      Write-LabNote $run "CiTool does not list {$($state.policyId)}: nothing removed"
+      Save-LabSummary $run
+      exit 1
+    }
     $null = Invoke-LabStep $run 'citool-remove' "CiTool.exe --remove-policy {$($state.policyId)} -json" {
       $braced = '{' + $state.policyId + '}'
       & CiTool.exe --remove-policy $braced -json
@@ -278,7 +332,7 @@ switch ($Phase) {
     }
     Read-E13Policies 'after'
     $run.Summary.policyId = $state.policyId
-    $run.Summary.next = @('after the restart: e13-wdac.ps1 -Phase Read; then V-11 back to its checkpoint')
+    $run.Summary.next = @('after the restart: e13-wdac.ps1 -ParameterFile <V-11''s parameter file> -Phase Read; then V-11 back to its checkpoint')
     if (-not $NoRestart) {
       Save-LabSummary $run
       $null = Invoke-LabStep $run 'restart' 'Restart-Computer -Force: the removal takes effect at the boot' {

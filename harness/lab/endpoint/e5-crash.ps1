@@ -17,7 +17,7 @@
 #   -Step identity  an identity it cannot read: identity\ taken by the administrator with
 #                   takeown, which install.md :749 says the service refuses (code 5).
 #   -Step anchor    a trust anchor that does not match: server-ca.pem's text replaced, in place,
-#                   by another CA's certificate, -OtherCaSource (code 6).
+#                   by another CA's certificate, the parameter file's otherCaSource (code 6).
 #   -Step revoked   the agent revoked on the dashboard first (-RevokedOnDashboard): the agent
 #                   keeps running and logs the refusals (agent-identity.md :40), no restart, no
 #                   enrollment.
@@ -25,34 +25,46 @@
 # restarts and without a new enrollment, its code as install.md :754-781 gives it. Each step
 # records the state before and after (common.ps1's Save-LabState), the service's transitions, the
 # Application and System entries and the agent's log over its window, and the identity read as
-# SYSTEM before and after.
+# SYSTEM before and after. config, identity and anchor leave the endpoint broken on purpose (a
+# refused agent.toml, identity\ taken by the administrator, another anchor): the checkpoint's
+# revert is the way back, which is why this script refuses on PE and DC.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e5-crash.ps1 -LabHost <name>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e5-crash.ps1 -ParameterFile <file>
 #     -Step kills|reset|stop|config|identity|anchor|revoked [-Kills 3] [-ObserveSeconds 330]
-#     [-OtherCaSource <pem>] [-RevokedOnDashboard] [-Dir C:\CyberGuardSetup] [-TimeServer <DC>]
-#     [-Commit <sha>] [-Tree <sha>] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+#     [-RevokedOnDashboard] [-DryRun]
 #
-# Exit codes: 0 done (each reading is a result), 1 failed, 2 usage, 3 refused.
+# The parameter file gives commit, tree and timeServer; inputsDir for config; otherCaSource for
+# anchor.
+#
+# Roles: V-10, V-11 (in V-10's place, *Licences*) and V-2019, each from a checkpoint; never PE or
+# DC (P1.6: it breaks the machine's state).
+# Exit codes: 0 done (each reading is a result), 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
-    [string]$LabHost,
+    [string]$ParameterFile,
     [ValidateSet('kills', 'reset', 'stop', 'config', 'identity', 'anchor', 'revoked')]
     [string]$Step = 'kills',
     [int]$Kills = 3,
     [int]$ObserveSeconds = 330,
-    [string]$OtherCaSource,
     [switch]$RevokedOnDashboard,
-    [string]$Dir = 'C:\CyberGuardSetup',
-    [string]$TimeServer,
-    [string]$Commit,
-    [string]$Tree,
-    [string]$EvidenceRoot = 'C:\cg-evidence',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-Enter-Lab -Experiment 'e5' -Step $Step -LabHost $LabHost -EvidenceRoot $EvidenceRoot -DryRun:$DryRun -Parameters $PSBoundParameters
+$require = @('commit', 'tree')
+if ($Step -eq 'config') { $require += 'inputsDir' }
+if ($Step -eq 'anchor') { $require += 'otherCaSource' }
+Enter-Lab -Experiment 'e5' -Step $Step -Roles 'V-10', 'V-11', 'V-2019' -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
+    if ($Step -eq 'revoked' -and -not $RevokedOnDashboard) { 'revoke the agent on the dashboard first (agent-identity.md, Revoking an agent), then pass -RevokedOnDashboard' }
+    elseif ($Kills -lt 1) { '-Kills is 1 or more' }
+}
+
+$Dir = Get-LabParam 'inputsDir'
+$OtherCaSource = Get-LabParam 'otherCaSource'
+$TimeServer = Get-LabParam 'timeServer'
+$Commit = Get-LabParam 'commit'
+$Tree = Get-LabParam 'tree'
 
 $expectedDelays = @(60, 120, 300)
 $config = Join-Path $script:CgAgentDir 'agent.toml'
@@ -182,7 +194,7 @@ try {
                 $last = Get-LabLast @($scm.events)
                 $lastTime = ConvertFrom-LabUtc (Get-LabProp $last 'timeUtc')
                 if ($lastTime -and ([DateTime]::UtcNow - $lastTime).TotalSeconds -lt 86400) {
-                    Exit-Lab -Code 2 -Message "the last failure was at $(Format-LabUtc $lastTime): the reset period, 86400 s, has not passed"
+                    Exit-Lab -Code 1 -Message "the last failure was at $(Format-LabUtc $lastTime): the reset period, 86400 s, has not passed"
                 }
                 Add-LabResult -Name 'last failure before the reset reading' -Observed (Format-LabUtc $lastTime)
             }
@@ -217,6 +229,7 @@ try {
             if (-not (Test-LabDry)) { $known = Read-AgentId -Label 'before' }
             Set-RefusedConfiguration
             Watch-PermanentFailure -Code 2 -Name 'config' -KnownId $known
+            Add-LabNote -Text 'agent.toml is left refused on purpose: revert the checkpoint before the next step'
         }
         'identity' {
             Assert-Running
@@ -226,23 +239,23 @@ try {
             $take = Invoke-LabNative -Name 'takeown-identity' -FilePath 'takeown.exe' -Arguments "/F `"$identityDir`""
             if ($take) { Add-LabResult -Name 'takeown of identity\ exit code' -Observed $take.ExitCode -Expected 0 }
             Watch-PermanentFailure -Code 5 -Name 'identity' -KnownId $known
+            Add-LabNote -Text 'identity\ is left taken by the administrator on purpose: revert the checkpoint before the next step'
         }
         'anchor' {
-            if (-not $OtherCaSource) { Exit-Lab -Code 2 -Message '-OtherCaSource is the PEM of a CA that did not issue ingest''s certificate, such as DC''s root' }
             Assert-Running
             $known = $null
             if (-not (Test-LabDry)) { $known = Read-AgentId -Label 'before' }
             [void](Stop-LabService)
             Invoke-LabAction -Describe "write $OtherCaSource's text into $anchor in place (its owner and DACL kept)" -Action {
                 $other = [System.IO.File]::ReadAllText($OtherCaSource)
-                if ($other -notmatch '-----BEGIN CERTIFICATE-----') { Exit-Lab -Code 2 -Message "$OtherCaSource holds no PEM certificate" }
+                if ($other -notmatch '-----BEGIN CERTIFICATE-----') { Exit-Lab -Code 1 -Message "$OtherCaSource holds no PEM certificate" }
                 [System.IO.File]::WriteAllText($anchor, $other)
                 Add-LabResult -Name 'server-ca.pem replaced in place' -Observed (Get-LabSha256 -Path $anchor)
             }
             Watch-PermanentFailure -Code 6 -Name 'anchor' -KnownId $known
+            Add-LabNote -Text 'server-ca.pem is left replaced on purpose: revert the checkpoint before the next step'
         }
         'revoked' {
-            if (-not $RevokedOnDashboard) { Exit-Lab -Code 2 -Message 'revoke the agent on the dashboard first (agent-identity.md, Revoking an agent), then pass -RevokedOnDashboard' }
             Assert-Running
             Add-LabNote -Text 'the operator revoked the agent on the dashboard before this step'
             $before = $null

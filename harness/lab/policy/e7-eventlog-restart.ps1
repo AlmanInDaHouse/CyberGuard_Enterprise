@@ -1,90 +1,73 @@
 <#
 E7 of step 7's validation plan: the Event Log service restarted (debt #50).
-docs/product/validation-plan.md:420-430 (E7) and :253-274 (The evidence); the risk it reads is
+docs/product/validation-plan.md:442-452 (E7) and :270-296 (The evidence); the risk it reads is
 SPEC-020's (docs/specs/SPEC-020-agent-logon-telemetry-windows-security-log.md:292): what EvtNext
 returns, and what the agent does, after the Event Log service restarts.
 
-On V-10 and V-2019 (V-11 where there is no V-10, validation-plan.md:181-182), domain members with
+On V-10 and V-2019 (V-11 where there is no V-10, validation-plan.md:188-189), domain members with
 the agent installed by the setup, enrolled and reporting, in an elevated Windows PowerShell 5.1:
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File e7-eventlog-restart.ps1 -LabHost <name>
-    -Machine V-10 -Commit <sha> -Tree <sha> -LogonUser <DOMAIN>\<user>
-    [-LogonMethod Console|LogonUser] [-FailedLogonProbe] [-SettleSeconds 30]
-    [-LogonWaitSeconds 600] [-ObserveSeconds 120] [-SetupPath <setup>]
-    [-EvidenceRoot C:\cg-evidence] [-DryRun]
+  powershell -NoProfile -ExecutionPolicy Bypass -File e7-eventlog-restart.ps1 -ParameterFile <this
+    machine's parameter file> [-FailedLogonProbe] [-SettleSeconds 30] [-LogonWaitSeconds 600]
+    [-ObserveSeconds 120] [-DryRun]
+
+The lab guard runs first (README.md): the mark names V-10, V-11 or V-2019 and this computer, and
+the parameter file is this machine's; it refuses on PE and DC. The parameter file gives commit,
+tree, evidenceRoot, setupSource and setupSha256, and e7LogonUser, the lab domain user as
+DOMAIN\name.
 
 The plan's three steps, in one run:
 1. The agent runs and reports logons: its service, its id and its subscription line are read,
    and with -FailedLogonProbe a failed network logon of a random name is made first, as
    auth_ac_013 makes one, so that the server's rows show the subscription working before.
 2. Restart-Service EventLog -Force, with the Event Log service's process before and after.
-3. A domain user's interactive logon: with -LogonMethod Console (the default) the operator signs
-   in -LogonUser at the machine's console while the script waits for its 4624; with LogonUser
-   the script asks for that user's lab password and makes a type 2 logon with LogonUserW, and
-   closes its token. With -FailedLogonProbe a second failed logon follows the restart.
+3. A domain user's interactive logon: the operator signs e7LogonUser in at the machine's console
+   while the script waits for its 4624. The script handles no password. With -FailedLogonProbe a
+   second failed logon follows the restart.
 The readings: the window's 4624 and 4625 records, each marked as the agent treats it
 (logon-records.jsonl); the agent's log lines of the window (agent-log.jsonl), its subscription
 lines counted; the System log's 6005 and 6006 and the Security log's 1100; the agent's service
 and Application-log entries. Whether the logon reached the server is read on S with
 lab-server-reading.sh's `logons` reading for the window this run prints, and compared with
 compare-logons.mjs, split at the restart. A logon not delivered with nothing logged is #50's
-defect (validation-plan.md:428-430).
+defect (validation-plan.md:450-452).
 
 It changes the machine by the restart of the Event Log service alone, which also stops the
-services that depend on it; their states before and after are recorded.
+services that depend on it; their states before and after are recorded, and none is started
+again by the script: the machine goes back to its checkpoint after the experiment.
 
-Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
 [CmdletBinding()]
 param(
-  [string]$LabHost,
-  [string]$Machine,
-  [string]$Commit,
-  [string]$Tree,
-  [string]$LogonUser,
-  [string]$LogonMethod = 'Console',
+  [string]$ParameterFile,
   [switch]$FailedLogonProbe,
   [int]$SettleSeconds = 30,
   [int]$LogonWaitSeconds = 600,
   [int]$ObserveSeconds = 120,
-  [string]$SetupPath,
-  [string]$EvidenceRoot = 'C:\cg-evidence',
   [switch]$DryRun
 )
-
-# The lab guard (README.md): -LabHost names this computer and the lab marker exists, or nothing
-# runs, so that the script never acts on the development host.
-$labMarker = 'C:\cg-lab\lab-host.marker'
-if ([string]::IsNullOrEmpty($LabHost) -or ($LabHost -ne $env:COMPUTERNAME) -or
-  -not (Test-Path -LiteralPath $labMarker -PathType Leaf)) {
-  Write-Host (('refused: -LabHost must name this computer ({0}) and {1} must exist; the lab''s ' +
-      'scripts run on a lab machine alone') -f $env:COMPUTERNAME, $labMarker)
-  exit 3
-}
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-Assert-LabLabel 'Machine' $Machine
-Assert-LabSha 'Commit' $Commit
-Assert-LabSha 'Tree' $Tree
-Assert-LabEvidenceRoot $EvidenceRoot
+# The lab guard (validation-plan.md:652-669): nothing runs before it.
+$lab = Assert-LabHost -Roles @('V-10', 'V-11', 'V-2019') -ParameterFile $ParameterFile
+$dry = $DryRun.IsPresent
+$values = Get-LabRunParams $lab $dry -Setup
+$LogonUser = Get-LabParam $lab 'e7LogonUser'
 if ($LogonUser -notmatch '^[A-Za-z0-9-]+\\[^\\ ]+$') {
-  Stop-LabUsage '-LogonUser is the lab domain user as DOMAIN\name, with the NetBIOS domain name'
-}
-if ($LogonMethod -ne 'Console' -and $LogonMethod -ne 'LogonUser') {
-  Stop-LabUsage '-LogonMethod is Console or LogonUser'
+  Stop-LabUsage 'e7LogonUser is the lab domain user as DOMAIN\name, with the NetBIOS domain name'
 }
 if ($SettleSeconds -lt 0 -or $LogonWaitSeconds -lt 30 -or $ObserveSeconds -lt 35) {
   Stop-LabUsage ('-SettleSeconds is 0 or more, -LogonWaitSeconds 30 or more, -ObserveSeconds 35 ' +
     'or more (a heartbeat goes at least every 30 s, install.md:689)')
 }
-if (-not [string]::IsNullOrEmpty($SetupPath)) { Assert-LabFile 'SetupPath' $SetupPath $DryRun.IsPresent }
 
-$run = New-LabRun -Experiment 'e7' -Machine $Machine -Phase 'run' -EvidenceRoot $EvidenceRoot `
-  -DryRun $DryRun.IsPresent
-Assert-LabElevated $run
+Assert-LabElevated $dry
+$run = New-LabRun -Experiment 'e7' -Machine $lab.Role -Phase 'run' -EvidenceRoot $values.EvidenceRoot -DryRun $dry
+Save-LabParameterFile $run $lab
 
 # The values the steps read; a dry run keeps the placeholders.
 $state = @{
@@ -94,6 +77,7 @@ $state = @{
 }
 
 # A failed network logon of a random name, as auth_ac_013 makes one (SPEC-020): net use exits 2.
+# The password is a random throwaway of no account, so that the logon fails.
 function Invoke-E7FailedLogon {
   $user = 'cglab' + (Get-Random -Minimum 100000 -Maximum 999999)
   $password = 'x' + (Get-Random) + 'Z!'
@@ -104,44 +88,7 @@ function Invoke-E7FailedLogon {
   "random user name: $user, at $(Format-LabUtc (Get-LabUtcNow))"
 }
 
-# LogonUserW with LOGON32_LOGON_INTERACTIVE (2) for the lab domain user; the token is closed at
-# once. The password stays a SecureString until the call, and its unmanaged copy is zeroed.
-$e7LogonSource = @'
-using System;
-using System.Runtime.InteropServices;
-public static class CgLabE7Logon {
-  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-  private static extern bool LogonUserW(string user, string domain, IntPtr password, int type,
-    int provider, out IntPtr token);
-  [DllImport("kernel32.dll", SetLastError = true)]
-  private static extern bool CloseHandle(IntPtr handle);
-  public static int Interactive(string user, string domain, IntPtr password) {
-    IntPtr token;
-    if (!LogonUserW(user, domain, password, 2, 0, out token)) {
-      return Marshal.GetLastWin32Error();
-    }
-    CloseHandle(token);
-    return 0;
-  }
-}
-'@
-function Invoke-E7LogonUser {
-  param([string]$User)
-  $parts = $User -split '\\', 2
-  $credential = Get-Credential -UserName $User -Message 'E7: the lab domain user to log on (type 2)'
-  if ($null -eq $credential) { 'no credential given: no logon made'; return }
-  if (-not ('CgLabE7Logon' -as [type])) { Add-Type -TypeDefinition $e7LogonSource }
-  $pointer = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($credential.Password)
-  try {
-    $code = [CgLabE7Logon]::Interactive($parts[1], $parts[0], $pointer)
-  } finally {
-    [Runtime.InteropServices.Marshal]::ZeroFreeGlobalAllocUnicode($pointer)
-  }
-  "LogonUserW at $(Format-LabUtc (Get-LabUtcNow)): $code (0: a logon made and its token closed; " +
-  'otherwise the Win32 error)'
-}
-
-Write-LabMachineRecord $run $Commit $Tree $SetupPath
+Write-LabMachineRecord $run $values.Commit $values.Tree $values.SetupPath
 
 $null = Invoke-LabStep $run 'agent-before' 'the agent service, its id and its subscription lines' {
   $s = Get-LabServiceReading
@@ -175,7 +122,7 @@ if ($FailedLogonProbe) {
 }
 
 $restartStart = Get-LabUtcNow
-$null = Invoke-LabStep $run 'restart-eventlog' 'Restart-Service EventLog -Force (validation-plan.md:425)' {
+$null = Invoke-LabStep $run 'restart-eventlog' 'Restart-Service EventLog -Force (validation-plan.md:447)' {
   "begin: $(Format-LabUtc (Get-LabUtcNow))"
   Restart-Service -Name 'EventLog' -Force
   "end: $(Format-LabUtc (Get-LabUtcNow))"
@@ -200,38 +147,27 @@ if ($FailedLogonProbe) {
   }
 }
 
-if ($LogonMethod -eq 'Console') {
-  $null = Invoke-LabStep $run 'domain-logon' "wait up to $LogonWaitSeconds s for $LogonUser's logon at the console" {
-    # Write-Host shows the request at once; the step's output is shown when the step ends.
-    $request = ("Sign in $LogonUser at this machine's console now (Switch user, from Ctrl+Alt+Del: " +
-      "the VM viewer's Send key menu), then sign it out and come back to this session.")
-    Write-Host $request
-    $request
-    $deadline = (Get-LabUtcNow).AddSeconds($LogonWaitSeconds)
-    while ((Get-LabUtcNow) -lt $deadline) {
-      $found = @(Get-LabLogonRecords -FromUtc $restartEnd -ToUtc (Get-LabUtcNow) | Where-Object {
-          $_.eventId -eq 4624 -and -not $_.excluded -and
-          ('{0}\{1}' -f $_.targetDomainName, $_.targetUserName) -eq $LogonUser
-        })
-      if ($found.Count -gt 0) {
-        $state.causedLogon = $found[0]
-        $found[0] | Format-List
-        break
-      }
-      Start-Sleep -Seconds 5
-    }
-    if ($null -eq $state.causedLogon) { "no 4624 of $LogonUser within $LogonWaitSeconds s" }
-  }
-} else {
-  $null = Invoke-LabStep $run 'domain-logon' "$LogonUser's interactive logon by LogonUserW (type 2)" {
-    Invoke-E7LogonUser $LogonUser
-    Start-Sleep -Seconds 5
+$null = Invoke-LabStep $run 'domain-logon' "wait up to $LogonWaitSeconds s for $LogonUser's interactive logon at the console (validation-plan.md:448)" {
+  # Write-Host shows the request at once; the step's output is shown when the step ends.
+  $request = ("Sign in $LogonUser at this machine's console now (Switch user, from Ctrl+Alt+Del: " +
+    "the VM viewer's Send key menu), then sign it out and come back to this session.")
+  Write-Host $request
+  $request
+  $deadline = (Get-LabUtcNow).AddSeconds($LogonWaitSeconds)
+  while ((Get-LabUtcNow) -lt $deadline) {
     $found = @(Get-LabLogonRecords -FromUtc $restartEnd -ToUtc (Get-LabUtcNow) | Where-Object {
-        $_.eventId -eq 4624 -and ('{0}\{1}' -f $_.targetDomainName, $_.targetUserName) -eq $LogonUser
+        $_.eventId -eq 4624 -and -not $_.excluded -and
+        ('{0}\{1}' -f $_.targetDomainName, $_.targetUserName) -eq $LogonUser
       })
-    if ($found.Count -gt 0) { $state.causedLogon = $found[0]; $found[0] | Format-List }
-    else { "no 4624 of $LogonUser after the restart" }
+    if ($found.Count -gt 0) {
+      # Its logon type is recorded with it: 2 at the console, 11 with cached credentials.
+      $state.causedLogon = $found[0]
+      $found[0] | Format-List
+      break
+    }
+    Start-Sleep -Seconds 5
   }
+  if ($null -eq $state.causedLogon) { "no 4624 of $LogonUser within $LogonWaitSeconds s" }
 }
 
 $null = Invoke-LabStep $run 'observe' "wait $ObserveSeconds s for the agent to deliver" {
@@ -293,7 +229,7 @@ $run.Summary.agentLogonLines = $state.logonTargetLines
 $run.Summary.subscriptionOpenedLines = $state.subscriptionOpened
 $run.Summary.subscriptionFailedLines = $state.subscriptionFailed
 $run.Summary.next = @(
-  ('on S: lab-server-reading.sh --lab-host <S> --project-dir <bundle dir> --evidence <folder> ' +
+  ('on S: sudo bash lab-server-reading.sh --params <H3''s parameter file> ' +
     "logons --agent-id $($state.agentId) --from $fromMs --to $toMs"),
   ('on the development host: node harness/lab/policy/compare-logons.mjs --endpoint ' +
     "<this run>\logon-records.jsonl --server <the logons reading's .jsonl> --split $splitMs")

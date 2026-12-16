@@ -1,7 +1,11 @@
-# E3's evaluator (docs/product/validation-plan.md :355-360; install_ac_003, SPEC-024 :335): what
-# install_ac_003 asks, read from e3-system-run.ps1's evidence folder and ingest's log from S. It is
-# a reader: it takes no -LabHost, acts on no machine, and runs where the evidence is read (the
-# development host's copy of it, *The evidence* :265-270); it writes its verdict to -Out alone.
+# E3's evaluator (docs/product/validation-plan.md, E3; install_ac_003, SPEC-024 :335): what
+# install_ac_003 asks, read from e3-system-run.ps1's evidence folder (or e4-wizard.ps1 -Step
+# collect's, for E4's wizard timed as E3 times it) and ingest's log from S. It is the analysis
+# Claude Code runs where the logs come back, the development host's C:\tmp\ (*The evidence*), as
+# P5.4's comparison runs there: it reads the files it is given, runs no command, connects to
+# nothing and changes nothing; it prints its verdict, and writes it to -Out alone when -Out is
+# given. It has no lab guard, and P1.6's refusal on the development host does not apply to it (see
+# README.md, *What runs outside the lab*).
 #
 # What it measures, from which clock:
 #   commit       the configuration's commit is the agent's last rename in its adoption, during
@@ -27,25 +31,27 @@
 #   M3 = the agent's acknowledged heartbeat - agent starting, on the endpoint's clock alone.
 # PASS when M1 plus the clocks' uncertainty is at most 60 s; FAIL when M2 minus it exceeds 60 s;
 # INCONCLUSIVE otherwise. Beside it: the setup's exit code (0), one enrollment (the agent's lines,
-# ingest's `enroll succeeded` lines for that agent, and -ServerAgentsForHost, the number of agents
-# the dashboard lists for the host), the identity under SYSTEM (identity\ owned by SYSTEM and open
-# to it alone, read as SYSTEM), and no one signed in before or after the run.
+# ingest's `enroll succeeded` lines for that agent, and the number of agents S lists for the host,
+# read from -ServerEvaluation, the evaluation.txt of ../server/lab-evaluate.sh --hostname, its
+# `agents_for_host=` summary), the identity under SYSTEM (identity\ owned by SYSTEM and open to it
+# alone, read as SYSTEM), and no one signed in before or after the run (E3's alone).
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e3-evaluate.ps1 -Evidence <system-run dir>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e3-evaluate.ps1 -Evidence <run dir>
 #     -IngestLog <docker compose logs --no-color --timestamps ingest, saved on S>
-#     [-ServerOffsetMs <DC minus S>] [-EndpointOffsetMs <DC minus the endpoint>]
-#     [-ClockToleranceMs 1000] [-AgentId <id>] [-ServerAgentsForHost <n>] [-Out <file>]
+#     [-ServerEvaluation <lab-evaluate.sh's evaluation.txt>] [-ServerOffsetMs <DC minus S>]
+#     [-EndpointOffsetMs <DC minus the endpoint>] [-ClockToleranceMs 1000] [-AgentId <id>]
+#     [-Out <file>]
 #
 # Exit codes: 0 evaluated (the verdict is in its output), 1 an input missing or unreadable, 2 usage.
 [CmdletBinding()]
 param(
     [string]$Evidence,
     [string]$IngestLog,
+    [string]$ServerEvaluation,
     [Nullable[double]]$ServerOffsetMs,
     [Nullable[double]]$EndpointOffsetMs,
     [double]$ClockToleranceMs = 1000,
     [string]$AgentId,
-    [Nullable[int]]$ServerAgentsForHost,
     [string]$Out
 )
 $ErrorActionPreference = 'Stop'
@@ -54,13 +60,23 @@ $ErrorActionPreference = 'Stop'
 if (-not $Evidence -or -not $IngestLog) { [Console]::Error.WriteLine('-Evidence and -IngestLog are required'); exit 2 }
 if (-not [System.IO.Directory]::Exists($Evidence)) { [Console]::Error.WriteLine("no folder $Evidence"); exit 1 }
 if (-not [System.IO.File]::Exists($IngestLog)) { [Console]::Error.WriteLine("no file $IngestLog"); exit 1 }
-if (-not $Out) { $Out = Join-Path $Evidence 'e3-verdict.json' }
+if ($ServerEvaluation -and -not [System.IO.File]::Exists($ServerEvaluation)) { [Console]::Error.WriteLine("no file $ServerEvaluation"); exit 1 }
 
 function Read-Json {
     param([string]$Name)
     $path = Join-Path $Evidence $Name
     if (-not [System.IO.File]::Exists($path)) { return $null }
     return (ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($path)))
+}
+
+# The first file of the folder (or of a subfolder) whose name matches, read as JSON; $null if none.
+function Read-JsonLike {
+    param([string]$Folder, [string]$Filter)
+    $path = Join-Path $Evidence $Folder
+    if (-not [System.IO.Directory]::Exists($path)) { return $null }
+    $file = Get-ChildItem -LiteralPath $path -Filter $Filter -File | Sort-Object Name | Select-Object -First 1
+    if (-not $file) { return $null }
+    return (ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($file.FullName)))
 }
 
 # Docker's RFC 3339 time with nanoseconds, cut to the 7 digits .NET reads.
@@ -83,8 +99,8 @@ $verdict = [ordered]@{ evidence = $Evidence; ingestLog = $IngestLog; evaluatedUt
 
 # The endpoint's records.
 $machine = Read-Json 'machine.json'
-$setup = Read-Json 'setup-e3.json'
-if (-not $machine -or -not $setup) { [Console]::Error.WriteLine('machine.json or setup-e3.json is missing: not an e3-system-run folder'); exit 1 }
+$setup = Read-JsonLike -Folder '.' -Filter 'setup-*.json'
+if (-not $machine -or -not $setup) { [Console]::Error.WriteLine('machine.json or a setup-*.json is missing: not an e3-system-run or e4 collect folder'); exit 1 }
 $utcOffset = [double](Get-LabProp $machine 'utcOffsetMinutes')
 $verdict.checks.setupExitCode = Get-LabProp $setup 'exitCode'
 
@@ -198,8 +214,14 @@ $beatTime = Get-LabProp $beat 'Time'
 $verdict.checks.captureBeforeFirstHeartbeat = ($null -ne $beatTime -and $null -ne $etw -and $null -ne $logon -and $etw.Time -le $beatTime -and $logon.Time -le $beatTime)
 $verdict.checks.enrollmentLinesEndpoint = $enrolled.Count
 $verdict.checks.enrollSucceededServer = $enrollS.Count
-if ($null -ne $ServerAgentsForHost) { $verdict.checks.agentsListedForHost = $ServerAgentsForHost }
-$identity = Read-Json 'system\identity-e3.json'
+$verdict.checks.agentsListedForHost = 'not read'
+if ($ServerEvaluation) {
+    $count = [regex]::Match([System.IO.File]::ReadAllText($ServerEvaluation), 'agents_for_host=(\d+)')
+    if ($count.Success) { $verdict.checks.agentsListedForHost = [int]$count.Groups[1].Value } else { $verdict.notes += "no agents_for_host= in $ServerEvaluation" }
+} else {
+    $verdict.notes += 'no -ServerEvaluation: the agents S lists for the host are not read'
+}
+$identity = Read-JsonLike -Folder 'system' -Filter 'identity-*.json'
 $custody = 'not read'
 if ($identity) {
     $custody = 'SY alone'
@@ -219,8 +241,13 @@ foreach ($name in 'session-before', 'session-after') {
     $verdict.checks[$name] = if ($session) { '{0}; explorer {1}' -f (Get-LabProp $session 'consoleUser'), @(Get-LabProp $session 'explorerOwnerSids').Count } else { 'not read' }
 }
 
-[System.IO.File]::WriteAllText($Out, (ConvertTo-Json -InputObject $verdict -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
-Write-Host ([string]::Format($script:CgInvariant, 'E3 {0}: M1 {1} s, M2 {2} s, M3 {3} s (endpoint clock), uncertainty {4} s; setup exit {5}; enrollments {6} on the endpoint, {7} on S; identity {8}', $verdict.verdict, $m1, $m2, $m3, [math]::Round($uncertainty, 3), $verdict.checks.setupExitCode, $enrolled.Count, $enrollS.Count, $custody))
+$json = ConvertTo-Json -InputObject $verdict -Depth 6
+Write-Host ([string]::Format($script:CgInvariant, 'E3 {0}: M1 {1} s, M2 {2} s, M3 {3} s (endpoint clock), uncertainty {4} s; setup exit {5}; enrollments {6} on the endpoint, {7} on S; agents S lists for the host {8}; identity {9}', $verdict.verdict, $m1, $m2, $m3, [math]::Round($uncertainty, 3), $verdict.checks.setupExitCode, $enrolled.Count, $enrollS.Count, $verdict.checks.agentsListedForHost, $custody))
 foreach ($note in $verdict.notes) { Write-Host "note: $note" }
-Write-Host "written: $Out"
+if ($Out) {
+    [System.IO.File]::WriteAllText($Out, $json, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "written: $Out"
+} else {
+    Write-Output $json
+}
 exit 0

@@ -1,79 +1,111 @@
-# E14: the detection simulator, its endpoint part (harness/lab/detection-sim/README.md). On a
-# clean lab endpoint whose agent, installed by the setup, reports to S, it runs one benign trigger
-# for each rule of rules/windows/, one at a time, a pause apart, and records each trigger's UTC
-# times and process ids; export-detections.sh reads the alerts and incidents on S, and verify.mjs
-# matches them to the triggers. Its benign mode runs an hour of ordinary use, a corpus for the
-# rule set's false positives. Plan: docs/product/validation-plan.md, *The experiments* (:276),
-# *The lab* (:52-80), *The build under test* (:231-251) and *The evidence* (:253-274). The
-# triggers reproduce harness/scenarios/SC001 and SC011 to SC019 with real processes; a parent is a
-# stand-in as the detect_ac_001 marquee builds it, a copy of cmd.exe renamed after the parent
-# (services/ingest/test/detect-ac-001-marquee.test.ts:225-239), which starts the child and exits.
+# E14: the detection simulator, its endpoint part, on V-11 alone (harness/lab/detection-sim/
+# README.md; docs/product/validation-plan.md, *The experiments* E14, and *What Claude Code
+# prepares* P1.5 to P1.7 and P5). On V-11, from the clean checkpoint E3 starts from there, with the
+# agent the setup installed enrolled and reporting to S:
 #
-# In an elevated 64-bit Windows PowerShell 5.1, in the administrator's desktop session:
+#   -Mode HourStart, later -Mode HourEnd   the window of E14's hour of ordinary use (P5.5). The
+#                                          lab's standard domain user spends the hour by hand;
+#                                          the script runs no activity, it records the hour's
+#                                          start and end on V-11's clock.
+#   -Mode Triggers                         after 300 quiet seconds (E14 step 2), one benign
+#                                          trigger per rule of the build (P5.1), once, one at a
+#                                          time, in the rules' id order, 30 s apart (P5.2); each
+#                                          one's record, with Microsoft Defender's detections of
+#                                          it (E14 4.4).
+#   -Mode Cleanup                          removes what an interrupted run left.
+#   -List                                  runs nothing: names each rule's trigger and checks that
+#                                          every rule of the build has one (P5.6).
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File simulate.ps1 -LabHost <this machine>
-#     -CommitSha <full SHA> -ReleaseVersion <0.9.0 or 0.9.1> [-Mode Triggers] [-Select <ids>]
-#     [-PauseSeconds 60] [-AgentId <id>] [-ServerLabHost <S>] [-BundleDir <dir on S>]
-#     [-EvidenceRoot C:\cg-evidence] [-List] [-DryRun]
-#   ... -Mode Benign [-Minutes 60] [-IntervalSeconds 30] [-DwellSeconds 15] [-Seed 14]
-#   ... -Mode Cleanup -RunId <e14-yyyyMMddTHHmmssZ>
+# export-detections.sh then reads, on S, the alerts, incidents and events of the run's window
+# (P5.3), and verify.mjs compares them with the record on the development host (P5.4).
+#
+# In an elevated 64-bit Windows PowerShell 5.1, from C:\cg-lab\e14-sim, the simulator's folder
+# on V-11 (P5.7):
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File C:\cg-lab\e14-sim\simulate.ps1
+#     -ParameterFile <V-11's parameter file> -Mode HourStart|Triggers [-Select <ids>] [-Branches]
+#     [-AgentId <id>] [-KeepSimulator] [-DryRun]
+#   ... -Mode HourEnd|Cleanup -RunId <e14-yyyyMMddTHHmmssZ>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File simulate.ps1 -List [-RulesDir <dir>]
 #
 # What it never does: run an offensive tool or a payload (every executable it runs is Windows'
 # own binary from System32, or a copy of hostname.exe or cmd.exe whose SHA-256 is checked against
-# System32's before it runs), touch Microsoft Defender or its settings, install a service or a
-# scheduled task, or change the agent. Its copies sit in folders of the run's own, named
-# cg-lab-sim-<run>, whose DACL admits Administrators and SYSTEM alone; each trigger's are removed
-# after it and the run's folders at its end, each path listed in manifest.txt before it is made,
-# so that -Mode Cleanup removes what an interrupted run left.
+# System32's before it runs), touch Microsoft Defender or its settings, connect anywhere, install
+# a service or a scheduled task, or change the agent. Its copies sit in folders of the run's own,
+# named cg-lab-sim-<run>, made with a DACL that admits Administrators and SYSTEM alone and checked
+# after they are made; each trigger's copies are removed after it and the run's folders at its
+# end, each path listed in manifest.txt before it is made, so that -Mode Cleanup removes what an
+# interrupted run left. A removal never follows a link: a junction or a symbolic link is removed
+# as a link, never what it points to.
 #
-# The guard: before anything else, -List and -DryRun included, it refuses (3) unless -LabHost
-# equals this computer's name and the lab marker C:\cg-lab\lab-host.marker exists. -DryRun prints
-# each action and changes nothing: it writes no evidence and waits for nothing.
+# The guard (P1.6): before anything else but -List, -DryRun included, it refuses with exit code 2
+# and one line naming the reason unless the lab mark C:\cg-lab\lab-host.json, which no account but
+# SYSTEM, Administrators and TrustedInstaller can change, names the role V-11 (`role`) and this
+# computer (`computerName`), and -ParameterFile is V-11's parameter file (P1.5), naming the same
+# role and computer, with every value this script reads. -DryRun then prints each action and
+# changes nothing: it writes no evidence and waits for nothing.
 #
-# Evidence, under <EvidenceRoot>\e14\<run>\, times in UTC: machine.json, whoami-groups.csv,
-# w32tm-source.txt, triggers.json or benign.json (the record verify.mjs reads), manifest.txt,
-# simulate.log, cleanup.txt and export-command.txt. No output of a Windows command is parsed: the
-# raw outputs are kept, and the facts come from CIM objects, the registry, .NET and exit codes.
+# Evidence, under <evidenceRoot>\e14\<run>\, made for Administrators and SYSTEM alone, times in
+# UTC: parameters.json (the parameter file), machine.json, whoami-groups.csv, w32tm-source.txt,
+# triggers.json or hour.json (the record verify.mjs reads, with the SHA-256 of each file of the
+# simulator's folder), manifest.txt, simulate.log, cleanup.txt and export-command.txt. No output of
+# a Windows command is parsed: the raw outputs are kept, and the facts come from CIM objects, the
+# registry, .NET and exit codes.
 #
-# Exit codes: 0 done, 1 failed (a trigger not run, or a copy left behind, among it), 2 usage,
-# 3 refused.
+# Exit codes: 0 done, 1 failed (a trigger not run, a path left behind, or the simulator's folder
+# not removed, among it), 2 refused before its first action (the mark, the parameter file, the
+# command line, a rule of the build with no trigger, a precondition).
 
 param(
-  [string]$LabHost = '',
+  [string]$ParameterFile = '',
   [string]$Mode = 'Triggers',
   [string]$Select = '',
-  [string]$CommitSha = '',
-  [string]$ReleaseVersion = '',
-  [string]$AgentId = '',
-  [string]$PauseSeconds = '60',
-  [string]$Minutes = '60',
-  [string]$IntervalSeconds = '30',
-  [string]$DwellSeconds = '15',
-  [string]$Seed = '14',
   [string]$RunId = '',
-  [string]$EvidenceRoot = 'C:\cg-evidence',
-  [string]$ServerLabHost = '',
-  [string]$BundleDir = '',
+  [string]$AgentId = '',
+  [string]$RulesDir = '',
+  [switch]$Branches,
+  [switch]$KeepSimulator,
   [switch]$List,
   [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
 
-# The lab's marker, which every lab script checks, and the folder it sits in.
-$LabMarker = 'C:\cg-lab\lab-host.marker'
+# The lab's role this script serves, the lab mark (P1.6), the lab's folder and the simulator's
+# folder on V-11 (P5.7).
+$Role = 'V-11'
+$LabMark = 'C:\cg-lab\lab-host.json'
 $LabRoot = 'C:\cg-lab'
+$SimulatorHome = 'C:\cg-lab\e14-sim'
 $ServiceName = 'CyberGuardAgent'
 $Sys32 = Join-Path $env:SystemRoot 'System32'
-# Ingest's alert dedup bucket (services/ingest/src/detect/alerts.ts:12): an alert of the same
-# agent, rule and process name in the same 300 s bucket is not written again, so a run starts
-# 300 s or more after the previous one's end.
-$DedupSeconds = 300
+# P5.2: the triggers run 30 s apart. E14 step 2: after 5 quiet minutes. 300 s is also ingest's
+# alert dedup bucket (services/ingest/src/detect/alerts.ts:12): an alert of the same agent, rule
+# and process name in the same 300 s bucket is not written again, and 300 s after any earlier
+# alert a trigger's event lies in a later bucket, wherever that earlier run was recorded.
+$PauseSeconds = 30
+$QuietSeconds = 300
+# P5.5: the hour. E14 step 3: the verifier reads 120 s or more after the last trigger ends.
+$HourMinutes = 60
+$SettleMs = 120000
 # The printed export reads this much more each side of the run's window.
 $ExportMarginMs = 300000
+# Defender's detection history is read this long after the last trigger.
+$DefenderSettleSeconds = 10
+$RecordSchema = 'cg-lab-e14/2'
+$AdminsSid = 'S-1-5-32-544'
+$SystemSid = 'S-1-5-18'
+# SYSTEM, Administrators and TrustedInstaller: the accounts that may change the mark, the
+# simulator's folder and the run's folders.
+$script:TrustedSids = @($SystemSid, $AdminsSid,
+  'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 
-# The triggers, one entry each; a new rule takes one entry. Fields:
-#   Id        the trigger's id; -Select takes it, or its Rule for all of the rule's entries.
+# The triggers, one entry each. Fields:
+#   Id        the trigger's id. A rule's trigger (P5.1) is the entry whose Id is the rule's id
+#             without `rule.`; it runs by default. The other entries are further branches of a
+#             rule's condition, which run only with -Branches or when -Select names them.
+#             -Select takes an Id, or a Rule for that rule's trigger (and its branches with
+#             -Branches).
 #   Rule      the id the rule must fire, the `id` of its rules/windows/<name>.yml.
 #   Branch    the part of the rule's condition the trigger meets.
 #   Kind      direct: a copy of System32's Copy (hostname.exe by default) renamed Name, which this
@@ -92,8 +124,8 @@ $ExportMarginMs = 300000
 #             trigger, and SubPath below it when given. In Startup, the copy sits in that
 #             subfolder, not in the Startup folder itself, and is removed right after it ran.
 #   Scenario  the harness scenario the trigger reproduces, when one does.
-# Each trigger's process name is its own: the dedup key holds the process name, so two triggers
-# of one rule in one 300 s bucket each write their alert.
+# No trigger of this table makes a connection or a logon: the current rules match process
+# launches alone. Each trigger's process name is its own: the dedup key holds the process name.
 $Triggers = @(
   @{ Id = 'office_spawns_script_host'; Rule = 'rule.office_spawns_script_host'; Kind = 'chain'
     Branch = 'selection'; Parent = 'winword.exe'
@@ -135,175 +167,246 @@ $Triggers = @(
   @{ Id = 'credential_theft_tool'; Rule = 'rule.credential_theft_tool'; Kind = 'direct'
     Branch = 'selection'; Name = 'mimikatz.exe'; Scenario = 'SC019' }
 )
+# ---- End of the trigger table.
 
-# The benign hour's activities, one entry each, run in a shuffled order (Seed) IntervalSeconds
-# apart until Minutes have passed. Console: hidden, its output discarded, waited for (180 s at
-# most). Gui: shown for DwellSeconds, then closed: the processes it started (Close names those a
-# program hands its window to), and the folder windows of Folders ('|' between them) through the
-# shell. Tokens: {System32}, {SystemRoot}, {ProgramFiles}, {Work} (the run's folder), {Docs} (its
-# documents) and {Stand:<name>}, an Office-like stand-in: a copy of cmd.exe named like an Office
-# application, doing a document's ordinary work, with no script host and no listed child.
-$Activities = @(
-  @{ Id = 'admin.ipconfig'; Kind = 'Console'; File = '{System32}\ipconfig.exe'; Args = '/all' }
-  @{ Id = 'admin.whoami'; Kind = 'Console'; File = '{System32}\whoami.exe'; Args = '/groups' }
-  @{ Id = 'admin.hostname'; Kind = 'Console'; File = '{System32}\hostname.exe'; Args = '' }
-  @{ Id = 'admin.systeminfo'; Kind = 'Console'; File = '{System32}\systeminfo.exe'; Args = '' }
-  @{ Id = 'admin.tasklist'; Kind = 'Console'; File = '{System32}\tasklist.exe'; Args = '/v' }
-  @{ Id = 'admin.netstat'; Kind = 'Console'; File = '{System32}\netstat.exe'; Args = '-ano' }
-  @{ Id = 'admin.route'; Kind = 'Console'; File = '{System32}\route.exe'; Args = 'print' }
-  @{ Id = 'admin.ping'; Kind = 'Console'; File = '{System32}\ping.exe'; Args = '-n 2 127.0.0.1' }
-  @{ Id = 'admin.sc'; Kind = 'Console'; File = '{System32}\sc.exe'
-    Args = 'query type= service state= all' }
-  @{ Id = 'admin.schtasks'; Kind = 'Console'; File = '{System32}\schtasks.exe'
-    Args = '/query /fo LIST' }
-  @{ Id = 'admin.gpresult'; Kind = 'Console'; File = '{System32}\gpresult.exe'
-    Args = '/r /scope computer' }
-  @{ Id = 'admin.w32tm'; Kind = 'Console'; File = '{System32}\w32tm.exe'; Args = '/query /status' }
-  @{ Id = 'admin.certutil-hash'; Kind = 'Console'; File = '{System32}\certutil.exe'
-    Args = '-hashfile "{Docs}\quarterly-report.txt" SHA256' }
-  @{ Id = 'admin.driverquery'; Kind = 'Console'; File = '{System32}\driverquery.exe'; Args = '' }
-  @{ Id = 'admin.net-localgroup'; Kind = 'Console'; File = '{System32}\net.exe'
-    Args = 'localgroup' }
-  @{ Id = 'admin.reg-query'; Kind = 'Console'; File = '{System32}\reg.exe'
-    Args = 'query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild' }
-  @{ Id = 'admin.findstr'; Kind = 'Console'; File = '{System32}\findstr.exe'
-    Args = '/i /c:quarter "{Docs}\quarterly-report.txt"' }
-  @{ Id = 'admin.dir'; Kind = 'Console'; File = '{System32}\cmd.exe'
-    Args = '/d /c dir "{ProgramFiles}"' }
-  @{ Id = 'admin.powershell'; Kind = 'Console'
-    File = '{System32}\WindowsPowerShell\v1.0\powershell.exe'
-    Args = '-NoProfile -NonInteractive -Command "Get-Service | Out-Null; Get-Process | Out-Null"' }
-  @{ Id = 'admin.batch'; Kind = 'Console'; File = '{System32}\cmd.exe'
-    Args = '/d /c "{Work}\scripts\cg-lab-admin.cmd"' }
-  @{ Id = 'admin.cscript'; Kind = 'Console'; File = '{System32}\cscript.exe'
-    Args = '//Nologo //B "{Work}\scripts\cg-lab-inventory.vbs"' }
-  @{ Id = 'admin.robocopy'; Kind = 'Console'; File = '{System32}\robocopy.exe'
-    Args = '"{Docs}" "{Work}\docs-copy" /E /NJH /NJS /NP /R:0 /W:0' }
-  @{ Id = 'admin.tar'; Kind = 'Console'; File = '{System32}\tar.exe'
-    Args = '-cf "{Work}\docs.tar" -C "{Work}" docs' }
-  @{ Id = 'admin.wevtutil'; Kind = 'Console'; File = '{System32}\wevtutil.exe'
-    Args = 'qe System /c:5 /rd:true /f:text' }
-  @{ Id = 'admin.fsutil'; Kind = 'Console'; File = '{System32}\fsutil.exe'
-    Args = 'volume diskfree C:' }
-  @{ Id = 'admin.icacls'; Kind = 'Console'; File = '{System32}\icacls.exe'; Args = '"{Docs}"' }
-  @{ Id = 'office.winword-read'; Kind = 'Console'; File = '{Stand:winword.exe}'
-    Args = '/d /c type "{Docs}\quarterly-report.txt" > nul' }
-  @{ Id = 'office.excel-sort'; Kind = 'Console'; File = '{Stand:excel.exe}'
-    Args = '/d /c ""{System32}\sort.exe" "{Docs}\data.csv" > nul"' }
-  @{ Id = 'office.powerpnt-folder'; Kind = 'Gui'; File = '{Stand:powerpnt.exe}'
-    Args = '/d /c ""{SystemRoot}\explorer.exe" "{Docs}""'; Folders = '{Docs}' }
-  @{ Id = 'office.excel-notepad'; Kind = 'Gui'; File = '{Stand:excel.exe}'
-    Args = '/d /c start "" "{System32}\notepad.exe" "{Docs}\data.csv"'; Close = 'notepad' }
-  @{ Id = 'gui.explorer-docs'; Kind = 'Gui'; File = '{SystemRoot}\explorer.exe'
-    Args = '"{Docs}"'; Folders = '{Docs}' }
-  @{ Id = 'gui.explorer-programfiles'; Kind = 'Gui'; File = '{SystemRoot}\explorer.exe'
-    Args = '"{ProgramFiles}"'; Folders = '{ProgramFiles}' }
-  @{ Id = 'gui.explorer-system32'; Kind = 'Gui'; File = '{SystemRoot}\explorer.exe'
-    Args = '"{System32}"'; Folders = '{System32}' }
-  @{ Id = 'gui.notepad'; Kind = 'Gui'; File = '{System32}\notepad.exe'
-    Args = '"{Docs}\quarterly-report.txt"'; Close = 'notepad' }
-  @{ Id = 'gui.charmap'; Kind = 'Gui'; File = '{System32}\charmap.exe'; Args = '' }
-  @{ Id = 'gui.services'; Kind = 'Gui'; File = '{System32}\mmc.exe'; Args = 'services.msc'
-    Close = 'mmc' }
-  @{ Id = 'gui.compmgmt'; Kind = 'Gui'; File = '{System32}\mmc.exe'; Args = 'compmgmt.msc'
-    Close = 'mmc' }
-  @{ Id = 'gui.eventvwr'; Kind = 'Gui'; File = '{System32}\eventvwr.exe'; Args = ''
-    Close = 'mmc' }
-  @{ Id = 'gui.taskmgr'; Kind = 'Gui'; File = '{System32}\taskmgr.exe'; Args = ''
-    Close = 'taskmgr' }
-  @{ Id = 'gui.timedate'; Kind = 'Gui'; File = '{System32}\control.exe'; Args = 'timedate.cpl'
-    Close = 'rundll32' }
+# What the lab's standard domain user does in the hour (P5.5), printed by -Mode HourStart.
+$HourActivities = @(
+  'the browser: open and read a few pages',
+  'File Explorer: browse the user''s folders, open and copy a document',
+  'Notepad: write and save a note',
+  'Settings: open a few pages, change nothing of the lab',
+  'a lock and an unlock (Windows+L)',
+  'a sign-out and a sign-in',
+  'Windows Update as it runs: neither started nor paused by hand'
 )
 
-# ---- The guard, before anything else.
+# ---- Refusals.
 
 function Exit-Refused([string]$Why) {
   [Console]::Error.WriteLine('simulate.ps1: refused: ' + $Why)
-  exit 3
-}
-
-if ([string]::IsNullOrEmpty($LabHost)) { Exit-Refused 'no -LabHost: give this lab machine''s name' }
-if ($LabHost -ine $env:COMPUTERNAME) {
-  Exit-Refused ('-LabHost ' + $LabHost + ' is not this machine, ' + $env:COMPUTERNAME)
-}
-if (-not (Test-Path -LiteralPath $LabMarker -PathType Leaf)) {
-  Exit-Refused ('no lab marker ' + $LabMarker + ': this is not a lab machine')
-}
-
-# ---- The command line.
-
-$Usage = @'
-usage: simulate.ps1 -LabHost <name> -CommitSha <sha> -ReleaseVersion <x.y.z>
-         [-Mode Triggers|Benign] [-Select <id>[,<id>...]] [-PauseSeconds <s>] [-AgentId <id>]
-         [-Minutes <m>] [-IntervalSeconds <s>] [-DwellSeconds <s>] [-Seed <n>]
-         [-ServerLabHost <name>] [-BundleDir <dir>] [-EvidenceRoot <dir>] [-List] [-DryRun]
-       simulate.ps1 -LabHost <name> -Mode Cleanup -RunId <e14-...> [-EvidenceRoot <dir>] [-DryRun]
-'@
-
-function Exit-Usage([string]$Why) {
-  [Console]::Error.WriteLine('simulate.ps1: ' + $Why)
-  [Console]::Error.WriteLine($Usage)
   exit 2
 }
 
-function Read-Int([string]$Name, [string]$Value, [int]$Min, [int]$Max) {
-  $n = 0
-  $ok = [int]::TryParse($Value, [Globalization.NumberStyles]::None,
-    [Globalization.CultureInfo]::InvariantCulture, [ref]$n)
-  if (-not $ok -or $n -lt $Min -or $n -gt $Max) {
-    Exit-Usage ('-' + $Name + ' is an integer from ' + $Min + ' to ' + $Max)
-  }
-  return $n
+$Usage = @'
+usage: simulate.ps1 -ParameterFile <file> [-Mode Triggers] [-Select <id>[,<id>...]] [-Branches]
+         [-AgentId <id>] [-KeepSimulator] [-DryRun]
+       simulate.ps1 -ParameterFile <file> -Mode HourStart [-AgentId <id>] [-DryRun]
+       simulate.ps1 -ParameterFile <file> -Mode HourEnd -RunId <e14-...> [-DryRun]
+       simulate.ps1 -ParameterFile <file> -Mode Cleanup -RunId <e14-...> [-KeepSimulator] [-DryRun]
+       simulate.ps1 -List [-RulesDir <dir>]
+'@
+
+# A usage error: one line, exit 2, as every refusal of the kit; the usage's forms joined on it.
+function Exit-Usage([string]$Why) {
+  $forms = ($Usage.Trim() -replace '\s*\r?\n\s*', ' ')
+  [Console]::Error.WriteLine('simulate.ps1: refused: ' + $Why + ' (' + $forms + ')')
+  exit 2
 }
 
-if ($args.Count -gt 0) { Exit-Usage ('unknown arguments: ' + ($args -join ' ')) }
-$ModeName = $Mode.ToLowerInvariant()
-if (@('triggers', 'benign', 'cleanup') -notcontains $ModeName) {
-  Exit-Usage ('-Mode is Triggers, Benign or Cleanup, not ' + $Mode)
-}
-$Pause = Read-Int 'PauseSeconds' $PauseSeconds 0 3600
-$MinutesN = Read-Int 'Minutes' $Minutes 1 240
-$Interval = Read-Int 'IntervalSeconds' $IntervalSeconds 0 3600
-$Dwell = Read-Int 'DwellSeconds' $DwellSeconds 1 600
-$SeedN = Read-Int 'Seed' $Seed 0 2147483647
-if ($ModeName -eq 'cleanup') {
-  if ($RunId -cnotmatch '^e14-[0-9]{8}T[0-9]{6}Z$') {
-    Exit-Usage '-RunId is the run''s id, e14-<yyyyMMdd>T<HHmmss>Z, its evidence folder''s name'
-  }
-} else {
-  if ($CommitSha -cnotmatch '^[0-9a-f]{40}$') {
-    Exit-Usage '-CommitSha is the build''s full commit SHA, 40 lowercase hex digits'
-  }
-  if ($ReleaseVersion -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
-    Exit-Usage '-ReleaseVersion is the dry-run version installed, such as 0.9.1'
-  }
-  if ($RunId) { Exit-Usage '-RunId is Cleanup''s alone' }
-}
-if ($AgentId -and
-  $AgentId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
-  Exit-Usage '-AgentId is the agent''s UUID'
+# ---- The build's rules and the trigger table (P5.1, P5.6).
+
+# The build's rule files: -RulesDir, or the rules folder beside the simulator (its copy of the
+# build's rules/windows/), or the repository's rules/windows/ when it runs from
+# harness/lab/detection-sim.
+function Get-RulesDir {
+  if ($RulesDir) { return $RulesDir }
+  $beside = Join-Path $PSScriptRoot 'rules'
+  if (Test-Path -LiteralPath $beside -PathType Container) { return $beside }
+  $repo = Join-Path $PSScriptRoot '..\..\..\rules\windows'
+  if (Test-Path -LiteralPath $repo -PathType Container) { return [IO.Path]::GetFullPath($repo) }
+  return $null
 }
 
-function Test-Selected($Entry, [string]$Token) {
-  if ($Entry.Id -ieq $Token) { return $true }
-  if ($Entry.Rule) { return ($Entry.Rule -ieq $Token) }
-  return ($Entry.Id.Split('.')[0] -ieq $Token)
+# The id of each rule file, its top-level `id:`, as verify.mjs reads them.
+function Get-RuleIds([string]$Dir) {
+  $ids = New-Object System.Collections.ArrayList
+  $files = @(Get-ChildItem -LiteralPath $Dir -File | Where-Object { $_.Name -match '\.ya?ml$' } |
+      Sort-Object Name)
+  foreach ($f in $files) {
+    $m = [regex]::Match([IO.File]::ReadAllText($f.FullName), '(?m)^id:[ \t]*(\S+)[ \t]*\r?$')
+    if ($m.Success) { [void]$ids.Add($m.Groups[1].Value) }
+  }
+  return , $ids
 }
 
-# The entries -Select names, in the table's order: an Id, a Rule (its triggers), or an activity's
-# group (admin, office, gui).
-function Select-Entries($Entries, [string]$Tokens, [string]$What) {
-  if ([string]::IsNullOrWhiteSpace($Tokens)) { return , @($Entries) }
-  $toks = @($Tokens.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-  foreach ($tok in $toks) {
-    $hit = @($Entries | Where-Object { Test-Selected $_ $tok })
-    if ($hit.Count -eq 0) { Exit-Usage ('-Select: no ' + $What + ' named ' + $tok) }
+function Test-Primary($T) {
+  return ($T.Rule.StartsWith('rule.') -and $T.Id -ceq $T.Rule.Substring(5))
+}
+
+# What makes the table and the build disagree, each named: a rule of the build with no trigger
+# (P5.1), a trigger whose rule the build does not hold, or a folder with no rule.
+function Get-TableMismatch($RuleIds) {
+  $why = New-Object System.Collections.ArrayList
+  if ($RuleIds.Count -eq 0) { [void]$why.Add('the rules folder holds no rule') }
+  foreach ($id in $RuleIds) {
+    $own = @($Triggers | Where-Object { $_.Rule -ceq $id -and (Test-Primary $_) })
+    if ($own.Count -ne 1) { [void]$why.Add('rule ' + $id + ' has no trigger') }
   }
-  $picked = @($Entries | Where-Object {
-      $e = $_
-      @($toks | Where-Object { Test-Selected $e $_ }).Count -gt 0
-    })
-  return , $picked
+  foreach ($t in $Triggers) {
+    if ($RuleIds -cnotcontains $t.Rule) {
+      [void]$why.Add('trigger ' + $t.Id + ' names ' + $t.Rule + ', which the build''s rules do not hold')
+    }
+  }
+  return , $why
+}
+
+# The entries in the rules' id order (ordinal), each rule's trigger before its branches. Each
+# key holds the entry's Id, which the table keeps unique.
+function Get-OrderedTriggers($Entries) {
+  $byKey = @{}
+  $keys = New-Object System.Collections.Generic.List[string]
+  foreach ($e in @($Entries)) {
+    $rank = '1'
+    if (Test-Primary $e) { $rank = '0' }
+    $key = $e.Rule + [char]9 + $rank + [char]9 + $e.Id
+    $byKey[$key] = $e
+    $keys.Add($key)
+  }
+  $keys.Sort([StringComparer]::Ordinal)
+  $ordered = New-Object System.Collections.ArrayList
+  foreach ($k in $keys) { [void]$ordered.Add($byKey[$k]) }
+  return , $ordered.ToArray()
+}
+
+function Get-Chain($T) {
+  $childLeaf = $T.ChildName
+  if ($T.Child) { $childLeaf = Split-Path -Leaf $T.Child }
+  if ($T.Kind -eq 'chain') { return ($T.Parent + ' > ' + $childLeaf) }
+  if ($T.Kind -eq 'script') { return ('cscript.exe > ' + $childLeaf) }
+  return $T.Name
+}
+
+# P5.6: runs nothing; names each rule's trigger and checks that every rule of the build has one.
+# The one mode that runs outside a marked lab host.
+function Show-List {
+  $dir = Get-RulesDir
+  if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) {
+    Exit-Refused 'no rules folder: give -RulesDir, or copy the build''s rules/windows/ beside the simulator as rules'
+  }
+  $ruleIds = Get-RuleIds $dir
+  Write-Host ('the build''s rules: ' + $dir + ', ' + $ruleIds.Count + ' rules')
+  foreach ($t in (Get-OrderedTriggers $Triggers)) {
+    $what = 'trigger'
+    if (-not (Test-Primary $t)) { $what = 'branch' }
+    $folder = 'Work'
+    if ($t.Folder) { $folder = $t.Folder }
+    if ($t.ChildFolder) { $folder = $folder + ', child in ' + $t.ChildFolder }
+    Write-Host ('{0,-34} {1,-7} {2,-40} {3,-6} {4} ({5})' -f $t.Rule, $what, $t.Id, $t.Kind,
+      (Get-Chain $t), $folder)
+  }
+  $why = Get-TableMismatch $ruleIds
+  foreach ($w in $why) { [Console]::Error.WriteLine('simulate.ps1: ' + $w) }
+  if ($why.Count -gt 0) { exit 2 }
+  Write-Host ('every rule of the build has its trigger: ' + $ruleIds.Count + ' rules')
+  exit 0
+}
+
+# ---- The guard (P1.5, P1.6).
+
+function Read-LabJson([string]$Path, [string]$What) {
+  if (-not [IO.File]::Exists($Path)) { return $null }
+  try { return ([IO.File]::ReadAllText($Path) | ConvertFrom-Json) }
+  catch { Exit-Refused ($What + ' ' + $Path + ' is not readable JSON: ' + $_.Exception.Message) }
+}
+
+# The roles a mark names under `role`: one name, or a list of them.
+function Get-LabRoles($Obj) {
+  $roles = @()
+  $p = $Obj.PSObject.Properties['role']
+  if ($null -ne $p -and $null -ne $p.Value) { $roles += @($p.Value | ForEach-Object { [string]$_ }) }
+  return , $roles
+}
+
+function Get-LabValue($Obj, [string]$Name) {
+  $p = $Obj.PSObject.Properties[$Name]
+  if ($null -eq $p -or $null -eq $p.Value) { return '' }
+  return [string]$p.Value
+}
+
+# Why an account other than SYSTEM, Administrators, TrustedInstaller or this run's own could
+# change Path, or $null: Path is a link, another account owns it, or an allow entry that applies
+# to Path gives another account a right to write, delete, change its DACL or take it
+# (../endpoint/common.ps1 reads the mark the same way).
+function Get-WriterProblem([string]$Path) {
+  # FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA, FILE_DELETE_CHILD, FILE_WRITE_ATTRIBUTES,
+  # DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_ALL, GENERIC_WRITE.
+  $writeMask = [int64]0x500D0156
+  $sidType = [System.Security.Principal.SecurityIdentifier]
+  $trusted = @($script:TrustedSids) + @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+  try {
+    $item = Get-Item -Force -LiteralPath $Path -ErrorAction Stop
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return 'is a link' }
+    $sections = [System.Security.AccessControl.AccessControlSections]::Owner -bor
+    [System.Security.AccessControl.AccessControlSections]::Access
+    $acl = $item.GetAccessControl($sections)
+    $owner = $acl.GetOwner($sidType).Value
+    if ($trusted -notcontains $owner) { return ('is owned by ' + $owner) }
+    foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
+      if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+      if (($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+      $sid = $rule.IdentityReference.Value
+      if ($trusted -contains $sid) { continue }
+      if (([int64]([int]$rule.FileSystemRights) -band $writeMask) -ne 0) { return ('gives ' + $sid + ' a right to change it') }
+    }
+  } catch {
+    return ('cannot be read: ' + $_.Exception.Message)
+  }
+  return $null
+}
+
+# P1.6: the mark names the role V-11 and this computer, and no account but SYSTEM's and
+# Administrators' can change it or its folder; then P1.5: the parameter file is V-11's, this
+# machine's, with every value this script reads.
+function Assert-LabHost {
+  if (-not [IO.File]::Exists($LabMark)) { Exit-Refused ('no lab mark ' + $LabMark + ': this is not a marked lab host') }
+  foreach ($guarded in @($LabRoot, $LabMark)) {
+    $why = Get-WriterProblem $guarded
+    if ($why) { Exit-Refused ('the lab mark is not SYSTEM''s and Administrators'' alone: ' + $guarded + ' ' + $why) }
+  }
+  $mark = Read-LabJson $LabMark 'the lab mark'
+  $markRoles = Get-LabRoles $mark
+  if ($markRoles -cnotcontains $Role) {
+    Exit-Refused ('the lab mark names the role ' + ($markRoles -join ' and ') + ', not ' + $Role +
+      ': E14''s endpoint part runs on V-11 alone')
+  }
+  $markName = Get-LabValue $mark 'computerName'
+  if ($markName -ine $env:COMPUTERNAME) {
+    Exit-Refused ('the lab mark names the computer ' + $markName + ', not this one, ' + $env:COMPUTERNAME)
+  }
+  if (-not $ParameterFile) { Exit-Refused 'no -ParameterFile: give V-11''s parameter file' }
+  $script:ParamPath = [IO.Path]::GetFullPath($ParameterFile)
+  $params = Read-LabJson $script:ParamPath 'the parameter file'
+  if ($null -eq $params) { Exit-Refused ('no parameter file ' + $script:ParamPath) }
+  $pRole = Get-LabValue $params 'role'
+  $pName = Get-LabValue $params 'computerName'
+  if ($pRole -cne $Role -or $pName -ine $env:COMPUTERNAME) {
+    Exit-Refused ('the parameter file ' + $script:ParamPath + ' is another machine''s: it names ' +
+      $pName + ' (' + $pRole + '), and this machine is ' + $env:COMPUTERNAME + ' (' + $Role + ')')
+  }
+  $script:EvidenceRoot = (Get-LabValue $params 'evidenceRoot').TrimEnd('\')
+  $script:CommitSha = Get-LabValue $params 'commit'
+  $script:ReleaseVersion = Get-LabValue $params 'version'
+  $script:ServerParams = Get-LabValue $params 'serverParameterFile'
+  $lacks = @()
+  # The kit's rule for an evidence root (../README.md, *The evidence*; P1.6): a local path of
+  # letters, digits, '.', '_' and '-', with no '.' or '..' folder, one of whose folders begins with
+  # cg-lab, cglab or cg-evidence, as ../endpoint/common.ps1 and ../policy/LabPolicy.Common.ps1
+  # check it.
+  if ($script:EvidenceRoot -notmatch '^[A-Za-z]:(\\[A-Za-z0-9._-]+)+$' -or
+    ('\' + $script:EvidenceRoot + '\') -match '\\\.\.?\\' -or
+    ('\' + $script:EvidenceRoot + '\') -notmatch '\\(cg-lab|cglab|cg-evidence)[A-Za-z0-9._-]*\\') {
+    $lacks += 'evidenceRoot (a local folder with a cg-lab, cglab or cg-evidence folder, without spaces, such as C:\cg-evidence)'
+  }
+  if ($script:CommitSha -cnotmatch '^[0-9a-f]{40}$') { $lacks += 'commit (the build''s full SHA)' }
+  if ($script:ReleaseVersion -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+    $lacks += 'version (the setup''s dry-run version, such as 0.9.1)'
+  }
+  if ($script:ServerParams -cnotmatch '^/[A-Za-z0-9._/-]+$' -or $script:ServerParams -match '/\.\.?(/|$)') {
+    $lacks += 'serverParameterFile (H3''s parameter file, S''s too, an absolute path on H3)'
+  }
+  if ($lacks.Count -gt 0) {
+    Exit-Refused ('the parameter file ' + $script:ParamPath + ' lacks ' + ($lacks -join '; '))
+  }
 }
 
 # ---- Helpers.
@@ -317,10 +420,13 @@ function Format-Utc([DateTimeOffset]$T) {
 
 $script:EvidenceDir = $null
 $script:Created = New-Object System.Collections.ArrayList
-$script:StandIns = @{}
+$script:MadeBases = @{}
 $script:TraceId = $null
 $script:TraceError = $null
 $script:DryBases = @{}
+$script:ParamsSha = $null
+$script:SimulatorFiles = $null
+$script:RunStart = [DateTime]::UtcNow
 
 function Write-Log([string]$Message) {
   $line = (Format-Utc (Get-Now)) + ' ' + $Message
@@ -336,6 +442,10 @@ function Write-Utf8([string]$Path, [string]$Text) {
   [IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
 }
 
+function Get-Sha256([string]$Path) {
+  return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
 # A path the run is about to make, listed first, so that Cleanup finds it after an interruption.
 function Add-Manifest([string]$Path) {
   [void]$script:Created.Add($Path)
@@ -348,13 +458,13 @@ function Test-Elevated {
   return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Get-InteractiveUser {
+  try { return [string](Get-CimInstance Win32_ComputerSystem).UserName } catch { return $null }
+}
+
 function Expand-Tokens([string]$Text) {
   if ($null -eq $Text) { return '' }
-  $out = $Text.Replace('{System32}', $Sys32).Replace('{SystemRoot}', $env:SystemRoot)
-  $out = $out.Replace('{ProgramFiles}', $env:ProgramFiles)
-  $out = $out.Replace('{Work}', $script:WorkDir).Replace('{Docs}', (Join-Path $script:WorkDir 'docs'))
-  foreach ($k in $script:StandIns.Keys) { $out = $out.Replace('{Stand:' + $k + '}', $script:StandIns[$k]) }
-  return $out
+  return $Text.Replace('{System32}', $Sys32)
 }
 
 # The run's folder of each kind: cg-lab-sim-<run> under the lab's folder, the user's Temp, the
@@ -372,18 +482,33 @@ function Get-Base([string]$Kind) {
   throw ('unknown folder kind ' + $Kind)
 }
 
-# A folder of the run's own, made with a protected DACL that admits Administrators and SYSTEM
-# alone (by SID), inherited by what it holds: no standard user can place or replace a file that
-# this elevated script then runs.
-function New-ProtectedFolder([string]$Path) {
-  if (Test-Path -LiteralPath $Path) { throw ('exists already: ' + $Path) }
+# The run's base folder that holds Path, or $null when Path lies in none of them.
+function Get-RunBase([string]$Path) {
+  foreach ($k in @('Work', 'Temp', 'Public', 'Startup')) {
+    $b = Get-Base $k
+    if ($Path -ieq $b -or $Path.StartsWith($b + '\', [StringComparison]::OrdinalIgnoreCase)) { return $b }
+  }
+  return $null
+}
+
+# Why a folder is not this run's to trust, or $null: it is not a folder, or another account could
+# change it (Get-WriterProblem).
+function Get-OwnFolderProblem([string]$Path) {
+  if (-not [IO.Directory]::Exists($Path)) { return 'is not a folder' }
+  return (Get-WriterProblem $Path)
+}
+
+# A folder of the run's own: made with a protected DACL that admits Administrators and SYSTEM
+# alone (by SID), inherited by what it holds, then checked, so that a folder or a link another
+# account placed at that name first is refused, never used: no standard user can place or
+# replace a file there that this elevated script then runs.
+function New-OwnFolder([string]$Path) {
   $parent = Split-Path -Parent $Path
   if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw ('absent: ' + $parent) }
-  Add-Manifest $Path
   $sec = New-Object System.Security.AccessControl.DirectorySecurity
   $sec.SetAccessRuleProtection($true, $false)
   $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-  foreach ($sid in @('S-1-5-32-544', 'S-1-5-18')) {
+  foreach ($sid in @($AdminsSid, $SystemSid)) {
     $id = New-Object System.Security.Principal.SecurityIdentifier($sid)
     $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($id,
       [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit,
@@ -392,6 +517,16 @@ function New-ProtectedFolder([string]$Path) {
     $sec.AddAccessRule($rule)
   }
   [void][System.IO.Directory]::CreateDirectory($Path, $sec)
+  $problem = Get-OwnFolderProblem $Path
+  if ($problem) { throw ($Path + ' ' + $problem + ': it is not the folder this run made') }
+}
+
+# One of the run's base folders: absent before the run, listed in the manifest, then made.
+function New-ProtectedFolder([string]$Path) {
+  if (Test-Path -LiteralPath $Path) { throw ('exists already: ' + $Path) }
+  Add-Manifest $Path
+  New-OwnFolder $Path
+  $script:MadeBases[$Path] = $true
 }
 
 # A copy of a System32 binary, checked by its SHA-256 against the source before it runs.
@@ -400,22 +535,60 @@ function Copy-LabBinary([string]$Source, [string]$Target) {
   if (Test-Path -LiteralPath $Target) { throw ('exists already: ' + $Target) }
   Add-Manifest $Target
   Copy-Item -LiteralPath $Source -Destination $Target
-  $hs = (Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash.ToLowerInvariant()
-  $ht = (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash.ToLowerInvariant()
+  $hs = Get-Sha256 $Source
+  $ht = Get-Sha256 $Target
   if ($hs -ne $ht) { throw ('the copy ' + $Target + ' differs from ' + $Source) }
   return [ordered]@{ source = $Source; target = $Target; sha256 = $ht }
 }
 
-# Removes the paths, the last made first, and says which are still there.
+# Removes a file or a folder and what it holds, never following a link: a junction or a symbolic
+# link is removed as a link, and what it points to is left as it is.
+function Remove-Tree([string]$Path) {
+  $attr = [IO.File]::GetAttributes($Path)
+  $isDir = ($attr -band [IO.FileAttributes]::Directory) -ne 0
+  if (($attr -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    if ($isDir) { [IO.Directory]::Delete($Path, $false) } else { [IO.File]::Delete($Path) }
+    return
+  }
+  if ($isDir) {
+    foreach ($child in @([IO.Directory]::GetFileSystemEntries($Path))) { Remove-Tree $child }
+    [IO.Directory]::Delete($Path, $false)
+  } else {
+    if (($attr -band [IO.FileAttributes]::ReadOnly) -ne 0) {
+      [IO.File]::SetAttributes($Path, [IO.FileAttributes]::Normal)
+    }
+    [IO.File]::Delete($Path)
+  }
+}
+
+# Removes the paths, the last made first, and says which are still there. A path outside the
+# run's folders, or in a run folder that is not the run's own (Get-OwnFolderProblem), is kept.
 function Remove-LabPaths($Paths) {
   $removed = New-Object System.Collections.ArrayList
   $remaining = New-Object System.Collections.ArrayList
   $list = @($Paths)
   [array]::Reverse($list)
+  $baseProblem = @{}
   foreach ($p in $list) {
     if (-not (Test-Path -LiteralPath $p)) { continue }
+    $base = Get-RunBase $p
+    if ($null -eq $base) {
+      Write-Log ('kept ' + $p + ': it lies outside the run''s folders')
+      [void]$remaining.Add($p)
+      continue
+    }
+    if (-not $baseProblem.ContainsKey($base)) {
+      $why = $null
+      try { $why = Get-OwnFolderProblem $base } catch { $why = 'cannot be read: ' + $_.Exception.Message }
+      $baseProblem[$base] = $why
+    }
+    if ($baseProblem[$base]) {
+      Write-Log ('kept ' + $p + ': ' + $base + ' ' + $baseProblem[$base])
+      [void]$remaining.Add($p)
+      continue
+    }
     try {
-      Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop
+      Remove-Tree $p
       [void]$removed.Add($p)
     } catch {
       Write-Log ('could not remove ' + $p + ': ' + $_.Exception.Message)
@@ -425,13 +598,8 @@ function Remove-LabPaths($Paths) {
   return [ordered]@{ removed = $removed; remaining = $remaining }
 }
 
-# Stops the processes a run started under RootId, and the new ones named in Names in this
-# session; never one that ran before (Before), this script, the shell or a system process.
-function Stop-NewProcesses([int]$RootId, [hashtable]$Before, [string[]]$Names, [DateTime]$Since) {
-  $stopped = New-Object System.Collections.ArrayList
-  $deny = @('explorer', 'svchost', 'csrss', 'winlogon', 'services', 'lsass', 'smss', 'wininit',
-    'dwm', 'sihost', 'fontdrvhost', 'cg-agent')
-  $session = (Get-Process -Id $PID).SessionId
+# Stops a run's process and the processes it started, on its timeout; never this script.
+function Stop-ProcessTree([int]$RootId, [DateTime]$Since) {
   $procs = @(Get-CimInstance Win32_Process)
   $ids = @{}
   $ids[$RootId] = $true
@@ -440,46 +608,15 @@ function Stop-NewProcesses([int]$RootId, [hashtable]$Before, [string[]]$Names, [
     $grew = $false
     foreach ($p in $procs) {
       $id = [int]$p.ProcessId
-      if ($ids.ContainsKey($id) -or $Before.ContainsKey($id)) { continue }
+      if ($ids.ContainsKey($id)) { continue }
       if ($p.CreationDate -and $p.CreationDate.ToUniversalTime() -lt $Since.AddSeconds(-1)) { continue }
       if ($ids.ContainsKey([int]$p.ParentProcessId)) { $ids[$id] = $true; $grew = $true }
     }
   }
-  foreach ($p in $procs) {
-    $id = [int]$p.ProcessId
+  foreach ($id in @($ids.Keys)) {
     if ($id -eq $PID) { continue }
-    $base = [IO.Path]::GetFileNameWithoutExtension([string]$p.Name).ToLowerInvariant()
-    if ($deny -contains $base) { continue }
-    $byName = ($Names -contains $base) -and (-not $Before.ContainsKey($id)) -and
-    ([int]$p.SessionId -eq $session)
-    if (-not ($ids.ContainsKey($id) -or $byName)) { continue }
-    try {
-      Stop-Process -Id $id -Force -ErrorAction Stop
-      [void]$stopped.Add([ordered]@{ pid = $id; name = [string]$p.Name })
-    } catch {
-      [void]$stopped.Add([ordered]@{ pid = $id; name = [string]$p.Name; error = $_.Exception.Message })
-    }
+    try { Stop-Process -Id $id -Force -ErrorAction Stop } catch { }
   }
-  return , $stopped
-}
-
-# Closes the shell's folder windows that show one of Folders; what the shell does not let this
-# elevated process close stays open, and the record says which it closed.
-function Close-FolderWindows([string[]]$Folders) {
-  $closed = New-Object System.Collections.ArrayList
-  try { $shell = New-Object -ComObject Shell.Application } catch { return , $closed }
-  foreach ($w in @($shell.Windows())) {
-    $path = $null
-    try { $path = [string]$w.Document.Folder.Self.Path } catch { $path = $null }
-    if (-not $path) { continue }
-    foreach ($f in $Folders) {
-      if ($path.TrimEnd('\') -ieq $f.TrimEnd('\')) {
-        try { $w.Quit(); [void]$closed.Add($path) } catch { }
-        break
-      }
-    }
-  }
-  return , $closed
 }
 
 # A console program, hidden, its output read and discarded; on its timeout, its tree is stopped.
@@ -498,7 +635,7 @@ function Start-Hidden([string]$File, [string]$Arguments, [int]$TimeoutSeconds) {
   [void]$proc.StandardError.ReadToEndAsync()
   $exited = $proc.WaitForExit($TimeoutSeconds * 1000)
   if (-not $exited) {
-    [void](Stop-NewProcesses $proc.Id @{} @() $since)
+    Stop-ProcessTree $proc.Id $since
     [void]$proc.WaitForExit(5000)
   }
   $code = $null
@@ -509,7 +646,7 @@ function Start-Hidden([string]$File, [string]$Arguments, [int]$TimeoutSeconds) {
 # The process ids of a run, from Win32_ProcessStartTrace: RootId's descendants started since
 # FromMs. ProcessName there is the kernel's short name.
 function Start-ProcessTrace {
-  if ($DryRun) { Write-Dry 'subscribe to Win32_ProcessStartTrace, to record each run''s process ids'; return }
+  if ($DryRun) { Write-Dry 'subscribe to Win32_ProcessStartTrace, to record each trigger''s process ids'; return }
   $script:TraceId = 'cg-lab-' + $script:RunIdValue
   try {
     [void](Register-CimIndicationEvent -ClassName Win32_ProcessStartTrace -SourceIdentifier $script:TraceId)
@@ -561,8 +698,8 @@ function Get-TracedTree([int]$RootId, [long]$FromMs) {
   return , $tree
 }
 
-# The endpoint's facts for the evidence (validation-plan.md:257-260), from CIM, the registry and
-# .NET; the raw outputs of whoami and w32tm are kept beside them, not parsed.
+# The endpoint's facts for the evidence (*The evidence*), from CIM, the registry and .NET; the raw
+# outputs of whoami and w32tm are kept beside them, not parsed.
 function Save-MachineEvidence {
   $os = Get-CimInstance Win32_OperatingSystem
   $cs = Get-CimInstance Win32_ComputerSystem
@@ -573,6 +710,7 @@ function Save-MachineEvidence {
     display_version = $cv.DisplayVersion; architecture = $os.OSArchitecture
     domain = $cs.Domain; part_of_domain = $cs.PartOfDomain
     logical_processors = $cs.NumberOfLogicalProcessors; memory_bytes = $cs.TotalPhysicalMemory
+    interactive_user = $cs.UserName
     user = [Security.Principal.WindowsIdentity]::GetCurrent().Name; elevated = (Test-Elevated)
     defender = $null
   }
@@ -593,9 +731,7 @@ function Save-MachineEvidence {
     $close = $line.IndexOf('"', 1)
     if ($line.StartsWith('"') -and $close -gt 1) { $exe = $line.Substring(1, $close - 1) }
     $hash = $null
-    if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
-      $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-    }
+    if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) { $hash = Get-Sha256 $exe }
     $agent = [ordered]@{
       service = $ServiceName; installed = $true; state = $svc.State; start_mode = $svc.StartMode
       account = $svc.StartName; executable = $exe; executable_sha256 = $hash
@@ -610,9 +746,23 @@ function Save-MachineEvidence {
   return $facts
 }
 
+# The SHA-256 of each file of the simulator's folder (P5.7), as this run read them.
+function Get-SimulatorFiles {
+  $root = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
+  $files = New-Object System.Collections.ArrayList
+  foreach ($f in @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | Sort-Object FullName)) {
+    [void]$files.Add([ordered]@{
+        path = $f.FullName.Substring($root.Length + 1); bytes = $f.Length; sha256 = (Get-Sha256 $f.FullName)
+      })
+  }
+  return [ordered]@{ dir = $root; files = $files; removed = $null }
+}
+
 # The agent's id from its log, the last given: `enrollment response received`'s agent_id or
 # `agent identity ready`'s agent.id (docs/operations/install.md:683-688). Select-String opens each
 # file and closes it: a reader that holds agent.jsonl open stops its rotation (install.md:691).
+# The verifier on S takes the id the dashboard lists for V-11 (P5.3); this one fills the printed
+# line, to be checked against it.
 function Get-AgentIdFromLog {
   $dir = Join-Path $env:ProgramData 'CyberGuard\agent\logs'
   if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return $null }
@@ -632,28 +782,17 @@ function Get-AgentIdFromLog {
   return $id
 }
 
-# A run starts DedupSeconds after the end of the latest run recorded under the evidence root, so
-# that ingest's dedup does not fold a trigger into an earlier run's alert.
-function Wait-DedupBucket {
-  $root = Join-Path $EvidenceRoot 'e14'
-  if (-not (Test-Path -LiteralPath $root -PathType Container)) { return }
-  $last = [long]0
+# The hour whose record has a start and no end, under the evidence root, or $null.
+function Get-OpenHour {
+  $root = Join-Path $script:EvidenceRoot 'e14'
+  if (-not (Test-Path -LiteralPath $root -PathType Container)) { return $null }
   foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory)) {
-    foreach ($n in @('triggers.json', 'benign.json')) {
-      $f = Join-Path $d.FullName $n
-      if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
-      try {
-        $j = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($j.window.end_ms -and [long]$j.window.end_ms -gt $last) { $last = [long]$j.window.end_ms }
-      } catch { }
-    }
+    $f = Join-Path $d.FullName 'hour.json'
+    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+    try { $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { continue }
+    if ($null -eq $j.window.end_ms) { return $d.Name }
   }
-  $waitMs = $last + ($DedupSeconds * 1000) - (Get-Now).ToUnixTimeMilliseconds()
-  if ($waitMs -le 0) { return }
-  $why = [string][Math]::Ceiling($waitMs / 1000) + ' s: the previous run ended less than 300 s ago'
-  if ($DryRun) { Write-Dry ('wait ' + $why); return }
-  Write-Log ('waiting ' + $why)
-  Start-Sleep -Milliseconds $waitMs
+  return $null
 }
 
 function Save-Record($Record, [string]$Name) {
@@ -661,18 +800,16 @@ function Save-Record($Record, [string]$Name) {
   Write-Utf8 (Join-Path $script:EvidenceDir $Name) ($Record | ConvertTo-Json -Depth 8)
 }
 
+# The line to run on S (export-detections.sh, P5.3): the run's window widened by 300 s each side,
+# to be read 120 s or more after the run's end (E14 step 3).
 function Get-ExportCommand($Record) {
-  $server = '<S''s host name>'
-  if ($ServerLabHost) { $server = $ServerLabHost }
-  $bundle = '<the bundle''s directory>'
-  if ($BundleDir) { $bundle = $BundleDir }
-  $agentText = '<the agent''s id>'
+  $agentText = '<the agent''s id, as the dashboard lists it for V-11>'
   if ($Record.agent_id) { $agentText = $Record.agent_id }
   $from = [long]$Record.window.start_ms - $ExportMarginMs
   $to = [long]$Record.window.end_ms + $ExportMarginMs
-  return ('bash export-detections.sh --lab-host ' + $server + ' --project-dir ' + $bundle +
-    ' --agent-id ' + $agentText + ' --from ' + $from + ' --to ' + $to +
-    ' --evidence ~/cg-evidence/e14/' + $Record.run_id)
+  $notBefore = [long]$Record.window.end_ms + $SettleMs
+  return ('sudo bash export-detections.sh --params ' + $script:ServerParams + ' --agent-id ' + $agentText +
+    ' --run-id ' + $Record.run_id + ' --from ' + $from + ' --to ' + $to + ' --not-before ' + $notBefore)
 }
 
 function New-Record([string]$Kind) {
@@ -686,15 +823,160 @@ function New-Record([string]$Kind) {
   if ($agentIdValue) { Write-Log ('agent ' + $agentIdValue + ', from the ' + $source) }
   else { Write-Log 'the agent''s id is not in its log: give -AgentId, or read it on the dashboard''s agents page' }
   return [ordered]@{
-    schema = 'cg-lab-e14/1'; mode = $Kind; run_id = $script:RunIdValue; lab_host = $LabHost
+    schema = $RecordSchema; mode = $Kind; run_id = $script:RunIdValue; role = $Role
     computer_name = $env:COMPUTERNAME; agent_id = $agentIdValue; agent_id_source = $source
-    commit_sha = $CommitSha; release_version = $ReleaseVersion
+    commit_sha = $script:CommitSha; release_version = $script:ReleaseVersion
+    params_file = $script:ParamPath; params_sha256 = $script:ParamsSha
+    simulator = $script:SimulatorFiles
     window = [ordered]@{ start_utc = $null; start_ms = $null; end_utc = $null; end_ms = $null }
-    trace_error = $null; cleanup = $null
+    trace_error = $null; cleanup = $null; export_command = $null
   }
 }
 
+# ---- What every run shares.
+
+function Assert-Preconditions([bool]$NeedAgent) {
+  $why = @()
+  if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $why += 'this is the 32-bit Windows PowerShell, which would copy SysWOW64''s binaries: run the 64-bit one'
+  }
+  if (-not (Test-Elevated)) { $why += 'not elevated: run it from an elevated Windows PowerShell' }
+  if ($NeedAgent) {
+    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -eq $svc -or $svc.Status -ne 'Running') { $why += ('the service ' + $ServiceName + ' is not running') }
+  }
+  foreach ($w in $why) {
+    if ($DryRun) { Write-Dry ('the real run would refuse: ' + $w) } else { Exit-Refused $w }
+  }
+}
+
+# P5.7: the simulator runs from its own folder on V-11, which its run removes after it, and which
+# no account but Administrators and SYSTEM can change: a standard user who could would choose
+# what this elevated script runs.
+function Assert-SimulatorHome {
+  $here = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
+  $why = $null
+  if ($here -ine $SimulatorHome) {
+    $why = 'the simulator runs from ' + $SimulatorHome + ', the folder its run removes (P5.7), not from ' + $here
+  } else {
+    $problem = Get-OwnFolderProblem $SimulatorHome
+    if ($problem) { $why = $SimulatorHome + ' ' + $problem + ': a standard user could change what this elevated run executes' }
+  }
+  if ($why) {
+    if ($DryRun) { Write-Dry ('the real run would refuse: ' + $why) } else { Exit-Refused $why }
+  }
+}
+
+# The run's evidence folder, <evidenceRoot>\e14\<run>, made for Administrators and SYSTEM alone,
+# with the parameter file kept in it (P1.5) and an empty manifest. An existing evidence root is
+# used only when no account but SYSTEM, Administrators and TrustedInstaller can change it, as
+# ../endpoint/common.ps1 uses one (P1.6).
+function Open-Evidence {
+  $e14 = Join-Path $script:EvidenceRoot 'e14'
+  $dir = Join-Path $e14 $script:RunIdValue
+  $script:RunStart = [DateTime]::UtcNow
+  if ($DryRun) {
+    Write-Dry ('evidence would go to ' + $dir + ', made for Administrators and SYSTEM alone, in a root no other account can change')
+    return
+  }
+  if (Test-Path -LiteralPath $script:EvidenceRoot) {
+    $problem = Get-OwnFolderProblem $script:EvidenceRoot
+    if ($problem) { Exit-Refused ('the evidence root ' + $script:EvidenceRoot + ' ' + $problem + ': it must be SYSTEM''s and Administrators'' alone') }
+  } else {
+    New-OwnFolder $script:EvidenceRoot
+  }
+  if (Test-Path -LiteralPath $e14) {
+    $problem = Get-OwnFolderProblem $e14
+    if ($problem) { Exit-Refused ($e14 + ' ' + $problem + ': the evidence and its manifests must be Administrators'' and SYSTEM''s alone') }
+  } else {
+    New-OwnFolder $e14
+  }
+  if (Test-Path -LiteralPath $dir) { Exit-Refused ($dir + ' exists already') }
+  New-OwnFolder $dir
+  $script:EvidenceDir = $dir
+  Write-Utf8 (Join-Path $dir 'manifest.txt') ''
+  $kept = Join-Path $dir 'parameters.json'
+  Copy-Item -LiteralPath $script:ParamPath -Destination $kept
+  $script:ParamsSha = Get-Sha256 $kept
+}
+
+# Removes every path the run made, records the cleanup and the export's command line; true when
+# a path is left behind.
+function Close-Run($Record, [string]$Name) {
+  if ($DryRun) {
+    Write-Dry 'remove every folder and copy the run made, each listed in manifest.txt first'
+    Write-Dry 'then, on S, 120 s or more after the run''s end, export-detections.sh over its window'
+    return $false
+  }
+  if (-not $Record.window.end_ms) {
+    $end = Get-Now
+    $Record.window.end_utc = Format-Utc $end
+    $Record.window.end_ms = $end.ToUnixTimeMilliseconds()
+  }
+  $Record.cleanup = Remove-LabPaths $script:Created
+  $lines = @('cleanup at ' + (Format-Utc (Get-Now)))
+  $lines += @($Record.cleanup.removed | ForEach-Object { 'removed: ' + $_ })
+  $lines += @($Record.cleanup.remaining | ForEach-Object { 'LEFT BEHIND: ' + $_ })
+  Add-Content -LiteralPath (Join-Path $script:EvidenceDir 'cleanup.txt') -Value $lines -Encoding UTF8
+  $command = Get-ExportCommand $Record
+  $Record.export_command = $command
+  Save-Record $Record $Name
+  Write-Utf8 (Join-Path $script:EvidenceDir 'export-command.txt') ($command + "`n")
+  $c = $Record.cleanup
+  Write-Log ('removed ' + $c.removed.Count + ' paths, ' + $c.remaining.Count + ' left behind')
+  Write-Log ('record: ' + (Join-Path $script:EvidenceDir $Name))
+  Write-Log 'wait 2 minutes or more, so that ingest has delivered and detected, then run on S:'
+  Write-Log ('  ' + $command)
+  return ($Record.cleanup.remaining.Count -gt 0)
+}
+
+# P5.7: removes the simulator's folder after the run, unless -KeepSimulator or a path of the run
+# is left behind (-Mode Cleanup then runs from it); true when the folder could not be removed.
+function Remove-Simulator($Record, [string]$Name, [bool]$LeftBehind) {
+  if ($DryRun) {
+    Write-Dry ('remove the simulator''s folder ' + $SimulatorHome + ' (unless -KeepSimulator, or a path is left behind)')
+    return $false
+  }
+  $why = $null
+  if ($KeepSimulator) { $why = '-KeepSimulator' }
+  elseif ($LeftBehind) { $why = 'a path of the run is left behind: run -Mode Cleanup from it' }
+  if ($why) {
+    Write-Log ('the simulator stays in ' + $SimulatorHome + ': ' + $why)
+    if ($null -ne $Record) { $Record.simulator.removed = $false; Save-Record $Record $Name }
+    return $false
+  }
+  Set-Location -LiteralPath $env:SystemRoot
+  [Environment]::CurrentDirectory = $env:SystemRoot
+  $err = $null
+  try { Remove-Tree $SimulatorHome } catch { $err = $_.Exception.Message }
+  $gone = -not (Test-Path -LiteralPath $SimulatorHome)
+  $line = 'simulator ' + $SimulatorHome + ': removed'
+  if (-not $gone) { $line = 'LEFT BEHIND: the simulator ' + $SimulatorHome + ': ' + $err }
+  Add-Content -LiteralPath (Join-Path $script:EvidenceDir 'cleanup.txt') -Value $line -Encoding UTF8
+  Write-Log $line
+  if ($null -ne $Record) { $Record.simulator.removed = $gone; Save-Record $Record $Name }
+  return (-not $gone)
+}
+
 # ---- Triggers.
+
+function Select-Triggers {
+  if ([string]::IsNullOrWhiteSpace($Select)) {
+    $picked = @($Triggers | Where-Object { (Test-Primary $_) -or $Branches })
+  } else {
+    $toks = @($Select.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    foreach ($tok in $toks) {
+      if (@($Triggers | Where-Object { $_.Id -ieq $tok -or $_.Rule -ieq $tok }).Count -eq 0) {
+        Exit-Usage ('-Select: no trigger or rule named ' + $tok)
+      }
+    }
+    $picked = @($Triggers | Where-Object {
+        $e = $_
+        @($toks | Where-Object { $e.Id -ieq $_ -or ($e.Rule -ieq $_ -and ((Test-Primary $e) -or $Branches)) }).Count -gt 0
+      })
+  }
+  return , (Get-OrderedTriggers $picked)
+}
 
 function Get-TriggerPlan($T) {
   $folder = 'Work'
@@ -763,12 +1045,16 @@ function Get-TriggerPlan($T) {
 
 function Invoke-Trigger($T) {
   $rec = [ordered]@{
-    trigger_id = $T.Id; rule_id = $T.Rule; kind = $T.Kind; branch = $T.Branch; scenario = $T.Scenario
+    trigger_id = $T.Id; rule_id = $T.Rule; primary = (Test-Primary $T); kind = $T.Kind
+    branch = $T.Branch; scenario = $T.Scenario
     status = 'pending'; error = $null
     start_utc = $null; start_ms = $null; end_utc = $null; end_ms = $null
     launched = $null; expect = $null
     copies = (New-Object System.Collections.ArrayList)
     children = (New-Object System.Collections.ArrayList)
+    connections = (New-Object System.Collections.ArrayList)
+    logons = (New-Object System.Collections.ArrayList)
+    defender = (New-Object System.Collections.ArrayList)
     removed = $null
   }
   $roots = New-Object System.Collections.ArrayList
@@ -780,13 +1066,14 @@ function Invoke-Trigger($T) {
         if (-not $script:DryBases.ContainsKey($d.Base)) {
           $script:DryBases[$d.Base] = $true
           if ($d.Base -ne $script:WorkDir) {
-            Write-Dry ('create ' + $d.Base + ', for Administrators and SYSTEM alone')
+            Write-Dry ('create ' + $d.Base + ', for Administrators and SYSTEM alone, and check it')
           }
         }
         Write-Dry ('create ' + $d.Full)
       } else {
-        if (-not (Test-Path -LiteralPath $d.Base)) { New-ProtectedFolder $d.Base }
+        if (-not $script:MadeBases.ContainsKey($d.Base)) { New-ProtectedFolder $d.Base }
         Add-Manifest $d.Root
+        if (Test-Path -LiteralPath $d.Root) { throw ('exists already: ' + $d.Root) }
         [void][System.IO.Directory]::CreateDirectory($d.Full)
       }
       [void]$roots.Add($d.Root)
@@ -833,44 +1120,105 @@ function Invoke-Trigger($T) {
   return $rec
 }
 
-function Invoke-TriggersMode {
-  $selected = Select-Entries $Triggers $Select 'trigger or rule'
-  if ($List) {
-    foreach ($t in $selected) {
-      $image = $t.Name
-      $childLeaf = $t.ChildName
-      if ($t.Child) { $childLeaf = Split-Path -Leaf $t.Child }
-      if ($t.Kind -eq 'chain') { $image = $t.Parent + ' > ' + $childLeaf }
-      if ($t.Kind -eq 'script') { $image = 'cscript.exe > ' + $childLeaf }
-      $folder = 'Work'
-      if ($t.Folder) { $folder = $t.Folder }
-      if ($t.ChildFolder) { $folder = $folder + ', child in ' + $t.ChildFolder }
-      Write-Host ('{0,-42} {1,-34} {2,-6} {3} ({4})' -f $t.Id, $t.Rule, $t.Kind, $image, $folder)
-    }
-    return 0
+# E14 4.4: Microsoft Defender's detections since the run began whose resources or process name
+# lie in this run's folders (cg-lab-sim-<run>), each given to the trigger whose folder it names.
+# Defender's own records, read as CIM objects; nothing of Defender is changed.
+function Add-DefenderDetections($Record) {
+  $read = [ordered]@{
+    since_utc = (Format-Utc ([DateTimeOffset]$script:RunStart)); read_utc = $null; error = $null
+    unassigned = (New-Object System.Collections.ArrayList)
   }
-  Assert-Preconditions $true $false
-  Wait-DedupBucket
+  $Record.defender = $read
+  if ($DryRun) {
+    Write-Dry ('wait ' + $DefenderSettleSeconds + ' s, then read Defender''s detections since the run began (Get-MpThreatDetection), each given to its trigger')
+    return
+  }
+  Start-Sleep -Seconds $DefenderSettleSeconds
+  $read.read_utc = Format-Utc (Get-Now)
+  try {
+    $names = @{}
+    try { foreach ($th in @(Get-MpThreat)) { $names[[string]$th.ThreatID] = [string]$th.ThreatName } } catch { }
+    foreach ($d in @(Get-MpThreatDetection)) {
+      if ($null -eq $d -or $null -eq $d.InitialDetectionTime) { continue }
+      $when = ([DateTime]$d.InitialDetectionTime).ToUniversalTime()
+      if ($when -lt $script:RunStart.AddSeconds(-60)) { continue }
+      $resources = @($d.Resources | ForEach-Object { [string]$_ })
+      $text = (@($resources) + @([string]$d.ProcessName)) -join [string][char]10
+      if ($text.IndexOf($script:SimName, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+      $entry = [ordered]@{
+        detection_id = [string]$d.DetectionID; threat_id = [string]$d.ThreatID
+        threat_name = $names[[string]$d.ThreatID]
+        initial_detection_utc = (Format-Utc ([DateTimeOffset]$when))
+        action_success = $d.ActionSuccess; threat_status_id = $d.ThreatStatusID
+        execution_status_id = $d.CurrentThreatExecutionStatusID
+        process_name = [string]$d.ProcessName; resources = $resources
+      }
+      $owner = $null
+      foreach ($t in $Record.triggers) {
+        $seg = '\' + $script:SimName + '\' + $t.trigger_id + '\'
+        if ($text.IndexOf($seg, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $owner = $t; break }
+      }
+      if ($null -ne $owner) { [void]$owner.defender.Add($entry) } else { [void]$read.unassigned.Add($entry) }
+      $who = 'no trigger'
+      if ($null -ne $owner) { $who = $owner.trigger_id }
+      Write-Log ('Defender detected ' + $entry.threat_name + ' (' + $entry.threat_id + ') for ' + $who)
+    }
+  } catch {
+    $read.error = $_.Exception.Message
+    Write-Log ('Defender''s detections could not be read: ' + $read.error)
+  }
+}
+
+function Invoke-TriggersMode {
+  $dir = Get-RulesDir
+  if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) {
+    Exit-Refused 'no rules folder: copy the build''s rules/windows/ beside the simulator as rules'
+  }
+  $ruleIds = Get-RuleIds $dir
+  $mismatch = Get-TableMismatch $ruleIds
+  if ($mismatch.Count -gt 0) {
+    Exit-Refused ('the triggers do not match the build''s rules (' + $dir + '): ' + ($mismatch -join '; '))
+  }
+  $selected = Select-Triggers
+  Assert-Preconditions $true
+  $open = Get-OpenHour
+  if ($open) { Exit-Refused ('the hour ' + $open + ' has begun and not ended: no trigger runs in it (E14 step 1); end it with -Mode HourEnd') }
   Open-Evidence
   Write-Log ('E14 triggers, run ' + $script:RunIdValue + ' on ' + $env:COMPUTERNAME + ', ' +
-    $selected.Count + ' triggers, ' + $Pause + ' s apart')
+    $selected.Count + ' triggers, ' + $PauseSeconds + ' s apart, after ' + $QuietSeconds + ' quiet seconds')
   if (-not $DryRun) { [void](Save-MachineEvidence) }
   $record = New-Record 'triggers'
-  $record.pause_seconds = $Pause
+  $record.rules_dir = $dir
+  $record.rules = @($ruleIds)
+  $record.branches = [bool]$Branches
+  $record.select = $Select
+  $record.pause_seconds = $PauseSeconds
+  $record.quiet_seconds = $QuietSeconds
+  $record.quiet_start_utc = $null
+  $record.quiet_end_utc = $null
+  $record.defender = $null
   $record.triggers = New-Object System.Collections.ArrayList
   Start-ProcessTrace
   $record.trace_error = $script:TraceError
   $failed = $false
   try {
-    if ($DryRun) { Write-Dry ('create ' + $script:WorkDir + ', for Administrators and SYSTEM alone') }
+    $record.quiet_start_utc = Format-Utc (Get-Now)
+    Save-Record $record 'triggers.json'
+    if ($DryRun) { Write-Dry ('wait ' + $QuietSeconds + ' quiet seconds before the first trigger (E14 step 2)') }
+    else {
+      Write-Log ('waiting ' + $QuietSeconds + ' quiet seconds before the first trigger (E14 step 2)')
+      Start-Sleep -Seconds $QuietSeconds
+    }
+    $record.quiet_end_utc = Format-Utc (Get-Now)
+    if ($DryRun) { Write-Dry ('create ' + $script:WorkDir + ', for Administrators and SYSTEM alone, and check it') }
     else { New-ProtectedFolder $script:WorkDir }
     $start = Get-Now
     $record.window.start_utc = Format-Utc $start
     $record.window.start_ms = $start.ToUnixTimeMilliseconds()
     $first = $true
     foreach ($t in $selected) {
-      if (-not $first -and $Pause -gt 0) {
-        if ($DryRun) { Write-Dry ('pause ' + $Pause + ' s') } else { Start-Sleep -Seconds $Pause }
+      if (-not $first) {
+        if ($DryRun) { Write-Dry ('pause ' + $PauseSeconds + ' s') } else { Start-Sleep -Seconds $PauseSeconds }
       }
       $first = $false
       Write-Log ('trigger ' + $t.Id + ' for ' + $t.Rule)
@@ -883,261 +1231,100 @@ function Invoke-TriggersMode {
     $end = Get-Now
     $record.window.end_utc = Format-Utc $end
     $record.window.end_ms = $end.ToUnixTimeMilliseconds()
+    Add-DefenderDetections $record
   } finally {
     Stop-ProcessTrace
-    $failed = (Close-Run $record 'triggers.json') -or $failed
+    $left = Close-Run $record 'triggers.json'
+    $failed = $left -or $failed
   }
-  return [int]$failed
+  $notRemoved = Remove-Simulator $record 'triggers.json' $left
+  return [int]($failed -or $notRemoved)
 }
 
-# ---- The benign hour.
+# ---- The hour (P5.5): its window alone; the lab's standard domain user spends it by hand.
 
-function Initialize-BenignFolder {
-  $work = $script:WorkDir
-  $office = Join-Path $work 'office'
-  foreach ($n in @('winword.exe', 'excel.exe', 'powerpnt.exe')) { $script:StandIns[$n] = Join-Path $office $n }
-  if ($DryRun) {
-    Write-Dry ('create ' + $work + ', for Administrators and SYSTEM alone, with docs, scripts and office in it')
-    foreach ($n in $script:StandIns.Keys) {
-      Write-Dry ('copy ' + (Join-Path $Sys32 'cmd.exe') + ' to ' + $script:StandIns[$n] + ', its SHA-256 checked')
-    }
-    return
-  }
-  New-ProtectedFolder $work
-  foreach ($d in @('docs', 'scripts', 'office')) {
-    $p = Join-Path $work $d
-    Add-Manifest $p
-    [void][System.IO.Directory]::CreateDirectory($p)
-  }
-  $crlf = "`r`n"
-  $files = [ordered]@{
-    'docs\quarterly-report.txt' = (@('Quarterly report, a document of the lab''s detection simulator',
-        'Revenue rose in the quarter and costs held.', 'Next review at the end of the quarter.') -join $crlf) + $crlf
-    'docs\data.csv' = (@('region,quarter,amount', 'north,Q1,120', 'south,Q1,95', 'east,Q1,130',
-        'west,Q1,80') -join $crlf) + $crlf
-    'scripts\cg-lab-admin.cmd' = (@('@echo off', 'ver > nul', 'hostname > nul', 'ipconfig > nul',
-        'exit /b 0') -join $crlf) + $crlf
-    'scripts\cg-lab-inventory.vbs' = (@('Set wmi = GetObject("winmgmts:")',
-        'Set items = wmi.ExecQuery("SELECT Caption FROM Win32_OperatingSystem")', 'n = 0',
-        'For Each item In items', '  n = n + 1', 'Next', 'WScript.Quit 0') -join $crlf) + $crlf
-  }
-  foreach ($k in $files.Keys) {
-    $p = Join-Path $work $k
-    Add-Manifest $p
-    [IO.File]::WriteAllText($p, $files[$k], [Text.Encoding]::ASCII)
-  }
-  $copies = New-Object System.Collections.ArrayList
-  foreach ($n in @('winword.exe', 'excel.exe', 'powerpnt.exe')) {
-    [void]$copies.Add((Copy-LabBinary (Join-Path $Sys32 'cmd.exe') $script:StandIns[$n]))
-  }
-  return , $copies
-}
-
-function Invoke-Activity($A) {
-  $rec = [ordered]@{
-    activity_id = $A.Id; kind = $A.Kind; status = 'pending'; error = $null
-    start_utc = $null; start_ms = $null; end_utc = $null; end_ms = $null; launched = $null
-    stopped = (New-Object System.Collections.ArrayList)
-    windows_closed = (New-Object System.Collections.ArrayList)
-    children = (New-Object System.Collections.ArrayList)
-  }
-  $file = Expand-Tokens $A.File
-  $argText = Expand-Tokens $A.Args
-  if ($DryRun) {
-    $how = 'hidden, waited for'
-    if ($A.Kind -eq 'Gui') { $how = 'shown ' + $Dwell + ' s, then closed' }
-    Write-Dry ($A.Id + ': ' + $file + ' ' + $argText + ' (' + $how + ')')
-    $rec.status = 'dry_run'
-    return $rec
-  }
-  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-    $rec.status = 'skipped'
-    $rec.error = 'absent on this machine: ' + $file
-    Write-Log ('activity ' + $A.Id + ' skipped: ' + $rec.error)
-    return $rec
-  }
+function Invoke-HourStartMode {
+  Assert-Preconditions $true
+  $open = Get-OpenHour
+  if ($open) { Exit-Refused ('the hour ' + $open + ' has begun and not ended: end it with -Mode HourEnd first') }
+  Open-Evidence
+  Write-Log ('E14 hour, run ' + $script:RunIdValue + ' on ' + $env:COMPUTERNAME)
+  if (-not $DryRun) { [void](Save-MachineEvidence) }
+  $record = New-Record 'hour'
+  $record.minutes = $HourMinutes
+  $record.activities = $HourActivities
+  $record.elevated_user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  $record.interactive_user_start = Get-InteractiveUser
+  $record.interactive_user_end = $null
   $start = Get-Now
-  $rec.start_utc = Format-Utc $start
-  $rec.start_ms = $start.ToUnixTimeMilliseconds()
-  $rootId = 0
-  try {
-    if ($A.Kind -eq 'Console') {
-      $r = Start-Hidden $file $argText 180
-      $rootId = $r.pid
-      $rec.launched = [ordered]@{
-        pid = $r.pid; image = $file; arguments = $argText; exit_code = $r.exit_code; timed_out = $r.timed_out
-      }
-    } else {
-      $before = @{}
-      foreach ($p in @(Get-Process)) { $before[$p.Id] = $true }
-      if ($argText) { $proc = Start-Process -FilePath $file -ArgumentList $argText -PassThru }
-      else { $proc = Start-Process -FilePath $file -PassThru }
-      $rootId = $proc.Id
-      $rec.launched = [ordered]@{
-        pid = $proc.Id; image = $file; arguments = $argText; exit_code = $null; timed_out = $false
-      }
-      Start-Sleep -Seconds $Dwell
-      $names = @()
-      if ($A.Close) { $names = @($A.Close.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() }) }
-      $rec.stopped = Stop-NewProcesses $rootId $before $names $start.UtcDateTime
-      if ($A.Folders) { $rec.windows_closed = Close-FolderWindows @((Expand-Tokens $A.Folders).Split('|')) }
-    }
-    $rec.status = 'ran'
-  } catch {
-    $rec.status = 'failed'
-    $rec.error = $_.Exception.Message
-  }
-  $end = Get-Now
-  $rec.end_utc = Format-Utc $end
-  $rec.end_ms = $end.ToUnixTimeMilliseconds()
-  if ($rootId) { $rec.children = Get-TracedTree $rootId $rec.start_ms }
-  $code = ''
-  if ($rec.launched) { $code = ', pid ' + $rec.launched.pid + ', exit code ' + $rec.launched.exit_code }
-  Write-Log ('activity ' + $A.Id + ': ' + $rec.status + $code)
-  return $rec
+  $record.window.start_utc = Format-Utc $start
+  $record.window.start_ms = $start.ToUnixTimeMilliseconds()
+  Save-Record $record 'hour.json'
+  $endAt = Format-Utc ($start.AddMinutes($HourMinutes))
+  Write-Log ('the hour begins at ' + $record.window.start_utc + '; interactive user ' + $record.interactive_user_start)
+  Write-Log ('for ' + $HourMinutes + ' minutes or more, as the lab''s standard domain user, with no trigger and no script of the lab:')
+  foreach ($a in $HourActivities) { Write-Log ('  - ' + $a) }
+  Write-Log ('then, at ' + $endAt + ' or later, in an elevated Windows PowerShell:')
+  Write-Log ('  powershell -NoProfile -ExecutionPolicy Bypass -File ' + $SimulatorHome + '\simulate.ps1 -ParameterFile ' +
+    $script:ParamPath + ' -Mode HourEnd -RunId ' + $script:RunIdValue)
+  return 0
 }
 
-function Get-Shuffled([int]$Count, [System.Random]$Rng) {
-  $order = New-Object 'int[]' $Count
-  for ($i = 0; $i -lt $Count; $i++) { $order[$i] = $i }
-  for ($i = $Count - 1; $i -gt 0; $i--) {
-    $j = $Rng.Next($i + 1)
-    $tmp = $order[$i]
-    $order[$i] = $order[$j]
-    $order[$j] = $tmp
+function Invoke-HourEndMode {
+  $dir = Join-Path (Join-Path $script:EvidenceRoot 'e14') $RunId
+  $file = Join-Path $dir 'hour.json'
+  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Exit-Refused ('no hour record ' + $file) }
+  $problem = Get-OwnFolderProblem $dir
+  if ($problem) { Exit-Refused ($dir + ' ' + $problem + ': its record cannot be trusted') }
+  $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+  if ($record.schema -ne $RecordSchema -or $record.mode -ne 'hour') { Exit-Refused ($file + ' is not an hour''s record') }
+  if ($null -ne $record.window.end_ms) { Exit-Refused ('the hour ' + $RunId + ' ended at ' + $record.window.end_utc) }
+  $startMs = [long]$record.window.start_ms
+  $elapsedMs = (Get-Now).ToUnixTimeMilliseconds() - $startMs
+  if ($elapsedMs -lt ($HourMinutes * 60000)) {
+    $endAt = Format-Utc ([DateTimeOffset]::FromUnixTimeMilliseconds($startMs + $HourMinutes * 60000))
+    Exit-Refused ('the hour began ' + [Math]::Floor($elapsedMs / 60000) + ' min ago: end it at ' + $endAt + ' or later')
   }
-  return , $order
-}
-
-function Invoke-BenignMode {
-  $acts = Select-Entries $Activities $Select 'activity or group'
-  if ($List) {
-    foreach ($a in $acts) { Write-Host ('{0,-28} {1,-8} {2} {3}' -f $a.Id, $a.Kind, $a.File, $a.Args) }
+  Assert-Preconditions $true
+  if ($DryRun) {
+    Write-Dry ('end the hour ' + $RunId + ' now, record the interactive user, and print the export''s line')
     return 0
   }
-  Assert-Preconditions $true $true
-  Wait-DedupBucket
-  Open-Evidence
-  Write-Log ('E14 benign hour, run ' + $script:RunIdValue + ' on ' + $env:COMPUTERNAME + ', ' +
-    $MinutesN + ' min, ' + $acts.Count + ' activities, ' + $Interval + ' s apart, seed ' + $SeedN)
-  if (-not $DryRun) { [void](Save-MachineEvidence) }
-  $record = New-Record 'benign'
-  $record.minutes = $MinutesN
-  $record.interval_seconds = $Interval
-  $record.dwell_seconds = $Dwell
-  $record.seed = $SeedN
-  $record.stand_ins = $null
-  $record.activities = New-Object System.Collections.ArrayList
-  Start-ProcessTrace
-  $record.trace_error = $script:TraceError
-  $failed = $false
-  try {
-    $record.stand_ins = Initialize-BenignFolder
-    $start = Get-Now
-    $record.window.start_utc = Format-Utc $start
-    $record.window.start_ms = $start.ToUnixTimeMilliseconds()
-    if ($DryRun) {
-      foreach ($a in $acts) { [void](Invoke-Activity $a) }
-      Write-Dry ('repeat them in a shuffled order, ' + $Interval + ' s apart, until ' + $MinutesN + ' min have passed')
-    } else {
-      $deadline = $start.AddMinutes($MinutesN)
-      $rng = New-Object System.Random($SeedN)
-      $order = $null
-      $i = 0
-      while ((Get-Now) -lt $deadline) {
-        if ($i % $acts.Count -eq 0) { $order = Get-Shuffled $acts.Count $rng }
-        $rec = Invoke-Activity $acts[$order[$i % $acts.Count]]
-        [void]$record.activities.Add($rec)
-        Save-Record $record 'benign.json'
-        $i++
-        $left = ($deadline - (Get-Now)).TotalSeconds
-        if ($left -le 0) { break }
-        if ($Interval -gt 0) { Start-Sleep -Seconds ([int][Math]::Min($Interval, [Math]::Ceiling($left))) }
-      }
-    }
-    $end = Get-Now
-    $record.window.end_utc = Format-Utc $end
-    $record.window.end_ms = $end.ToUnixTimeMilliseconds()
-  } finally {
-    Stop-ProcessTrace
-    $failed = (Close-Run $record 'benign.json') -or $failed
-  }
-  return [int]$failed
-}
-
-# ---- What every run shares.
-
-function Assert-Preconditions([bool]$NeedAgent, [bool]$NeedDesktop) {
-  $why = @()
-  if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
-    $why += 'this is the 32-bit Windows PowerShell, which would copy SysWOW64''s binaries: run the 64-bit one'
-  }
-  if (-not (Test-Elevated)) { $why += 'not elevated: run it from an elevated Windows PowerShell' }
-  if ($NeedAgent) {
-    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-    if ($null -eq $svc -or $svc.Status -ne 'Running') { $why += ('the service ' + $ServiceName + ' is not running') }
-  }
-  if ($NeedDesktop -and -not [Environment]::UserInteractive) {
-    $why += 'the benign hour opens windows: run it in the administrator''s desktop session'
-  }
-  foreach ($w in $why) {
-    if ($DryRun) { Write-Dry ('the real run would refuse: ' + $w) } else { Exit-Refused $w }
-  }
-}
-
-function Open-Evidence {
-  $dir = Join-Path (Join-Path $EvidenceRoot 'e14') $script:RunIdValue
-  if ($DryRun) { Write-Dry ('evidence would go to ' + $dir); return }
-  if (Test-Path -LiteralPath $dir) { Exit-Usage ($dir + ' exists already') }
-  [void][System.IO.Directory]::CreateDirectory($dir)
   $script:EvidenceDir = $dir
+  $record.interactive_user_end = Get-InteractiveUser
+  $record | Add-Member -NotePropertyName simulator_at_end -NotePropertyValue $script:SimulatorFiles
+  $left = Close-Run $record 'hour.json'
+  Write-Log ('the hour ended at ' + $record.window.end_utc + '; interactive user ' + $record.interactive_user_end)
+  Write-Log ('the triggers follow after ' + $QuietSeconds + ' quiet seconds, which -Mode Triggers waits')
+  return [int]$left
 }
 
-# Removes every path the run made, records the cleanup and the export's command line; true when
-# a path is left behind.
-function Close-Run($Record, [string]$Name) {
-  if ($DryRun) {
-    Write-Dry 'remove every folder and copy the run made, each listed in manifest.txt first'
-    Write-Dry 'then, on S, export-detections.sh over the run''s window, and verify.mjs'
-    return $false
-  }
-  if (-not $Record.window.end_ms) {
-    $end = Get-Now
-    $Record.window.end_utc = Format-Utc $end
-    $Record.window.end_ms = $end.ToUnixTimeMilliseconds()
-  }
-  $Record.cleanup = Remove-LabPaths $script:Created
-  $lines = @('cleanup at ' + (Format-Utc (Get-Now)))
-  $lines += @($Record.cleanup.removed | ForEach-Object { 'removed: ' + $_ })
-  $lines += @($Record.cleanup.remaining | ForEach-Object { 'LEFT BEHIND: ' + $_ })
-  Add-Content -LiteralPath (Join-Path $script:EvidenceDir 'cleanup.txt') -Value $lines -Encoding UTF8
-  Save-Record $Record $Name
-  $command = Get-ExportCommand $Record
-  Write-Utf8 (Join-Path $script:EvidenceDir 'export-command.txt') ($command + "`n")
-  $c = $Record.cleanup
-  Write-Log ('removed ' + $c.removed.Count + ' paths, ' + $c.remaining.Count + ' left behind')
-  Write-Log ('record: ' + (Join-Path $script:EvidenceDir $Name))
-  Write-Log 'wait 2 minutes or more, so that ingest has delivered and detected, then run on S:'
-  Write-Log ('  ' + $command)
-  return ($Record.cleanup.remaining.Count -gt 0)
+# ---- Cleanup.
+
+# A path an interrupted run made: one of the run's folders or below one, written in full.
+function Test-RunPath([string]$Path) {
+  if ($Path.Contains('/') -or $Path -match '\\\.\.?(\\|$)') { return $false }
+  try { if ([IO.Path]::GetFullPath($Path) -cne $Path) { return $false } } catch { return $false }
+  return ($null -ne (Get-RunBase $Path))
 }
 
 function Invoke-CleanupMode {
-  $dir = Join-Path (Join-Path $EvidenceRoot 'e14') $RunId
+  $dir = Join-Path (Join-Path $script:EvidenceRoot 'e14') $RunId
+  if (-not (Test-Path -LiteralPath $dir -PathType Container)) { Exit-Refused ('no evidence folder ' + $dir) }
+  $problem = Get-OwnFolderProblem $dir
+  if ($problem) { Exit-Refused ($dir + ' ' + $problem + ': its manifest cannot be trusted') }
   $manifest = Join-Path $dir 'manifest.txt'
-  if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { Exit-Usage ('no manifest ' + $manifest) }
+  if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { Exit-Refused ('no manifest ' + $manifest) }
   $paths = @(Get-Content -LiteralPath $manifest -Encoding UTF8 | Where-Object { $_ })
-  $mark = '\cg-lab-sim-' + $RunId
   foreach ($p in $paths) {
-    if ($p.IndexOf($mark, [StringComparison]::OrdinalIgnoreCase) -lt 0 -or $p.Contains('\..')) {
-      Exit-Refused ('the manifest names a path outside the run''s folders: ' + $p)
-    }
+    if (-not (Test-RunPath $p)) { Exit-Refused ('the manifest names a path outside the run''s folders: ' + $p) }
   }
-  Assert-Preconditions $false $false
+  Assert-Preconditions $false
   $present = @($paths | Where-Object { Test-Path -LiteralPath $_ })
   if ($DryRun) {
-    foreach ($p in $present) { Write-Dry ('remove ' + $p) }
+    foreach ($p in $present) { Write-Dry ('remove ' + $p + ', never following a link') }
     if ($present.Count -eq 0) { Write-Dry 'nothing of the run is left' }
+    [void](Remove-Simulator $null '' $false)
     return 0
   }
   $script:EvidenceDir = $dir
@@ -1147,12 +1334,42 @@ function Invoke-CleanupMode {
   $lines += @($result.remaining | ForEach-Object { 'LEFT BEHIND: ' + $_ })
   Add-Content -LiteralPath (Join-Path $dir 'cleanup.txt') -Value $lines -Encoding UTF8
   Write-Log ('removed ' + $result.removed.Count + ' paths, ' + $result.remaining.Count + ' left behind')
-  return [int]($result.remaining.Count -gt 0)
+  $left = $result.remaining.Count -gt 0
+  $notRemoved = Remove-Simulator $null '' $left
+  return [int]($left -or $notRemoved)
 }
 
 # ---- The run.
 
-if ($ModeName -eq 'cleanup') { $script:RunIdValue = $RunId }
+if ($List) { Show-List }
+
+Assert-LabHost
+
+if ($args.Count -gt 0) { Exit-Usage ('unknown arguments: ' + ($args -join ' ')) }
+$ModeName = $Mode.ToLowerInvariant()
+if (@('triggers', 'hourstart', 'hourend', 'cleanup') -notcontains $ModeName) {
+  Exit-Usage ('-Mode is Triggers, HourStart, HourEnd or Cleanup, not ' + $Mode)
+}
+if ($ModeName -eq 'hourend' -or $ModeName -eq 'cleanup') {
+  if ($RunId -cnotmatch '^e14-[0-9]{8}T[0-9]{6}Z$') {
+    Exit-Usage '-RunId is the run''s id, e14-<yyyyMMdd>T<HHmmss>Z, its evidence folder''s name'
+  }
+} elseif ($RunId) {
+  Exit-Usage '-RunId is HourEnd''s and Cleanup''s alone'
+}
+if (($Select -or $Branches) -and $ModeName -ne 'triggers') { Exit-Usage '-Select and -Branches are Triggers'' alone' }
+if ($KeepSimulator -and @('triggers', 'cleanup') -notcontains $ModeName) {
+  Exit-Usage '-KeepSimulator is Triggers'' and Cleanup''s alone'
+}
+if ($AgentId -and
+  $AgentId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+  Exit-Usage '-AgentId is the agent''s UUID'
+}
+
+Assert-SimulatorHome
+$script:SimulatorFiles = Get-SimulatorFiles
+
+if ($ModeName -eq 'hourend' -or $ModeName -eq 'cleanup') { $script:RunIdValue = $RunId }
 else {
   $script:RunIdValue = 'e14-' + [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'",
     [Globalization.CultureInfo]::InvariantCulture)
@@ -1164,7 +1381,8 @@ try {
   # The last value each mode returns is its code; anything a cmdlet wrote before it is not.
   switch ($ModeName) {
     'triggers' { $code = @(Invoke-TriggersMode)[-1] }
-    'benign' { $code = @(Invoke-BenignMode)[-1] }
+    'hourstart' { $code = @(Invoke-HourStartMode)[-1] }
+    'hourend' { $code = @(Invoke-HourEndMode)[-1] }
     'cleanup' { $code = @(Invoke-CleanupMode)[-1] }
   }
   exit ([int]$code)

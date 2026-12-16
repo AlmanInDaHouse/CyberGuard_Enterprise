@@ -10,7 +10,7 @@ The harness is the single most important asset in this project after the code it
 |---|---|
 | [`scenarios/`](scenarios/) | One subdirectory per scenario (`SCXXX-name/`), each holding a `scenario.json`. |
 | [`cmd/cg-harness/`](cmd/cg-harness/) | Placeholder for the Go runner of ADR-0002 Rule 3. Deferred: ADR-0012 §Compliance keeps the Go toolchain out until the event-firehose ADR. |
-| [`lab/`](lab/) | Step 7's per-run scripts on the isolated lab (`docs/product/validation-plan.md`, P1.4 and E14): [`h3/`](lab/h3/) the KVM host, [`server/`](lab/server/) S, [`endpoint/`](lab/endpoint/) E2 to E8, [`policy/`](lab/policy/) E7, E10, E11 and E13, [`detection-sim/`](lab/detection-sim/) E14. Each refuses with exit 3 outside a marked lab host; none is part of the product. |
+| [`lab/`](lab/) | Step 7's per-run scripts on the isolated lab (`docs/product/validation-plan.md`, P1.4 to P1.7 and P5), indexed by [`lab/README.md`](lab/README.md): [`h3/`](lab/h3/) the KVM host, [`server/`](lab/server/) S, [`endpoint/`](lab/endpoint/) E2, E3, E4, E5, E6, E8 and E9, [`policy/`](lab/policy/) E7, E10, E11 and E13 and DC's Group Policy objects, [`detection-sim/`](lab/detection-sim/) E14. Before its first action, each script exits with code 2 and one line naming the reason unless the machine carries the lab mark (`C:\cg-lab\lab-host.json` on Windows, `/etc/cg-lab/lab-host.json` on H3) naming the script's role and the machine's computer name (P1.6); the development host carries none. None is part of the product. |
 
 ## How scenarios run today
 

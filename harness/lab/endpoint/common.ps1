@@ -1,25 +1,83 @@
 # common.ps1: the helpers every script of harness/lab/endpoint/ dot-sources (step 7's validation
-# campaign, docs/product/validation-plan.md; its evidence, *The evidence* :253-274, and P1.4,
-# :560-561). Dot-sourcing it defines functions and variables and changes nothing. Each script then
-# calls Enter-Lab first, whose guard refuses with exit code 3 unless -LabHost names this machine
-# and the lab's marker file, C:\cg-lab\lab-host.marker, exists: no script acts on a machine
-# outside the lab, the development host included.
+# campaign, docs/product/validation-plan.md; its evidence, *The evidence*, and P1.4 to P1.7).
+# Dot-sourcing it defines functions and variables and changes nothing. Each script then calls
+# Enter-Lab first, which before any action refuses with exit code 2 and one line naming the
+# reason (P1.6):
+#   - the lab mark C:\cg-lab\lab-host.json is absent, is not a JSON object naming a Windows lab
+#     role and a computer name, names another computer than this one or a role the script does
+#     not run on, or an account other than SYSTEM, Administrators or TrustedInstaller could change
+#     it or its folder;
+#   - the parameter file (-ParameterFile, P1.5) is absent or unreadable, is another machine's (its
+#     computerName or role differs from the mark's), lacks a value the run needs, or holds a value
+#     of the wrong form;
+#   - the run's usage, its token's elevation, or the evidence root's protection is wrong;
+#   - the enrollment token, for the runs that write one, was not typed (read before the first
+#     action, at the runbook's own prompt; the one value the parameter file never holds).
+# No script acts on a machine outside the lab, the development host included, which has no mark.
 #
 # Windows PowerShell 5.1. The evidence of a run goes in a folder of its own,
-# <EvidenceRoot>\<experiment>\<UTC stamp>-<step>\ (C:\cg-evidence by default, owned by
-# Administrators with a protected DACL for SYSTEM and Administrators), in UTF-8 without a BOM,
-# every time in UTC: run.log (each line UTC-stamped), results.jsonl (each reading against what
-# it was expected to be), cmd\ (each native command's output whole, with its exit code), and
-# the JSON records the steps write. A native command's output is saved, never parsed: only its
-# exit code is read, with CIM objects, the registry, Get-WinEvent by id and the product's own
-# ASCII lines, since Windows' text is localized. -DryRun runs the guard, then prints each
-# action and changes nothing: it writes no evidence, reads no state and prompts for nothing.
+# <evidenceRoot>\<experiment>\<UTC stamp>-<step>\, the kit's Windows layout, which
+# ../policy/LabPolicy.Common.ps1 writes too (../README.md, *The evidence*). evidenceRoot is a local
+# path with a cg-lab, cglab or cg-evidence folder; made, it is owned by Administrators with a
+# protected DACL for SYSTEM and Administrators, and an existing one is used only when no other
+# account can change it. The folder is written in UTF-8 without a BOM, every time in UTC:
+# parameters.json (the parameter file, kept with the evidence), run.log (each line UTC-stamped),
+# results.jsonl (each
+# reading against what it was expected to be), cmd\ (each native command's output whole, with its
+# exit code), and the JSON records the steps write. A native command's output is saved, never
+# parsed: only its exit code is read, with CIM objects, the registry, Get-WinEvent by id and the
+# product's own ASCII lines, since Windows' text is localized. -DryRun runs the same checks, then
+# prints each action and changes nothing: it writes no evidence and prompts for nothing.
 #
-# Exit codes of every script: 0 done, 1 failed, 2 usage, 3 refused.
+# Exit codes of every script: 0 done, 1 failed or the runbook said to stop, 2 refused before the
+# first action (the mark, the role, the parameter file, a value, the usage, the token).
 
 Set-StrictMode -Version 2.0
 
-$script:CgMarker = 'C:\cg-lab\lab-host.marker'
+$script:CgMark = 'C:\cg-lab\lab-host.json'
+# The lab's Windows roles (validation-plan.md, *Roles*); H3's mark, which names S and H3, is the
+# other folders'.
+$script:CgRoles = @('V-2019', 'V-10', 'V-11', 'PE', 'DC')
+# SYSTEM, Administrators and TrustedInstaller: the accounts that may change the mark, the evidence
+# root and the copies a startup task runs as SYSTEM.
+$script:CgTrustedSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+# What every parameter file holds: the machine's names, its edition and build, the evidence folder
+# and the clock's source (P1.5).
+$script:CgBaseKeys = @('computerName', 'role', 'editionId', 'build', 'evidenceRoot', 'timeServer')
+# The keys these scripts read, with the form of each value (lab-params.example.json; the kit's
+# list of keys is ../README.md's). A machine's one parameter file may hold other folders' keys
+# beside them (../policy/'s, e3-dc-gpo.ps1's e3Members among them, which that script checks with
+# Test-LabParameterValue), which this guard neither reads nor checks.
+$script:CgParameterKinds = [ordered]@{
+    computerName     = 'computer'
+    role             = 'role'
+    editionId        = 'text'
+    build            = 'build'
+    evidenceRoot     = 'evidence'
+    timeServer       = 'host'
+    inputsDir        = 'directory'
+    custodyDir       = 'directory'
+    server           = 'host'
+    enrollPort       = 'port'
+    heartbeatPort    = 'port'
+    fingerprints     = 'fingerprints'
+    anchorSource     = 'file'
+    commit           = 'sha1'
+    tree             = 'sha1'
+    version          = 'version'
+    setupSource      = 'file'
+    setupSha256      = 'sha256'
+    olderVersion     = 'version'
+    olderSetupSource = 'file'
+    olderSetupSha256 = 'sha256'
+    agentSha256      = 'sha256'
+    cgSetupSource    = 'file'
+    cgSetupSha256    = 'sha256'
+    probeHost        = 'host'
+    probePort        = 'port'
+    otherCaSource    = 'file'
+    downloadedSetup  = 'file'
+}
 $script:CgService = 'CyberGuardAgent'
 $script:CgSession = 'CGAgent-KernelProcess'
 $script:CgData = Join-Path $env:ProgramData 'CyberGuard'
@@ -42,22 +100,199 @@ $script:CgInvariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:Lab = $null
 
 # ---------------------------------------------------------------------------------------------
-# The guard and the run
+# The guard: the mark, the parameter file (P1.5, P1.6)
 # ---------------------------------------------------------------------------------------------
 
-# Why this machine is refused, or $null: -LabHost must name it and the marker must exist.
-function Get-LabGuardRefusal {
-    param([string]$LabHost, [string]$MachineName = [Environment]::MachineName, [string]$Marker = $script:CgMarker)
-    if ([string]::IsNullOrWhiteSpace($LabHost)) {
-        return 'no -LabHost: name this lab machine explicitly'
-    }
-    if (-not [string]::Equals($LabHost.Trim(), $MachineName, [StringComparison]::OrdinalIgnoreCase)) {
-        return "-LabHost '$LabHost' is not this machine ('$MachineName')"
-    }
-    if (-not [System.IO.File]::Exists($Marker)) {
-        return "the lab marker $Marker does not exist: this is not a lab machine"
+# Why an account other than SYSTEM, Administrators or TrustedInstaller could change Path (its
+# owner, or an allow entry that applies to it with a right to write, delete, change its DACL or
+# take it), or why it cannot be read; $null when none could.
+function Get-LabWriterRefusal {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    # FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA, FILE_DELETE_CHILD, FILE_WRITE_ATTRIBUTES,
+    # DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_ALL, GENERIC_WRITE.
+    $writeMask = [int64]0x500D0156
+    try {
+        $item = Get-Item -Force -LiteralPath $Path -ErrorAction Stop
+        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return "$Path is a reparse point" }
+        $sections = [System.Security.AccessControl.AccessControlSections]::Owner -bor [System.Security.AccessControl.AccessControlSections]::Access
+        $acl = $item.GetAccessControl($sections)
+        $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        if ($script:CgTrustedSids -notcontains $owner) { return "$Path is owned by $owner, not by SYSTEM or Administrators" }
+        foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+            if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+            if (($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+            $sid = $rule.IdentityReference.Value
+            if ($script:CgTrustedSids -contains $sid) { continue }
+            if (([int64]([int]$rule.FileSystemRights) -band $writeMask) -ne 0) { return "$Path gives $sid a right to change it" }
+        }
+    } catch {
+        return "$Path cannot be read ($($_.Exception.GetType().Name))"
     }
     return $null
+}
+
+# The role a mark names, of the script's Roles: the mark's role is one of the lab's Windows roles,
+# or a list of them (../policy/ reads the same mark); $null when it names none of Roles.
+function Get-LabMarkRole {
+    param($Mark, [string[]]$Roles)
+    foreach ($role in @(Get-LabProp $Mark 'role')) { if (@($Roles) -ccontains $role) { return $role } }
+    return $null
+}
+
+# Why the mark refuses this machine for a script that runs on Roles, or $null: a JSON object whose
+# role is the lab's Windows roles' (one, or a list) and names one of the script's, and whose
+# computerName is this machine's.
+function Get-LabMarkRefusal {
+    param($Mark, [string[]]$Roles, [string]$MachineName = [Environment]::MachineName, [string]$Path = $script:CgMark)
+    if ($null -eq $Mark -or $Mark -isnot [System.Management.Automation.PSCustomObject]) { return "the lab mark $Path is not a JSON object" }
+    $named = @(Get-LabProp $Mark 'role')
+    $name = Get-LabProp $Mark 'computerName'
+    $valid = ($null -ne (Get-LabProp $Mark 'role') -and $named.Count -gt 0)
+    foreach ($role in $named) { if ($role -isnot [string] -or $script:CgRoles -cnotcontains $role) { $valid = $false } }
+    if (-not $valid) { return "the lab mark $Path names no Windows lab role ($($script:CgRoles -join ', ')): '$($named -join ', ')'" }
+    if ($name -isnot [string] -or [string]::IsNullOrWhiteSpace($name)) { return "the lab mark $Path names no computerName" }
+    if (-not [string]::Equals($name, $MachineName, [StringComparison]::OrdinalIgnoreCase)) { return "the lab mark $Path names the computer $name, not this one ($MachineName)" }
+    if ($null -eq (Get-LabMarkRole -Mark $Mark -Roles $Roles)) { return "the lab mark names the role $($named -join ' and '); this script runs on $(@($Roles) -join ', ') alone" }
+    return $null
+}
+
+# The mark read: [Refusal; Mark; Role]. Absent, changeable by another account, unreadable or
+# refused.
+function Test-LabMark {
+    param([string[]]$Roles, [string]$Path = $script:CgMark, [string]$MachineName = [Environment]::MachineName)
+    $result = [pscustomobject]@{ Refusal = $null; Mark = $null; Role = $null }
+    if (-not [System.IO.File]::Exists($Path)) {
+        $result.Refusal = "the lab mark $Path is absent: this is not a marked lab host"
+        return $result
+    }
+    foreach ($guarded in @((Split-Path -Parent $Path), $Path)) {
+        $why = Get-LabWriterRefusal -Path $guarded
+        if ($why) { $result.Refusal = "the lab mark is not SYSTEM's and Administrators' alone: $why"; return $result }
+    }
+    $mark = $null
+    try { $mark = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($Path)) } catch { $mark = $null }
+    $result.Refusal = Get-LabMarkRefusal -Mark $mark -Roles $Roles -MachineName $MachineName -Path $Path
+    if (-not $result.Refusal) { $result.Mark = $mark; $result.Role = Get-LabMarkRole -Mark $mark -Roles $Roles }
+    return $result
+}
+
+# Whether one value has the form its kind asks; a file that the run needs must exist.
+function Test-LabParameterValue {
+    param([string]$Kind, $Value, [switch]$MustExist)
+    $hostPattern = '^(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\d{1,3}(\.\d{1,3}){3})$'
+    switch ($Kind) {
+        'computer' { return ($Value -is [string] -and $Value -match '^[A-Za-z0-9-]{1,15}$') }
+        'role' { return ($Value -is [string] -and $script:CgRoles -ccontains $Value) }
+        'text' { return ($Value -is [string] -and -not [string]::IsNullOrWhiteSpace($Value)) }
+        'build' { return ("$Value" -match '^\d{4,6}$') }
+        'directory' { return ($Value -is [string] -and $Value -match '^[A-Za-z]:\\[^\s"*?<>|:]+$') }
+        # The kit's rule for an evidence root (../README.md, *The evidence*; P1.6): a local path of
+        # letters, digits, '.', '_' and '-', with no '.' or '..' folder, one of whose folders
+        # begins with cg-lab, cglab or cg-evidence, so that no value puts the evidence in a system
+        # folder; ../policy/LabPolicy.Common.ps1 and ../detection-sim/simulate.ps1 check it alike.
+        'evidence' {
+            if ($Value -isnot [string] -or $Value -notmatch '^[A-Za-z]:(\\[A-Za-z0-9._-]+)+\\?$') { return $false }
+            $wrapped = '\' + $Value.TrimEnd('\') + '\'
+            return ($wrapped -notmatch '\\\.\.?\\' -and $wrapped -match '\\(cg-lab|cglab|cg-evidence)[A-Za-z0-9._-]*\\')
+        }
+        'host' { return ($Value -is [string] -and $Value -match $hostPattern) }
+        'port' { return (($Value -is [int] -or $Value -is [long]) -and $Value -ge 1 -and $Value -le 65535) }
+        'fingerprints' {
+            $all = @($Value)
+            if ($null -eq $Value -or $all.Count -eq 0) { return $false }
+            foreach ($line in $all) { if ($line -isnot [string] -or $line -cnotmatch '^sha256:[0-9a-f]{64}$') { return $false } }
+            return $true
+        }
+        'file' {
+            if ($Value -isnot [string] -or $Value -notmatch '^([A-Za-z]:\\|\\\\)[^"*?<>|]+$') { return $false }
+            if ($MustExist) { return [System.IO.File]::Exists($Value) }
+            return $true
+        }
+        'sha1' { return ($Value -is [string] -and $Value -cmatch '^[0-9a-f]{40}$') }
+        'sha256' { return ($Value -is [string] -and $Value -match '^[0-9A-Fa-f]{64}$') }
+        'version' { return ($Value -is [string] -and $Value -match '^\d+\.\d+\.\d+$') }
+        'computers' {
+            $all = @($Value)
+            if ($null -eq $Value -or $all.Count -eq 0) { return $false }
+            foreach ($name in $all) { if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9-]{1,15}$') { return $false } }
+            return $true
+        }
+    }
+    return $false
+}
+
+# Why the parameter file refuses this run, or $null: a JSON object naming this machine and the
+# mark's role (MarkRole), each key the run requires present, and every value of a key these
+# scripts read of its form (a file the run needs, present).
+function Get-LabParameterRefusal {
+    param($Parameters, [string]$MarkRole, [string]$MachineName = [Environment]::MachineName, [string[]]$Require = @(), [string]$Path = 'the parameter file')
+    if ($null -eq $Parameters -or $Parameters -isnot [System.Management.Automation.PSCustomObject]) { return "$Path is not a JSON object" }
+    $names = @($Parameters.PSObject.Properties | ForEach-Object { $_.Name })
+    $name = Get-LabProp $Parameters 'computerName'
+    $role = Get-LabProp $Parameters 'role'
+    if (-not [string]::Equals("$name", $MachineName, [StringComparison]::OrdinalIgnoreCase) -or "$role" -cne $MarkRole) {
+        return "$Path is another machine's: it names $name ($role), and this machine is $MachineName ($MarkRole)"
+    }
+    foreach ($key in @($Require)) {
+        if ($names -cnotcontains $key -or $null -eq (Get-LabProp $Parameters $key)) { return "$Path lacks $key, which this run needs" }
+    }
+    foreach ($key in $names) {
+        if (@($script:CgParameterKinds.Keys) -cnotcontains $key) { continue }
+        $value = Get-LabProp $Parameters $key
+        $kind = $script:CgParameterKinds[$key]
+        if (-not (Test-LabParameterValue -Kind $kind -Value $value -MustExist:(@($Require) -ccontains $key))) {
+            $shown = (@($value) | ForEach-Object { "$_" }) -join ', '
+            if ($kind -eq 'file' -and @($Require) -ccontains $key) { return "$Path's $key is not an absolute path of an existing file: '$shown'" }
+            return "$Path's $key is not a value of the form $kind`: '$shown'"
+        }
+    }
+    return $null
+}
+
+# The parameter file read: [Refusal; Value; Path].
+function Read-LabParameterFile {
+    param([string]$Path)
+    $result = [pscustomobject]@{ Refusal = $null; Value = $null; Path = $null }
+    if ([string]::IsNullOrWhiteSpace($Path)) { $result.Refusal = 'no -ParameterFile: give this machine''s parameter file'; return $result }
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $result.Path = $full
+    if (-not [System.IO.File]::Exists($full)) { $result.Refusal = "the parameter file $full is absent"; return $result }
+    try {
+        $result.Value = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($full))
+    } catch {
+        $result.Refusal = "the parameter file $full is not JSON"
+    }
+    return $result
+}
+
+# Refuses before the first action: exit code 2 and one line naming the reason (P1.6).
+function Stop-LabRefused {
+    param([string]$Name, [string]$Reason)
+    $line = ('{0}: refused: {1}' -f $Name, $Reason) -replace '[\r\n]+', ' '
+    [Console]::Error.WriteLine($line)
+    exit 2
+}
+
+# The mark, then the parameter file and the values the run needs (Require, beside the base keys);
+# refuses (2) on the first that fails. Changes nothing. Returns [Mark; Params; ParameterFile].
+function Assert-LabHost {
+    param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string[]]$Roles, [string]$ParameterFile, [string[]]$Require = @())
+    $mark = Test-LabMark -Roles $Roles
+    if ($mark.Refusal) { Stop-LabRefused -Name $Name -Reason $mark.Refusal }
+    $file = Read-LabParameterFile -Path $ParameterFile
+    if ($file.Refusal) { Stop-LabRefused -Name $Name -Reason $file.Refusal }
+    $why = Get-LabParameterRefusal -Parameters $file.Value -MarkRole $mark.Role -Require (@($script:CgBaseKeys) + @($Require)) -Path "the parameter file $($file.Path)"
+    if ($why) { Stop-LabRefused -Name $Name -Reason $why }
+    return [pscustomobject]@{ Mark = $mark.Mark; Role = $mark.Role; Params = $file.Value; ParameterFile = $file.Path }
+}
+
+# A value of the run's parameter file, or $null; fingerprints and e3Members always as an array.
+function Get-LabParam {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    if ($null -eq $script:Lab) { return $null }
+    $value = Get-LabProp $script:Lab.Params $Name
+    if ($null -ne $value -and ($Name -eq 'fingerprints' -or $Name -eq 'e3Members')) { return , ([string[]]@($value)) }
+    return $value
 }
 
 function Initialize-LabNative {
@@ -224,80 +459,120 @@ function Get-LabToken {
     }
 }
 
-# Refuses (3) unless the guard passes; checks the token; creates the run's evidence folder.
+# Before the first action: the guard (Assert-LabHost), the run's usage (-Usage, given the
+# parameters, returns a reason or nothing; it runs inside this function, so a name of its
+# parameters, $Step among them, is this function's there, and $script:Step the script's), the
+# token's elevation, the evidence root's protection
+# and, with -ReadToken, the enrollment token at the runbook's prompt (install.md's bootstrap
+# block); each refuses with 2. Then the run's evidence folder, which keeps the parameter file.
 function Enter-Lab {
     param(
         [Parameter(Mandatory = $true)][string]$Experiment,
         [Parameter(Mandatory = $true)][string]$Step,
-        [string]$LabHost,
-        [string]$EvidenceRoot = 'C:\cg-evidence',
+        [Parameter(Mandatory = $true)][string[]]$Roles,
+        [string]$ParameterFile,
+        [string[]]$Require = @(),
+        [scriptblock]$Usage,
         [switch]$DryRun,
         [switch]$AllowUnelevated,
         [switch]$RequireSystem,
         [switch]$UserRoot,
+        [switch]$ReadToken,
         [System.Collections.IDictionary]$Parameters
     )
-    $refusal = Get-LabGuardRefusal -LabHost $LabHost
-    if ($refusal) {
-        [Console]::Error.WriteLine("$Experiment ${Step}: refused: $refusal")
-        exit 3
+    $name = "$Experiment $Step"
+    $checked = Assert-LabHost -Name $name -Roles $Roles -ParameterFile $ParameterFile -Require $Require
+    if ($Usage) {
+        $why = & $Usage $checked.Params
+        if ($why) { Stop-LabRefused -Name $name -Reason "$why" }
     }
     $token = Get-LabToken
     if ($RequireSystem -and -not $token.IsSystem) {
-        [Console]::Error.WriteLine("$Experiment ${Step}: refused: it runs as SYSTEM alone, not as $($token.UserName)")
-        exit 3
+        Stop-LabRefused -Name $name -Reason "it runs as SYSTEM alone, not as $($token.UserName)"
     }
     if (-not $DryRun -and -not $AllowUnelevated -and -not ($token.IsElevatedAdmin -or $token.IsSystem)) {
-        [Console]::Error.WriteLine("$Experiment ${Step}: refused: not elevated (mandatory level $($token.IntegrityLevel)); open Windows PowerShell with Run as administrator")
-        exit 3
+        Stop-LabRefused -Name $name -Reason "not elevated (mandatory level $($token.IntegrityLevel)); open Windows PowerShell with Run as administrator"
+    }
+    $root = Get-LabProp $checked.Params 'evidenceRoot'
+    if ($UserRoot) { $root = Join-Path $env:TEMP 'cg-evidence' }
+    if (-not $DryRun -and -not $UserRoot -and [System.IO.Directory]::Exists($root)) {
+        $why = Get-LabWriterRefusal -Path $root
+        if ($why) { Stop-LabRefused -Name $name -Reason "the evidence root is not SYSTEM's and Administrators' alone: $why" }
+    }
+    $enrollment = $null
+    if ($ReadToken -and -not $DryRun) {
+        $enrollment = Read-Host -AsSecureString -Prompt 'Enrollment token'
+        if ($null -eq $enrollment -or $enrollment.Length -eq 0) { Stop-LabRefused -Name $name -Reason 'no enrollment token was typed' }
+        $enrollment.MakeReadOnly()
     }
     $start = [DateTime]::UtcNow
     $evidence = $null
     if (-not $DryRun) {
         if ($UserRoot) {
-            [void][System.IO.Directory]::CreateDirectory($EvidenceRoot)
+            [void][System.IO.Directory]::CreateDirectory($root)
         } else {
-            New-LabEvidenceRoot -Path $EvidenceRoot -Token $token
+            New-LabEvidenceRoot -Path $root -Token $token
+            # Read again once made: CreateDirectory returns a folder another account placed at
+            # that name first without applying the DACL, and such a root is refused, not used.
+            $why = Get-LabWriterRefusal -Path $root
+            if ($why) { Stop-LabRefused -Name $name -Reason "the evidence root is not SYSTEM's and Administrators' alone: $why" }
         }
-        $evidence = Join-Path $EvidenceRoot (Join-Path $Experiment ('{0}-{1}' -f $start.ToString('yyyyMMddTHHmmssZ'), $Step))
+        $evidence = Join-Path $root (Join-Path $Experiment ('{0}-{1}' -f $start.ToString('yyyyMMddTHHmmssZ'), $Step))
         if ([System.IO.Directory]::Exists($evidence)) { $evidence = '{0}-{1}' -f $evidence, $PID }
         [void][System.IO.Directory]::CreateDirectory($evidence)
     }
     $script:Lab = [pscustomobject]@{
-        Experiment = $Experiment
-        Step       = $Step
-        DryRun     = [bool]$DryRun
-        Evidence   = $evidence
-        StartUtc   = $start
-        Seq        = 0
-        Token      = $token
-        Machine    = [Environment]::MachineName
-        Pending    = @{}
+        Experiment    = $Experiment
+        Step          = $Step
+        DryRun        = [bool]$DryRun
+        Evidence      = $evidence
+        EvidenceRoot  = $root
+        StartUtc      = $start
+        Seq           = 0
+        Token         = $token
+        Machine       = [Environment]::MachineName
+        Role          = $checked.Role
+        Params        = $checked.Params
+        ParameterFile = $checked.ParameterFile
+        Enrollment    = $enrollment
+        Pending       = @{}
+        Unwritten     = @{}
     }
     if ($DryRun) {
-        Write-LabLog "DRY-RUN of $Experiment $Step on $($script:Lab.Machine): nothing below is done"
+        Write-LabLog "DRY-RUN of $Experiment $Step on $($script:Lab.Machine) ($($script:Lab.Role)), parameters $($checked.ParameterFile): nothing below is done"
         if (-not ($token.IsElevatedAdmin -or $token.IsSystem) -and -not $AllowUnelevated) {
             Write-LabLog 'DRY-RUN: the real run needs an elevated Windows PowerShell'
         }
+        if ($ReadToken) { Write-LabLog 'DRY-RUN: the real run reads the enrollment token first, without echo, at the prompt Enrollment token' }
         return
     }
-    Write-LabLog "$Experiment $Step on $($script:Lab.Machine) as $($token.UserName) ($($token.IntegrityLevel)); evidence $evidence"
+    Write-LabLog "$Experiment $Step on $($script:Lab.Machine) ($($script:Lab.Role)) as $($token.UserName) ($($token.IntegrityLevel)); evidence $evidence"
+    Copy-Item -LiteralPath $checked.ParameterFile -Destination (Join-Path $evidence 'parameters.json')
     $shown = [ordered]@{}
     if ($Parameters) {
         foreach ($key in $Parameters.Keys) { $shown[$key] = ConvertTo-LabPlain $Parameters[$key] }
     }
     Save-LabJson -Name 'run' -Object ([ordered]@{
-            experiment     = $Experiment
-            step           = $Step
-            machine        = $script:Lab.Machine
-            startUtc       = Format-LabUtc $start
-            user           = $token.UserName
-            userSid        = $token.UserSid
-            integrityLevel = $token.IntegrityLevel
-            powershell     = $PSVersionTable.PSVersion.ToString()
-            script         = $MyInvocation.PSCommandPath
-            parameters     = $shown
+            experiment          = $Experiment
+            step                = $Step
+            machine             = $script:Lab.Machine
+            role                = $script:Lab.Role
+            startUtc            = Format-LabUtc $start
+            user                = $token.UserName
+            userSid             = $token.UserSid
+            integrityLevel      = $token.IntegrityLevel
+            powershell          = $PSVersionTable.PSVersion.ToString()
+            script              = $MyInvocation.PSCommandPath
+            parameterFile       = $checked.ParameterFile
+            parameterFileSha256 = Get-LabSha256 -Path $checked.ParameterFile
+            arguments           = $shown
         })
+}
+
+# The enrollment token Enter-Lab read before the first action (-ReadToken); $null in a dry run.
+function Get-LabEnrollmentToken {
+    if (Test-LabDry) { Write-LabLog 'DRY-RUN: the enrollment token read at the start'; return $null }
+    return $script:Lab.Enrollment
 }
 
 function ConvertTo-LabPlain {
@@ -309,18 +584,12 @@ function ConvertTo-LabPlain {
     return "$Value"
 }
 
-# C:\cg-evidence, created as the runbook creates the inputs' directory (install.md :345-351):
-# owned by Administrators (by SYSTEM when SYSTEM creates it), a protected DACL for both.
+# The evidence root, created as the runbook creates the inputs' directory (install.md :345-351):
+# owned by Administrators (by SYSTEM when SYSTEM creates it), a protected DACL for both. An
+# existing one is used only when SYSTEM and Administrators alone can change it (Enter-Lab).
 function New-LabEvidenceRoot {
     param([string]$Path, $Token)
-    if ([System.IO.Directory]::Exists($Path)) {
-        $item = Get-Item -Force -LiteralPath $Path
-        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-            [Console]::Error.WriteLine("the evidence root $Path is a reparse point; give another -EvidenceRoot")
-            exit 3
-        }
-        return
-    }
+    if ([System.IO.Directory]::Exists($Path)) { return }
     $sddl = $script:CgDirectorySddl
     if ($Token -and $Token.IsSystem) { $sddl = 'O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
     $security = New-Object System.Security.AccessControl.DirectorySecurity
@@ -334,6 +603,9 @@ function Exit-Lab {
     if ($script:Lab -and $script:Lab.Evidence) {
         Write-LabLog "exit $Code"
         Save-LabJson -Name 'end' -Object ([ordered]@{ endUtc = Format-LabUtc ([DateTime]::UtcNow); exitCode = $Code })
+        Sync-LabPending
+        $left = @($script:Lab.Pending.Keys | Where-Object { $script:Lab.Pending[$_] }) + @($script:Lab.Unwritten.Keys)
+        if ($left.Count -gt 0) { Write-Host "(evidence not written, the volume full: $($left -join ', '))" }
     }
     exit $Code
 }
@@ -420,7 +692,9 @@ function Save-LabText {
     Write-LabFile -Path $path -Text (($Lines -join "`r`n") + "`r`n")
 }
 
-# Writes a file; -Durable writes through to the disk, for evidence a power cut follows (E8).
+# Writes a file; -Durable writes through to the disk, for evidence a power cut follows (E8). A
+# write that fails (E6's log-fill and E8's low disk fill the volume) is kept in memory and written
+# by Sync-LabPending once there is room, or named at the exit.
 function Write-LabFile {
     param([string]$Path, [string]$Text, [switch]$Durable)
     try {
@@ -431,8 +705,23 @@ function Write-LabFile {
         } else {
             [System.IO.File]::WriteAllText($Path, $Text, $script:CgUtf8)
         }
+        if ($script:Lab -and $script:Lab.Unwritten.ContainsKey($Path)) { $script:Lab.Unwritten.Remove($Path) }
     } catch {
-        Write-Host "(evidence file $Path not written: $($_.Exception.Message))"
+        Write-Host "(evidence file $Path not written yet: $($_.Exception.Message))"
+        if ($script:Lab) { $script:Lab.Unwritten[$Path] = @($Text, [bool]$Durable) }
+    }
+}
+
+# Writes what a full volume kept in memory: the lines of run.log, results.jsonl and notes.txt,
+# and the files Write-LabFile could not write.
+function Sync-LabPending {
+    if (-not ($script:Lab -and $script:Lab.Evidence)) { return }
+    foreach ($path in @($script:Lab.Pending.Keys)) {
+        if ($script:Lab.Pending[$path]) { Add-LabText -Path $path -Text '' }
+    }
+    foreach ($path in @($script:Lab.Unwritten.Keys)) {
+        $entry = $script:Lab.Unwritten[$path]
+        Write-LabFile -Path $path -Text $entry[0] -Durable:$entry[1]
     }
 }
 
@@ -640,7 +929,9 @@ function Save-LabMachine {
         if ($TimeServer) { Write-LabLog "DRY-RUN: read the clock's offset to $TimeServer by SNTP" }
         return
     }
-    Save-LabJson -Name 'machine' -Object (Get-LabMachineRecord)
+    $record = Get-LabMachineRecord
+    Save-LabJson -Name 'machine' -Object $record
+    Add-LabResult -Name 'edition and build, against the parameter file (its preparation checks)' -Observed ('{0} {1}' -f $record.editionId, $record.currentBuild) -Expected ('{0} {1}' -f (Get-LabParam 'editionId'), (Get-LabParam 'build'))
     [void](Invoke-LabNative -Name 'whoami-groups' -FilePath 'whoami.exe' -Arguments '/groups')
     [void](Invoke-LabNative -Name 'w32tm-source' -FilePath 'w32tm.exe' -Arguments '/query /source')
     [void](Invoke-LabNative -Name 'w32tm-status' -FilePath 'w32tm.exe' -Arguments '/query /status')
@@ -681,10 +972,7 @@ function Get-LabSha256 {
 function Save-LabBuild {
     param([string]$Commit, [string]$Tree, [string[]]$Files)
     foreach ($pair in @(@('commit', $Commit), @('tree', $Tree))) {
-        if ($pair[1] -and $pair[1] -notmatch '^[0-9a-f]{40}$') {
-            [Console]::Error.WriteLine("-$($pair[0]) is a full SHA, 40 lowercase hexadecimal digits")
-            exit 2
-        }
+        if ($pair[1] -and $pair[1] -notmatch '^[0-9a-f]{40}$') { Exit-Lab -Code 1 -Message "the $($pair[0]) is not a full SHA" }
     }
     if (Test-LabDry) {
         Write-LabLog "DRY-RUN: record the build: commit $Commit, tree $Tree, the SHA-256 of $($Files -join ', ') and of the installed cg-agent.exe"
@@ -1186,7 +1474,7 @@ function Test-LabInputsDirectory {
 # upgrade checks it. Exits 1 when the runbook says to stop.
 function Initialize-LabInputs {
     param([Parameter(Mandatory = $true)][string]$Path)
-    if ($Path -match '\s') { [Console]::Error.WriteLine("$Path holds a space; the runbook's directory has none"); exit 2 }
+    if ($Path -match '\s') { Exit-Lab -Code 1 -Message "$Path holds a space; the runbook's directory has none" }
     if (-not (Test-LabDry) -and [System.IO.Directory]::Exists($Path)) {
         if (-not (Test-LabInputsDirectory -Path $Path)) { Exit-Lab -Code 1 -Message "the runbook stops: $Path is not the directory the installation created" }
         return
@@ -1206,7 +1494,7 @@ function Copy-LabInput {
         return
     }
     if (-not [System.IO.File]::Exists($Destination)) {
-        if (-not $Source -or -not [System.IO.File]::Exists($Source)) { Exit-Lab -Code 2 -Message "no source for $Destination" }
+        if (-not $Source -or -not [System.IO.File]::Exists($Source)) { Exit-Lab -Code 1 -Message "the runbook stops: $Destination is absent, and the parameter file names no source of it that exists" }
         Copy-Item -LiteralPath $Source -Destination $Destination
     }
     if ($Sha256) {
@@ -1216,10 +1504,36 @@ function Copy-LabInput {
     }
 }
 
-function Read-LabToken {
-    param([string]$Prompt = 'Enrollment token')
-    if (Test-LabDry) { Write-LabLog "DRY-RUN: read the token at the prompt '$Prompt', without echo"; return $null }
-    return (Read-Host -AsSecureString -Prompt $Prompt)
+# The token of a bootstrap file, read as the setup's run reads it (E3's SYSTEM run, which did not
+# type it), so that the logs copied into the evidence can be checked for it.
+function Read-LabBootstrapToken {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $secure = New-Object System.Security.SecureString
+    if ([System.IO.File]::Exists($Path)) {
+        $match = [regex]::Match([System.IO.File]::ReadAllText($Path), '(?m)^token = "([^"]*)"')
+        if ($match.Success) { foreach ($c in $match.Groups[1].Value.ToCharArray()) { $secure.AppendChar($c) } }
+        $match = $null
+    }
+    $secure.MakeReadOnly()
+    return $secure
+}
+
+# Whether a file holds the token, in UTF-8 or UTF-16 (Burn's and Windows Installer's logs). The
+# plain copy lives in this process alone, which ends with the run, as the runbook's PowerShell
+# holds the token until it is closed (install.md :430).
+function Test-LabFileHoldsSecret {
+    param([Parameter(Mandatory = $true)][string]$Path, [System.Security.SecureString]$Secret)
+    if ($null -eq $Secret -or $Secret.Length -eq 0) { return $false }
+    $plain = [System.Net.NetworkCredential]::new('', $Secret).Password
+    try {
+        $bytes = Read-LabSharedBytes -Path $Path
+        foreach ($encoding in @([System.Text.Encoding]::UTF8, [System.Text.Encoding]::Unicode)) {
+            if ($encoding.GetString($bytes).Contains($plain)) { return $true }
+        }
+        return $false
+    } finally {
+        $plain = $null
+    }
 }
 
 function New-LabDummyToken {
@@ -1230,7 +1544,9 @@ function New-LabDummyToken {
 }
 
 # install.md :384-406: bootstrap.toml created new with its protection before the token is
-# written into it. -Scheme, -Fingerprints and -Sddl write the failure paths' variants.
+# written into it, with S's ports from the parameter file (enrollPort, heartbeatPort; 8444 and
+# 8443 by default, install.md :409-410). -Scheme, -Fingerprints and -Sddl write the failure
+# paths' variants.
 function New-LabBootstrap {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
@@ -1241,14 +1557,18 @@ function New-LabBootstrap {
         [string]$Scheme = 'https',
         [string]$Sddl = $script:CgFileSddl
     )
+    $enrollPort = [int](Get-LabParam 'enrollPort')
+    $heartbeatPort = [int](Get-LabParam 'heartbeatPort')
     if (Test-LabDry) {
-        Write-LabLog "DRY-RUN: write $Path new ($Sddl): server.url $Scheme`://$Server`:8444, heartbeat_url https://$Server`:8443, trust_anchor_path $AnchorPath, $($Fingerprints.Count) fingerprint(s), the token"
+        Write-LabLog "DRY-RUN: write $Path new ($Sddl): server.url $Scheme`://$Server`:$enrollPort, heartbeat_url https://$Server`:$heartbeatPort, trust_anchor_path $AnchorPath, $($Fingerprints.Count) fingerprint(s), the token"
         return
     }
+    if ($enrollPort -le 0 -or $heartbeatPort -le 0) { Exit-Lab -Code 1 -Message 'the parameter file gives no enrollPort or heartbeatPort' }
+    if ($null -eq $Token -or $Token.Length -eq 0) { Exit-Lab -Code 1 -Message 'no enrollment token for the bootstrap file' }
     if ([System.IO.File]::Exists($Path)) { Exit-Lab -Code 1 -Message "$Path exists: the runbook's block creates it new; delete it first" }
     $list = (@($Fingerprints | ForEach-Object { '"{0}"' -f $_ }) -join ', ')
     $plain = [System.Net.NetworkCredential]::new('', $Token).Password
-    $text = "[server]`nurl = `"$Scheme`://${Server}:8444`"`nheartbeat_url = `"https://${Server}:8443`"`ntrust_anchor_path = '$AnchorPath'`n`n[enrollment]`ntoken = `"$plain`"`n`n[setup]`ntrust_anchor_sha256 = [$list]`n"
+    $text = "[server]`nurl = `"$Scheme`://${Server}:$enrollPort`"`nheartbeat_url = `"https://${Server}:$heartbeatPort`"`ntrust_anchor_path = '$AnchorPath'`n`n[enrollment]`ntoken = `"$plain`"`n`n[setup]`ntrust_anchor_sha256 = [$list]`n"
     $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetSecurityDescriptorSddlForm($Sddl)
     $file = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::CreateNew, [System.Security.AccessControl.FileSystemRights]::Write, [System.IO.FileShare]::None, 4096, [System.IO.FileOptions]::None, $security)
@@ -1272,12 +1592,14 @@ function Remove-LabBootstrap {
 # The setup's command as the runbook writes it (install.md :422-426, :809-812, :830-833;
 # upgrade.md :219-222, :286-289), started with Start-Process -Wait -PassThru, which keeps a
 # windowed program's exit code. -NoWait returns the process for E8's interruptions;
-# -DefaultLog gives no -log, so that Burn writes its log where it does by itself (E3).
+# -DefaultLog gives no -log, so that Burn writes its log where it does by itself (E3). -Secret is
+# the bootstrap file's token: each log is read for it before it is copied into the evidence.
 function Start-LabSetup {
     param(
         [Parameter(Mandatory = $true)][string]$Setup,
         [ValidateSet('install', 'uninstall', 'repair')][string]$Action = 'install',
         [string]$Bootstrap,
+        [System.Security.SecureString]$Secret,
         [switch]$Purge,
         [switch]$Window,
         [switch]$DefaultLog,
@@ -1300,7 +1622,7 @@ function Start-LabSetup {
     }
     if ($Bootstrap) { $arguments.Add("CG_BOOTSTRAP=$Bootstrap") }
     foreach ($argument in $arguments) {
-        if ($argument -match '\s') { Exit-Lab -Code 2 -Message "a setup argument holds a space, which the runbook's command does not quote: $argument" }
+        if ($argument -match '\s') { Exit-Lab -Code 1 -Message "a setup argument holds a space, which the runbook's command does not quote: $argument" }
     }
     $shown = '{0} {1}' -f $Setup, ($arguments -join ' ')
     if (Test-LabDry) {
@@ -1309,7 +1631,7 @@ function Start-LabSetup {
     }
     Write-LabLog "setup started: $shown"
     $start = [DateTime]::UtcNow
-    $run = [pscustomobject]@{ Label = $Label; Setup = $Setup; Arguments = $shown; Log = $log; StartUtc = $start; EndUtc = $null; ExitCode = $null; Hex = $null; Process = $null }
+    $run = [pscustomobject]@{ Label = $Label; Setup = $Setup; Arguments = $shown; Log = $log; StartUtc = $start; EndUtc = $null; ExitCode = $null; Hex = $null; Process = $null; Secret = $Secret }
     if ($NoWait) {
         $run.Process = Start-Process -FilePath $Setup -ArgumentList $arguments.ToArray() -PassThru
         $null = $run.Process.Handle
@@ -1333,14 +1655,11 @@ function Complete-LabSetup {
     Write-LabLog ("setup ended: exit {0} ({1}) after {2:n1} s" -f $Run.ExitCode, $Run.Hex, ($Run.EndUtc - $Run.StartUtc).TotalSeconds)
     $lines = @()
     if ($Run.Log -and [System.IO.File]::Exists($Run.Log)) {
-        $lines = @(Get-LabBurnLines -Path $Run.Log)
-        $folder = Join-Path $script:Lab.Evidence 'burn'
-        [void][System.IO.Directory]::CreateDirectory($folder)
         $base = [System.IO.Path]::GetFileNameWithoutExtension($Run.Log)
-        foreach ($file in @(Get-ChildItem -LiteralPath (Split-Path -Parent $Run.Log) -Filter "$base*.log")) {
-            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $folder $file.Name)
-        }
+        $copied = Copy-LabSetupLogs -Files @(Get-ChildItem -LiteralPath (Split-Path -Parent $Run.Log) -Filter "$base*.log") -Secret $Run.Secret
+        if ($copied -contains (Split-Path -Leaf $Run.Log)) { $lines = @(Get-LabBurnLines -Path $Run.Log) }
     }
+    $Run.Secret = $null
     foreach ($line in $lines) { Write-LabLog "burn: $line" }
     Save-LabJson -Name "setup-$($Run.Label)" -Object ([ordered]@{
             arguments = $Run.Arguments
@@ -1352,6 +1671,27 @@ function Complete-LabSetup {
             burnLines = $lines
         })
     return $Run
+}
+
+# Copies Burn's and the MSI's logs into the evidence's burn\, each read first for the bootstrap
+# file's token (install.md :641 says no log holds it): a log that holds it is not copied, and the
+# reading is recorded. Returns the names copied.
+function Copy-LabSetupLogs {
+    param([System.IO.FileInfo[]]$Files, [System.Security.SecureString]$Secret)
+    $folder = Join-Path $script:Lab.Evidence 'burn'
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    $copied = @()
+    $holding = @()
+    foreach ($file in @($Files)) {
+        if (-not $file) { continue }
+        if (Test-LabFileHoldsSecret -Path $file.FullName -Secret $Secret) { $holding += $file.Name; continue }
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $folder $file.Name)
+        $copied += $file.Name
+    }
+    if ($null -ne $Secret -and $Secret.Length -gt 0) {
+        Add-LabResult -Name 'logs that hold the bootstrap file''s token (not copied)' -Observed ($holding -join ',') -Expected '' -Note "$(@($Files).Count) log(s) read"
+    }
+    return $copied
 }
 
 function Get-LabBurnLines {
@@ -1379,7 +1719,7 @@ function ConvertFrom-LabBurnTime {
 function Install-LabCustodyVerb {
     param([Parameter(Mandatory = $true)][string]$Directory, [string]$Source, [string]$Sha256)
     $exe = Join-Path $Directory 'cg-setup.exe'
-    if (-not $Sha256) { Exit-Lab -Code 2 -Message "the custody verb's SHA-256, its line in SHA256SUMS, is required" }
+    if (-not $Sha256) { Exit-Lab -Code 1 -Message "the custody verb's SHA-256, its line in SHA256SUMS, is required" }
     if (-not (Test-LabDry) -and [System.IO.File]::Exists($exe)) {
         Add-LabResult -Name 'custody verb present' -Observed (Get-LabSha256 -Path $exe) -Expected $Sha256.ToUpperInvariant()
         return $exe
@@ -1545,13 +1885,16 @@ function Save-LabState {
 # ---------------------------------------------------------------------------------------------
 
 # Fills the volume of Folder with files under Folder until at most LeaveBytes stay free, with
-# fsutil's exit codes recorded; returns the files made.
+# fsutil's exit codes recorded; returns the files made. A Folder that exists is a run's leftover
+# (a session killed while the volume was full): the run stops, and the checkpoint's revert, which
+# these runs start from, removes it.
 function New-LabFiller {
     param([Parameter(Mandatory = $true)][string]$Folder, [int64]$LeaveBytes = 0)
     if (Test-LabDry) {
         Write-LabLog "DRY-RUN: fill the volume of $Folder with fsutil file createnew until $LeaveBytes bytes stay free"
         return @()
     }
+    if ([System.IO.Directory]::Exists($Folder)) { Exit-Lab -Code 1 -Message "$Folder exists, an earlier run's filler: revert the checkpoint" }
     [void][System.IO.Directory]::CreateDirectory($Folder)
     $drive = (Split-Path -Qualifier $Folder)
     $made = @()
@@ -1575,6 +1918,7 @@ function Remove-LabFiller {
     Invoke-LabAction -Describe "remove the filler files in $Folder" -Action {
         foreach ($file in @($Files)) { if ($file -and [System.IO.File]::Exists($file)) { Remove-Item -LiteralPath $file -Force } }
         if ($Folder -and [System.IO.Directory]::Exists($Folder) -and @(Get-ChildItem -Force -LiteralPath $Folder).Count -eq 0) { [System.IO.Directory]::Delete($Folder, $false) }
+        Sync-LabPending
         Add-LabResult -Name 'free bytes after the filler was removed' -Observed (Get-LabFreeBytes -Drive (Split-Path -Qualifier $Folder))
     }
 }

@@ -1,16 +1,18 @@
 <#
 E13 of step 7's validation plan, its second reading: sleep and resume, on the physical endpoint.
-docs/product/validation-plan.md:512-513 (E13, sleep and resume), :61 and :66 (PE carries it),
-:652 (Manuel's D6) and :253-274 (The evidence); the server's rule it reads is SPEC-025's
+docs/product/validation-plan.md:534-535 (E13, sleep and resume), :68 and :73 (PE carries it),
+:813 (Manuel's D6) and :270-296 (The evidence); the server's rule it reads is SPEC-025's
 (docs/specs/SPEC-025-agent-certificate-renewal-revocation.md:167-169): a sleep moves the agent's
 computed process start once, and raises no copy signal.
 
 On PE, with the agent installed by the setup, enrolled and reporting, in an elevated Windows
 PowerShell 5.1:
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File e13-sleep-resume.ps1 -LabHost <name>
-    -Machine PE -Commit <sha> -Tree <sha> [-SetupPath <setup>] [-MinSleepSeconds 300]
-    [-MaxWaitSeconds 3600] [-ObserveSeconds 300] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+  powershell -NoProfile -ExecutionPolicy Bypass -File e13-sleep-resume.ps1 -ParameterFile <PE's
+    parameter file> [-MinSleepSeconds 300] [-MaxWaitSeconds 3600] [-ObserveSeconds 300] [-DryRun]
+
+The lab guard runs first (README.md): the mark names PE and this computer, and the parameter file
+is PE's. The parameter file gives commit, tree, evidenceRoot, setupSource and setupSha256.
 
 It records the sleep states the machine offers (powercfg /a, recorded as it prints, not read)
 and the requests that keep it awake, the agent's service, process and id; then the operator puts
@@ -23,55 +25,39 @@ agent's log lines of the run (agent-log.jsonl: its heartbeats after the resume, 
 dropped batches), whether the service's process is the same, and its Application-log entries.
 The server's side is lab-server-reading.sh's `heartbeats`, `events`, `agents` and `ingest-log`
 readings, whose commands the summary gives: the heartbeats after the resume and their computed
-start, the events of the gap and when they arrived, and no copy signal.
+start, the events of the gap and when they arrived, and no copy signal. It changes nothing.
 
-Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
 [CmdletBinding()]
 param(
-  [string]$LabHost,
-  [string]$Machine = 'PE',
-  [string]$Commit,
-  [string]$Tree,
-  [string]$SetupPath,
+  [string]$ParameterFile,
   [int]$MinSleepSeconds = 300,
   [int]$MaxWaitSeconds = 3600,
   [int]$ObserveSeconds = 300,
-  [string]$EvidenceRoot = 'C:\cg-evidence',
   [switch]$DryRun
 )
-
-# The lab guard (README.md): -LabHost names this computer and the lab marker exists, or nothing
-# runs, so that the script never acts on the development host.
-$labMarker = 'C:\cg-lab\lab-host.marker'
-if ([string]::IsNullOrEmpty($LabHost) -or ($LabHost -ne $env:COMPUTERNAME) -or
-  -not (Test-Path -LiteralPath $labMarker -PathType Leaf)) {
-  Write-Host (('refused: -LabHost must name this computer ({0}) and {1} must exist; the lab''s ' +
-      'scripts run on a lab machine alone') -f $env:COMPUTERNAME, $labMarker)
-  exit 3
-}
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-Assert-LabLabel 'Machine' $Machine
-Assert-LabSha 'Commit' $Commit
-Assert-LabSha 'Tree' $Tree
-Assert-LabEvidenceRoot $EvidenceRoot
+# The lab guard (validation-plan.md:652-669): nothing runs before it.
+$lab = Assert-LabHost -Roles @('PE') -ParameterFile $ParameterFile
 $dry = $DryRun.IsPresent
-if (-not [string]::IsNullOrEmpty($SetupPath)) { Assert-LabFile 'SetupPath' $SetupPath $dry }
+$values = Get-LabRunParams $lab $dry -Setup
 if ($MinSleepSeconds -lt 150 -or $MaxWaitSeconds -lt $MinSleepSeconds -or $ObserveSeconds -lt 60) {
   Stop-LabUsage ('-MinSleepSeconds is 150 or more (above SPEC-025''s 120 s), -MaxWaitSeconds at ' +
     'least that, -ObserveSeconds 60 or more')
 }
 
-$run = New-LabRun -Experiment 'e13' -Machine $Machine -Phase 'sleep-resume' -EvidenceRoot $EvidenceRoot -DryRun $dry
-Assert-LabElevated $run
+Assert-LabElevated $dry
+$run = New-LabRun -Experiment 'e13' -Machine $lab.Role -Phase 'sleep-resume' -EvidenceRoot $values.EvidenceRoot -DryRun $dry
+Save-LabParameterFile $run $lab
 $state = @{ agentId = '<agent id>'; pidBefore = $null; pidAfter = $null; resume = $null
   heartbeatsAfter = 0; rejected = 0; dropped = 0 }
 
-Write-LabMachineRecord $run $Commit $Tree $SetupPath
+Write-LabMachineRecord $run $values.Commit $values.Tree $values.SetupPath
 
 $null = Invoke-LabStep $run 'power' 'powercfg /a and /requests, recorded as printed' {
   & powercfg.exe /a
@@ -159,7 +145,7 @@ $run.Summary.agentProcess = @{ before = $state.pidBefore; after = $state.pidAfte
 $run.Summary.heartbeatsSentAfterResume = $state.heartbeatsAfter
 $run.Summary.rejectedEnvelopes = $state.rejected
 $run.Summary.droppedBatches = $state.dropped
-$common = 'lab-server-reading.sh --lab-host <S> --project-dir <bundle dir> --evidence <folder>'
+$common = 'sudo bash lab-server-reading.sh --params <H3''s parameter file>'
 $run.Summary.next = @(
   "on S: $common heartbeats --agent-id $($state.agentId) --from $fromMs --to $toMs",
   "on S: $common events --agent-id $($state.agentId) --from $fromMs --to $toMs",

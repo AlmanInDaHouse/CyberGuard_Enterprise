@@ -39,81 +39,87 @@
 #   collect    the endpoint's state (common.ps1's Save-LabState), since -SinceMinutes.
 #
 # The failure paths are e2-failure.ps1's. Every step records the machine and the build. The
-# token is read at a prompt and written only into bootstrap.toml, which the step removes after
-# the setup; it reaches no argument, environment, log or evidence file.
+# values come from the machine's parameter file (README.md, *The parameter file*): inputsDir,
+# version, setupSource and setupSha256, anchorSource, server, enrollPort, heartbeatPort,
+# fingerprints, agentSha256, olderVersion, olderSetupSource and olderSetupSha256, custodyDir,
+# cgSetupSource and cgSetupSha256, probeHost and probePort, commit and tree, timeServer; a step
+# refuses (2) before its first action when its file lacks one it needs. The install step reads the
+# token before its first action, at the runbook's own prompt, without echo, and writes it only
+# into bootstrap.toml, which the step removes after the setup; it reaches no argument,
+# environment or evidence file, and no Burn or MSI log that holds it is copied into the evidence.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e2-runbook.ps1 -LabHost <name>
-#     -Step <step> [-Version 0.9.0] [-SetupSource <path>] [-SetupSha256 <hex>]
-#     [-AnchorSource <server-ca.pem>] [-Server <agent server name>] [-Fingerprint sha256:<hex>]
-#     [-AgentSha256 <hex>] [-OlderVersion 0.9.0] [-OlderSetupSha256 <hex>] [-Commit <sha>]
-#     [-Tree <sha>] [-TimeServer <DC>] [-Generate -ProbeHost <host> -ProbePort 389]
-#     [-WithBootstrap] [-RevokedOnDashboard] [-CustodyDir C:\CyberGuardCustody]
-#     [-CgSetupSource <path>] [-CgSetupSha256 <hex>] [-ProbeFile <json>] [-Text <text>]
-#     [-SinceMinutes 60] [-Label <label>] [-Dir C:\CyberGuardSetup] [-EvidenceRoot C:\cg-evidence]
-#     [-DryRun]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e2-runbook.ps1 -ParameterFile <file>
+#     -Step <step> [-Generate] [-WithBootstrap] [-RevokedOnDashboard] [-ProbeFile <json>]
+#     [-Text <text>] [-SinceMinutes 60] [-Label <label>] [-DryRun]
 #
+# Roles: V-2019, V-10, V-11, PE, and DC as E13's endpoint.
 # Exit codes: 0 done (a reading that differs from the runbook is a result, not a failure),
-# 1 failed or the runbook said to stop, 2 usage, 3 refused.
+# 1 failed or the runbook said to stop, 2 refused before the first action.
 [CmdletBinding()]
 param(
-    [string]$LabHost,
+    [string]$ParameterFile,
     [ValidateSet('install', 'check', 'audit', 'rerun', 'upgrade', 'downgrade', 'uninstall', 'reinstall', 'purge', 'custody', 'import-probe', 'note', 'collect')]
     [string]$Step = 'check',
-    [string]$Dir = 'C:\CyberGuardSetup',
-    [string]$Version,
-    [string]$OlderVersion,
-    [string]$SetupSource,
-    [string]$SetupSha256,
-    [string]$OlderSetupSha256,
-    [string]$AnchorSource,
-    [string]$Server,
-    [string[]]$Fingerprint,
-    [string]$AgentSha256,
-    [string]$Commit,
-    [string]$Tree,
-    [string]$TimeServer,
     [switch]$Generate,
-    [string]$ProbeHost,
-    [int]$ProbePort = 389,
     [switch]$WithBootstrap,
     [switch]$RevokedOnDashboard,
-    [string]$CustodyDir = 'C:\CyberGuardCustody',
-    [string]$CgSetupSource,
-    [string]$CgSetupSha256,
     [string]$ProbeFile,
     [string]$Text,
     [int]$SinceMinutes = 60,
     [string]$Label,
-    [string]$EvidenceRoot = 'C:\cg-evidence',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-Enter-Lab -Experiment 'e2' -Step $Step -LabHost $LabHost -EvidenceRoot $EvidenceRoot -DryRun:$DryRun -Parameters $PSBoundParameters
-
-function Assert-Given {
-    param([string[]]$Names)
-    foreach ($name in $Names) {
-        $value = Get-Variable -Name $name -ValueOnly -Scope Script
-        if (-not $value) { Exit-Lab -Code 2 -Message "-$name is required by the step $Step" }
-    }
+$serverKeys = @('server', 'enrollPort', 'heartbeatPort', 'fingerprints')
+$require = switch ($Step) {
+    'install' { @('inputsDir', 'version', 'setupSource', 'setupSha256', 'anchorSource', 'commit', 'tree') + $serverKeys }
+    'check' { @('commit', 'tree') }
+    'rerun' { @('inputsDir', 'version', 'setupSha256', 'commit', 'tree') }
+    'reinstall' { @('inputsDir', 'version', 'setupSha256', 'commit', 'tree') }
+    'upgrade' { @('inputsDir', 'version', 'setupSource', 'setupSha256', 'olderVersion', 'agentSha256', 'commit', 'tree') }
+    'downgrade' { @('inputsDir', 'olderVersion', 'olderSetupSha256') }
+    'uninstall' { @('inputsDir', 'version', 'setupSha256') }
+    'purge' { @('inputsDir', 'version', 'setupSha256') }
+    'custody' { @('custodyDir', 'cgSetupSha256') }
+    default { @() }
+}
+if ($Step -eq 'rerun' -and $WithBootstrap) { $require += $serverKeys }
+if ($Step -eq 'check' -and $Generate) { $require += @('probeHost', 'probePort') }
+Enter-Lab -Experiment 'e2' -Step $Step -Roles 'V-2019', 'V-10', 'V-11', 'PE', 'DC' -ParameterFile $ParameterFile -Require $require -ReadToken:($Step -eq 'install') -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
+    if ($Step -eq 'purge' -and -not $RevokedOnDashboard) { 'revoke the agent on the dashboard first (agent-identity.md, Revoking an agent), then pass -RevokedOnDashboard' }
+    elseif ($Step -eq 'reinstall' -and $WithBootstrap) { 'reinstall runs without a bootstrap file' }
+    elseif ($WithBootstrap -and $Step -ne 'rerun') { '-WithBootstrap is the rerun step''s' }
+    elseif ($Generate -and $Step -ne 'check') { '-Generate is the check step''s' }
+    elseif ($Step -eq 'import-probe' -and -not ($ProbeFile -and [System.IO.File]::Exists($ProbeFile))) { '-ProbeFile is e2-access-probe.ps1''s access-probe.json' }
+    elseif ($Step -eq 'note' -and -not $Text) { '-Text is the operator''s reading' }
 }
 
-function Assert-Version {
-    param([string]$Value, [string]$Name)
-    if ($Value -notmatch '^\d+\.\d+\.\d+$') { Exit-Lab -Code 2 -Message "-$Name is a release version X.Y.Z, such as 0.9.0" }
-}
+# The values of the parameter file.
+$Dir = Get-LabParam 'inputsDir'
+$Version = Get-LabParam 'version'
+$OlderVersion = Get-LabParam 'olderVersion'
+$SetupSource = Get-LabParam 'setupSource'
+$SetupSha256 = Get-LabParam 'setupSha256'
+$OlderSetupSource = Get-LabParam 'olderSetupSource'
+$OlderSetupSha256 = Get-LabParam 'olderSetupSha256'
+$AnchorSource = Get-LabParam 'anchorSource'
+$Server = Get-LabParam 'server'
+$Fingerprint = Get-LabParam 'fingerprints'
+$AgentSha256 = Get-LabParam 'agentSha256'
+$Commit = Get-LabParam 'commit'
+$Tree = Get-LabParam 'tree'
+$TimeServer = Get-LabParam 'timeServer'
+$ProbeHost = Get-LabParam 'probeHost'
+$ProbePort = Get-LabParam 'probePort'
+$CustodyDir = Get-LabParam 'custodyDir'
+$CgSetupSource = Get-LabParam 'cgSetupSource'
+$CgSetupSha256 = Get-LabParam 'cgSetupSha256'
 
 function Get-SetupPath {
     param([string]$Of)
     return (Join-Path $Dir "cyberguard-agent-$Of-x64-setup.exe")
-}
-
-if ($Fingerprint) {
-    foreach ($line in $Fingerprint) {
-        if ($line -notmatch '^sha256:[0-9a-f]{64}$') { Exit-Lab -Code 2 -Message "-Fingerprint is the recorded sha256: line, sha256: and 64 lowercase hexadecimal digits: $line" }
-    }
 }
 
 # The registered setups that are not a hidden component: the bundle's entries.
@@ -195,8 +201,6 @@ function Invoke-Generators {
 }
 
 function Invoke-Install {
-    Assert-Given 'Version', 'SetupSha256', 'Server', 'Fingerprint'
-    Assert-Version -Value $Version -Name 'Version'
     Save-LabMachine -TimeServer $TimeServer
     [void](Invoke-LabNative -Name 'net-session' -FilePath 'net.exe' -Arguments 'session')
     Initialize-LabInputs -Path $Dir
@@ -206,15 +210,15 @@ function Invoke-Install {
     Copy-LabInput -Source $AnchorSource -Destination $anchor
     Save-LabBuild -Commit $Commit -Tree $Tree -Files @($setup)
     $bootstrap = Join-Path $Dir 'bootstrap.toml'
-    $token = Read-LabToken
+    $token = Get-LabEnrollmentToken
     New-LabBootstrap -Path $bootstrap -Server $Server -AnchorPath $anchor -Fingerprints $Fingerprint -Token $token
-    $token = $null
     $since = [DateTime]::UtcNow
     $run = $null
     try {
-        $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrap -LogDir $Dir -Label 'setup'
+        $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrap -Secret $token -LogDir $Dir -Label 'setup'
     } finally {
         Remove-LabBootstrap -Path $bootstrap
+        $token = $null
     }
     if ($run) { Add-LabResult -Name 'setup exit code' -Observed $run.ExitCode -Expected 0, 3010 -Note $run.Hex }
     Invoke-Check -SinceUtc $since -Name 'after-install'
@@ -286,8 +290,6 @@ function Invoke-Audit {
 # reinstall is the same run after the default uninstallation (install_ac_012).
 function Invoke-Rerun {
     param([string]$Name)
-    Assert-Given 'Version', 'SetupSha256'
-    Assert-Version -Value $Version -Name 'Version'
     Save-LabMachine -TimeServer $TimeServer
     if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir is not the directory the installation created" }
     $setup = Get-SetupPath $Version
@@ -298,9 +300,9 @@ function Invoke-Rerun {
     $since = [DateTime]::UtcNow
     if ($WithBootstrap) {
         $bootstrap = Join-Path $Dir 'bootstrap.toml'
-        Assert-Given 'Server', 'Fingerprint'
-        New-LabBootstrap -Path $bootstrap -Server $Server -AnchorPath (Join-Path $Dir 'server-ca.pem') -Fingerprints $Fingerprint -Token (New-LabDummyToken)
-        try { $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrap -LogDir $Dir -Label $Name } finally { Remove-LabBootstrap -Path $bootstrap }
+        $dummy = New-LabDummyToken
+        New-LabBootstrap -Path $bootstrap -Server $Server -AnchorPath (Join-Path $Dir 'server-ca.pem') -Fingerprints $Fingerprint -Token $dummy
+        try { $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrap -Secret $dummy -LogDir $Dir -Label $Name } finally { Remove-LabBootstrap -Path $bootstrap }
         if ($run) { Add-LabResult -Name "$Name with a bootstrap file, exit code" -Observed $run.ExitCode -Expected 30 -Note $run.Hex }
     } else {
         $run = Start-LabSetup -Setup $setup -LogDir $Dir -Label $Name
@@ -316,9 +318,6 @@ function Invoke-Rerun {
 }
 
 function Invoke-Upgrade {
-    Assert-Given 'Version', 'SetupSha256', 'OlderVersion', 'AgentSha256'
-    Assert-Version -Value $Version -Name 'Version'
-    Assert-Version -Value $OlderVersion -Name 'OlderVersion'
     Save-LabMachine -TimeServer $TimeServer
     if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir is not the directory the installation created" }
     $older = Get-SetupPath $OlderVersion
@@ -353,12 +352,10 @@ function Invoke-Upgrade {
 }
 
 function Invoke-Downgrade {
-    Assert-Given 'OlderVersion', 'OlderSetupSha256'
-    Assert-Version -Value $OlderVersion -Name 'OlderVersion'
     Save-LabMachine -TimeServer $TimeServer
     if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir is not the directory the installation created" }
     $older = Get-SetupPath $OlderVersion
-    Copy-LabInput -Source $SetupSource -Destination $older -Sha256 $OlderSetupSha256
+    Copy-LabInput -Source $OlderSetupSource -Destination $older -Sha256 $OlderSetupSha256
     $before = $null
     if (-not (Test-LabDry)) { $before = Get-LabService; Save-LabJson -Name 'products-before-downgrade' -Object @(Get-VisibleProducts) }
     $run = Start-LabSetup -Setup $older -LogDir $Dir -Label 'downgrade'
@@ -370,8 +367,6 @@ function Invoke-Downgrade {
 }
 
 function Invoke-Uninstall {
-    Assert-Given 'Version', 'SetupSha256'
-    Assert-Version -Value $Version -Name 'Version'
     Save-LabMachine -TimeServer $TimeServer
     if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :794)" }
     $setup = Get-SetupPath $Version
@@ -393,9 +388,6 @@ function Invoke-Uninstall {
 }
 
 function Invoke-Purge {
-    Assert-Given 'Version', 'SetupSha256'
-    Assert-Version -Value $Version -Name 'Version'
-    if (-not $RevokedOnDashboard) { Exit-Lab -Code 2 -Message 'revoke the agent on the dashboard first (agent-identity.md, Revoking an agent), then pass -RevokedOnDashboard' }
     Save-LabMachine -TimeServer $TimeServer
     if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :794)" }
     $setup = Get-SetupPath $Version
@@ -417,7 +409,6 @@ function Invoke-Purge {
 }
 
 function Invoke-Custody {
-    Assert-Given 'CgSetupSha256'
     Save-LabMachine -TimeServer $TimeServer
     if (-not (Test-LabDry)) {
         Add-LabResult -Name 'service before the reading' -Observed (Get-LabService).State -Expected 'Running' -Note 'a healthy endpoint'
@@ -447,7 +438,6 @@ function Invoke-Custody {
 
 # e2-access-probe.ps1's output: what an unelevated token could open.
 function Invoke-ImportProbe {
-    Assert-Given 'ProbeFile'
     if (Test-LabDry) { Write-LabLog "DRY-RUN: copy $ProbeFile into the evidence and record its verdicts"; return }
     $text = [System.IO.File]::ReadAllText($ProbeFile)
     $probe = ConvertFrom-Json -InputObject $text
@@ -472,17 +462,14 @@ try {
         'check' { Save-LabMachine -TimeServer $TimeServer; Save-LabBuild -Commit $Commit -Tree $Tree -Files @(); Invoke-Check -SinceUtc $since -Name 'check' }
         'audit' { Invoke-Audit }
         'rerun' { Invoke-Rerun -Name 'rerun' }
-        'reinstall' {
-            if ($WithBootstrap) { Exit-Lab -Code 2 -Message 'reinstall runs without a bootstrap file' }
-            Invoke-Rerun -Name 'reinstall'
-        }
+        'reinstall' { Invoke-Rerun -Name 'reinstall' }
         'upgrade' { Invoke-Upgrade }
         'downgrade' { Invoke-Downgrade }
         'uninstall' { Invoke-Uninstall }
         'purge' { Invoke-Purge }
         'custody' { Invoke-Custody }
         'import-probe' { Invoke-ImportProbe }
-        'note' { Assert-Given 'Text'; Add-LabNote -Text $Text }
+        'note' { Add-LabNote -Text $Text }
         'collect' {
             Save-LabMachine -TimeServer $TimeServer
             $name = 'collect'

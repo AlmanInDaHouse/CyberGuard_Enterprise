@@ -1,14 +1,20 @@
 <#
 E10 of step 7's validation plan: a policy that re-applies %ProgramData%'s ACLs, on the endpoint.
-docs/product/validation-plan.md:462-474 (E10) and :253-274 (The evidence); the host state comes
+docs/product/validation-plan.md:484-496 (E10) and :270-296 (The evidence); the host state comes
 from docs/handoff-session-85.md:50-51 and roadmap step 7 (docs/product/roadmap.md:788).
 
-On V-10 (V-11 where there is no V-10, validation-plan.md:181-182), a domain member with the agent
+On V-10 (V-11 where there is no V-10, validation-plan.md:188-189), a domain member with the agent
 installed by the setup and enrolled, from a checkpoint (the policy's permissions stay on the disk
 after the policy is removed), in an elevated Windows PowerShell 5.1:
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File e10-endpoint.ps1 -LabHost <name>
-    -Machine V-10 -Commit <sha> -Tree <sha> -Phase <phase> [options] [-DryRun]
+  powershell -NoProfile -ExecutionPolicy Bypass -File e10-endpoint.ps1 -ParameterFile <this
+    machine's parameter file> -Phase <phase> [options] [-DryRun]
+
+The lab guard runs first (README.md): the mark names V-10 or V-11 and this computer, and the
+parameter file is this machine's. The script breaks the machine's state, so it also refuses on
+PE and DC (validation-plan.md:667-668). The parameter file gives commit, tree, evidenceRoot,
+setupSource and setupSha256 (the installed version's setup), cgSetupSource and cgSetupSha256
+(the cg-setup asset and its line in SHA256SUMS), and bootstrapPath for Recover -WithBootstrap.
 
 The phases, in order (README.md gives the commands of each, and e10-dc-gpo.ps1's between them):
 - Before: the service, the agent's id and the custody's owners and DACLs; gpresult; the security
@@ -17,83 +23,77 @@ The phases, in order (README.md gives the commands of each, and e10-dc-gpo.ps1's
 - Apply, once DC's GPO is linked: gpupdate /force, the security extension's events, the owners
   and DACLs after the policy, then a restart (the plan's step 2); -NoRestart leaves it out.
 - Readings, after the restart (the plan's step 3): the owners and DACLs; the service's start and
-  its code; the setup's result on a rerun (-SetupPath, without CG_BOOTSTRAP); the custody verb's
-  show and dry run (install.md:502-612), in a directory created as install.md:521-547 gives it
-  (-CustodyDir, with -CustodyAsset and -CustodySha256 the first time).
+  its code; the setup's result on a rerun (without CG_BOOTSTRAP); the custody verb's show and
+  dry run (install.md:502-612), in C:\CyberGuardCustodyE10, created as install.md:521-547 gives
+  it, the asset copied there only when its SHA-256 is its SHA256SUMS line.
 - Act: the runbook's repair (install.md:553-612): the service stopped (:557-562), show and the
   mode's dry run again, the act on -Plan only when that dry run prints the plan the operator
-  read (-Mode, -Plan), then the dry run once more, which names any act left (:606).
-- Recover: the setup run again as install.md:611 says (with -BootstrapPath when the dry run
-  named an identity), then the service, the agent's identity lines and the owners and DACLs:
-  whether the runbook brings the endpoint back.
+  read (-Mode, -Plan, from the Readings run's dry run), then the dry run once more, which names
+  any act left (:606).
+- Recover: the setup run again as install.md:611 says (-WithBootstrap when the dry run named an
+  identity), then the service, the agent's identity lines and the owners and DACLs: whether the
+  runbook brings the endpoint back.
 Apply then Readings again, after Recover, read the repair against the policy still linked.
 
-Options: -SetupPath (Readings, Recover), -CustodyDir (default C:\CyberGuardCustodyE10),
--CustodyAsset and -CustodySha256 (the cg-setup asset and its line in SHA256SUMS), -Mode and
--Plan (Act), -BootstrapPath (Recover), -NoRestart (Apply), -EvidenceRoot (C:\cg-evidence).
+The state it leaves: %ProgramData%'s permissions as the policy wrote them, the custody directory
+C:\CyberGuardCustodyE10 with cg-setup.exe, the bootstrap file when the setup did not exit 0, and
+the setup's logs beside the bootstrap file or the setup, where Burn writes them outside the
+evidence (Invoke-LabSetup, LabPolicy.Common.ps1); V-10 goes back to its checkpoint after the
+experiment.
 
-Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
 [CmdletBinding()]
 param(
-  [string]$LabHost,
-  [string]$Machine,
-  [string]$Commit,
-  [string]$Tree,
+  [string]$ParameterFile,
   [string]$Phase,
-  [string]$SetupPath,
-  [string]$CustodyDir = 'C:\CyberGuardCustodyE10',
-  [string]$CustodyAsset,
-  [string]$CustodySha256,
   [string]$Mode,
   [string]$Plan,
-  [string]$BootstrapPath,
+  [switch]$WithBootstrap,
   [switch]$NoRestart,
-  [string]$EvidenceRoot = 'C:\cg-evidence',
   [switch]$DryRun
 )
-
-# The lab guard (README.md): -LabHost names this computer and the lab marker exists, or nothing
-# runs, so that the script never acts on the development host.
-$labMarker = 'C:\cg-lab\lab-host.marker'
-if ([string]::IsNullOrEmpty($LabHost) -or ($LabHost -ne $env:COMPUTERNAME) -or
-  -not (Test-Path -LiteralPath $labMarker -PathType Leaf)) {
-  Write-Host (('refused: -LabHost must name this computer ({0}) and {1} must exist; the lab''s ' +
-      'scripts run on a lab machine alone') -f $env:COMPUTERNAME, $labMarker)
-  exit 3
-}
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
+# The lab guard (validation-plan.md:652-669): nothing runs before it.
+$lab = Assert-LabHost -Roles @('V-10', 'V-11') -ParameterFile $ParameterFile -Disposable
+$dry = $DryRun.IsPresent
+$values = Get-LabRunParams $lab $dry -Setup
+
 $phases = @('Before', 'Apply', 'Readings', 'Act', 'Recover')
 if ($phases -notcontains $Phase) { Stop-LabUsage ('-Phase is one of ' + ($phases -join ', ')) }
-Assert-LabLabel 'Machine' $Machine
-Assert-LabSha 'Commit' $Commit
-Assert-LabSha 'Tree' $Tree
-Assert-LabEvidenceRoot $EvidenceRoot
-$dry = $DryRun.IsPresent
-if ($Phase -eq 'Readings' -or $Phase -eq 'Recover') { Assert-LabFile 'SetupPath' $SetupPath $dry }
-if ($CustodyDir -notmatch '^[A-Za-z]:\\[^ "]+$') { Stop-LabUsage '-CustodyDir is a new local path without spaces' }
-if (-not [string]::IsNullOrEmpty($CustodyAsset)) {
-  Assert-LabFile 'CustodyAsset' $CustodyAsset $dry
-  if ($CustodySha256 -notmatch '^[0-9A-Fa-f]{64}$') { Stop-LabUsage '-CustodySha256 is the asset''s SHA-256 in SHA256SUMS' }
+$SetupPath = $values.SetupPath
+$CustodyDir = 'C:\CyberGuardCustodyE10'
+$CustodyAsset = $null
+$CustodySha256 = $null
+if ($Phase -eq 'Readings' -or $Phase -eq 'Act') {
+  $CustodyAsset = Get-LabParam $lab 'cgSetupSource'
+  $CustodySha256 = Get-LabParam $lab 'cgSetupSha256'
+  Assert-LabFile 'cgSetupSource' $CustodyAsset $dry
+  Assert-LabSha256 'cgSetupSha256' $CustodySha256
 }
 if ($Phase -eq 'Act') {
   if ($Mode -ne 'in-place' -and $Mode -ne 'aside') { Stop-LabUsage '-Mode is the dry run''s mode, in-place or aside' }
   if ($Plan -cnotmatch '^[0-9a-f]{32}$') { Stop-LabUsage '-Plan is the 32 digits of the dry run''s plan line' }
 }
-if (-not [string]::IsNullOrEmpty($BootstrapPath)) { Assert-LabFile 'BootstrapPath' $BootstrapPath $dry }
+$BootstrapPath = $null
+if ($Phase -eq 'Recover' -and $WithBootstrap) {
+  $BootstrapPath = Get-LabParam $lab 'bootstrapPath'
+  Assert-LabFile 'bootstrapPath' $BootstrapPath $dry
+}
 
-$run = New-LabRun -Experiment 'e10' -Machine $Machine -Phase $Phase -EvidenceRoot $EvidenceRoot -DryRun $dry
-Assert-LabElevated $run
+Assert-LabElevated $dry
+$run = New-LabRun -Experiment 'e10' -Machine $lab.Role -Phase $Phase -EvidenceRoot $values.EvidenceRoot -DryRun $dry
+Save-LabParameterFile $run $lab
 $phaseStart = $run.Started
 $state = @{ agentId = '<agent id>'; templatePath = '<the filled template>'; setupExitCode = $null
   service = $null; mode = '<mode>'; plan = '<plan>'; flags = @(); custodyReady = $false
   identityBefore = @(); identityAfter = @() }
 
-Write-LabMachineRecord $run $Commit $Tree $SetupPath
+Write-LabMachineRecord $run $values.Commit $values.Tree $SetupPath
 
 function Read-E10Custody {
   param([string]$Label)
@@ -168,13 +168,13 @@ switch ($Phase) {
     $run.Summary.agentId = $state.agentId
     $run.Summary.template = $state.templatePath
     $run.Summary.next = @(
-      ('on DC: e10-dc-gpo.ps1 -LabHost <DC> -Machine DC -Commit <sha> -Tree <sha> -Action Create ' +
-        "-TemplatePath <a copy of $($state.templatePath)> -TargetComputer $env:COMPUTERNAME -LinkTarget <OU>"),
-      "here: e10-endpoint.ps1 -Phase Apply"
+      ('on DC, with e10TargetComputer ' + $env:COMPUTERNAME + ' in its parameter file: e10-dc-gpo.ps1 ' +
+        "-ParameterFile <DC's parameter file> -Action Create -TemplatePath <a copy of $($state.templatePath)>"),
+      'here: e10-endpoint.ps1 -ParameterFile <this machine''s parameter file> -Phase Apply'
     )
   }
   'Apply' {
-    $null = Invoke-LabStep $run 'gpupdate' 'gpupdate /target:computer /force (validation-plan.md:468)' {
+    $null = Invoke-LabStep $run 'gpupdate' 'gpupdate /target:computer /force (validation-plan.md:490)' {
       & gpupdate.exe /target:computer /force /wait:600
       "gpupdate exit code: $LASTEXITCODE"
     }
@@ -189,10 +189,10 @@ switch ($Phase) {
     Read-E10Custody 'after-policy'
     Read-E10Service $phaseStart
     if (-not $NoRestart) {
-      $run.Summary.next = @('after the restart: e10-endpoint.ps1 -Phase Readings -SetupPath <setup> ' +
-          '-CustodyAsset <cg-setup asset> -CustodySha256 <its SHA-256>')
+      $run.Summary.next = @('after the restart: e10-endpoint.ps1 -ParameterFile <this machine''s parameter file> ' +
+          '-Phase Readings')
       Save-LabSummary $run
-      $null = Invoke-LabStep $run 'restart' 'Restart-Computer -Force (validation-plan.md:468)' {
+      $null = Invoke-LabStep $run 'restart' 'Restart-Computer -Force (validation-plan.md:490)' {
         Restart-Computer -Force
       }
       exit 0
@@ -216,9 +216,9 @@ switch ($Phase) {
     $run.Summary.setupExitCode = $state.setupExitCode
     $run.Summary.custody = @{ ready = $state.custodyReady; mode = $state.mode; plan = $state.plan
       flags = $state.flags }
-    $run.Summary.next = @("e10-endpoint.ps1 -Phase Act -Mode $($state.mode) -Plan $($state.plan) " +
-        '(read the dry run first: install.md:590-593), after a restart and a sign-in as another ' +
-        'administrator (install.md:553)')
+    $run.Summary.next = @("e10-endpoint.ps1 -ParameterFile <this machine's parameter file> -Phase Act -Mode $($state.mode) " +
+        "-Plan $($state.plan) (read the dry run first: install.md:590-593), after a restart and a sign-in " +
+        'as another administrator (install.md:553)')
   }
   'Act' {
     $state.custodyReady = Initialize-LabCustodyDirectory $run $CustodyDir $CustodyAsset $CustodySha256
@@ -265,20 +265,27 @@ switch ($Phase) {
     $run.Summary.dryRunAfter = @{ plan = $state.plan; flags = $state.flags }
     $remaining = @($state.flags | Where-Object { "$_" -match '^act ' })
     if ($remaining.Count -gt 0) {
-      $run.Summary.next = @("e10-endpoint.ps1 -Phase Act -Mode $Mode -Plan $($state.plan) (install.md:606)")
+      $run.Summary.next = @("e10-endpoint.ps1 -ParameterFile <this machine's parameter file> -Phase Act -Mode $Mode " +
+          "-Plan $($state.plan) (install.md:606)")
     } else {
-      $run.Summary.next = @('e10-endpoint.ps1 -Phase Recover -SetupPath <setup> [-BootstrapPath ' +
-          '<a new bootstrap file> where the dry run printed identity lines] (install.md:609-611)')
+      $run.Summary.next = @('e10-endpoint.ps1 -ParameterFile <this machine''s parameter file> -Phase Recover ' +
+          '[-WithBootstrap, with a new bootstrap file at bootstrapPath, where the dry run printed identity ' +
+          'lines] (install.md:609-611)')
     }
   }
   'Recover' {
     $setupArgs = @('-quiet', '-norestart')
-    if (-not [string]::IsNullOrEmpty($BootstrapPath)) { $setupArgs += "CG_BOOTSTRAP=$BootstrapPath" }
+    if ($null -ne $BootstrapPath) { $setupArgs += "CG_BOOTSTRAP=$BootstrapPath" }
     $state.setupExitCode = Invoke-LabSetup $run $SetupPath $setupArgs 'recover'
-    if (-not [string]::IsNullOrEmpty($BootstrapPath) -and $state.setupExitCode -eq 0) {
-      $null = Invoke-LabStep $run 'bootstrap-delete' 'delete the bootstrap file once the setup exited 0 (install.md:430-436)' {
-        Remove-Item -LiteralPath $BootstrapPath
-        "removed: $BootstrapPath"
+    if ($null -ne $BootstrapPath) {
+      if ($state.setupExitCode -eq 0) {
+        $null = Invoke-LabStep $run 'bootstrap-delete' 'delete the bootstrap file once the setup exited 0 (install.md:430-436)' {
+          Remove-Item -LiteralPath $BootstrapPath
+          "removed: $BootstrapPath"
+        }
+      } else {
+        Write-LabNote $run ("the bootstrap file stays: $BootstrapPath, whose token may still be usable " +
+          '(install.md:430: delete it once its token can no longer be used)')
       }
     }
     $null = Invoke-LabStep $run 'service-settle' 'the service, settled' {
@@ -300,7 +307,7 @@ switch ($Phase) {
     $run.Summary.service = $state.service
     $run.Summary.identityBefore = @($state.identityBefore | Select-Object -Last 1)
     $run.Summary.identityAfter = $state.identityAfter
-    $run.Summary.next = @('on S: lab-server-reading.sh ... agents --hostname ' + $env:COMPUTERNAME,
+    $run.Summary.next = @("on S: sudo bash lab-server-reading.sh --params <H3's parameter file> agents --hostname $env:COMPUTERNAME",
       'then, with the GPO still linked: e10-endpoint.ps1 -Phase Apply, then -Phase Readings')
   }
 }

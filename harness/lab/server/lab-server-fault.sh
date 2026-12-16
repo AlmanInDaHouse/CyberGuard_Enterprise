@@ -1,26 +1,35 @@
 #!/usr/bin/env bash
-# E6's server-side faults on S (docs/product/validation-plan.md, E6 :401-418): ingest stopped
+# E6's server-side faults on S (docs/product/validation-plan.md, E6 :423-440): ingest stopped
 # during an enrollment, the agents' two ports dropped by a DOCKER-USER rule during a retry wait
-# (:407-409), and ingest's container paused before the service is stopped, for a stalled final
-# request (:410-411); E5's and E13's runs may use them too. Each action records its UTC time,
-# the moment the endpoint's readings are compared with.
+# (:429-431), and ingest's container paused before the service is stopped, for a stalled final
+# request (:432-433); E5's and E13's runs may use them too. Each action records its UTC time,
+# the moment the endpoint's readings are compared with, and the state it leaves (*The evidence*,
+# :280).
 #
-#   sudo bash lab-server-fault.sh <action> --lab-host <S's name> --experiment <E5, E6...>
-#     [--project-dir /srv/cyberguard] [--enroll-port 8444] [--heartbeat-port 8443]
-#     [--evidence-root /var/lib/cg-evidence] [--dry-run]
+#   sudo bash lab-server-fault.sh <action> --params <the machine's parameter file>
+#     --experiment <E5, E6...> [--dry-run]
 #   <action>: stop-ingest | start-ingest | pause-ingest | unpause-ingest | drop-agent-ports |
-#     admit-agent-ports | status
+#     admit-agent-ports | restore | status
+#
+# H3's parameter file gives the evidence folder (evidenceRoot), the bundle's directory
+# (s.bundleDir) and the
+# agents' two ports (s.ports.enroll, s.ports.heartbeat), which must be the ones the
+# installation's .env publishes (install.md:50-51): it refuses otherwise.
 #
 # stop-ingest and start-ingest run `docker compose stop ingest` and `docker compose start ingest`,
 # then wait up to 120 s for its health check; pause-ingest and unpause-ingest run `docker compose
 # pause|unpause ingest`. drop-agent-ports fills the chain CG-LAB-FAULT, jumped to first from
-# DOCKER-USER, with a DROP of every forwarded packet whose original destination port is
-# CG_ENROLL_PORT or CG_HEARTBEAT_PORT (install.md:50-51) and that goes to a Docker network's
-# bridge from outside one: the agents' requests from the virtual machines and from PE, after
-# Docker's DNAT. admit-agent-ports removes it. status prints the stack and the rules. Rules do
-# not survive a reboot of S. lab-network.sh's chains are not touched.
+# DOCKER-USER, with a DROP of every forwarded packet whose original destination port is the
+# enrollment's or the heartbeat's and that goes to a Docker network's bridge from outside one:
+# the agents' requests from the virtual machines and from PE, after Docker's DNAT; when it fails
+# midway, it removes what it wrote. admit-agent-ports removes the jump and the chain. restore
+# undoes every fault: ingest unpaused, started and healthy, and the agents' ports admitted, so
+# that a run that stopped between a fault and its undoing leaves S as before. status prints the
+# stack and the rules. The rules do not survive a reboot of S, nor a restart of Docker that
+# empties DOCKER-USER. lab-network.sh's chains are not touched.
 #
-# Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+# Exit codes: 0 done, 1 failed, 2 refused (the usage, the guard's mark or parameter file, or a
+# precondition), with one line naming the reason.
 set -euo pipefail
 LAB_SCRIPT=lab-server-fault
 here=$(dirname "$0")
@@ -32,24 +41,16 @@ LAB_ARGS=("$@")
 
 action=${1-}
 case "$action" in
-  stop-ingest | start-ingest | pause-ingest | unpause-ingest | drop-agent-ports | admit-agent-ports | status) shift ;;
-  -h | --help | "") lab_usage ;;
-  *) lab_usage_error "unknown action: $action" ;;
+  stop-ingest | start-ingest | pause-ingest | unpause-ingest | drop-agent-ports | admit-agent-ports | restore | status) shift ;;
+  -h | --help) lab_usage ;;
+  *) lab_usage_error "the action is stop-ingest, start-ingest, pause-ingest, unpause-ingest, drop-agent-ports, admit-agent-ports, restore or status" ;;
 esac
 LAB_SCRIPT=lab-server-fault-$action
-lab_host=""
-project_dir=/srv/cyberguard
-enroll_port=8444
-heartbeat_port=8443
-evidence_root=/var/lib/cg-evidence
+params=""
 experiment=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --lab-host) lab_host=${2-} ;;
-    --project-dir) project_dir=${2-} ;;
-    --enroll-port) enroll_port=${2-} ;;
-    --heartbeat-port) heartbeat_port=${2-} ;;
-    --evidence-root) evidence_root=${2-} ;;
+    --params) params=${2-} ;;
     --experiment) experiment=${2-} ;;
     --dry-run) LAB_DRY_RUN=1; shift; continue ;;
     *) lab_usage_error "unknown argument: $1" ;;
@@ -57,14 +58,19 @@ while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || lab_usage_error "$1 needs a value"
   shift 2
 done
-lab_is_name "$experiment" || lab_usage_error "--experiment names the experiment, such as E6"
-lab_is_path "$evidence_root" || lab_usage_error "--evidence-root is an absolute path"
-[[ $enroll_port =~ ^[0-9]{1,5}$ ]] && [[ $heartbeat_port =~ ^[0-9]{1,5}$ ]] || lab_usage_error "the ports are numbers"
 
-lab_guard "$lab_host"
+lab_guard S "$params"
+
+lab_is_name "$experiment" || lab_usage_error "--experiment names the experiment, such as E6"
+lab_param evidence_root evidenceRoot lab_is_lab_path "an absolute path with a cg-lab, cglab or cg-evidence folder"
+lab_param bundle_dir s.bundleDir lab_is_path "the installed bundle's directory, an absolute path"
+lab_param enroll_port s.ports.enroll lab_is_port "S's enrollment port, CG_ENROLL_PORT"
+lab_param heartbeat_port s.ports.heartbeat lab_is_port "S's heartbeat port, CG_HEARTBEAT_PORT"
+
 lab_require_root
 lab_require_cmd docker iptables
-lab_project_dir "$project_dir"
+lab_project_dir "$bundle_dir"
+lab_ports_match CG_ENROLL_PORT "$enroll_port" 8444 CG_HEARTBEAT_PORT "$heartbeat_port" 8443
 lab_evidence_init "$evidence_root" "$experiment" S
 lab_log "cd $CG_PROJECT_DIR"
 [ "$LAB_DRY_RUN" -eq 1 ] || cd "$CG_PROJECT_DIR"
@@ -82,17 +88,74 @@ drop_fault_jumps() {
   done < <(iptables -w -S DOCKER-USER 2> /dev/null | grep -E -- '-j CG-LAB-FAULT$' || true)
 }
 
+remove_fault_chain() {
+  drop_fault_jumps
+  if chain_exists CG-LAB-FAULT; then
+    ipt -F CG-LAB-FAULT
+    ipt -X CG-LAB-FAULT
+  fi
+}
+
+# drop-agent-ports' undoing when it fails midway: no half-written chain is left.
+drop_failed() {
+  local rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  set +e
+  lab_log "drop-agent-ports failed (exit $rc): its rules are removed"
+  remove_fault_chain
+  state_left
+}
+
+ingest_id() { lab_compose ps -a -q ingest 2> /dev/null | head -n 1; }
+
+# ingest's container state: running, paused, exited..., or absent.
+ingest_state() {
+  local id
+  id=$(ingest_id)
+  [ -n "$id" ] || {
+    echo absent
+    return 0
+  }
+  docker inspect --format '{{.State.Status}}' "$id" 2> /dev/null || echo unknown
+}
+
 ingest_health() {
   local id
-  id=$(lab_compose ps -q ingest 2> /dev/null | head -n 1)
+  id=$(ingest_id)
   [ -n "$id" ] || return 1
   docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id"
+}
+
+start_ingest() {
+  lab_run docker compose start ingest
+  if [ "$LAB_DRY_RUN" -eq 0 ]; then
+    local health=""
+    for _ in $(seq 1 120); do
+      health=$(ingest_health || true)
+      [ "$health" != healthy ] || break
+      sleep 1
+    done
+    [ "$health" = healthy ] || lab_die 1 "ingest is not healthy 120 s after its start ($health)"
+  fi
+  lab_log "ingest started and healthy"
+}
+
+# The state each action leaves (validation-plan.md:280): ingest's container, and the fault rule.
+state_left() {
+  local jump=no chain=absent
+  if [ "$LAB_DRY_RUN" -eq 1 ] && [ "$(id -u)" -ne 0 ]; then
+    lab_log "state left: (a dry run as $(id -un) cannot read it)"
+    return 0
+  fi
+  chain_exists CG-LAB-FAULT && chain=present
+  iptables -w -S DOCKER-USER 2> /dev/null | grep -q -E -- '-j CG-LAB-FAULT$' && jump=yes
+  lab_log "state left: ingest $(ingest_state); CG-LAB-FAULT $chain, jumped to from DOCKER-USER: $jump"
 }
 
 status() {
   lab_read compose-ps lab_compose ps -a
   lab_read docker-user iptables -w -S DOCKER-USER
-  lab_read lab-fault iptables -w -S CG-LAB-FAULT
+  if chain_exists CG-LAB-FAULT; then lab_read lab-fault iptables -w -S CG-LAB-FAULT; fi
 }
 
 case "$action" in
@@ -101,17 +164,7 @@ case "$action" in
     lab_log "ingest stopped"
     ;;
   start-ingest)
-    lab_run docker compose start ingest
-    if [ "$LAB_DRY_RUN" -eq 0 ]; then
-      health=""
-      for _ in $(seq 1 120); do
-        health=$(ingest_health || true)
-        [ "$health" != healthy ] || break
-        sleep 1
-      done
-      [ "$health" = healthy ] || lab_die 1 "ingest is not healthy 120 s after its start ($health)"
-    fi
-    lab_log "ingest started and healthy"
+    start_ingest
     ;;
   pause-ingest)
     lab_run docker compose pause ingest
@@ -122,24 +175,35 @@ case "$action" in
     lab_log "ingest unpaused"
     ;;
   drop-agent-ports)
-    [ "$LAB_DRY_RUN" -eq 1 ] || chain_exists DOCKER-USER || lab_die 3 "refused: Docker's DOCKER-USER chain does not exist"
+    [ "$LAB_DRY_RUN" -eq 1 ] || chain_exists DOCKER-USER || lab_die 2 "refused: Docker's DOCKER-USER chain does not exist"
+    trap drop_failed EXIT
     if chain_exists CG-LAB-FAULT; then ipt -F CG-LAB-FAULT; else ipt -N CG-LAB-FAULT; fi
     for p in "$enroll_port" "$heartbeat_port"; do
       ipt -A CG-LAB-FAULT -o br-+ ! -i br-+ -p tcp -m conntrack --ctdir ORIGINAL --ctorigdstport "$p" -j DROP
     done
     drop_fault_jumps
     ipt -I DOCKER-USER 1 -j CG-LAB-FAULT
-    lab_log "the agents' ports $enroll_port and $heartbeat_port dropped"
+    trap - EXIT
+    lab_log "the agents' ports $enroll_port and $heartbeat_port dropped; admit-agent-ports or restore undoes it"
     ;;
   admit-agent-ports)
-    drop_fault_jumps
-    if chain_exists CG-LAB-FAULT; then
-      ipt -F CG-LAB-FAULT
-      ipt -X CG-LAB-FAULT
-    fi
+    remove_fault_chain
     lab_log "the agents' ports admitted again"
+    ;;
+  restore)
+    state=$(ingest_state)
+    lab_log "ingest's container: $state"
+    [ "$state" != absent ] || [ "$LAB_DRY_RUN" -eq 1 ] || lab_die 1 "ingest has no container: run docker compose up -d --wait in $CG_PROJECT_DIR"
+    if [ "$state" = paused ] || [ "$LAB_DRY_RUN" -eq 1 ]; then
+      lab_run docker compose unpause ingest
+      state=running
+    fi
+    if [ "$state" != running ] || [ "$LAB_DRY_RUN" -eq 1 ]; then start_ingest; fi
+    remove_fault_chain
+    lab_log "S restored: ingest running, the agents' ports admitted"
     ;;
   status) ;;
 esac
 status
+state_left
 lab_log "done: $action"

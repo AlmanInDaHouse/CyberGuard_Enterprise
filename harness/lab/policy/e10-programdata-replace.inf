@@ -1,4 +1,4 @@
-; E10 of step 7's validation plan (docs/product/validation-plan.md:462-474): the security template
+; E10 of step 7's validation plan (docs/product/validation-plan.md:484-496): the security template
 ; that sets %ProgramData%'s permissions with "Replace existing permissions on all subfolders and
 ; files with inheritable permissions", the propagation mode 2 of a [File Security] entry. The DACL
 ; is the one %ProgramData% already has on the endpoint: e10-endpoint.ps1 -Phase Before reads it,

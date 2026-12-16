@@ -24,27 +24,30 @@
 # entries 1074, 6006, 6008 and 41: the stop within the 60 s deadline, the capture teardown
 # (`ETW session closed`) before the final send, and `agent stopping` last (SPEC-024 :234-242).
 #
-# The ladder lives in C:\cg-evidence\e6\ladder\, which SYSTEM and Administrators alone can
-# change: -Mode Arm copies this script and common.ps1 there, writes state.json, registers the
-# startup task CG-Lab-E6-Resume (SYSTEM) and starts the first step. Each startup runs -Mode
-# Resume from there, which records the step just done and starts the next, or stops at a step
-# that waits for the operator: sign in, do what it names on S, and run -Mode Continue (elevated).
-# After the last step the task removes itself. -Mode Status prints the state; -Mode Disarm
-# removes the task and ends the ladder.
+# The ladder lives in <evidenceRoot>\e6\ladder\, which SYSTEM and Administrators alone can change
+# (the guard refuses an evidence root that another account can change, and Arm checks the folder
+# and each copy again): -Mode Arm copies this script, common.ps1 and the parameter file (as
+# e6-params.json) there, writes state.json, registers the startup task CG-Lab-E6-Resume (SYSTEM)
+# and starts the first step. Each startup runs -Mode Resume from there, under the same guard,
+# which checks that state.json names this machine, records the step just done and starts the
+# next, or stops at a step that waits for the operator: sign in, do what it names on S, and run
+# -Mode Continue (elevated). After the last step the task removes itself. -Mode Status prints the
+# state; -Mode Disarm removes the task and ends the ladder.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e6-ladder.ps1 -LabHost <name> -Mode Arm
-#     -Steps reboot,shutdown-delivery,shutdown-retry [-ShutdownAs restart|poweroff]
-#     [-SettleSeconds 120] [-BootWaitSeconds 600] [-TimeServer <DC>] [-Commit <sha>] [-Tree <sha>]
-#     [-EvidenceRoot C:\cg-evidence] [-DryRun]
-#   ... -Mode Continue | Status | Disarm
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e6-ladder.ps1 -ParameterFile <file>
+#     -Mode Arm -Steps reboot,shutdown-delivery,shutdown-retry [-ShutdownAs restart|poweroff]
+#     [-SettleSeconds 120] [-BootWaitSeconds 600] [-DryRun]
+#   ... -ParameterFile <file> -Mode Continue | Status | Disarm
 #
-# A step that needs the agent enrolling (shutdown-enrollment) and the others start from different
-# checkpoints: run them as two ladders.
+# The parameter file gives evidenceRoot, timeServer, commit and tree. A step that needs the agent
+# enrolling (shutdown-enrollment) and the others start from different checkpoints: run them as
+# two ladders.
 #
-# Exit codes: 0 done or waiting, 1 failed, 2 usage, 3 refused.
+# Roles: V-2019, V-10, V-11 and PE (E6's machines; the power loss is PE's).
+# Exit codes: 0 done or waiting, 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
-    [string]$LabHost,
+    [string]$ParameterFile,
     [ValidateSet('Arm', 'Resume', 'Continue', 'Status', 'Disarm')]
     [string]$Mode = 'Status',
     [ValidateSet('reboot', 'shutdown-delivery', 'shutdown-enrollment', 'shutdown-retry', 'power-loss')]
@@ -53,17 +56,21 @@ param(
     [string]$ShutdownAs = 'restart',
     [int]$SettleSeconds = 120,
     [int]$BootWaitSeconds = 600,
-    [string]$TimeServer,
-    [string]$Commit,
-    [string]$Tree,
-    [string]$EvidenceRoot = 'C:\cg-evidence',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-Enter-Lab -Experiment 'e6' -Step ('ladder-' + $Mode.ToLowerInvariant()) -LabHost $LabHost -EvidenceRoot $EvidenceRoot -DryRun:$DryRun -RequireSystem:($Mode -eq 'Resume' -and -not $DryRun) -Parameters $PSBoundParameters
+$require = @()
+if ($Mode -eq 'Arm') { $require = @('commit', 'tree') }
+Enter-Lab -Experiment 'e6' -Step ('ladder-' + $Mode.ToLowerInvariant()) -Roles 'V-2019', 'V-10', 'V-11', 'PE' -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -RequireSystem:($Mode -eq 'Resume' -and -not $DryRun) -Parameters $PSBoundParameters -Usage {
+    if ($Mode -eq 'Arm' -and -not $Steps) { '-Steps is required to arm the ladder' }
+}
 
+$EvidenceRoot = Get-LabParam 'evidenceRoot'
+$TimeServer = Get-LabParam 'timeServer'
+$Commit = Get-LabParam 'commit'
+$Tree = Get-LabParam 'tree'
 $home_ = Join-Path $EvidenceRoot 'e6\ladder'
 $statePath = Join-Path $home_ 'state.json'
 $taskName = 'CG-Lab-E6-Resume'
@@ -285,17 +292,27 @@ try {
     }
     switch ($Mode) {
         'Arm' {
-            if (-not $Steps) { Exit-Lab -Code 2 -Message '-Steps is required' }
             $existing = Read-State
             if ($existing -and $existing.phase -ne 'done' -and $existing.phase -ne 'abandoned') { Exit-Lab -Code 1 -Message "a ladder is armed ($statePath, phase $($existing.phase)): -Mode Disarm first" }
             Save-LabMachine -TimeServer $TimeServer
             Save-LabBuild -Commit $Commit -Tree $Tree -Files @()
-            Invoke-LabAction -Describe "create $home_ and copy e6-ladder.ps1 and common.ps1 into it" -Action {
+            Invoke-LabAction -Describe "create $home_ and copy e6-ladder.ps1, common.ps1 and the parameter file (as e6-params.json) into it, each checked as SYSTEM's and Administrators' alone" -Action {
                 [void][System.IO.Directory]::CreateDirectory($home_)
-                foreach ($name in 'e6-ladder.ps1', 'common.ps1') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $home_ $name) -Force }
+                $copies = [ordered]@{
+                    'e6-ladder.ps1'  = (Join-Path $PSScriptRoot 'e6-ladder.ps1')
+                    'common.ps1'     = (Join-Path $PSScriptRoot 'common.ps1')
+                    'e6-params.json' = $script:Lab.ParameterFile
+                }
+                foreach ($name in $copies.Keys) { Copy-Item -LiteralPath $copies[$name] -Destination (Join-Path $home_ $name) -Force }
+                # SYSTEM runs these at every startup: no other account may change them.
+                foreach ($path in @($home_) + @($copies.Keys | ForEach-Object { Join-Path $home_ $_ })) {
+                    $why = Get-LabWriterRefusal -Path $path
+                    if ($why) { Exit-Lab -Code 1 -Message "the ladder's copy can be changed by another account: $why" }
+                }
+                Add-LabResult -Name 'the ladder''s copies, SYSTEM''s and Administrators'' alone' -Observed $true -Expected $true
             }
             $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $home_ 'e6-ladder.ps1')`" -LabHost $([Environment]::MachineName) -Mode Resume -EvidenceRoot `"$EvidenceRoot`""
+            $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $home_ 'e6-ladder.ps1')`" -Mode Resume -ParameterFile `"$(Join-Path $home_ 'e6-params.json')`""
             Invoke-LabAction -Describe "register the startup task $taskName as SYSTEM: $powershell $arguments" -Action {
                 if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false }
                 $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
@@ -306,6 +323,7 @@ try {
             }
             $state = [pscustomobject]@{
                 labHost         = [Environment]::MachineName
+                role            = $script:Lab.Role
                 steps           = @($Steps)
                 index           = 0
                 phase           = 'pre'
@@ -323,6 +341,11 @@ try {
         'Resume' {
             $state = Read-State
             if (-not $state -or $state.phase -ne 'acted') { Write-LabLog "nothing to resume (phase $(Get-LabProp $state 'phase'))"; Exit-Lab -Code 0 }
+            if ((Get-LabProp $state 'labHost') -ne [Environment]::MachineName) {
+                # A state written on another machine (a copied disk): no step runs, the task goes.
+                if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false }
+                Exit-Lab -Code 1 -Message "$statePath names $(Get-LabProp $state 'labHost'), not this machine: the ladder stops and its task is removed"
+            }
             $stepName = @($state.steps)[$state.index]
             Complete-Step -State $state -StepName $stepName
             $state.index = $state.index + 1
@@ -333,6 +356,7 @@ try {
         'Continue' {
             $state = Read-State
             if (-not $state -or $state.phase -ne 'waiting') { Exit-Lab -Code 1 -Message "the ladder does not wait for the operator (phase $(Get-LabProp $state 'phase'))" }
+            if ((Get-LabProp $state 'labHost') -ne [Environment]::MachineName) { Exit-Lab -Code 1 -Message "$statePath names $(Get-LabProp $state 'labHost'), not this machine: -Mode Disarm" }
             $stepName = @($state.steps)[$state.index]
             Add-LabNote -Text "the operator continued before $stepName ($($operatorNeeds[$stepName]))"
             Start-NextStep -State $state -Confirmed

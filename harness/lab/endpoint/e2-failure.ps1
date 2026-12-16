@@ -21,54 +21,64 @@
 #                         protected DACL for SYSTEM and Administrators; user-ace: protected, with
 #                         a read entry for BUILTIN\Users), runs the setup with a valid input, and
 #                         records its code and what the directory holds, read as SYSTEM, and the
-#                         custody verb's show when -CgSetupSha256 is given.
+#                         custody verb's show when the parameter file gives cgSetupSha256.
 #
 # Every case but used-token writes a token that is no token (common.ps1's CgDummyToken): none of
 # these reaches the server, and a setup that went on would stop at the enrollment (42) without
-# using a real one. -RealToken prompts for a real one instead. Each records the state before and
-# after: the service, C:\ProgramData\CyberGuard, the registered setups.
+# using a real one. used-token, and programdata-dacl with -RealToken, read a real token before
+# their first action, at the runbook's prompt. bootstrap-acl never takes a real one: its file is
+# readable by BUILTIN\Users by design. Each records the state before and after: the service,
+# C:\ProgramData\CyberGuard, the registered setups. The values come from the parameter file
+# (inputsDir, version, setupSource, setupSha256, anchorSource, server, enrollPort, heartbeatPort,
+# fingerprints, commit, tree; custodyDir, cgSetupSource and cgSetupSha256 when given).
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e2-failure.ps1 -LabHost <name>
-#     -Case <case> [-Phase create|check|cleanup] [-Variant <variant>] -Version 0.9.0
-#     -SetupSource <path> -SetupSha256 <hex> -AnchorSource <server-ca.pem> -Server <name>
-#     -Fingerprint sha256:<hex> [-RealToken] [-CustodyDir C:\CyberGuardCustody]
-#     [-CgSetupSource <path> -CgSetupSha256 <hex>] [-Commit <sha>] [-Tree <sha>]
-#     [-Dir C:\CyberGuardSetup] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e2-failure.ps1 -ParameterFile <file>
+#     -Case <case> [-Phase create|check|cleanup] [-Variant <variant>] [-RealToken] [-DryRun]
 #
-# Exit codes: 0 done (the code observed is a result), 1 failed, 2 usage, 3 refused.
+# Roles: V-2019, V-10, V-11 and PE (E2's endpoints), each before any enrollment.
+# Exit codes: 0 done (the code observed is a result), 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
-    [string]$LabHost,
+    [string]$ParameterFile,
     [ValidateSet('anchor', 'http', 'bootstrap-acl', 'used-token', 'precreated-dir', 'programdata-dacl')]
     [string]$Case,
     [ValidateSet('run', 'create', 'check', 'cleanup')]
     [string]$Phase = 'run',
     [string]$Variant,
-    [string]$Dir = 'C:\CyberGuardSetup',
-    [string]$Version,
-    [string]$SetupSource,
-    [string]$SetupSha256,
-    [string]$AnchorSource,
-    [string]$Server,
-    [string[]]$Fingerprint,
     [switch]$RealToken,
-    [string]$CustodyDir = 'C:\CyberGuardCustody',
-    [string]$CgSetupSource,
-    [string]$CgSetupSha256,
-    [string]$Commit,
-    [string]$Tree,
-    [string]$EvidenceRoot = 'C:\cg-evidence',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $unelevated = ($Case -eq 'precreated-dir' -and $Phase -eq 'create')
-$root = $EvidenceRoot
-if ($unelevated -and -not $PSBoundParameters.ContainsKey('EvidenceRoot')) { $root = Join-Path $env:TEMP 'cg-evidence' }
-Enter-Lab -Experiment 'e2' -Step "failure-$Case-$Phase" -LabHost $LabHost -EvidenceRoot $root -DryRun:$DryRun -AllowUnelevated:$unelevated -UserRoot:$unelevated -Parameters $PSBoundParameters
+$require = @('inputsDir')
+if ($Case -and $Case -ne 'precreated-dir') {
+    $require += @('version', 'setupSource', 'setupSha256', 'anchorSource', 'server', 'enrollPort', 'heartbeatPort', 'fingerprints', 'commit', 'tree')
+}
+$readsToken = ($Case -eq 'used-token') -or ($Case -eq 'programdata-dacl' -and $RealToken)
+Enter-Lab -Experiment 'e2' -Step "failure-$Case-$Phase" -Roles 'V-2019', 'V-10', 'V-11', 'PE' -ParameterFile $ParameterFile -Require $require -ReadToken:$readsToken -DryRun:$DryRun -AllowUnelevated:$unelevated -UserRoot:$unelevated -Parameters $PSBoundParameters -Usage {
+    if (-not $Case) { '-Case is required' }
+    elseif ($RealToken -and $Case -ne 'programdata-dacl') { '-RealToken is programdata-dacl''s alone: used-token always reads one, and the other cases never write a real token' }
+    elseif ($Case -eq 'precreated-dir' -and @('create', 'check', 'cleanup') -notcontains $Phase) { '-Phase is create, check or cleanup for precreated-dir' }
+    elseif ($Case -ne 'precreated-dir' -and $Phase -ne 'run') { '-Phase is precreated-dir''s' }
+    elseif ($Case -eq 'precreated-dir' -and $Phase -eq 'create' -and @('directory', 'junction') -notcontains $Variant) { '-Variant is directory or junction' }
+    elseif ($Case -eq 'programdata-dacl' -and @('inherited', 'protected', 'user-ace') -notcontains $Variant) { '-Variant is inherited, protected or user-ace' }
+}
 
-if (-not $Case) { Exit-Lab -Code 2 -Message '-Case is required' }
+# The values of the parameter file.
+$Dir = Get-LabParam 'inputsDir'
+$Version = Get-LabParam 'version'
+$SetupSource = Get-LabParam 'setupSource'
+$SetupSha256 = Get-LabParam 'setupSha256'
+$AnchorSource = Get-LabParam 'anchorSource'
+$Server = Get-LabParam 'server'
+$Fingerprint = Get-LabParam 'fingerprints'
+$CustodyDir = Get-LabParam 'custodyDir'
+$CgSetupSource = Get-LabParam 'cgSetupSource'
+$CgSetupSha256 = Get-LabParam 'cgSetupSha256'
+$Commit = Get-LabParam 'commit'
+$Tree = Get-LabParam 'tree'
 
 function Get-Snapshot {
     param([string]$Name)
@@ -85,14 +95,7 @@ function Get-Snapshot {
 }
 
 function Initialize-Inputs {
-    foreach ($name in 'Version', 'SetupSha256', 'Server', 'Fingerprint') {
-        if (-not (Get-Variable -Name $name -ValueOnly -Scope Script)) { Exit-Lab -Code 2 -Message "-$name is required by -Case $Case" }
-    }
-    if ($Version -notmatch '^\d+\.\d+\.\d+$') { Exit-Lab -Code 2 -Message '-Version is X.Y.Z' }
-    foreach ($line in $Fingerprint) {
-        if ($line -notmatch '^sha256:[0-9a-f]{64}$') { Exit-Lab -Code 2 -Message "-Fingerprint is sha256: and 64 lowercase hexadecimal digits: $line" }
-    }
-    Save-LabMachine
+    Save-LabMachine -TimeServer (Get-LabParam 'timeServer')
     Initialize-LabInputs -Path $Dir
     $setup = Join-Path $Dir "cyberguard-agent-$Version-x64-setup.exe"
     $anchor = Join-Path $Dir 'server-ca.pem'
@@ -107,13 +110,13 @@ function Invoke-FailureSetup {
     param([string]$Setup, [string]$Anchor, [string]$Scheme = 'https', [string[]]$Prints = $Fingerprint, [string]$Sddl = $script:CgFileSddl, [switch]$Real)
     $bootstrap = Join-Path $Dir "bootstrap-$Case.toml"
     $token = $null
-    if ($Real) { $token = Read-LabToken } else { $token = New-LabDummyToken }
+    if ($Real) { $token = Get-LabEnrollmentToken } else { $token = New-LabDummyToken }
     New-LabBootstrap -Path $bootstrap -Server $Server -AnchorPath $Anchor -Fingerprints $Prints -Token $token -Scheme $Scheme -Sddl $Sddl
-    $token = $null
     try {
-        return (Start-LabSetup -Setup $Setup -Bootstrap $bootstrap -LogDir $Dir -Label "failure-$Case")
+        return (Start-LabSetup -Setup $Setup -Bootstrap $bootstrap -Secret $token -LogDir $Dir -Label "failure-$Case")
     } finally {
         Remove-LabBootstrap -Path $bootstrap
+        $token = $null
     }
 }
 
@@ -121,7 +124,7 @@ function Invoke-Refusal {
     param([int]$Expected, [string]$Scheme = 'https', [string[]]$Prints = $Fingerprint, [string]$Sddl = $script:CgFileSddl)
     $inputs = Initialize-Inputs
     $before = Get-Snapshot -Name 'before'
-    $run = Invoke-FailureSetup -Setup $inputs[0] -Anchor $inputs[1] -Scheme $Scheme -Prints $Prints -Sddl $Sddl -Real:$RealToken
+    $run = Invoke-FailureSetup -Setup $inputs[0] -Anchor $inputs[1] -Scheme $Scheme -Prints $Prints -Sddl $Sddl
     if (-not $run) { return }
     Add-LabResult -Name "$Case exit code" -Observed $run.ExitCode -Expected $Expected -Note $run.Hex
     $after = Get-Snapshot -Name 'after'
@@ -131,7 +134,7 @@ function Invoke-Refusal {
 function Invoke-UsedToken {
     $inputs = Initialize-Inputs
     [void](Get-Snapshot -Name 'before')
-    Add-LabNote -Text 'type at the prompt a token another endpoint has already used to enroll'
+    Add-LabNote -Text 'the token typed at the start is one another endpoint has already used to enroll'
     $since = [DateTime]::UtcNow
     $run = Invoke-FailureSetup -Setup $inputs[0] -Anchor $inputs[1] -Real
     if (-not $run) { return }
@@ -151,8 +154,7 @@ function Invoke-UsedToken {
 function Invoke-PrecreatedDir {
     switch ($Phase) {
         'create' {
-            if ($script:Lab.Token.IsElevatedAdmin -or $script:Lab.Token.IsSystem) { Exit-Lab -Code 2 -Message 'the create phase runs as the lab''s standard user, unelevated: another account than the administrator makes the directory' }
-            if ($Variant -ne 'directory' -and $Variant -ne 'junction') { Exit-Lab -Code 2 -Message '-Variant is directory or junction' }
+            if ($script:Lab.Token.IsElevatedAdmin -or $script:Lab.Token.IsSystem) { Exit-Lab -Code 1 -Message 'the create phase runs as the lab''s standard user, unelevated: another account than the administrator makes the directory' }
             $made = Invoke-LabAction -Describe "make $Dir as $($script:Lab.Token.UserName) ($Variant)" -Action {
                 if ([System.IO.Directory]::Exists($Dir)) { Exit-Lab -Code 1 -Message "$Dir exists already" }
                 if ($Variant -eq 'directory') {
@@ -185,7 +187,6 @@ function Invoke-PrecreatedDir {
                 Add-LabResult -Name "$Dir removed (junction $isLink)" -Observed (-not [System.IO.Directory]::Exists($Dir)) -Expected $true
             }
         }
-        default { Exit-Lab -Code 2 -Message '-Phase is create, check or cleanup for precreated-dir' }
     }
 }
 
@@ -194,7 +195,6 @@ function Invoke-ProgramDataDacl {
         'inherited' { $null }
         'protected' { 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
         'user-ace' { 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)' }
-        default { Exit-Lab -Code 2 -Message '-Variant is inherited, protected or user-ace' }
     }
     $inputs = Initialize-Inputs
     $before = Get-Snapshot -Name 'before'
@@ -212,7 +212,7 @@ function Invoke-ProgramDataDacl {
     }
     if ($made) { Add-LabResult -Name "hand-made data directory ($Variant)" -Observed $made }
     $since = [DateTime]::UtcNow
-    $run = Invoke-FailureSetup -Setup $inputs[0] -Anchor $inputs[1] -Real:$RealToken
+    $run = Invoke-FailureSetup -Setup $inputs[0] -Anchor $inputs[1] -Real:$readsToken
     if ($run) {
         $expected = @{ inherited = 27; 'user-ace' = 27 }
         if ($expected.ContainsKey($Variant)) {

@@ -7,13 +7,16 @@
 #     install-poweroff  a fresh installation (a clean checkpoint), the virtual machine powered off
 #                       during the MSI's transaction: once the transaction writes the agent's
 #                       executable (-Trigger agent-exe) or Windows Installer's rollback folder
-#                       C:\Config.Msi holds an entry (-Trigger config-msi), every msiexec.exe
-#                       process is suspended, which holds the transaction where it is, the state
+#                       C:\Config.Msi holds an entry (-Trigger config-msi), the transaction's
+#                       msiexec.exe processes are suspended, which holds it where it is, the state
 #                       is recorded and written through to the disk, and the run says to power
 #                       the machine off: on H3, `virsh destroy <vm>`, then `virsh start <vm>`.
 #                       Without a power-off in -PowerOffWaitSeconds, it resumes them and says so.
-#     install-kill      the same installation, every msiexec.exe process killed (taskkill /F) at
-#                       the same point; the setup's exit code read.
+#                       The transaction's processes are Windows Installer's service process
+#                       (msiserver) and the msiexec.exe processes it or the setup started; any
+#                       other msiexec.exe is recorded and left alone.
+#     install-kill      the same installation, the transaction's msiexec.exe processes killed
+#                       (taskkill /F) at the same point; the setup's exit code read.
 #     upgrade-poweroff  an upgrade from -OlderVersion (installed, enrolled) to -Version, powered
 #                       off the same way, once the transaction removes or replaces the executable
 #                       (its length or time changes) or C:\Config.Msi holds an entry.
@@ -27,75 +30,86 @@
 #                   cache, the data directory read as SYSTEM, the events), and the verb's show when
 #                   -CgSetupSha256 is given.
 #   -Phase recover  the runbook's way back: the setup run again, with a new bootstrap file and the
-#                   token typed at the prompt for an installation (install.md :489-494, :498), or
-#                   the newer setup without input for an upgrade (upgrade.md :237-260), then the
-#                   agent read as e2-runbook.ps1's check reads it.
+#                   token read before the phase's first action for an installation (install.md
+#                   :489-494, :498), or the newer setup without input for an upgrade (upgrade.md
+#                   :237-260), then the agent read as e2-runbook.ps1's check reads it.
 #
 # The interrupted runs write a bootstrap file with a token that is no token (common.ps1): an
 # interruption that came too late ends at the enrollment (42), and no real token is spent. The
 # setup is started without waiting (Start-Process -PassThru), and the trigger is polled every
 # 25 ms from file metadata alone, never opening the executable the transaction writes.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File e8-interrupt.ps1 -LabHost <name>
-#     -Case <case> -Phase run|state|recover -Version 0.9.0 [-OlderVersion 0.9.0]
-#     -SetupSource <path> -SetupSha256 <hex> [-AnchorSource <pem> -Server <name>
-#     -Fingerprint sha256:<hex>] [-Trigger agent-exe|config-msi] [-TriggerTimeoutSeconds 600]
-#     [-PowerOffWaitSeconds 900] [-LeaveFreeBytes <n>] [-Disposable] [-CustodyDir <dir>
-#     -CgSetupSource <path> -CgSetupSha256 <hex>] [-Dir C:\CyberGuardSetup] [-TimeServer <DC>]
-#     [-Commit <sha>] [-Tree <sha>] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File e8-interrupt.ps1 -ParameterFile <file>
+#     -Case <case> -Phase run|state|recover [-Trigger agent-exe|config-msi]
+#     [-TriggerTimeoutSeconds 600] [-PowerOffWaitSeconds 900] [-LeaveFreeBytes <n>] [-Disposable]
+#     [-DryRun]
 #
-# Exit codes: 0 done (each reading is a result), 1 failed, 2 usage, 3 refused.
+# The parameter file gives inputsDir, version, setupSource, setupSha256, commit, tree and
+# timeServer; for an installation's case anchorSource, server, enrollPort, heartbeatPort and
+# fingerprints; for an upgrade's olderVersion; custodyDir, cgSetupSource and cgSetupSha256 for the
+# verb's show in the state phase, when given. -Disposable is the operator's word that low-disk
+# starts from a checkpoint taken for it, beside the role.
+#
+# Roles: V-10 and V-11, each from a checkpoint; never PE or DC (P1.6).
+# Exit codes: 0 done (each reading is a result), 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
-    [string]$LabHost,
+    [string]$ParameterFile,
     [ValidateSet('install-poweroff', 'install-kill', 'upgrade-poweroff', 'upgrade-kill', 'low-disk')]
     [string]$Case,
     [ValidateSet('run', 'state', 'recover')]
     [string]$Phase = 'run',
-    [string]$Version,
-    [string]$OlderVersion,
-    [string]$SetupSource,
-    [string]$SetupSha256,
-    [string]$AnchorSource,
-    [string]$Server,
-    [string[]]$Fingerprint,
     [ValidateSet('agent-exe', 'config-msi')]
     [string]$Trigger = 'agent-exe',
     [int]$TriggerTimeoutSeconds = 600,
     [int]$PowerOffWaitSeconds = 900,
     [int64]$LeaveFreeBytes = -1,
     [switch]$Disposable,
-    [string]$CustodyDir = 'C:\CyberGuardCustody',
-    [string]$CgSetupSource,
-    [string]$CgSetupSha256,
-    [string]$Dir = 'C:\CyberGuardSetup',
-    [string]$TimeServer,
-    [string]$Commit,
-    [string]$Tree,
-    [string]$EvidenceRoot = 'C:\cg-evidence',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-Enter-Lab -Experiment 'e8' -Step "$Case-$Phase" -LabHost $LabHost -EvidenceRoot $EvidenceRoot -DryRun:$DryRun -Parameters $PSBoundParameters
-if (-not $Case) { Exit-Lab -Code 2 -Message '-Case is required' }
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { Exit-Lab -Code 2 -Message '-Version is X.Y.Z' }
 $isUpgrade = $Case -like 'upgrade-*'
-if ($isUpgrade -and $OlderVersion -notmatch '^\d+\.\d+\.\d+$') { Exit-Lab -Code 2 -Message '-OlderVersion is X.Y.Z, the version installed' }
+$installKeys = @('anchorSource', 'server', 'enrollPort', 'heartbeatPort', 'fingerprints')
+$require = @('inputsDir', 'version')
+switch ($Phase) {
+    'run' {
+        $require += @('setupSource', 'setupSha256', 'commit', 'tree')
+        if ($isUpgrade) { $require += 'olderVersion' } else { $require += $installKeys }
+    }
+    'recover' {
+        $require += 'setupSha256'
+        if (-not $isUpgrade) { $require += @('server', 'enrollPort', 'heartbeatPort', 'fingerprints') }
+    }
+}
+$readsToken = ($Phase -eq 'recover' -and $Case -and -not $isUpgrade)
+Enter-Lab -Experiment 'e8' -Step "$Case-$Phase" -Roles 'V-10', 'V-11' -ParameterFile $ParameterFile -Require $require -ReadToken:$readsToken -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
+    if (-not $Case) { '-Case is required' }
+    elseif ($Case -eq 'low-disk' -and $Phase -eq 'run' -and -not $Disposable) { 'filling the system volume is for a checkpoint taken for it: pass -Disposable on one' }
+}
+
+$Dir = Get-LabParam 'inputsDir'
+$Version = Get-LabParam 'version'
+$OlderVersion = Get-LabParam 'olderVersion'
+$SetupSource = Get-LabParam 'setupSource'
+$SetupSha256 = Get-LabParam 'setupSha256'
+$AnchorSource = Get-LabParam 'anchorSource'
+$Server = Get-LabParam 'server'
+$Fingerprint = Get-LabParam 'fingerprints'
+$CustodyDir = Get-LabParam 'custodyDir'
+$CgSetupSource = Get-LabParam 'cgSetupSource'
+$CgSetupSha256 = Get-LabParam 'cgSetupSha256'
+$TimeServer = Get-LabParam 'timeServer'
+$Commit = Get-LabParam 'commit'
+$Tree = Get-LabParam 'tree'
 $setup = Join-Path $Dir "cyberguard-agent-$Version-x64-setup.exe"
 $anchor = Join-Path $Dir 'server-ca.pem'
 $bootstrap = Join-Path $Dir 'bootstrap.toml'
 $configMsi = Join-Path $env:SystemDrive 'Config.Msi'
-
-function Assert-InstallInputs {
-    foreach ($name in 'SetupSha256', 'Server', 'Fingerprint') {
-        if (-not (Get-Variable -Name $name -ValueOnly -Scope Script)) { Exit-Lab -Code 2 -Message "-$name is required" }
-    }
-    foreach ($line in $Fingerprint) {
-        if ($line -notmatch '^sha256:[0-9a-f]{64}$') { Exit-Lab -Code 2 -Message "-Fingerprint is sha256: and 64 lowercase hexadecimal digits: $line" }
-    }
-}
+# The interrupted runs' token that is no token, and the setup's process once it runs.
+$script:Dummy = New-LabDummyToken
+$script:SetupPid = 0
 
 function Assert-Clean {
     if (Test-LabDry) { return }
@@ -144,8 +158,33 @@ function Wait-Trigger {
     return $null
 }
 
+# The transaction's msiexec.exe processes: Windows Installer's service process (msiserver) and
+# every msiexec.exe whose chain of parents reaches it or the setup's process (SetupPid). The
+# others are returned apart, recorded and never touched.
 function Get-Msiexec {
-    return @(Get-CimInstance -ClassName Win32_Process -Filter "Name='msiexec.exe'" | ForEach-Object { [ordered]@{ pid = [int]$_.ProcessId; parent = [int]$_.ParentProcessId; commandLine = $_.CommandLine } })
+    param([int]$SetupPid = 0)
+    $all = @(Get-CimInstance -ClassName Win32_Process)
+    $parents = @{}
+    foreach ($process in $all) { $parents[[int]$process.ProcessId] = [int]$process.ParentProcessId }
+    $roots = @()
+    $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='msiserver'" -ErrorAction SilentlyContinue
+    if ($service -and [int]$service.ProcessId -gt 0) { $roots += [int]$service.ProcessId }
+    if ($SetupPid -gt 0) { $roots += $SetupPid }
+    $ours = @()
+    $others = @()
+    foreach ($process in @($all | Where-Object { $_.Name -eq 'msiexec.exe' })) {
+        $id = [int]$process.ProcessId
+        $entry = [ordered]@{ pid = $id; parent = [int]$process.ParentProcessId; commandLine = $process.CommandLine }
+        $walk = $id
+        $found = $false
+        for ($depth = 0; $depth -lt 16 -and $walk -gt 0; $depth++) {
+            if ($roots -contains $walk) { $found = $true; break }
+            if (-not $parents.ContainsKey($walk) -or $parents[$walk] -eq $walk) { break }
+            $walk = $parents[$walk]
+        }
+        if ($found) { $ours += , $entry } else { $others += , $entry }
+    }
+    return [pscustomobject]@{ Ours = $ours; Others = $others }
 }
 
 # A short record written through to the disk before a power-off.
@@ -158,7 +197,7 @@ function Save-FrozenState {
         installerInProgress = Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\InProgress'
         service             = Get-LabService
         dataRoot            = [System.IO.Directory]::Exists($script:CgData)
-        msiexec             = Get-Msiexec
+        msiexec             = Get-Msiexec -SetupPid $script:SetupPid
     }
     Save-LabJson -Name "frozen-$Label" -Object $frozen -Durable
     try { Write-VolumeCache -DriveLetter ($env:SystemDrive.Substring(0, 1)) } catch { Write-LabLog "Write-VolumeCache: $($_.Exception.Message)" }
@@ -166,8 +205,10 @@ function Save-FrozenState {
 
 function Invoke-Interruption {
     param($Run, $Seen)
-    $processes = Get-Msiexec
-    Save-LabJson -Name 'msiexec-at-trigger' -Object $processes
+    $found = Get-Msiexec -SetupPid $Run.Process.Id
+    Save-LabJson -Name 'msiexec-at-trigger' -Object $found
+    $processes = @($found.Ours)
+    Add-LabResult -Name 'msiexec.exe processes of the transaction; others, left alone' -Observed ('{0}; {1}' -f $processes.Count, @($found.Others).Count) -Note "others: $(@($found.Others | ForEach-Object { $_['pid'] }) -join ',')"
     Initialize-LabNative
     Add-LabResult -Name 'SeDebugPrivilege enabled (Win32)' -Observed ([CgLab.Native]::EnablePrivilege('SeDebugPrivilege')) -Expected 0
     if ($Case -like '*-kill') {
@@ -198,11 +239,7 @@ function Invoke-Interruption {
 }
 
 function Invoke-Run {
-    if ($Case -eq 'low-disk') {
-        if (-not $Disposable) { Exit-Lab -Code 2 -Message 'filling the system volume is for a disposable checkpoint: pass -Disposable on one' }
-    }
     if ($isUpgrade) {
-        if (-not $SetupSha256) { Exit-Lab -Code 2 -Message '-SetupSha256 is required' }
         if (-not (Test-LabDry)) {
             $service = Get-LabService
             Add-LabResult -Name 'upgrade from an installed, running agent' -Observed ('{0}; {1}' -f $service.State, (@(Get-LabInstalledProducts | ForEach-Object { $_['displayVersion'] }) -join ',')) -Note "expected Running and $OlderVersion"
@@ -212,12 +249,11 @@ function Invoke-Run {
         Copy-LabInput -Source $SetupSource -Destination $setup -Sha256 $SetupSha256
         Remove-LabBootstrap -Path $bootstrap
     } else {
-        Assert-InstallInputs
         Assert-Clean
         Initialize-LabInputs -Path $Dir
         Copy-LabInput -Source $SetupSource -Destination $setup -Sha256 $SetupSha256
         Copy-LabInput -Source $AnchorSource -Destination $anchor
-        New-LabBootstrap -Path $bootstrap -Server $Server -AnchorPath $anchor -Fingerprints $Fingerprint -Token (New-LabDummyToken)
+        New-LabBootstrap -Path $bootstrap -Server $Server -AnchorPath $anchor -Fingerprints $Fingerprint -Token $script:Dummy
     }
     Save-LabBuild -Commit $Commit -Tree $Tree -Files @($setup)
     $since = [DateTime]::UtcNow
@@ -232,7 +268,7 @@ function Invoke-Run {
             if ($leave -lt 0 -and -not (Test-LabDry)) { $leave = [int64][math]::Floor((Get-Item -LiteralPath $setup).Length / 2) }
             Add-LabResult -Name 'low-disk: bytes left free, the setup''s size' -Observed $leave -Note $(if (Test-LabDry) { '' } else { "$((Get-Item -LiteralPath $setup).Length)" })
             $fillers = New-LabFiller -Folder $folder -LeaveBytes $leave
-            $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrapArg -LogDir $Dir -Label "e8-$Case"
+            $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrapArg -Secret $script:Dummy -LogDir $Dir -Label "e8-$Case"
             if ($run) { Add-LabResult -Name 'low-disk setup exit code' -Observed $run.ExitCode -Note $run.Hex }
         } finally {
             Remove-LabFiller -Files $fillers -Folder $folder
@@ -244,10 +280,11 @@ function Invoke-Run {
 
     $baseline = 'absent'
     if (-not (Test-LabDry)) { $baseline = Get-ExeMark }
-    $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrapArg -LogDir $Dir -Label "e8-$Case" -NoWait
+    $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrapArg -Secret $script:Dummy -LogDir $Dir -Label "e8-$Case" -NoWait
+    if ($run) { $script:SetupPid = $run.Process.Id }
     $seen = Wait-Trigger -Run $run -Baseline $baseline
     if (Test-LabDry) {
-        Write-LabLog "DRY-RUN: at the trigger, $(if ($Case -like '*-kill') { 'taskkill /F every msiexec.exe' } else { 'suspend every msiexec.exe, write the state through to the disk and ask for the power-off' })"
+        Write-LabLog "DRY-RUN: at the trigger, $(if ($Case -like '*-kill') { 'taskkill /F the transaction''s msiexec.exe processes' } else { 'suspend the transaction''s msiexec.exe processes, write the state through to the disk and ask for the power-off' })"
         return
     }
     if ($null -eq $seen) {
@@ -283,12 +320,10 @@ function Invoke-Recover {
     if ($isUpgrade) {
         $run = Start-LabSetup -Setup $setup -LogDir $Dir -Label "e8-$Case-recover"
     } else {
-        Assert-InstallInputs
         Remove-LabBootstrap -Path $bootstrap
-        $token = Read-LabToken
+        $token = Get-LabEnrollmentToken
         New-LabBootstrap -Path $bootstrap -Server $Server -AnchorPath $anchor -Fingerprints $Fingerprint -Token $token
-        $token = $null
-        try { $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrap -LogDir $Dir -Label "e8-$Case-recover" } finally { Remove-LabBootstrap -Path $bootstrap }
+        try { $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrap -Secret $token -LogDir $Dir -Label "e8-$Case-recover" } finally { Remove-LabBootstrap -Path $bootstrap; $token = $null }
     }
     if ($run) { Add-LabResult -Name "$Case recovery setup exit code" -Observed $run.ExitCode -Expected 0, 3010 -Note $run.Hex }
     if (-not (Test-LabDry)) {

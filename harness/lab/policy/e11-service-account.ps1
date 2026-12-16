@@ -1,90 +1,87 @@
 <#
 E11 of step 7's validation plan: a changed service account.
-docs/product/validation-plan.md:476-487 (E11) and :253-274 (The evidence); the host state comes
+docs/product/validation-plan.md:498-509 (E11) and :270-296 (The evidence); the host state comes
 from docs/handoff-session-85.md:50-51 and roadmap step 7 (docs/product/roadmap.md:789).
 
-On V-10 (V-11 where there is no V-10, validation-plan.md:181-182), a domain member with the agent
+On V-10 (V-11 where there is no V-10, validation-plan.md:188-189), a domain member with the agent
 installed by the setup and enrolled, from a checkpoint, in an elevated Windows PowerShell 5.1:
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File e11-service-account.ps1 -LabHost <name>
-    -Machine V-10 -Commit <sha> -Tree <sha> -Phase Before|Change|Back -SetupPath <setup>
-    [-Account <account>] [-EvidenceRoot C:\cg-evidence] [-DryRun]
+  powershell -NoProfile -ExecutionPolicy Bypass -File e11-service-account.ps1 -ParameterFile <this
+    machine's parameter file> -Phase Before|Change|Back [-DryRun]
+
+The lab guard runs first (README.md): the mark names V-10 or V-11 and this computer, and the
+parameter file is this machine's. The script breaks the machine's state, so it also refuses on
+PE and DC (validation-plan.md:667-668). The parameter file gives commit, tree, evidenceRoot,
+setupSource and setupSha256 (the installed version's setup) and, for Change, e11Account.
 
 - Before: the service's configuration (sc.exe qc, and Win32_Service), the agent's id and its
   identity lines.
 - Change (the plan's step 1 and its first two readings): `sc.exe config CyberGuardAgent obj=`
-  -Account, then the service stopped and started again with sc.exe; the service's codes and its
-  log (Application- and System-log entries, the agent's log lines); then the setup run again
+  e11Account, then the service stopped and started again with sc.exe; the service's codes and
+  its log (Application- and System-log entries, the agent's log lines); then the setup run again
   without CG_BOOTSTRAP, whose result install.md:483 gives as 26.
 - Back (the plan's last two readings): the runbook's ways back, each read: the installed
   version's setup with -repair (upgrade.md:280-292), before and after an administrator's
   `sc.exe config CyberGuardAgent obj= LocalSystem`, which no runbook gives (install.md:483 says
   to read the configuration); then the service, and whether the identity, sealed in machine scope
   (docs/specs/SPEC-002-agent-enrollment.md:260), is used again without a new enrollment: the
-  agent's id after equals its id before, and no "enrollment response received" line follows.
-  The server's side is lab-server-reading.sh's `agents` reading for the host.
+  agent's id after equals its id before, no "enrollment response received" line follows, and on
+  S the heartbeats of this phase arrive under that id (lab-server-reading.sh's `heartbeats`
+  reading, which the summary gives) and the host has one agent row (`agents`).
 
--Account is NT AUTHORITY\LocalService, NT AUTHORITY\NetworkService, or a group managed service
+e11Account is NT AUTHORITY\LocalService, NT AUTHORITY\NetworkService, or a group managed service
 account DOMAIN\name$, which the computer must be allowed to use (Install-ADServiceAccount) and
 which sc.exe does not grant "Log on as a service": its refusal is then the reading. No account
 with a password is taken: none is typed on a command line.
 
-Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+The state it leaves: after Change, the service under e11Account until Back, and the setup's logs
+beside the setup, where Burn writes them outside the evidence (Invoke-LabSetup,
+LabPolicy.Common.ps1); V-10 goes back to its checkpoint after the experiment.
+
+Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
 [CmdletBinding()]
 param(
-  [string]$LabHost,
-  [string]$Machine,
-  [string]$Commit,
-  [string]$Tree,
+  [string]$ParameterFile,
   [string]$Phase,
-  [string]$SetupPath,
-  [string]$Account,
-  [string]$EvidenceRoot = 'C:\cg-evidence',
   [switch]$DryRun
 )
-
-# The lab guard (README.md): -LabHost names this computer and the lab marker exists, or nothing
-# runs, so that the script never acts on the development host.
-$labMarker = 'C:\cg-lab\lab-host.marker'
-if ([string]::IsNullOrEmpty($LabHost) -or ($LabHost -ne $env:COMPUTERNAME) -or
-  -not (Test-Path -LiteralPath $labMarker -PathType Leaf)) {
-  Write-Host (('refused: -LabHost must name this computer ({0}) and {1} must exist; the lab''s ' +
-      'scripts run on a lab machine alone') -f $env:COMPUTERNAME, $labMarker)
-  exit 3
-}
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
+# The lab guard (validation-plan.md:652-669): nothing runs before it.
+$lab = Assert-LabHost -Roles @('V-10', 'V-11') -ParameterFile $ParameterFile -Disposable
+$dry = $DryRun.IsPresent
+$values = Get-LabRunParams $lab $dry -Setup
+
 $phases = @('Before', 'Change', 'Back')
 if ($phases -notcontains $Phase) { Stop-LabUsage ('-Phase is one of ' + ($phases -join ', ')) }
-Assert-LabLabel 'Machine' $Machine
-Assert-LabSha 'Commit' $Commit
-Assert-LabSha 'Tree' $Tree
-Assert-LabEvidenceRoot $EvidenceRoot
-$dry = $DryRun.IsPresent
-if ($Phase -ne 'Before') { Assert-LabFile 'SetupPath' $SetupPath $dry }
+$SetupPath = $values.SetupPath
+$Account = $null
 $managed = $false
 if ($Phase -eq 'Change') {
+  $Account = Get-LabParam $lab 'e11Account'
   if ($Account -eq 'NT AUTHORITY\LocalService' -or $Account -eq 'NT AUTHORITY\NetworkService') {
     $managed = $false
   } elseif ($Account -match '^[A-Za-z0-9-]+\\[A-Za-z0-9_.-]+\$$') {
     $managed = $true
   } else {
-    Stop-LabUsage ('-Account is NT AUTHORITY\LocalService, NT AUTHORITY\NetworkService or a group ' +
+    Stop-LabUsage ('e11Account is NT AUTHORITY\LocalService, NT AUTHORITY\NetworkService or a group ' +
       'managed service account DOMAIN\name$')
   }
 }
 
-$run = New-LabRun -Experiment 'e11' -Machine $Machine -Phase $Phase -EvidenceRoot $EvidenceRoot -DryRun $dry
-Assert-LabElevated $run
+Assert-LabElevated $dry
+$run = New-LabRun -Experiment 'e11' -Machine $lab.Role -Phase $Phase -EvidenceRoot $values.EvidenceRoot -DryRun $dry
+Save-LabParameterFile $run $lab
 $phaseStart = $run.Started
 $state = @{ agentId = '<agent id>'; service = $null; setupExitCode = $null; repairBefore = $null
-  repairAfter = $null; identityBefore = @(); identityAfter = @() }
+  repairAfter = $null; identityBefore = @(); identityAfter = @(); idBefore = '<agent id>'
+  idsAfter = @(); enrolled = 0 }
 
-Write-LabMachineRecord $run $Commit $Tree $SetupPath
+Write-LabMachineRecord $run $values.Commit $values.Tree $SetupPath
 
 function Read-E11Configuration {
   param([string]$Label)
@@ -117,11 +114,11 @@ switch ($Phase) {
     }
     $run.Summary.agentId = $state.agentId
     $run.Summary.service = $state.service
-    $run.Summary.next = @('e11-service-account.ps1 -Phase Change -Account <account> -SetupPath <setup>')
+    $run.Summary.next = @('e11-service-account.ps1 -ParameterFile <this machine''s parameter file> -Phase Change')
   }
   'Change' {
     $obj = $Account
-    $null = Invoke-LabStep $run 'config' "sc.exe config CyberGuardAgent obj= $obj (validation-plan.md:480-481)" {
+    $null = Invoke-LabStep $run 'config' "sc.exe config CyberGuardAgent obj= $obj (validation-plan.md:502-503)" {
       if ($managed) {
         # A managed service account takes no password (ChangeServiceConfig's lpPassword NULL).
         & sc.exe config CyberGuardAgent obj= $obj
@@ -147,7 +144,7 @@ switch ($Phase) {
     $run.Summary.account = $Account
     $run.Summary.service = $state.service
     $run.Summary.setupExitCode = $state.setupExitCode
-    $run.Summary.next = @('e11-service-account.ps1 -Phase Back -SetupPath <the installed version''s setup>')
+    $run.Summary.next = @('e11-service-account.ps1 -ParameterFile <this machine''s parameter file> -Phase Back')
   }
   'Back' {
     $state.repairBefore = Invoke-LabSetup $run $SetupPath @('-repair', '-quiet', '-norestart') 'repair-before'
@@ -172,16 +169,33 @@ switch ($Phase) {
       $state.identityBefore | Select-Object -Last 3 | Format-Table -AutoSize
       'in this phase:'
       $state.identityAfter | Format-Table -AutoSize
-      $enrolled = @($state.identityAfter | Where-Object { $_.message -eq 'enrollment response received' })
-      "enrollment lines in this phase: $($enrolled.Count) (0: no new enrollment)"
+      foreach ($l in $state.identityBefore) {
+        if ($l.message -eq 'agent identity ready' -and $l.agentId) { $state.idBefore = $l.agentId }
+      }
+      $state.idsAfter = @($state.identityAfter | Where-Object { $_.message -eq 'agent identity ready' } |
+          ForEach-Object { "$($_.agentId)" } | Select-Object -Unique)
+      $state.enrolled = @($state.identityAfter | Where-Object { $_.message -eq 'enrollment response received' }).Count
+      "agent id before this phase: $($state.idBefore); ids of this phase's starts: $($state.idsAfter -join ', ')"
+      "the same identity: $($state.idsAfter.Count -eq 1 -and $state.idsAfter[0] -eq $state.idBefore)"
+      "enrollment lines in this phase: $($state.enrolled) (0: no new enrollment)"
     }
+    $phaseEnd = Get-LabUtcNow
     $run.Summary.repairBeforeExitCode = $state.repairBefore
     $run.Summary.repairAfterExitCode = $state.repairAfter
     $run.Summary.service = $state.service
     $run.Summary.identityBefore = @($state.identityBefore | Select-Object -Last 1)
     $run.Summary.identityAfter = $state.identityAfter
-    $run.Summary.next = @('on S: lab-server-reading.sh ... agents --hostname ' + $env:COMPUTERNAME +
-        ' (one agent row, the same id, no new enrollment)')
+    $run.Summary.agentIdBefore = $state.idBefore
+    $run.Summary.agentIdsAfter = $state.idsAfter
+    $run.Summary.enrollmentLinesAfter = $state.enrolled
+    $run.Summary.window = @{ fromUtc = (Format-LabUtc $phaseStart); toUtc = (Format-LabUtc $phaseEnd)
+      fromMs = (ConvertTo-LabUnixMs $phaseStart); toMs = (ConvertTo-LabUnixMs $phaseEnd) }
+    $common = 'sudo bash lab-server-reading.sh --params <H3''s parameter file>'
+    $run.Summary.next = @(
+      ("on S: $common heartbeats --agent-id $($state.idBefore) --from $(ConvertTo-LabUnixMs $phaseStart) " +
+        "--to $(ConvertTo-LabUnixMs $phaseEnd) (heartbeats accepted under the same identity after the way back)"),
+      "on S: $common agents --hostname $env:COMPUTERNAME (one agent row, the same id, no new enrollment)"
+    )
   }
 }
 

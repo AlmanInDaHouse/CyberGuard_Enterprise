@@ -1,24 +1,41 @@
 #!/usr/bin/env bash
 # The server's side of E7, E10, E11 and E13 of step 7's validation plan
-# (docs/product/validation-plan.md:420-430, :462-487, :508-517; The evidence, :253-274): what S
-# holds of one agent, read and changed nothing. On S, as the account that runs the bundle's
-# Docker Compose:
+# (docs/product/validation-plan.md:442-452, :484-509, :530-539; The evidence, :270-296): what S
+# holds of one agent, read and changed nothing. On S, as root, which runs the bundle's Docker
+# Compose:
 #
-#   lab-server-reading.sh --lab-host <S's host name> --project-dir <the bundle's directory>
-#     --evidence <folder> [--dry-run] <reading> <its options>
+#   sudo bash lab-server-reading.sh --params <H3's parameter file> [--dry-run] <reading> <its options>
+#
+# The lab guard (validation-plan.md:652-669, P1.5 and P1.6) is ../h3/lab-lib.sh's, which
+# harness/lab/server's scripts share: lab_guard S runs before any action, a dry run's included,
+# and exits with code 2 and one line naming each reason:
+# - the system is not Linux;
+# - the lab mark /etc/cg-lab/lab-host.json, which Manuel creates on H3 and no script creates or
+#   changes, does not exist, is not root's alone, or is not a JSON object whose "role" names S
+#   (H3's names S and H3 together) and whose "computerName" is this machine's (uname -n,
+#   compared without case);
+# - the parameter file is not given, does not exist, is not a JSON object, or is another
+#   machine's: its computerName is not this machine's name.
+# Then, before any action too, with exit code 2: the file lacks evidenceRoot, the folder the
+# readings are written to, or s.bundleDir, the bundle's directory, or either is not an absolute
+# path, evidenceRoot with a cg-lab, cglab or cg-evidence folder (../README.md, *The parameter
+# files*); a real run is not root's; the evidence root exists and is a link or not root's alone
+# (owner root, writable by root alone). The development host has no mark, so the script refuses
+# there.
 #
 # The readings:
 #   agents --hostname <name>
 #       The agents Postgres holds for an endpoint's host name (ingest.agents): id, enrollment,
 #       the token that enrolled it, last heartbeat, revocation, the process starts and the copy
-#       signal (SPEC-025, Operational, item 6). E10 and E11: one row, no new enrollment; E13: no
-#       copy signal after a sleep.
+#       signal (SPEC-025, Operational, item 6); no key, certificate or token hash. E10 and E11:
+#       one row, no new enrollment; E13: no copy signal after a sleep.
 #   logons --agent-id <id> --from <ms> --to <ms>
 #       The agent's Authentication (3002) rows of cges_events whose capture time falls in the
 #       window. E7 and E13's controller, for compare-logons.mjs.
 #   heartbeats --agent-id <id> --from <ms> --to <ms>
 #       The agent's heartbeats that arrived in the window, each with the process start the
-#       server computes from it, sent_at less uptime_seconds. E13's sleep and resume.
+#       server computes from it, sent_at less uptime_seconds. E11's way back (heartbeats under
+#       the same identity) and E13's sleep and resume.
 #   events --agent-id <id> --from <ms> --to <ms>
 #       The agent's rows of cges_events by minute of capture and class, with the first and last
 #       arrival of each. E13's sleep and resume: the events of the gap.
@@ -31,28 +48,33 @@
 # bundle's administrator, cg_admin, in a read-only session, whose name and password the
 # clickhouse container's environment gives clickhouse-client, as lab-export.sh does
 # (services/ingest/bench/measure/lab-export.sh); the Postgres one as the image's superuser over
-# its local socket, as deploy/docker/restore.sh:79 does, in a read-only transaction. No password
+# its local socket, as deploy/docker/restore.sh:79 does, in a read-only transaction (BEGIN
+# TRANSACTION READ ONLY, and the session's default_transaction_read_only on). No password
 # appears in an argument. Each filter on a column runs in a subquery: an alias named like a
 # column stands for that column in WHERE.
 #
-# Each reading writes <folder>/<reading>-<UTC stamp>.jsonl (.log for ingest-log) and a .cmd.txt
-# beside it with the command and its exit code, and prints the rows. --dry-run prints the command
-# and runs, reads and writes nothing. The lab guard refuses (3) unless --lab-host names this
-# machine and /etc/cg-lab-host exists.
+# Each reading writes <evidenceRoot>/<reading>-<UTC stamp>.jsonl (.log for ingest-log) and a
+# .cmd.txt beside it with the command and its exit code, mode 0600, and prints the rows; the
+# evidence root, when absent, is made mode 0700 (../h3/lab-lib.sh's lab_evidence_root). --dry-run
+# prints the command and runs, reads and writes nothing; the lab guard runs before it.
 #
-# Exit codes: 0 done, 1 failed, 2 usage, 3 refused.
+# Exit codes: 0 done, 1 failed, 2 refused (the usage, the mark, the parameter file, or a
+# precondition), with one line naming the reason.
 set -euo pipefail
+umask 077
+LAB_SCRIPT=lab-server-reading.sh
+# shellcheck source=../h3/lab-lib.sh
+. "$(dirname "$0")/../h3/lab-lib.sh"
+LAB_ARGS=("$@")
 
+# A usage error: one line, exit 2, as every refusal of the kit.
 usage() {
-  echo "usage: lab-server-reading.sh --lab-host <name> --project-dir <dir> --evidence <folder> [--dry-run] <reading> <options>" >&2
-  echo "  readings: agents --hostname <name> | logons|heartbeats|events --agent-id <id> --from <ms> --to <ms>" >&2
-  echo "            | ingest-log --agent-id <id> --since <UTC time> [--until <UTC time>]" >&2
+  echo "lab-server-reading.sh: refused: usage: sudo bash lab-server-reading.sh --params <H3's parameter file> [--dry-run] agents --hostname <name> | logons|heartbeats|events --agent-id <id> --from <ms> --to <ms> | ingest-log --agent-id <id> --since <UTC time> [--until <UTC time>]" >&2
   exit 2
 }
 
-lab_host=""
-dir=""
-evidence=""
+this_host="$(uname -n 2> /dev/null || echo unknown)"
+params=""
 dry_run=0
 reading=""
 hostname_arg=""
@@ -63,9 +85,7 @@ since=""
 until=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --lab-host) lab_host="${2-}"; shift 2 || usage ;;
-    --project-dir) dir="${2-}"; shift 2 || usage ;;
-    --evidence) evidence="${2-}"; shift 2 || usage ;;
+    --params) params="${2-}"; shift 2 || usage ;;
     --dry-run) dry_run=1; shift ;;
     --hostname) hostname_arg="${2-}"; shift 2 || usage ;;
     --agent-id) agent_id="${2-}"; shift 2 || usage ;;
@@ -82,37 +102,34 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# The lab guard: before anything else is checked or run.
-refuse() {
-  echo "lab-server-reading.sh: refused: $*" >&2
-  exit 3
-}
-marker=/etc/cg-lab-host
-this_host="$(hostname 2> /dev/null || true)"
-short_host="${this_host%%.*}"
-[ -n "$lab_host" ] || refuse "--lab-host is required: the lab's scripts run on a lab machine alone"
-[ "$lab_host" = "$this_host" ] || [ "$lab_host" = "$short_host" ] ||
-  refuse "--lab-host $lab_host is not this machine ($this_host)"
-[ -f "$marker" ] || refuse "$marker does not exist: this script runs on the lab's server alone"
+# The lab guard (../h3/lab-lib.sh), before any action: the mark names S and this machine, the
+# parameter file is this machine's, and it holds the values the readings need.
+lab_guard S "$params"
+lab_param evidence evidenceRoot lab_is_lab_path "an absolute path with a cg-lab, cglab or cg-evidence folder"
+lab_param dir s.bundleDir lab_is_path "the installed bundle's directory, an absolute path"
 
-[ -n "$reading" ] && [ -n "$dir" ] && [ -n "$evidence" ] || usage
+[ -n "$reading" ] || usage
 uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 time_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 case "$reading" in
   agents)
-    [[ "$hostname_arg" =~ ^[A-Za-z0-9._-]{1,63}$ ]] || { echo "lab-server-reading.sh: --hostname is the endpoint's host name" >&2; exit 2; }
+    [[ "$hostname_arg" =~ ^[A-Za-z0-9._-]{1,63}$ ]] || { echo "lab-server-reading.sh: refused: --hostname is the endpoint's host name" >&2; exit 2; }
     ;;
   logons | heartbeats | events)
-    [[ "$agent_id" =~ $uuid_re ]] || { echo "lab-server-reading.sh: --agent-id is the agent's lowercase UUID" >&2; exit 2; }
-    [[ "$from" =~ ^[0-9]{13}$ && "$to" =~ ^[0-9]{13}$ ]] || { echo "lab-server-reading.sh: --from and --to are milliseconds since the epoch" >&2; exit 2; }
-    [ "$from" -lt "$to" ] || { echo "lab-server-reading.sh: --from is before --to" >&2; exit 2; }
+    [[ "$agent_id" =~ $uuid_re ]] || { echo "lab-server-reading.sh: refused: --agent-id is the agent's lowercase UUID" >&2; exit 2; }
+    [[ "$from" =~ ^[0-9]{13}$ && "$to" =~ ^[0-9]{13}$ ]] || { echo "lab-server-reading.sh: refused: --from and --to are milliseconds since the epoch" >&2; exit 2; }
+    [ "$from" -lt "$to" ] || { echo "lab-server-reading.sh: refused: --from is before --to" >&2; exit 2; }
     ;;
   ingest-log)
-    [[ "$agent_id" =~ $uuid_re ]] || { echo "lab-server-reading.sh: --agent-id is the agent's lowercase UUID" >&2; exit 2; }
-    [[ "$since" =~ $time_re ]] || { echo "lab-server-reading.sh: --since is a UTC time such as 2026-12-19T10:00:00Z" >&2; exit 2; }
-    [ -z "$until" ] || [[ "$until" =~ $time_re ]] || { echo "lab-server-reading.sh: --until is a UTC time such as 2026-12-19T11:00:00Z" >&2; exit 2; }
+    [[ "$agent_id" =~ $uuid_re ]] || { echo "lab-server-reading.sh: refused: --agent-id is the agent's lowercase UUID" >&2; exit 2; }
+    [[ "$since" =~ $time_re ]] || { echo "lab-server-reading.sh: refused: --since is a UTC time such as 2026-12-19T10:00:00Z" >&2; exit 2; }
+    [ -z "$until" ] || [[ "$until" =~ $time_re ]] || { echo "lab-server-reading.sh: refused: --until is a UTC time such as 2026-12-19T11:00:00Z" >&2; exit 2; }
     ;;
 esac
+# A real run is root's, as every script on S is (../h3/lab-lib.sh's lab_require_root); a dry run
+# reads nothing.
+LAB_DRY_RUN=$dry_run
+lab_require_root
 
 ch=(docker compose exec -T clickhouse clickhouse-client --database cyberguard --readonly 1)
 pg=(docker compose exec -T -e "PGOPTIONS=-c default_transaction_read_only=on -c TimeZone=UTC"
@@ -120,7 +137,8 @@ pg=(docker compose exec -T -e "PGOPTIONS=-c default_transaction_read_only=on -c 
 
 case "$reading" in
   agents)
-    sql="SELECT row_to_json(a) FROM (
+    sql="BEGIN TRANSACTION READ ONLY;
+SELECT row_to_json(a) FROM (
   SELECT agent_id, org_id, hostname, platform, agent_version, enrolled_at, enrolled_by_token_id,
          expires_at, last_seen, revoked_at, revocation_reason, process_started_at,
          previous_process_started_at, duplicate_signal, duplicate_signal_at,
@@ -128,7 +146,8 @@ case "$reading" in
   FROM ingest.agents
   WHERE lower(hostname) = lower(:'host')
   ORDER BY enrolled_at
-) a;"
+) a;
+COMMIT;"
     cmd=("${pg[@]}" -v "host=$hostname_arg")
     ext=jsonl
     ;;
@@ -203,15 +222,15 @@ if [ "$dry_run" -eq 1 ]; then
     printf '%s\n' "$sql" | sed 's/^/[dry-run]     /'
   fi
   [ "$reading" != ingest-log ] || echo "[dry-run]   its lines filtered by: grep -F -- $agent_id"
-  echo "[dry-run] it would write $evidence/$reading-<UTC stamp>.$ext and its .cmd.txt; nothing is run"
+  echo "[dry-run] it would write $evidence/$reading-<UTC stamp>.$ext and its .cmd.txt, as root, in a root that is absent (then made mode 0700) or root's alone; nothing is run"
   exit 0
 fi
 
-[ -f "$dir/docker-compose.yml" ] || { echo "lab-server-reading.sh: $dir holds no docker-compose.yml" >&2; exit 2; }
-mkdir -p "$evidence"
+[ -f "$dir/docker-compose.yml" ] || { echo "lab-server-reading.sh: refused: $dir holds no docker-compose.yml" >&2; exit 2; }
+lab_evidence_root "$evidence"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 out="$evidence/$reading-$stamp.$ext"
-[ ! -e "$out" ] || { echo "lab-server-reading.sh: $out exists" >&2; exit 2; }
+[ ! -e "$out" ] || { echo "lab-server-reading.sh: refused: $out exists" >&2; exit 2; }
 cd "$dir"
 
 set +e
@@ -237,6 +256,7 @@ set -e
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "host: $this_host"
+  echo "parameter file: $params"
   echo "project dir: $dir"
   printf 'command:'
   printf ' %q' "${cmd[@]}"

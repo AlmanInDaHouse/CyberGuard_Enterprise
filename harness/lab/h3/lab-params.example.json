@@ -1,0 +1,36 @@
+{
+  "computerName": "<H3's computer name, as uname -n prints it>",
+  "evidenceRoot": "/var/lib/cg-evidence",
+  "h3": {
+    "poolDir": "/var/lib/libvirt/images/cglab",
+    "uplink": "<H3's Wi-Fi interface, as ip -br link names it>",
+    "peAddress": "<PE's static IPv4 address in the hotspot's subnet>",
+    "network": {
+      "name": "cglab",
+      "bridge": "virbr-cglab",
+      "address": "<H3's IPv4 address on the lab's network with its prefix, such as 10.77.0.1/24>",
+      "dhcpRange": "<first>,<last>",
+      "domain": "cglab.internal",
+      "dcAddress": "<DC's static IPv4 address on the lab's network, outside the DHCP range>"
+    },
+    "machines": {
+      "dc": { "name": "DC", "iso": "<the Windows Server 2019 evaluation ISO's absolute path>" },
+      "v2019": { "name": "V-2019", "iso": "<the Windows Server 2019 evaluation ISO's absolute path>" },
+      "v10": { "name": "V-10", "iso": "<the Windows 10 Enterprise evaluation ISO's absolute path>" },
+      "v11": { "name": "V-11", "iso": "<the Windows 11 Enterprise evaluation ISO's absolute path>" },
+      "v11Copy": { "name": "V-11-copy" }
+    },
+    "web": {
+      "root": "/srv/cg-lab/web",
+      "address": "<H3's IPv4 address on the lab's network, without its prefix>",
+      "port": 8080,
+      "name": "<the dotted name DC's zone gives that address, such as downloads.cglab.internal>"
+    }
+  },
+  "s": {
+    "bundleDir": "/srv/cyberguard",
+    "dashboardHostname": "cyberguard.cglab.internal",
+    "agentServerNames": ["cyberguard.cglab.internal"],
+    "ports": { "https": 443, "http": 80, "enroll": 8444, "heartbeat": 8443 }
+  }
+}
