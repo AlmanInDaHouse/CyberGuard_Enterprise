@@ -884,9 +884,10 @@ describe("deploy_ac_004 — the roles", () => {
     expect(await rights()).toEqual(before);
   });
 
-  // Ingest's latest migration run again over its own schema, the roles present, changes none of
-  // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1).
-  test("0013_detection_controls run again as cg_ingest_owner leaves the runtime roles' rights as they were", async () => {
+  // Ingest's latest migrations run again over its own schema, the roles present, change none of
+  // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1), nor its indexes
+  // (SPEC-033 §Data contracts §2).
+  test("0013_detection_controls and 0014_overview_indexes run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
@@ -910,10 +911,25 @@ describe("deploy_ac_004 — the roles", () => {
       p: "UPDATE",
     });
     expect(before).toContainEqual({ g: "cg_ingest", t: "detection_rules", c: null, p: "INSERT" });
-    const removed = await as("postgres").query(
-      "DELETE FROM ingest.kysely_migration WHERE name = '0013_detection_controls'",
+    const indexes = async () =>
+      (
+        await as("postgres").query<{ indexname: string; indexdef: string }>(
+          "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'ingest' ORDER BY 1",
+        )
+      ).rows;
+    const indexesBefore = await indexes();
+    expect(indexesBefore.map((i) => i.indexname)).toEqual(
+      expect.arrayContaining([
+        "alerts_org_created",
+        "incidents_org_created",
+        "playbook_executions_org_started",
+      ]),
     );
-    expect(removed.rowCount).toBe(1);
+    // The ledger's last rows, so that the run has them pending in their order.
+    const removed = await as("postgres").query(
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes')",
+    );
+    expect(removed.rowCount).toBe(2);
     const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
       runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
     };
@@ -921,6 +937,7 @@ describe("deploy_ac_004 — the roles", () => {
       true,
     );
     expect(await rights()).toEqual(before);
+    expect(await indexes()).toEqual(indexesBefore);
   });
 
   test("either runtime role: no temporary table, and its migration ledger neither read nor written", async () => {
