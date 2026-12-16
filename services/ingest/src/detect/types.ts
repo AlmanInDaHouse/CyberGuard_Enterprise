@@ -196,7 +196,8 @@ export interface NormalizedNetworkEvent extends NormalizedEventBase {
 /**
  * A row of class 3002, a logon that succeeded or failed (SPEC-030 §Data contracts
  * §2). Each string member is null when its column is ''; an address that does not
- * parse is null. It holds no member with a logon's SID, name or domain.
+ * parse is null. No member that a rule reads holds a logon's SID, name or domain:
+ * `userUid` and `userName` are SPEC-031's, outside the rule vocabulary.
  */
 export interface NormalizedLogonEvent extends NormalizedEventBase {
   classUid: 3002;
@@ -208,6 +209,14 @@ export interface NormalizedLogonEvent extends NormalizedEventBase {
   srcIp: string | null;
   srcHostname: string | null;
   authProtocol: string | null;
+  /**
+   * The logon's SID and user name (SPEC-031 §Operational §2 step 2, SPEC-030 §Data
+   * contracts §1): read for a suppression's `user_name` condition and an alert's
+   * matched attributes alone; no rule field maps to them. The name is held in memory
+   * for the cycle and never persisted (SPEC-031 §Data contracts §3).
+   */
+  userUid: string | null;
+  userName: string | null;
 }
 
 /** One normalized event of the forward read, told apart by `classUid` (SPEC-030 §Data contracts §2). */

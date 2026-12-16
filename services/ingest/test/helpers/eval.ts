@@ -69,6 +69,8 @@ export function logonEvt(over: Partial<NormalizedLogonEvent> = {}): NormalizedLo
     srcIp: "198.51.100.23",
     srcHostname: "WS-TEST-01",
     authProtocol: "Negotiate",
+    userUid: null,
+    userName: null,
     time: "2026-05-31 16:00:03.000000000",
     ...over,
   };

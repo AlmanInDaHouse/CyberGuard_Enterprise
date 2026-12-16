@@ -60,6 +60,8 @@ interface ReadRow {
   status_detail: string;
   auth_protocol: string;
   src_hostname: string;
+  user_uid: string;
+  user_name: string;
   event_time: string;
   arrived_at: string;
 }
@@ -140,8 +142,10 @@ function minusSeconds(time: string, seconds: number): string {
  * src_ip, logon_type_id, …), NEVER the OCSF names (cmd_line / file / user /
  * parent_process), which are not columns. Not projected: process_command_line and
  * subject_user_sid, structurally empty in v0.1 (roadmap §B2 adds the command line),
- * and a logon's user_uid, user_name, user_domain, elevated_token and
- * auth_protocol_id, which no rule field reads (SPEC-030 §Data contracts §1).
+ * and a logon's user_domain, elevated_token and auth_protocol_id, which no rule field
+ * reads (SPEC-030 §Data contracts §1). A logon's user_uid and user_name are projected
+ * for SPEC-031's suppressions and matched attributes alone (its §Operational §2 step
+ * 2); no rule field reads them either.
  */
 export async function readNewEvents(
   config: DetectConfig,
@@ -155,7 +159,7 @@ export async function readNewEvents(
                process_pid, process_uid, process_name, image_file_name, process_parent_pid,
                src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
                logon_type_id, status_id, status_code, status_detail, auth_protocol,
-               src_hostname, toString(time) AS event_time, arrived_at
+               src_hostname, user_uid, user_name, toString(time) AS event_time, arrived_at
         FROM cges_events
         WHERE org_id = {org:String}
           AND class_uid IN (1007, 4001, 3002)
@@ -240,6 +244,9 @@ function normalize(
       srcIp: addressOrNull(row.src_ip),
       srcHostname: orNull(row.src_hostname),
       authProtocol: orNull(row.auth_protocol),
+      // SPEC-031's, outside the rule vocabulary (§Operational §2 step 2).
+      userUid: orNull(row.user_uid),
+      userName: orNull(row.user_name),
     };
   }
   return {

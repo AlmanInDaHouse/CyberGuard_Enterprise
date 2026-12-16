@@ -4,7 +4,12 @@ import { parseRule } from "../src/detect/engine.js";
 import { runDetectionCycle } from "../src/detect/index.js";
 import type { SigmaRule } from "../src/detect/types.js";
 import { alertControls, ensureCatalogRules, setRuleState } from "./helpers/controls.js";
-import { enrollTestAgent, insertCgesEvents } from "./helpers/db.js";
+import {
+  enrollTestAgent,
+  insertCgesEvents,
+  insertLogonEvents,
+  insertNetworkEvents,
+} from "./helpers/db.js";
 import { detectConfig } from "./helpers/detect.js";
 import { POWERSHELL } from "./helpers/soar.js";
 
@@ -94,5 +99,65 @@ test("suppress_ac_004: a rule disabled for an org stores nothing for it, and onc
   expect(result.alertsWritten).toBe(2);
   expect(await alertsOf(orgO)).toEqual(
     [`${S} ${firstO}`, `${R} ${secondO}`, `${S} ${secondO}`].sort(),
+  );
+});
+
+// A network or a logon rule disabled for an org behaves as a process rule: SPEC-030's N5 and
+// L4, from the shipped rule set, disabled for O; P's cycle over the same events writes both.
+test("suppress_ac_004: a network rule and a logon rule disabled for an org store nothing for it, while another org's cycle writes both", async () => {
+  const N5 = "rule.inbound_remote_admin_from_public_ip";
+  const L4 = "rule.rdp_logon_from_public_ip";
+  await ensureCatalogRules(config, [
+    { ruleId: N5, classUid: 4001 },
+    { ruleId: L4, classUid: 3002 },
+  ]);
+  const orgO = `suppress-ac-004-net-o-${ID_PREFIX}`;
+  const orgP = `suppress-ac-004-net-p-${ID_PREFIX}`;
+  const ids: Record<string, { net: string; logon: string }> = {};
+  for (const orgId of [orgO, orgP]) {
+    const agentId = globalThis.crypto.randomUUID();
+    await enrollTestAgent(config, agentId, orgId);
+    const own = { net: globalThis.crypto.randomUUID(), logon: globalThis.crypto.randomUUID() };
+    ids[orgId] = own;
+    await insertNetworkEvents(config, [
+      {
+        agentId,
+        orgId,
+        eventId: own.net,
+        processPid: 1188,
+        srcIp: "203.0.113.50",
+        srcPort: 51515,
+        dstIp: "10.0.0.5",
+        dstPort: 3389,
+        direction: "inbound",
+        time: "2026-12-15 12:00:00.000000000",
+      },
+    ]);
+    await insertLogonEvents(config, [
+      {
+        agentId,
+        orgId,
+        eventId: own.logon,
+        userUid: "S-1-5-21-1004336348-1177238915-682003330-1107",
+        userName: "carol",
+        statusId: 1,
+        logonTypeId: 10,
+        srcIp: "198.51.100.23",
+        time: "2026-12-15 12:00:01.000000000",
+      },
+    ]);
+  }
+  await setRuleState(config, orgO, N5, false);
+  await setRuleState(config, orgO, L4, false);
+
+  const resultO = await runDetectionCycle(detectConfig(config, orgO));
+  const resultP = await runDetectionCycle(detectConfig(config, orgP));
+
+  expect(resultO.eventsEvaluated).toBe(2);
+  expect(resultO.alertsWritten).toBe(0);
+  expect(await alertsOf(orgO)).toEqual([]);
+  expect(resultP.alertsWritten).toBe(2);
+  expect(await alertsOf(orgP)).toEqual(
+    [`${N5} ${ids[orgP]?.net}`, `${L4} ${ids[orgP]?.logon}`].sort(),
   );
 });
