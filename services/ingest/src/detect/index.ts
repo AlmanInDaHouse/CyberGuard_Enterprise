@@ -2,6 +2,14 @@ import { type NotifyConfig, notifyIncidentCreated } from "../notify/index.js";
 import { runPlaybooks } from "../soar/run.js";
 import type { SoarConfig } from "../soar/types.js";
 import { eventUnixSeconds, upsertAlert } from "./alerts.js";
+import { ruleClassUid } from "./catalog.js";
+import {
+  SUPPRESSIONS_READ_LIMIT,
+  eventAttributes,
+  findSuppression,
+  matchFields,
+  readDetectionControls,
+} from "./controls.js";
 import { evaluateRule, loadRules } from "./engine.js";
 import { upsertIncident } from "./incidents.js";
 import { advanceCursor, getCursor, readNewEvents } from "./read-model.js";
@@ -46,6 +54,13 @@ export const BATCH_LIMIT = 1000;
  * SPEC-022 — `soar` is a third OPTIONAL carrier (ADR-0021). When present and a NEW
  * incident is created, the matching playbooks run AFTER SPEC-014's notification,
  * awaited; `runPlaybooks` never throws, so it cannot abort the cycle either.
+ *
+ * SPEC-031 §Operational §2 — the org's detection controls, read once before the events: the
+ * rules evaluated are the loaded ones less those the org disabled, and a match is persisted with
+ * the first suppression of its rule whose conditions hold, if any, and its matched attributes. A
+ * new alert that a suppression marks goes no further: it is not grouped, so no incident, no
+ * notification and no playbook follows it. A failure of the controls' read throws before any
+ * event is evaluated, and the cursor does not move.
  */
 export async function runDetectionCycle(
   config: DetectConfig,
@@ -54,22 +69,49 @@ export async function runDetectionCycle(
 ): Promise<DetectCycleResult> {
   // The driver's rule set, loaded once at its start (SPEC-016 Amendment 2026-10-16);
   // a caller that passes none has the directory read here.
-  const rules = config.rules ?? loadRules(config.rulesDir);
+  const loaded = config.rules ?? loadRules(config.rulesDir);
+  const controls = await readDetectionControls(config);
+  if (controls.capped) {
+    // The suppressions past the read's limit do not apply in this cycle: their matches alert.
+    config.log?.("detect_suppressions_capped", {
+      orgId: config.orgId,
+      limit: SUPPRESSIONS_READ_LIMIT,
+    });
+  }
+  const rules = loaded.filter((rule) => !controls.disabledRules.has(rule.id));
   const cursor = await getCursor(config);
   const { events, cursor: processedThrough } = await readNewEvents(config, cursor, BATCH_LIMIT);
   if (processedThrough === null) {
-    return { processedThrough: null, eventsEvaluated: 0, alertsWritten: 0 };
+    return { processedThrough: null, eventsEvaluated: 0, alertsWritten: 0, alertsSuppressed: 0 };
   }
 
   let alertsWritten = 0;
+  let alertsSuppressed = 0;
   for (const event of events) {
     for (const rule of rules) {
       const match = evaluateRule(rule, event);
       if (match === null) continue;
       const finalScore = scoreAlert({ heuristicScore: match.heuristicScore });
-      const alertId = await upsertAlert(config, match, rule, finalScore);
+      // The source event's attributes a condition reads, a logon's user name among them, held
+      // here alone; the alert keeps those of its matched attributes (§Data contracts §3).
+      const classUid = ruleClassUid(rule);
+      const attributes = eventAttributes(classUid, match.sourceEvent);
+      const suppression = findSuppression(controls, rule.id, match.sourceEvent.agentId, attributes);
+      const alertId = await upsertAlert(
+        config,
+        match,
+        rule,
+        finalScore,
+        suppression?.suppressionId ?? null,
+        matchFields(classUid, attributes),
+      );
       if (alertId !== null) {
         alertsWritten += 1;
+        // SPEC-031 §Operational §2 step 6: a suppressed alert is stored, and goes no further.
+        if (suppression !== null) {
+          alertsSuppressed += 1;
+          continue;
+        }
         // SPEC-007 §Operational §6 — sibling step: group the NEWLY persisted alert
         // into an incident. Rides the new-alert insert (a dedup-collapsed re-fire
         // returns null and was grouped at its first insert). The alert exists before
@@ -114,5 +156,5 @@ export async function runDetectionCycle(
   }
 
   await advanceCursor(config, processedThrough);
-  return { processedThrough, eventsEvaluated: events.length, alertsWritten };
+  return { processedThrough, eventsEvaluated: events.length, alertsWritten, alertsSuppressed };
 }

@@ -11,6 +11,7 @@ import {
 } from "./cert.js";
 import type { Config } from "./config.js";
 import { runMigrations } from "./db/migrate.js";
+import { recordRuleCatalog } from "./detect/catalog.js";
 import { loadDetectionRules, startProdDetectionDriver } from "./detect/driver.js";
 import { buildServices } from "./services.js";
 import { loadPlaybooks } from "./soar/loader.js";
@@ -114,6 +115,10 @@ export async function startIngest(
   const built: { close(): Promise<unknown> }[] = [];
 
   try {
+    // SPEC-031 §Operational §3 — the rule catalog, from the rules loaded above, after the
+    // migrations and before a listener opens; a failure of its write stops the start.
+    await recordRuleCatalog(services.pool, rules);
+
     const bindHost = config.INGEST_BIND_HOST;
     // SPEC-004 Amendment 2026-10-15 — the pair is classified, and a self-issued one
     // reissued if it needs it, before the mTLS listener binds.

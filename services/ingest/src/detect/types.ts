@@ -53,7 +53,16 @@ export interface DetectConfig {
    * client of its own and ends it (stores.ts).
    */
   stores?: DetectStores;
+  /**
+   * Where the cycle logs what it does not throw (SPEC-031 §Operational §2: a capped read of the
+   * suppressions, `detect_suppressions_capped`). The production driver passes its log; a cycle
+   * without one logs nothing.
+   */
+  log?: DetectLog;
 }
+
+/** A detection cycle's log line: its event's name and fields. */
+export type DetectLog = (event: string, fields: Record<string, unknown>) => void;
 
 /** The service's Postgres pool and ClickHouse client, shared by every cycle. */
 export interface DetectStores {
@@ -219,7 +228,10 @@ export interface DetectCycleResult {
   /** The cursor the cycle advanced to: its last row read (null when the read was empty). */
   processedThrough: DetectCursor | null;
   eventsEvaluated: number;
+  /** The alerts inserted, suppressed or not; a match its dedup key collapses counts in neither. */
   alertsWritten: number;
+  /** The alerts inserted with a suppression (SPEC-031 §Operational §2). */
+  alertsSuppressed: number;
 }
 
 /**

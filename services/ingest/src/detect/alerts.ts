@@ -54,21 +54,27 @@ export function buildDedupKey(match: RuleMatch): string {
  * was actually inserted (SPEC-007 §Operational §6). The CGES base fields
  * (category_uid 10, class_uid 10001, activity_id 1, cg_kind 'alert'), status ('new'),
  * created_at and updated_at come from the column defaults (migration 0002);
- * event_time (migration 0004) is set explicitly from the source event time.
+ * event_time (migration 0004) is set explicitly from the source event time. SPEC-031
+ * §Operational §2 step 5: `suppressionId` is the suppression that marks the alert, or null,
+ * and `matchFields` its matched attributes (migration 0013), both written at the insert alone.
  */
 export async function upsertAlert(
   config: DetectConfig,
   match: RuleMatch,
   rule: SigmaRule,
   finalScore: number,
+  suppressionId: string | null,
+  matchFields: Record<string, string>,
 ): Promise<string | null> {
   return withPool(config, async (pool) => {
     const alertId = uuidv7();
     const result = await pool.query(
       `INSERT INTO alerts
          (alert_id, org_id, agent_id, title, severity_id, cg_detection_source, rule_id,
-          source_events, heuristic_score, final_score, cg_mitre, dedup_key, event_time)
-       VALUES ($1, $2, $3, $4, $5, 'rule', $6, $7::uuid[], $8, $9, $10::jsonb, $11, to_timestamp($12))
+          source_events, heuristic_score, final_score, cg_mitre, dedup_key, event_time,
+          suppression_id, match_fields)
+       VALUES ($1, $2, $3, $4, $5, 'rule', $6, $7::uuid[], $8, $9, $10::jsonb, $11, to_timestamp($12),
+               $13, $14::jsonb)
        ON CONFLICT (dedup_key) DO NOTHING`,
       [
         alertId,
@@ -83,6 +89,8 @@ export async function upsertAlert(
         JSON.stringify(match.cgMitre),
         buildDedupKey(match),
         eventUnixSeconds(match.sourceEvent.time),
+        suppressionId,
+        JSON.stringify(matchFields),
       ],
     );
     return result.rowCount === 1 ? alertId : null;
