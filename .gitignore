@@ -85,6 +85,8 @@ volumes/
 
 # === Coverage / test artifacts ===
 coverage/
+# The dashboard's /coverage page (SPEC-033), not a coverage report.
+!dashboard/app/coverage/
 .coverage
 htmlcov/
 .nyc_output/

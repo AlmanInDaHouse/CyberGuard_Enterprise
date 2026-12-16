@@ -98,9 +98,19 @@ afterEach(() => {
 
 test("the entries by role: the agents' page for an admin and an analyst, the tokens', the users' and the audit view's for an admin", () => {
   const labels = (role: string) => navEntries(role).map((e) => `${e.label} ${e.href}`);
-  // SPEC-032 §Operational §6: Events, every role's, directly after Alerts. SPEC-031 §Operational
-  // §7 (SPEC-026 §9 amended by scope): the rules, every role's, after the events.
-  const common = ["Incidents /incidents", "Alerts /alerts", "Events /events", "Rules /rules"];
+  // SPEC-033 §Operational §4 (SPEC-026 §9 amended by scope): the overview, the coverage and the
+  // playbooks, every role's, right after the alerts. SPEC-032 §Operational §6: Events, every
+  // role's, directly after Playbooks. SPEC-031 §Operational §7 (SPEC-026 §9 amended by scope):
+  // the rules, every role's, after the events.
+  const common = [
+    "Incidents /incidents",
+    "Alerts /alerts",
+    "Overview /overview",
+    "Coverage /coverage",
+    "Playbooks /playbooks",
+    "Events /events",
+    "Rules /rules",
+  ];
   expect(labels("viewer")).toEqual([...common, "Account /account"]);
   expect(labels("analyst")).toEqual([...common, "Agents /agents", "Account /account"]);
   expect(labels("admin")).toEqual([
@@ -148,6 +158,9 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
         ? [
             "/incidents",
             "/alerts",
+            "/overview",
+            "/coverage",
+            "/playbooks",
             "/events",
             "/rules",
             "/agents",
@@ -157,8 +170,27 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
             "/account",
           ]
         : role === "analyst"
-          ? ["/incidents", "/alerts", "/events", "/rules", "/agents", "/account"]
-          : ["/incidents", "/alerts", "/events", "/rules", "/account"],
+          ? [
+              "/incidents",
+              "/alerts",
+              "/overview",
+              "/coverage",
+              "/playbooks",
+              "/events",
+              "/rules",
+              "/agents",
+              "/account",
+            ]
+          : [
+              "/incidents",
+              "/alerts",
+              "/overview",
+              "/coverage",
+              "/playbooks",
+              "/events",
+              "/rules",
+              "/account",
+            ],
     );
     expect(screen.getByText(`${role}@dash010.test`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
