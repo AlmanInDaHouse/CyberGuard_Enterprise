@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-05-30
-- Last updated: 2026-12-06
+- Last updated: 2026-12-16
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -355,6 +355,39 @@ MVP is single-instance. Multi-instance / HA execution (serializing cycles across
 - **§2 and §Compliance.** Unchanged: a read that must not see duplicates uses `FINAL` or its `GROUP BY` equivalent, and the parent look-back now uses the second. The forward read keeps its carve-out (Amendment 2026-10-09).
 - **§7.** The parent-child join is unchanged: by event `time`, on `(agent_id, parent_pid) → (agent_id, pid)`.
 - **§Consequences.** Its note that `FINAL` reads cost more than plain scans (`:215`) stands. This amendment is the revisit at scale that note names, for the parent look-back.
+
+## Amendment 2026-12-16: a correlation rule's window, and the subject per class
+
+**Status.** Ratified by Manuel on 2026-12-16 ("si ratifico adr-0012"), after he had asked for it the same day, answering SPEC-034's *Points for an ADR amendment* point 1: "Sí, escríbelo (Recomendado)". Point 2 is SPEC-034's point 2, folded in for the same ratification; point 3 is its point 3, as stated there. ADR-0012 remains `Accepted`.
+
+**Context.** SPEC-034 adds correlation rules: a rule counts one agent's events, or orders two steps, inside a timespan, and raises an alert of its own (SPEC-034 §Data contracts §2 to §5). The Amendment 2026-05-31 gives "incident/stateful correlation" "its own, wider window (value set in SPEC-007, per-org configurable)" (`:269`), which would count a one-minute sweep over SPEC-007's 1800 s. §5 calls `process_name` "the subject discriminator" (`:89`, `:95`), which SPEC-030 §Data contracts §10 already reads per class (its Open questions 5).
+
+**Amendment.**
+
+1. **A correlation rule's window is its own.** Its timespan is a constant of the rule, like its threshold: SPEC-034's eight rules hold 1 to 30 minutes, inside the bounds its loader accepts (SPEC-034 §Data contracts §2). It is on event time (ADR-0013 §1) and bounded by the cursor (SPEC-034 §Data contracts §3); no operator sets it. SPEC-007's window stays the incident grouping's alone, and §5's 300 s bucket stays the dedup's, a correlation alert's included, by its end's time. The Amendment 2026-05-31's sentence reads: the dedup bucket keeps its 300 s value and role; incident grouping uses its own, wider window (SPEC-007, per-org configurable); a correlation rule uses its own timespan.
+2. **The dedup subject is read per event class.** §5's key stays `<agent_id>::<rule_id>::<subject>::<bucket_5min>`, its subject:
+   - class 1007: `process_name`, unchanged;
+   - class 4001: `net/<net_direction>/<dst_port>` (SPEC-030 §Data contracts §10), with `/<process_name>` of the connection's process appended for a rule that reads `Image` (SPEC-034 §Data contracts §5);
+   - class 3002: `logon/<logon_type_id>/<status_id>` (SPEC-030 §Data contracts §10);
+   - a correlation alert: `corr/<class_uid>` (SPEC-034 §Data contracts §5).
+
+   A subject never holds an address, an account name, a SID, a domain or a host name: the Amendment 2026-10-13 keeps a user identifier out of the key while alerts keep no retention (`:334`), and the same holds for these.
+3. **Normalize before correlate is kept.** A correlation rule's window rows are read from `cges_events` with §2's `GROUP BY` + `argMax(_, arrived_at)` form, grouped by `(agent_id, event_id)` where the parent look-back groups by `event_id` (a copy keeps its agent, so none survives, and an id two agents carry stays two rows), normalized as the forward read's, and its blocks run by the same evaluator; SQL selects rows and evaluates no rule (SPEC-034 §Data contracts §3, §4). §2 and §3 are unchanged. A rule compiled into a ClickHouse aggregate is reopened only if corr_ac_012 fails on the rows returned (SPEC-034 §Operational §3).
+
+**Effect on other sections.**
+
+- **§5.** Its subject per class (point 2); the bucket and `ON CONFLICT (dedup_key) DO NOTHING` unchanged.
+- **§8 and the Amendment 2026-05-31.** Superseded where they differ by point 1; the dedup bucket and the incident window are unchanged.
+- **§Out of scope**, stateful multi-event correlation ("Uses the §8 window"): a correlation rule within one agent uses its own timespan; correlation across agents or of more than two steps stays deferred (SPEC-034 §Out of scope).
+- **The Amendment 2026-10-13, §5 revisited.** Unchanged for the SID; point 2 extends its reason to the other identifiers.
+- **ADR-0013.** Unchanged: its §1 event-time basis binds a rule's window; its §2 window is the incident grouping's.
+
+**Alternatives considered.**
+
+- The Amendment 2026-05-31 read literally, a rule's window being SPEC-007's: a one-minute sweep or a five-minute burst counted over 30 minutes. Rejected.
+- A timespan each org sets: an operator surface (roadmap §F), the deployment contract's. Deferred.
+- A group value (an address, an account) or its keyed hash in the subject: data about a person in a key without retention, or cryptography, both Manuel's. Not proposed.
+- A rule compiled into a ClickHouse aggregate: the rule evaluated twice, the second in SQL over raw columns. Point 3's reopen.
 
 ## References
 
