@@ -6,6 +6,7 @@ import { IncidentDetailView } from "../src/components/incident-detail";
 import { IncidentsTable } from "../src/components/incidents-table";
 import { SeverityBadge, StatusBadge } from "../src/components/ui/badges";
 import type { IncidentDetail, IncidentListItem } from "../src/lib/api/types";
+import { NO_OTHER_CLASS } from "./helpers/timeline";
 
 // The dashboard's visual design (dashboard/README.md, *Visual design*): the incidents' severity
 // column that SPEC-011 deferred to a polish increment, a severity and a status that each carry
@@ -100,6 +101,7 @@ test("an incident's events, playbook records, id and assignee are not translated
         incident_id: incident.incident_id,
         events: [
           {
+            class_uid: 1007,
             event_id: "55555555-5555-5555-5555-555555555555",
             agent_id: incident.agent_id,
             activity_id: 1,
@@ -109,8 +111,10 @@ test("an incident's events, playbook records, id and assignee are not translated
             image_file_name: "C:/Program Files/Example/tool.exe",
             process_parent_pid: 1200,
             event_time: "2026-06-01T00:00:01.000Z",
+            ...NO_OTHER_CLASS,
           },
         ],
+        missing_cited_events: 0,
       }}
       executions={{
         incident_id: incident.incident_id,

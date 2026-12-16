@@ -59,22 +59,50 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-// SPEC-010: `GET /v1/incidents/:id/events`, the events an incident's alerts name.
+// SPEC-010: `GET /v1/incidents/:id/events`, the events an incident's alerts name. Its
+// Amendment 2026-12-15, item 1: each row carries its `class_uid` and every class's members, a
+// member of another class `null`; a viewer's logon row has `null` user name and domain.
 export interface TimelineEvent {
+  /** 1007 (a process), 4001 (a connection) or 3002 (a logon). */
+  class_uid: number;
   event_id: string;
   agent_id: string;
   activity_id: number;
-  process_pid: number;
-  process_uid: string;
-  process_name: string;
-  image_file_name: string;
-  process_parent_pid: number | null;
   event_time: string;
+  // 1007; 4001, its actor's.
+  process_pid: number | null;
+  process_uid: string | null;
+  // 1007.
+  process_name: string | null;
+  image_file_name: string | null;
+  process_parent_pid: number | null;
+  // 4001 and 3002.
+  src_ip: string | null;
+  // 4001.
+  dst_ip: string | null;
+  net_protocol: string | null;
+  net_direction: string | null;
+  src_port: number | null;
+  dst_port: number | null;
+  // 3002.
+  user_uid: string | null;
+  user_name: string | null;
+  user_domain: string | null;
+  status_code: string | null;
+  status_detail: string | null;
+  auth_protocol: string | null;
+  src_hostname: string | null;
+  logon_type_id: number | null;
+  status_id: number | null;
+  auth_protocol_id: number | null;
+  elevated_token: boolean | null;
 }
 
 export interface EventTimeline {
   incident_id: string;
   events: TimelineEvent[];
+  /** How many cited events the store did not return (item 3). */
+  missing_cited_events: number;
 }
 
 // SPEC-022 §Data contracts §4: `GET /v1/incidents/:id/playbook-executions`.

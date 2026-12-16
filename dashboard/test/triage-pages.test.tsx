@@ -14,6 +14,7 @@ import {
 } from "../src/components/triage-controls";
 import type { IncidentDetail } from "../src/lib/api/types";
 import { answerByPath, readUrls } from "./helpers/api-routes";
+import { NO_OTHER_CLASS } from "./helpers/timeline";
 
 // SPEC-026 §Operational §9, phase 2 (triage and the reads): `/incidents` with its status filter,
 // its pages and a refresh every 30 seconds; an incident's detail with its assignee, its status
@@ -96,6 +97,7 @@ const EVENTS = {
   incident_id: ID,
   events: [
     {
+      class_uid: 1007,
       event_id: "77777777-7777-7777-7777-777777777777",
       agent_id: AGENT,
       activity_id: 1,
@@ -105,8 +107,10 @@ const EVENTS = {
       image_file_name: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
       process_parent_pid: 1200,
       event_time: "2026-06-01T00:00:01.000Z",
+      ...NO_OTHER_CLASS,
     },
   ],
+  missing_cited_events: 0,
 };
 
 const EXECUTIONS = {
@@ -388,7 +392,7 @@ describe("an incident's detail", () => {
     render(
       <IncidentDetailView
         incident={incidentOf()}
-        events={{ incident_id: ID, events: [] }}
+        events={{ incident_id: ID, events: [], missing_cited_events: 0 }}
         executions={{ incident_id: ID, executions: [] }}
       />,
     );
