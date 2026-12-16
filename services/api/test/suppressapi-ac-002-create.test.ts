@@ -19,6 +19,7 @@ const ORG = `suppressapi-002-${PREFIX}`;
 const OTHER_ORG = `suppressapi-002-other-${PREFIX}`;
 const PROCESS_RULE = `rule.suppressapi_002_process_${PREFIX}`;
 const LOGON_RULE = `rule.suppressapi_002_logon_${PREFIX}`;
+const NETWORK_RULE = `rule.suppressapi_002_network_${PREFIX}`;
 const UNLOADED_RULE = `rule.suppressapi_002_unloaded_${PREFIX}`;
 const IMAGE = "C:/Program Files/Tools/admintool.exe";
 const REASON = "the IT team's inventory tool, ticket 7781";
@@ -80,6 +81,7 @@ beforeAll(async () => {
   await seedSession(config, { token: TOKEN, userId: admin, role: "admin", orgId: ORG });
   await ensureCatalogRule(config, { ruleId: PROCESS_RULE, classUid: 1007 });
   await ensureCatalogRule(config, { ruleId: LOGON_RULE, classUid: 3002 });
+  await ensureCatalogRule(config, { ruleId: NETWORK_RULE, classUid: 4001 });
   await ensureCatalogRule(config, { ruleId: UNLOADED_RULE, classUid: 1007, loaded: false });
   agent = globalThis.crypto.randomUUID();
   otherAgent = globalThis.crypto.randomUUID();
@@ -136,6 +138,30 @@ test("suppressapi_ac_002: a network condition is stored as its network", async (
   });
   expect(v6.statusCode, v6.body).toBe(201);
   expect(v6.json().conditions).toEqual({ src_ip: "2001:db8:5:7::/64" });
+});
+
+// SPEC-034 corr_ac_007 (§Operational §2): `image` applies to a class 4001 rule, the actor's
+// image of its connection; `parent_image` still does not.
+test("suppressapi_ac_002: image is created for a class 4001 rule with 201; parent_image is not applicable to it", async () => {
+  const res = await create({
+    rule_id: NETWORK_RULE,
+    conditions: { image: "C:/Windows/System32/certutil.exe", dst_ip: "203.0.113.0/24" },
+    days: 7,
+    reason: "the update agent's certificate fetches",
+  });
+  expect(res.statusCode, res.body).toBe(201);
+  expect(res.json().conditions).toEqual({
+    image: "C:/Windows/System32/certutil.exe",
+    dst_ip: "203.0.113.0/24",
+  });
+  const refused = await create({
+    rule_id: NETWORK_RULE,
+    conditions: { parent_image: "C:/Windows/explorer.exe" },
+    days: 1,
+    reason: "r",
+  });
+  expect(refused.statusCode).toBe(400);
+  expect(refused.json()).toEqual({ error: "condition_not_applicable" });
 });
 
 test("suppressapi_ac_002: days 0 or 91, an unknown key, a host bit set and a control character answer 400", async () => {

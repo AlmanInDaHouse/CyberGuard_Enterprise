@@ -1,0 +1,73 @@
+{
+  "rule": "rule.logon_success_after_failures",
+  "description": "L3: five wrong passwords for one account from one address, then its success, in ten minutes (temporal_ordered by IpAddress and TargetUserName). Pins the threshold met exactly, ALICE and alice as one account; one short; the first failure past ten minutes; two addresses and two hosts each short; a withheld name; and the success first.",
+  "cases": [
+    {
+      "name": "met: five wrong passwords, then the success, in eight minutes",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 5, "every_ms": 60000 },
+        { "offset_ms": 480000, "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" }
+      ],
+      "fires_at": [5]
+    },
+    {
+      "name": "met: the failures name ALICE, the success alice",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "ALICE", "repeat": 5, "every_ms": 60000 },
+        { "offset_ms": 480000, "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" }
+      ],
+      "fires_at": [5]
+    },
+    {
+      "name": "short: four wrong passwords, then the success",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 4, "every_ms": 60000 },
+        { "offset_ms": 480000, "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "past timespan: the first wrong password 601 s before the success",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 5, "every_ms": 60000 },
+        { "offset_ms": 601000, "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "two groups: four wrong passwords from each of two addresses, then the success from one",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 4, "every_ms": 60000 },
+        { "offset_ms": 30000, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.16", "TargetUserName": "alice", "repeat": 4, "every_ms": 60000 },
+        { "offset_ms": 480000, "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "two agents: four wrong passwords on each of two hosts, then the success on one",
+      "events": [
+        { "offset_ms": 0, "agent": "a", "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 4, "every_ms": 60000 },
+        { "offset_ms": 30000, "agent": "b", "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 4, "every_ms": 60000 },
+        { "offset_ms": 480000, "agent": "a", "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "group-by absent: five wrong passwords, one with the name withheld, then the success",
+      "events": [
+        { "offset_ms": 0, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 4, "every_ms": 60000 },
+        { "offset_ms": 240000, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "<withheld>" },
+        { "offset_ms": 480000, "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" }
+      ],
+      "fires_at": []
+    },
+    {
+      "name": "second step first: the success, then five wrong passwords",
+      "events": [
+        { "offset_ms": 0, "EventID": 4624, "IpAddress": "10.20.0.15", "TargetUserName": "alice" },
+        { "offset_ms": 60000, "EventID": 4625, "SubStatus": "0xc000006a", "IpAddress": "10.20.0.15", "TargetUserName": "alice", "repeat": 5, "every_ms": 60000 }
+      ],
+      "fires_at": []
+    }
+  ]
+}

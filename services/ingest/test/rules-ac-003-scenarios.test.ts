@@ -7,7 +7,7 @@ import type { Config } from "../src/config.js";
 import { loadRules } from "../src/detect/engine.js";
 import { runDetectionCycle } from "../src/detect/index.js";
 import { enrollTestAgent, getAlerts, getCursor, insertCgesRows } from "./helpers/db.js";
-import { NEW_RULES, RULES_WINDOWS_DIR, detectConfig } from "./helpers/detect.js";
+import { NEW_RULES, RULES_WINDOWS_DIR, WAVE2_RULES, detectConfig } from "./helpers/detect.js";
 
 // SPEC-016 rules_ac_003 — scenarios wired (§Data contracts §4), as SPEC-030
 // v1det_ac_010 amends it (§Data contracts §9): every
@@ -19,14 +19,28 @@ import { NEW_RULES, RULES_WINDOWS_DIR, detectConfig } from "./helpers/detect.js"
 // per scenario and each event_id derived deterministically from the id and the
 // event's position; time = a fixed base plus the position in seconds. Alerts are
 // counted per agent, not from the cycle's result, so a driver tick that runs the
-// cycle first changes nothing.
+// cycle first changes nothing. SPEC-034 corr_ac_010 amends it (§Data contracts §7): a
+// row may carry its `time`, and a Launch and the connection that joins it their
+// `process_uid`; each of its eight rules has a positive scenario and a benign one.
 
 const SCENARIOS_DIR = join(RULES_WINDOWS_DIR, "..", "..", "harness", "scenarios");
 
 /** The fixed event-time base of every scenario (the position adds seconds). */
 const TIME_BASE_MS = Date.parse("2026-09-27T10:00:00Z");
 
-/** A Process Activity row (SPEC-006 §Data contracts); `class_uid` 1007, or left out. */
+/**
+ * A row's own `time` (SPEC-034 §Data contracts §7), a DateTime64(9) literal in UTC; a row
+ * without it takes the base plus its position in seconds.
+ */
+const rowTime = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{9}$/)
+  .optional();
+
+/**
+ * A Process Activity row (SPEC-006 §Data contracts); `class_uid` 1007, or left out. SPEC-034
+ * §7: a Launch a connection joins carries its `process_uid`.
+ */
 const processRow = z
   .object({
     class_uid: z.literal(1007).optional(),
@@ -35,10 +49,15 @@ const processRow = z
     image_file_name: z.string().min(1),
     process_pid: z.number().int().nonnegative(),
     process_parent_pid: z.number().int().nonnegative().nullable(),
+    process_uid: z.string().min(1).optional(),
+    time: rowTime,
   })
   .strict();
 
-/** A Network Activity row: `activity_id`, `process_pid` and the six columns of SPEC-019. */
+/**
+ * A Network Activity row: `activity_id`, `process_pid` and the six columns of SPEC-019; SPEC-034
+ * §7: the `process_uid` of the Launch it joins.
+ */
 const networkRow = z
   .object({
     class_uid: z.literal(4001),
@@ -50,6 +69,8 @@ const networkRow = z
     dst_port: z.number().int().min(0).max(65535),
     net_protocol: z.string(),
     net_direction: z.enum(["outbound", "inbound"]),
+    process_uid: z.string().min(1).optional(),
+    time: rowTime,
   })
   .strict();
 
@@ -70,6 +91,7 @@ const logonRow = z
     auth_protocol_id: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(99)]),
     src_hostname: z.string(),
     elevated_token: z.boolean().nullable(),
+    time: rowTime,
   })
   .strict();
 
@@ -142,17 +164,19 @@ function storedRow(
     time: ids.time,
   };
   if (row.class_uid === 4001) {
-    return { ...shared, ...row, process_uid: "", process_name: "" };
+    const { time: _time, ...columns } = row;
+    return { ...shared, ...columns, process_uid: row.process_uid ?? "", process_name: "" };
   }
   if (row.class_uid === 3002) {
-    return { ...shared, ...row, process_pid: 0, process_uid: "", process_name: "" };
+    const { time: _time, ...columns } = row;
+    return { ...shared, ...columns, process_pid: 0, process_uid: "", process_name: "" };
   }
   return {
     ...shared,
     class_uid: 1007,
     activity_id: row.activity_id,
     process_pid: row.process_pid,
-    process_uid: "",
+    process_uid: row.process_uid ?? "",
     process_name: row.process_name,
     process_parent_pid: row.process_parent_pid,
     image_file_name: row.image_file_name,
@@ -207,6 +231,19 @@ test("coverage: each of the sixteen new rules has a positive scenario raising on
   }
 });
 
+test("coverage: each of SPEC-034's eight rules has a positive scenario raising one alert, and a benign one", () => {
+  expect(WAVE2_RULES).toHaveLength(8);
+  for (const id of WAVE2_RULES) {
+    const positives = scenarios.filter(([, s]) => s.expected.alert && s.rule_id === id);
+    expect(positives.length, `positive scenario for ${id}`).toBeGreaterThan(0);
+    for (const [dir, s] of positives) {
+      expect(s.expected.alert_count, `${dir} raises exactly one alert`).toBe(1);
+    }
+    const benign = scenarios.filter(([, s]) => !s.expected.alert && s.rule_id === id);
+    expect(benign.length, `benign scenario for ${id}`).toBeGreaterThan(0);
+  }
+});
+
 test.each(scenarios)("%s passes against the whole rule set", async (_dir, s) => {
   const orgId = s.id;
   const agentId = derivedUuid(`${s.id}/agent`);
@@ -214,7 +251,7 @@ test.each(scenarios)("%s passes against the whole rule set", async (_dir, s) => 
   for (const [position, row] of s.input.cges_events.entries()) {
     const eventId = derivedUuid(`${s.id}/event/${position}`);
     await insertCgesRows(config, [
-      storedRow(row, { agentId, orgId, eventId, time: eventTime(position) }),
+      storedRow(row, { agentId, orgId, eventId, time: row.time ?? eventTime(position) }),
     ]);
   }
 

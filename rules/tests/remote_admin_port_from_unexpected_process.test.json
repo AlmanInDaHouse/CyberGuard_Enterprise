@@ -1,0 +1,56 @@
+{
+  "rule": "rule.remote_admin_port_from_unexpected_process",
+  "description": "N4: SMB, RDP or WinRM to a private address from a process other than the remote administration clients. Pins the ports, the private prefixes' 172.16.0.0/12 edge on both sides, an absent destination, the expected clients in both path forms, and the kernel's SMB, whose actor has no image.",
+  "cases": [
+    {
+      "name": "rundll32 to an internal IPv4 host on SMB",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.23", "SourcePort": 50413, "DestinationIp": "10.0.0.5", "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\rundll32.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "python to a unique-local IPv6 host on WinRM",
+      "event": { "Initiated": "true", "SourceIp": "fd00::23", "SourcePort": 50414, "DestinationIp": "fd00::5", "DestinationPort": 5985, "Protocol": "tcp", "Image": "C:\\Program Files\\Python312\\python.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "a tool in the device form to 172.31.255.255 on RDP",
+      "event": { "Initiated": "true", "SourceIp": "172.16.0.23", "SourcePort": 50415, "DestinationIp": "172.31.255.255", "DestinationPort": 3389, "Protocol": "tcp", "Image": "\\Device\\HarddiskVolume3\\Tools\\tunnel.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: rundll32 to the same host on 80",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.23", "SourcePort": 50413, "DestinationIp": "10.0.0.5", "DestinationPort": 80, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\rundll32.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "mstsc to an internal host on RDP",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.23", "SourcePort": 50413, "DestinationIp": "10.0.0.5", "DestinationPort": 3389, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\mstsc.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "PowerShell in the device form on WinRM",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.23", "SourcePort": 50413, "DestinationIp": "10.0.0.5", "DestinationPort": 5986, "Protocol": "tcp", "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "rundll32 to 172.32.0.1, a public address, on SMB",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.23", "SourcePort": 50413, "DestinationIp": "172.32.0.1", "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\rundll32.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "rundll32 with no destination address on SMB",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.23", "SourcePort": 50413, "DestinationIp": null, "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\rundll32.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "the kernel's SMB client, an actor with no image",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.23", "SourcePort": 50413, "DestinationIp": "10.0.0.5", "DestinationPort": 445, "Protocol": "tcp", "Image": null },
+      "expected_match": false
+    },
+    {
+      "name": "SMB accepted from an internal peer",
+      "event": { "Initiated": "false", "SourceIp": "10.0.0.5", "SourcePort": 50413, "DestinationIp": "10.0.0.23", "DestinationPort": 445, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\rundll32.exe" },
+      "expected_match": false
+    }
+  ]
+}

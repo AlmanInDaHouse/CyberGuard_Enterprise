@@ -1,0 +1,62 @@
+title: Remote Administration Port Reached from an Unexpected Process
+id: rule.remote_admin_port_from_unexpected_process
+status: test
+description: >
+  A process other than the remote administration clients (mstsc, msrdc, RDCMan,
+  PowerShell, winrs) opened SMB, RDP or WinRM (445, 3389, 5985, 5986) to a
+  private address: lateral movement by a tool, an implant or a script. The
+  process is the connection's, joined to its Launch by pid and uid (SPEC-034
+  §Data contracts §1); the kernel's own SMB client (System, which has no Launch
+  and no image) is left out, so is any process started before the agent or more
+  than a day before. Backup, inventory and Remote Desktop managers raise it.
+references:
+  - https://attack.mitre.org/techniques/T1021/001/
+  - https://attack.mitre.org/techniques/T1021/002/
+  - https://attack.mitre.org/techniques/T1021/006/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  admin_port:
+    Initiated: 'true'
+    Image|exists: true
+    DestinationPort: [445, 3389, 5985, 5986]
+  private_destination:
+    DestinationIp|cidr:
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  expected_client:
+    Image|endswith:
+      - '\mstsc.exe'
+      - '\msrdc.exe'
+      - '\rdcman.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\winrs.exe'
+  condition: admin_port and private_destination and not expected_client
+falsepositives:
+  - Backup and inventory agents, Remote Desktop managers, file managers opening shares.
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1021.001
+  - attack.t1021.002
+  - attack.t1021.006
+# CyberGuard extension (SPEC-034 §Data contracts §6): severity_id 2 = OCSF Low
+# for level low; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.4
+  severity_id: 2
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - lateral-movement
+    techniques:
+      - T1021.001
+      - T1021.002
+      - T1021.006

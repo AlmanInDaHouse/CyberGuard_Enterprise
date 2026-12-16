@@ -1,8 +1,11 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import pg from "pg";
 import type { Config } from "../../src/config.js";
 import type {
   DetectConfig,
+  DetectStores,
   NormalizedEvent,
   NormalizedProcessEvent,
 } from "../../src/detect/types.js";
@@ -32,6 +35,26 @@ export const NEW_RULES: readonly string[] = [
   "rule.new_credentials_logon",
 ];
 
+/** SPEC-034's eight wave-2 rules (§Data contracts §6): N1 to N4, N6, L1 to L3. */
+export const WAVE2_RULES: readonly string[] = [
+  "rule.lolbin_or_script_host_outbound_public",
+  "rule.office_outbound_nonweb_port_public",
+  "rule.outbound_to_c2_typical_port",
+  "rule.remote_admin_port_from_unexpected_process",
+  "rule.internal_host_sweep",
+  "rule.failed_logon_burst_from_source",
+  "rule.password_spray_from_source",
+  "rule.logon_success_after_failures",
+];
+
+/** The four of them that carry a correlation block (N6, L1 to L3). */
+export const WAVE2_CORRELATION_RULES: readonly string[] = [
+  "rule.internal_host_sweep",
+  "rule.failed_logon_burst_from_source",
+  "rule.password_spray_from_source",
+  "rule.logon_success_after_failures",
+];
+
 /**
  * Build the DetectConfig the detection slice consumes for one cycle. The settle
  * margin is 0 (SPEC-018 §Operational §2: tests may inject it): the synthetic
@@ -55,4 +78,54 @@ export function detectConfig(ingest: Config, orgId = "default"): DetectConfig {
  */
 export function processEvents(events: readonly NormalizedEvent[]): NormalizedProcessEvent[] {
   return events.filter((e): e is NormalizedProcessEvent => e.classUid === 1007);
+}
+
+/** Stores a cycle runs on whose ClickHouse client records the text of each query it sends. */
+export interface SpiedStores {
+  stores: DetectStores;
+  /** Each query's text, in the order it was sent. */
+  queries: string[];
+  /**
+   * When set, a query whose text it accepts rejects before it is sent, with this error, once
+   * per call of `failNext`.
+   */
+  failNext(match: (query: string) => boolean): void;
+  close(): Promise<void>;
+}
+
+/** A Postgres pool and a ClickHouse client for a cycle, the client's queries recorded. */
+export function spiedStores(config: Config): SpiedStores {
+  const ch = createClient({
+    url: config.INGEST_CH_URL,
+    username: config.INGEST_CH_USER,
+    password: config.INGEST_CH_PASSWORD,
+    database: config.INGEST_CH_DB,
+  });
+  const pool = new pg.Pool({ connectionString: config.INGEST_PG_URL });
+  const queries: string[] = [];
+  let failing: ((query: string) => boolean) | null = null;
+  const spy = new Proxy(ch, {
+    get(target, prop, receiver) {
+      if (prop !== "query") return Reflect.get(target, prop, receiver);
+      return (params: Parameters<ClickHouseClient["query"]>[0]) => {
+        queries.push(params.query);
+        if (failing?.(params.query)) {
+          failing = null;
+          return Promise.reject(new Error("a test's injected ClickHouse failure"));
+        }
+        return target.query(params);
+      };
+    },
+  });
+  return {
+    stores: { pool, ch: spy },
+    queries,
+    failNext(match) {
+      failing = match;
+    },
+    async close() {
+      await ch.close();
+      await pool.end();
+    },
+  };
 }

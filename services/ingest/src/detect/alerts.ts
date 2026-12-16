@@ -1,6 +1,6 @@
 import { v7 as uuidv7 } from "uuid";
 import { withPool } from "./stores.js";
-import type { DetectConfig, NormalizedEvent, RuleMatch, SigmaRule } from "./types.js";
+import type { DetectConfig, RuleMatch, SigmaRule } from "./types.js";
 
 // SPEC-006 5e — alert assembly + persist. Builds a CGES Alert (class_uid 10001)
 // from a 5c RuleMatch + the 5d final score and upserts it into the Postgres
@@ -28,23 +28,41 @@ export function eventUnixSeconds(time: string): number {
  * event's stored column, so a resent event gives the same key; none is data about a
  * person (no address, SID, user name, domain or host name), and a `process_name`
  * holds no `/`, so the subjects of the three classes never meet.
+ *
+ * SPEC-034 §Data contracts §5 (ADR-0012 Amendment 2026-12-16): a correlation rule's subject is
+ * `corr/<class_uid>`, so its alerts are one per agent, rule and bucket, whatever the groups
+ * (an address or an account enters no key); a class 4001 rule that reads `Image` appends the
+ * actor's `process_name`, `net/<net_direction>/<dst_port>/<process_name>`, empty when the actor
+ * did not resolve.
  */
-function dedupSubject(event: NormalizedEvent): string {
-  if (event.classUid === 4001) return `net/${event.direction}/${event.dstPort ?? ""}`;
+function dedupSubject(match: RuleMatch, rule: Pick<SigmaRule, "correlation" | "blocks">): string {
+  const event = match.sourceEvent;
+  if (rule.correlation !== undefined) return `corr/${event.classUid}`;
+  if (event.classUid === 4001) {
+    const subject = `net/${event.direction}/${event.dstPort ?? ""}`;
+    return readsImage(rule) ? `${subject}/${event.processName ?? ""}` : subject;
+  }
   if (event.classUid === 3002) return `logon/${event.logonTypeId ?? ""}/${event.statusId}`;
   return event.processName;
 }
 
+/** Whether a block of `rule` reads `Image`. */
+const readsImage = (rule: Pick<SigmaRule, "blocks">): boolean =>
+  rule.blocks.some((b) => b.fields.some((f) => f.field === "Image"));
+
 /**
  * dedup_key = `<agent_id>::<rule_id>::<subject>::<bucket_5min>` (ADR-0012 §5;
- * SPEC-030 §Data contracts §10 for the subject). The bucket is derived from the
- * EVENT's `time` (not `now()`), so events are bucketed by when they occurred.
- * Sub-second precision is irrelevant to a 5-minute bucket, so the
- * seconds-granularity parse is sufficient.
+ * SPEC-030 §Data contracts §10 and SPEC-034 §Data contracts §5 for the subject). The bucket is
+ * derived from the EVENT's `time` (not `now()`), so events are bucketed by when they occurred;
+ * a correlation's event is its end. Sub-second precision is irrelevant to a 5-minute bucket, so
+ * the seconds-granularity parse is sufficient.
  */
-export function buildDedupKey(match: RuleMatch): string {
+export function buildDedupKey(
+  match: RuleMatch,
+  rule: Pick<SigmaRule, "correlation" | "blocks">,
+): string {
   const bucket = Math.floor(eventUnixSeconds(match.sourceEvent.time) / DEDUP_BUCKET_SECONDS);
-  return `${match.sourceEvent.agentId}::${match.ruleId}::${dedupSubject(match.sourceEvent)}::${bucket}`;
+  return `${match.sourceEvent.agentId}::${match.ruleId}::${dedupSubject(match, rule)}::${bucket}`;
 }
 
 /**
@@ -83,11 +101,12 @@ export async function upsertAlert(
         rule.title,
         match.severityId,
         match.ruleId,
-        [match.sourceEvent.eventId],
+        // A correlation's match cites its end, then the events its window counts (SPEC-034 §5).
+        match.sourceEvents ?? [match.sourceEvent.eventId],
         match.heuristicScore,
         finalScore,
         JSON.stringify(match.cgMitre),
-        buildDedupKey(match),
+        buildDedupKey(match, rule),
         eventUnixSeconds(match.sourceEvent.time),
         suppressionId,
         JSON.stringify(matchFields),

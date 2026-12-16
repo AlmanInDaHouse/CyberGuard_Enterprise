@@ -51,6 +51,14 @@ const LOGON_RULE: RuleObject = {
   class_uid: 3002,
 };
 
+const NETWORK_RULE: RuleObject = {
+  ...PROCESS_RULE,
+  rule_id: "rule.lolbin_or_script_host_outbound_public",
+  title: "Proxy Binary or Script Host Reaches a Public Address",
+  category: "network_connection",
+  class_uid: 4001,
+};
+
 const AGENT = "22222222-2222-4222-8222-222222222222";
 const ACTIVE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const REVOKED = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -174,6 +182,19 @@ describe("suppressdash_ac_002 — a rule's page", () => {
       expect(form.getByRole("checkbox", { name: label })).toBeInTheDocument();
     }
     for (const label of ["Image", "Parent image", "Destination address"]) {
+      expect(form.queryByRole("checkbox", { name: label })).toBeNull();
+    }
+  });
+
+  // SPEC-034 §Operational §2: a connection's rule takes `image`, its actor's.
+  test("a network rule's form offers the agent, the image and both addresses", async () => {
+    reads("admin", NETWORK_RULE, []);
+    await page(NETWORK_RULE.rule_id);
+    const form = within(screen.getByRole("form", { name: "New suppression" }));
+    for (const label of ["Agent", "Image", "Source address", "Destination address"]) {
+      expect(form.getByRole("checkbox", { name: label })).toBeInTheDocument();
+    }
+    for (const label of ["Parent image", "User name"]) {
       expect(form.queryByRole("checkbox", { name: label })).toBeNull();
     }
   });

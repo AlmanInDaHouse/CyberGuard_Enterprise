@@ -128,6 +128,40 @@ export interface SigmaBlock {
   fields: SigmaFieldMatcher[];
 }
 
+/** SPEC-034 §Data contracts §2: the correlation types a rule may carry, after Sigma's. */
+export type CorrelationType = "event_count" | "value_count" | "temporal_ordered";
+
+/**
+ * A rule's top-level `correlation` block (SPEC-034 §Data contracts §2): what its `detection`
+ * block selects is counted, within one agent and its group-by values, over a window of
+ * `timespanSeconds` ending at each selected event of the batch (§3).
+ * - `event_count`: at least `gte` events;
+ * - `value_count`: at least `gte` distinct values of `field`;
+ * - `temporal_ordered`: at least `gte` events of the block `first`, then one of `second`.
+ */
+export type SigmaCorrelation =
+  | {
+      type: "event_count";
+      groupBy: string[];
+      timespanSeconds: number;
+      gte: number;
+    }
+  | {
+      type: "value_count";
+      groupBy: string[];
+      timespanSeconds: number;
+      gte: number;
+      field: string;
+    }
+  | {
+      type: "temporal_ordered";
+      groupBy: string[];
+      timespanSeconds: number;
+      gte: number;
+      first: string;
+      second: string;
+    };
+
 /**
  * A rule the generalized SPEC-015 evaluator understands: named detection blocks
  * over the fields of its category (SPEC-030 §Data contracts §3), with the modifiers
@@ -135,7 +169,9 @@ export interface SigmaBlock {
  * `logsourceCategory` to the events of that category's class (§Operational §1).
  * Carries the CyberGuard `cg:` scoring/severity/MITRE block. Supersedes SPEC-006's
  * single-`selection`, `|endswith`-only shape by scope (SPEC-015); the SPEC-006 MVP
- * rule remains valid and evaluates identically.
+ * rule remains valid and evaluates identically. A rule that carries `correlation`
+ * (SPEC-034 §Data contracts §2) raises no alert per event: its `detection` selects
+ * what the correlation counts.
  */
 export interface SigmaRule {
   id: string;
@@ -147,6 +183,8 @@ export interface SigmaRule {
   heuristicScore: number;
   severityId: number;
   cgMitre: { tactics: string[]; techniques: string[] };
+  /** SPEC-034's correlation block; absent for a single-event rule. */
+  correlation?: SigmaCorrelation;
 }
 
 /** The members every normalized event has (SPEC-030 §Data contracts §2). */
@@ -183,6 +221,13 @@ export interface NormalizedNetworkEvent extends NormalizedEventBase {
   /** The actor's pid, and its uid; null when the column is ''. */
   pid: number;
   uid: string | null;
+  /**
+   * The actor's `image_file_name` and `process_name`, from the Launch of its pid and uid
+   * (SPEC-034 §Data contracts §1); null when the connection has no uid or that Launch does
+   * not resolve inside the look-back.
+   */
+  image: string | null;
+  processName: string | null;
   /** `net_direction` as stored: `outbound` or `inbound`. */
   direction: string;
   srcIp: string | null;
@@ -255,6 +300,12 @@ export interface RuleMatch {
   severityId: number;
   cgMitre: { tactics: string[]; techniques: string[] };
   sourceEvent: NormalizedEvent;
+  /**
+   * A correlation's match (SPEC-034 §Data contracts §5): the ids the alert cites, its end
+   * (`sourceEvent`) first, then the newest other events its window counts, at most 20.
+   * Absent for a single-event match, which cites its event alone.
+   */
+  sourceEvents?: readonly string[];
 }
 
 /**

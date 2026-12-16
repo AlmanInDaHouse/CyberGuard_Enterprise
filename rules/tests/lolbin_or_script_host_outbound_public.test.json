@@ -1,0 +1,56 @@
+{
+  "rule": "rule.lolbin_or_script_host_outbound_public",
+  "description": "N1: a proxy binary or a script host, the connection's process joined to its Launch, opening a TCP connection to a public address. Pins the outbound direction, the image list (Win32 and device forms), the non-public list's 172.16.0.0/12 edge on both sides, an absent destination, an unresolved image and a binary not listed.",
+  "cases": [
+    {
+      "name": "certutil to a public IPv4 address on 443",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50123, "DestinationIp": "203.0.113.80", "DestinationPort": 443, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\certutil.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "mshta to a public IPv6 address",
+      "event": { "Initiated": "true", "SourceIp": "fd00::20", "SourcePort": 50124, "DestinationIp": "2001:db8::80", "DestinationPort": 80, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\mshta.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "rundll32 to 172.32.0.1, just past 172.16.0.0/12",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50125, "DestinationIp": "172.32.0.1", "DestinationPort": 8443, "Protocol": "tcp", "Image": "C:\\Windows\\SysWOW64\\rundll32.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "wscript in the device form to a public address",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50126, "DestinationIp": "198.51.100.12", "DestinationPort": 443, "Protocol": "tcp", "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\wscript.exe" },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: certutil to 172.31.255.255, the end of 172.16.0.0/12",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50123, "DestinationIp": "172.31.255.255", "DestinationPort": 443, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\certutil.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "certutil to an internal server",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50123, "DestinationIp": "10.0.0.30", "DestinationPort": 80, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\certutil.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "certutil with no destination address",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50123, "DestinationIp": null, "DestinationPort": 443, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\certutil.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "a connection certutil accepted",
+      "event": { "Initiated": "false", "SourceIp": "203.0.113.80", "SourcePort": 50123, "DestinationIp": "10.0.0.20", "DestinationPort": 443, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\certutil.exe" },
+      "expected_match": false
+    },
+    {
+      "name": "an actor whose Launch did not resolve",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50123, "DestinationIp": "203.0.113.80", "DestinationPort": 443, "Protocol": "tcp", "Image": null },
+      "expected_match": false
+    },
+    {
+      "name": "bitsadmin, which is not listed, to a public address",
+      "event": { "Initiated": "true", "SourceIp": "10.0.0.20", "SourcePort": 50123, "DestinationIp": "203.0.113.80", "DestinationPort": 443, "Protocol": "tcp", "Image": "C:\\Windows\\System32\\bitsadmin.exe" },
+      "expected_match": false
+    }
+  ]
+}

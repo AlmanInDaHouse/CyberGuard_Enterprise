@@ -1,0 +1,36 @@
+{
+  "id": "SC061",
+  "title": "Office reaches a public address over HTTPS (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.office_outbound_nonweb_port_public",
+  "description": "False-positive: SC053's WINWORD.EXE, joined to its Launch, connects to 198.51.100.9 on 443, as opening a document from a cloud share does. Port 443 is a web port, so rule.office_outbound_nonweb_port_public must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "WINWORD.EXE",
+        "image_file_name": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+        "process_pid": 6120,
+        "process_parent_pid": null,
+        "process_uid": "sc061-winword-6120"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 6120,
+        "process_uid": "sc061-winword-6120",
+        "src_ip": "10.0.0.21",
+        "src_port": 50211,
+        "dst_ip": "198.51.100.9",
+        "dst_port": 443,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

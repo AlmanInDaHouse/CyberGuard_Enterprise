@@ -1,0 +1,36 @@
+{
+  "id": "SC062",
+  "title": "Connection to an internal host on port 4444 (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.outbound_to_c2_typical_port",
+  "description": "False-positive: SC054's python.exe, joined to its Launch, connects to 192.168.1.10:4444, an internal test grid. The address is private, so rule.outbound_to_c2_typical_port must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "python.exe",
+        "image_file_name": "C:\\Program Files\\Python312\\python.exe",
+        "process_pid": 7044,
+        "process_parent_pid": null,
+        "process_uid": "sc062-python-7044"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 7044,
+        "process_uid": "sc062-python-7044",
+        "src_ip": "192.168.1.22",
+        "src_port": 50312,
+        "dst_ip": "192.168.1.10",
+        "dst_port": 4444,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

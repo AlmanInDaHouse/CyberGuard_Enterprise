@@ -1,0 +1,60 @@
+title: Logon Succeeds after Repeated Wrong Passwords
+id: rule.logon_success_after_failures
+status: test
+description: >
+  Five logons failed on a wrong password (0xc000006a) for one account from one
+  address, then that account's logon from the address succeeded, all in ten
+  minutes on one host: a password guessed. A correlation (SPEC-034 §Data
+  contracts §2): the success is counted against the wrong passwords strictly
+  before it, within the host, the source and the account name, which is read to
+  group alone, never matched and never written to the alert (§Open questions 1).
+  A failure holds the name sent and a success the account's: case is ignored, a
+  domain prefix or a UPN is not (§Open questions 5). A lockout at five or fewer
+  failures pre-empts it. A user who mistypes, or a device on an old password
+  that is then updated, raises it. One alert per host and 5-minute bucket.
+references:
+  - https://attack.mitre.org/techniques/T1110/
+  - https://attack.mitre.org/techniques/T1078/
+logsource:
+  product: windows
+  category: authentication
+detection:
+  wrong_password:
+    EventID: 4625
+    SubStatus: '0xc000006a'
+    IpAddress|exists: true
+  success:
+    EventID: 4624
+    IpAddress|exists: true
+  condition: wrong_password or success
+correlation:
+  type: temporal_ordered
+  group-by:
+    - IpAddress
+    - TargetUserName
+  timespan: 10m
+  sequence:
+    - block: wrong_password
+      gte: 5
+    - block: success
+falsepositives:
+  - A user who mistypes a password five times; a device on an old password updated after the change.
+level: medium
+tags:
+  - attack.credential-access
+  - attack.initial-access
+  - attack.t1110
+  - attack.t1078
+# CyberGuard extension (SPEC-034 §Data contracts §6): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.65
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - credential-access
+      - initial-access
+    techniques:
+      - T1110
+      - T1078

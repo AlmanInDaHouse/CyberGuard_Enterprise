@@ -27,6 +27,13 @@ under a contract of its own.
   (`:331`, `:347`), so its cost and the drain follow the rate of the three classes, T rather
   than Tp (SPEC-030 §Operational §4), and the other classes load the store alone. The
   measurements below that read Tp were made when it read process rows alone.
+- **The correlation rules' reads (SPEC-034 §Operational §3).** Since SPEC-034 the Launches query
+  also resolves the batch's connections with a uid, so a batch of connections and no process
+  child reads the look-back day, where it read nothing; and each correlation rule with an end in
+  the batch reads its windows, the org's rows over the ends' 1 to 30 minutes, every class, before
+  its filter: at T about 40 000 rows for N6, 180 000 for L1, 360 000 for L3 and 1.1 M for L2.
+  Its measurement, corr_ac_012, is `bench/detect-sizing.ts` with the canaries of an L1 burst and
+  an N6 sweep, against the same run without the eight wave-2 rules (`bench/README.md`).
 - **The target.** T, the per-org rate of the size the release states: N endpoints times the
   per-endpoint rate r; and Tp, its process rows, N times r's class 1007 part. N is 500
   (*The size the release states*). r is measured, not assumed: the mean and the highest

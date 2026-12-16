@@ -1,0 +1,39 @@
+{
+  "id": "SC054",
+  "title": "Connection to a public address on a default C2 port",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.outbound_to_c2_typical_port",
+  "description": "Positive: python.exe, launched with its process_uid, opens a TCP connection to 203.0.113.66:4444, a public address on a common default port of command-and-control listeners. rule.outbound_to_c2_typical_port matches, whatever the process: exactly one alert with final_score 0.35; no other rule of the 34 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "python.exe",
+        "image_file_name": "C:\\Program Files\\Python312\\python.exe",
+        "process_pid": 7044,
+        "process_parent_pid": null,
+        "process_uid": "sc054-python-7044"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 7044,
+        "process_uid": "sc054-python-7044",
+        "src_ip": "10.0.0.22",
+        "src_port": 50312,
+        "dst_ip": "203.0.113.66",
+        "dst_port": 4444,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.outbound_to_c2_typical_port",
+    "detection_source": "rule",
+    "final_score": 0.35
+  }
+}

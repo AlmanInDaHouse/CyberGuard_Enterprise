@@ -1,0 +1,36 @@
+{
+  "id": "SC063",
+  "title": "Remote Desktop client reaches an internal host (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.remote_admin_port_from_unexpected_process",
+  "description": "False-positive: mstsc.exe, launched with its process_uid, connects to 10.0.0.5:3389, an administrator's Remote Desktop session to an internal host. mstsc.exe is a client of the port, so rule.remote_admin_port_from_unexpected_process must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "mstsc.exe",
+        "image_file_name": "C:\\Windows\\System32\\mstsc.exe",
+        "process_pid": 7208,
+        "process_parent_pid": null,
+        "process_uid": "sc063-mstsc-7208"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 7208,
+        "process_uid": "sc063-mstsc-7208",
+        "src_ip": "10.0.0.23",
+        "src_port": 50413,
+        "dst_ip": "10.0.0.5",
+        "dst_port": 3389,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

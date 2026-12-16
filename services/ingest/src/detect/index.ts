@@ -4,17 +4,26 @@ import type { SoarConfig } from "../soar/types.js";
 import { eventUnixSeconds, upsertAlert } from "./alerts.js";
 import { ruleClassUid } from "./catalog.js";
 import {
+  type DetectionControls,
   SUPPRESSIONS_READ_LIMIT,
   eventAttributes,
   findSuppression,
   matchFields,
   readDetectionControls,
 } from "./controls.js";
+import { correlate, correlationEnds } from "./correlate.js";
 import { evaluateRule, loadRules } from "./engine.js";
 import { upsertIncident } from "./incidents.js";
-import { advanceCursor, getCursor, readNewEvents } from "./read-model.js";
+import { advanceCursor, getCursor, readCorrelationWindow, readNewEvents } from "./read-model.js";
 import { scoreAlert } from "./scorer.js";
-import type { DetectConfig, DetectCycleResult } from "./types.js";
+import type {
+  DetectConfig,
+  DetectCursor,
+  DetectCycleResult,
+  NormalizedEvent,
+  RuleMatch,
+  SigmaRule,
+} from "./types.js";
 
 /**
  * Per-cycle read cap (SPEC-006 NFR-006-002, amended by SPEC-018 NFR-018-002 and as
@@ -61,6 +70,14 @@ export const BATCH_LIMIT = 1000;
  * new alert that a suppression marks goes no further: it is not grouped, so no incident, no
  * notification and no playbook follows it. A failure of the controls' read throws before any
  * event is evaluated, and the cursor does not move.
+ *
+ * SPEC-034 §Operational §1 — the correlation rules. After the forward read, each enabled
+ * correlation rule with an end in the batch reads its windows (read-model.ts
+ * readCorrelationWindow), before any alert of the cycle is written: a failed read throws, the
+ * cursor stays, and the next pass reads the same batch. Then, per event in arrival order, the
+ * single-event rules, and each correlation rule at which it is a firing end, a match whose
+ * source event is the end and which cites its window's events. A correlation alert's
+ * suppression conditions hold for its end's attributes, but `user_name`, which holds for none.
  */
 export async function runDetectionCycle(
   config: DetectConfig,
@@ -88,76 +105,143 @@ export async function runDetectionCycle(
     return { processedThrough: null, eventsEvaluated: 0, alertsWritten: 0, alertsSuppressed: 0 };
   }
 
+  // SPEC-034 §Operational §1 step 2: every window read before any alert is written.
+  const firings = await correlationMatches(config, rules, events, processedThrough);
+
   let alertsWritten = 0;
   let alertsSuppressed = 0;
   for (const event of events) {
+    const matches: [SigmaRule, RuleMatch][] = [];
     for (const rule of rules) {
       const match = evaluateRule(rule, event);
-      if (match === null) continue;
-      const finalScore = scoreAlert({ heuristicScore: match.heuristicScore });
-      // The source event's attributes a condition reads, a logon's user name among them, held
-      // here alone; the alert keeps those of its matched attributes (§Data contracts §3).
-      const classUid = classOf.get(rule.id) as number;
-      const attributes = eventAttributes(classUid, match.sourceEvent);
-      const suppression = findSuppression(controls, rule.id, match.sourceEvent.agentId, attributes);
-      const alertId = await upsertAlert(
-        config,
-        match,
-        rule,
-        finalScore,
-        suppression?.suppressionId ?? null,
-        matchFields(classUid, attributes),
-      );
-      if (alertId !== null) {
-        alertsWritten += 1;
-        // SPEC-031 §Operational §2 step 6: a suppressed alert is stored, and goes no further.
-        if (suppression !== null) {
-          alertsSuppressed += 1;
-          continue;
-        }
-        // SPEC-007 §Operational §6 — sibling step: group the NEWLY persisted alert
-        // into an incident. Rides the new-alert insert (a dedup-collapsed re-fire
-        // returns null and was grouped at its first insert). The alert exists before
-        // the incident references its alert_id (order-causal).
-        const incident = await upsertIncident(config, {
-          alertId,
-          orgId: config.orgId,
-          agentId: match.sourceEvent.agentId,
-          cgMitre: match.cgMitre,
-          eventTime: match.sourceEvent.time,
-          // SPEC-011 §Operational §2 — the alert's OCSF severity feeds the incident's
-          // MAX aggregation. `match.severityId` is the same always-present value
-          // upsertAlert persisted two lines up (NOT NULL, range-checked).
-          severityId: match.severityId,
-        });
-        // SPEC-014 Amendment 2026-12-15 §6 — the creating alert's rule id and its
-        // event_time, as upsertAlert stored it (whole seconds), which the webhook's
-        // body carries as `rule_ids` and `first_seen`.
-        const fields = {
-          incidentId: incident.incidentId,
-          orgId: incident.orgId,
-          agentId: match.sourceEvent.agentId,
-          title: incident.title,
-          severityId: incident.severityId,
-          ruleId: match.ruleId,
-          eventTime: new Date(eventUnixSeconds(match.sourceEvent.time) * 1000),
-        };
-        // SPEC-014 — notify-on-CREATE only (never a correlated DO UPDATE). The
-        // incident row already committed; the await cannot abort the cycle because
-        // notifyIncidentCreated never throws (fire-and-forget, ADR-0017 §2).
-        if (notify !== undefined && incident.created) {
-          await notifyIncidentCreated(notify, fields);
-        }
-        // SPEC-022 §Operational §2 — the playbooks of a newly created incident, after
-        // the notification. Every MVP rule's cg_detection_source is `rule` (the
-        // engine refuses any other, engine.ts), so the creating alert's is too.
-        if (soar !== undefined && incident.created) {
-          await runPlaybooks(soar, notify, { ...fields, detectionSource: "rule" });
-        }
-      }
+      if (match !== null) matches.push([rule, match]);
+    }
+    // Step 3: then each correlation rule at which the event is a firing end.
+    matches.push(...(firings.get(event) ?? []));
+    for (const [rule, match] of matches) {
+      const written = await persistMatch(config, controls, classOf, rule, match, notify, soar);
+      if (written === "written" || written === "suppressed") alertsWritten += 1;
+      if (written === "suppressed") alertsSuppressed += 1;
     }
   }
 
   await advanceCursor(config, processedThrough);
   return { processedThrough, eventsEvaluated: events.length, alertsWritten, alertsSuppressed };
+}
+
+/**
+ * SPEC-034 §Operational §1 step 2 and §Data contracts §3: for each correlation rule of `rules`
+ * with an end among `events`, its window read, bounded by `last`, the batch's last row, and
+ * the ends at which it fires; each firing end's matches, in the order of `rules`. The reads run
+ * together, which shortens the cycle (corr_ac_012): none needs another's rows, and step 2 asks
+ * only that all end before any alert is written. A failed read rejects, before any alert of the
+ * cycle is written.
+ */
+async function correlationMatches(
+  config: DetectConfig,
+  rules: readonly SigmaRule[],
+  events: readonly NormalizedEvent[],
+  last: DetectCursor,
+): Promise<Map<NormalizedEvent, [SigmaRule, RuleMatch][]>> {
+  const withEnds = rules.flatMap((rule) => {
+    if (rule.correlation === undefined) return [];
+    const ends = correlationEnds(rule, events);
+    return ends.length === 0 ? [] : [{ rule, ends }];
+  });
+  const reads = await Promise.all(
+    withEnds.map(({ rule, ends }) => readCorrelationWindow(config, rule, ends, last)),
+  );
+  const byEnd = new Map<NormalizedEvent, [SigmaRule, RuleMatch][]>();
+  for (const [i, { rule, ends }] of withEnds.entries()) {
+    const rows = reads[i]?.rows ?? [];
+    for (const firing of correlate(rule, rows, ends)) {
+      const match: RuleMatch = {
+        ruleId: rule.id,
+        heuristicScore: rule.heuristicScore,
+        severityId: rule.severityId,
+        cgMitre: rule.cgMitre,
+        sourceEvent: firing.end,
+        sourceEvents: firing.sourceEvents,
+      };
+      const list = byEnd.get(firing.end);
+      if (list === undefined) byEnd.set(firing.end, [[rule, match]]);
+      else list.push([rule, match]);
+    }
+  }
+  return byEnd;
+}
+
+/**
+ * Score one match, find its suppression, upsert its alert and, for a new alert no suppression
+ * marks, group it, notify and run the playbooks (SPEC-006, SPEC-007, SPEC-014, SPEC-022,
+ * SPEC-031 §Operational §2). Says whether a new alert was written, and whether a suppression
+ * marked it; a match its dedup key collapses writes nothing.
+ */
+async function persistMatch(
+  config: DetectConfig,
+  controls: DetectionControls,
+  classOf: ReadonlyMap<string, number>,
+  rule: SigmaRule,
+  match: RuleMatch,
+  notify: NotifyConfig | undefined,
+  soar: SoarConfig | undefined,
+): Promise<"collapsed" | "written" | "suppressed"> {
+  const finalScore = scoreAlert({ heuristicScore: match.heuristicScore });
+  // The source event's attributes a condition reads, a logon's user name among them, held
+  // here alone; the alert keeps those of its matched attributes (§Data contracts §3). A
+  // correlation's end holds no user name for a condition (SPEC-034 §Operational §2).
+  const classUid = classOf.get(rule.id) as number;
+  const attributes = eventAttributes(classUid, match.sourceEvent, rule.correlation !== undefined);
+  const suppression = findSuppression(controls, rule.id, match.sourceEvent.agentId, attributes);
+  const alertId = await upsertAlert(
+    config,
+    match,
+    rule,
+    finalScore,
+    suppression?.suppressionId ?? null,
+    matchFields(classUid, attributes),
+  );
+  if (alertId === null) return "collapsed";
+  // SPEC-031 §Operational §2 step 6: a suppressed alert is stored, and goes no further.
+  if (suppression !== null) return "suppressed";
+  // SPEC-007 §Operational §6 — sibling step: group the NEWLY persisted alert
+  // into an incident. Rides the new-alert insert (a dedup-collapsed re-fire
+  // returns null and was grouped at its first insert). The alert exists before
+  // the incident references its alert_id (order-causal).
+  const incident = await upsertIncident(config, {
+    alertId,
+    orgId: config.orgId,
+    agentId: match.sourceEvent.agentId,
+    cgMitre: match.cgMitre,
+    eventTime: match.sourceEvent.time,
+    // SPEC-011 §Operational §2 — the alert's OCSF severity feeds the incident's
+    // MAX aggregation. `match.severityId` is the same always-present value
+    // upsertAlert persisted two lines up (NOT NULL, range-checked).
+    severityId: match.severityId,
+  });
+  // SPEC-014 Amendment 2026-12-15 §6 — the creating alert's rule id and its
+  // event_time, as upsertAlert stored it (whole seconds), which the webhook's
+  // body carries as `rule_ids` and `first_seen`.
+  const fields = {
+    incidentId: incident.incidentId,
+    orgId: incident.orgId,
+    agentId: match.sourceEvent.agentId,
+    title: incident.title,
+    severityId: incident.severityId,
+    ruleId: match.ruleId,
+    eventTime: new Date(eventUnixSeconds(match.sourceEvent.time) * 1000),
+  };
+  // SPEC-014 — notify-on-CREATE only (never a correlated DO UPDATE). The
+  // incident row already committed; the await cannot abort the cycle because
+  // notifyIncidentCreated never throws (fire-and-forget, ADR-0017 §2).
+  if (notify !== undefined && incident.created) {
+    await notifyIncidentCreated(notify, fields);
+  }
+  // SPEC-022 §Operational §2 — the playbooks of a newly created incident, after
+  // the notification. Every MVP rule's cg_detection_source is `rule` (the
+  // engine refuses any other, engine.ts), so the creating alert's is too.
+  if (soar !== undefined && incident.created) {
+    await runPlaybooks(soar, notify, { ...fields, detectionSource: "rule" });
+  }
+  return "written";
 }

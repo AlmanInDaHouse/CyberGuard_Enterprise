@@ -81,10 +81,12 @@ test("an authentication rule using every field of its vocabulary loads", () => {
   ]);
 });
 
-test("a field of another category is refused: Image in a network_connection rule", () => {
-  expect(
-    refusal(oneBlock(NET, { "Image|endswith": "\\svchost.exe", DestinationPort: 3389 })),
-  ).toMatch(/field "Image" in block "probe" is a "process_creation" field/);
+// SPEC-034 amends the Image case (§Data contracts §1): a network_connection rule reads Image, the
+// process of its connection (corr_ac_002); an authentication rule still does not.
+test("a field of another category is refused: Image in an authentication rule", () => {
+  expect(refusal(oneBlock(AUTH, { "Image|endswith": "\\svchost.exe", EventID: 4624 }))).toMatch(
+    /field "Image" in block "probe" is a "process_creation" field, not a "authentication" one/,
+  );
   expect(refusal(oneBlock(AUTH, { SourceIp: "10.0.0.1", EventID: 4624 }))).toMatch(
     /field "SourceIp" in block "probe" is a "network_connection" field/,
   );

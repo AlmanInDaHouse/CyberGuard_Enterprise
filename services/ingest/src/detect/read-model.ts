@@ -1,6 +1,9 @@
 import { type ClickHouseClient, TupleParam } from "@clickhouse/client";
 import { EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
-import { parseAddress } from "./address.js";
+import { type IpAddress, parseAddress } from "./address.js";
+import { ruleClassUid } from "./catalog.js";
+import { timeNanos } from "./correlate.js";
+import { correlationValue } from "./engine.js";
 import { withClickHouse, withPool } from "./stores.js";
 import {
   type DetectConfig,
@@ -8,6 +11,7 @@ import {
   type NormalizedEvent,
   PARENT_LOOKBACK_SECONDS,
   SETTLE_MARGIN_MS,
+  type SigmaRule,
 } from "./types.js";
 
 // SPEC-006 5b — the read-model. Reads CGES Process Activity (class_uid 1007),
@@ -69,6 +73,12 @@ interface ReadRow {
 /** A row of class 1007 that carries a parent pid: a child whose parent the read resolves. */
 type ChildRow = ReadRow & { process_parent_pid: number };
 
+/** A connection's actor, from the Launch of its pid and uid (SPEC-034 §Data contracts §1). */
+interface Actor {
+  image: string;
+  name: string;
+}
+
 /** One forward read: its events, and the cursor of its last row. */
 export interface ReadBatch {
   events: NormalizedEvent[];
@@ -76,21 +86,26 @@ export interface ReadBatch {
   cursor: DetectCursor | null;
 }
 
-/** A candidate parent: a Launch of one of the batch's (agent, parent pid) pairs inside the look-back. */
+/**
+ * A candidate Launch: one of the batch's (agent, parent pid) pairs, or of its connections'
+ * (agent, pid) pairs, inside the look-back.
+ */
 interface LaunchRow {
   agent_id: string;
   process_pid: number;
   process_uid: string;
   image_file_name: string;
+  process_name: string;
   event_time: string;
 }
 
-/** A candidate's row as the Launches query names it (resolveParents' note on the names). */
+/** A candidate's row as the Launches query names it (resolveProcesses' note on the names). */
 interface LaunchQueryRow {
   launch_agent: string;
   launch_pid: number;
   launch_uid: string;
   launch_image: string;
+  launch_name: string;
   event_time: string;
 }
 
@@ -136,7 +151,8 @@ function minusSeconds(time: string, seconds: number): string {
  * class, as ClickHouse returned it: ClickHouse orders and compares the pair, and
  * this service never orders `event_id` values itself. Each row becomes an event of
  * its class (normalize); a process event carries its resolved `parentImage` (null
- * when no parent resolves — see resolveParents).
+ * when no parent resolves — see resolveProcesses), and a connection the image and
+ * process name of its actor (SPEC-034 §Data contracts §1; null when none resolves).
  *
  * Column names are read VERBATIM from cges_events (process_pid, image_file_name,
  * src_ip, logon_type_id, …), NEVER the OCSF names (cmd_line / file / user /
@@ -186,13 +202,16 @@ export async function readNewEvents(
     if (last === undefined) return { events: [], cursor: null };
 
     // Parent resolution's children are the batch's rows of class 1007 that carry a
-    // parent pid; a row of class 4001 or 3002 is neither a child nor a parent.
+    // parent pid; a row of class 4001 or 3002 is neither a child nor a parent. A row of class
+    // 4001 with a uid is a connection whose actor the Launches query resolves too (SPEC-034
+    // §Data contracts §1).
     const children = rows.filter(
       (r): r is ChildRow => r.class_uid === 1007 && r.process_parent_pid !== null,
     );
-    const parentImages = await resolveParents(ch, config, children);
+    const connections = rows.filter((r) => r.class_uid === 4001 && r.process_uid !== "");
+    const { parentImages, actors } = await resolveProcesses(ch, config, children, connections);
 
-    const events = rows.map((row) => normalize(row, parentImages));
+    const events = rows.map((row) => normalize(row, parentImages, actors));
     return { events, cursor: { arrivedAt: last.arrived_at, eventId: last.event_id } };
   });
 }
@@ -207,11 +226,13 @@ const addressOrNull = (value: string): string | null =>
 /**
  * One row as the normalized event of its class (SPEC-030 §Data contracts §2), told
  * apart by `class_uid`. `parentImages` holds each process child's resolved parent
- * image by its row.
+ * image by its row, `actors` each connection's resolved process (SPEC-034 §Data contracts
+ * §1) by its row; a row that holds none has none.
  */
 function normalize(
   row: ReadRow,
   parentImages: ReadonlyMap<ReadRow, string | null>,
+  actors: ReadonlyMap<ReadRow, Actor | null>,
 ): NormalizedEvent {
   const base = {
     eventId: row.event_id,
@@ -220,11 +241,14 @@ function normalize(
     time: row.event_time,
   };
   if (row.class_uid === 4001) {
+    const actor = actors.get(row) ?? null;
     return {
       ...base,
       classUid: 4001,
       pid: row.process_pid,
       uid: orNull(row.process_uid),
+      image: actor === null ? null : orNull(actor.image),
+      processName: actor === null ? null : orNull(actor.name),
       direction: row.net_direction,
       srcIp: addressOrNull(row.src_ip),
       srcPort: row.src_port,
@@ -286,29 +310,53 @@ function normalize(
  * neither query. Returns each child's parent image by its row, never by its event
  * id: a row that reuses another's event id, an enrolled agent's forgery among them,
  * resolves from its own agent and parent pid and never lends the other row its parent.
+ *
+ * SPEC-034 §Data contracts §1 adds the process of a connection, with no read of its own: the
+ * Launches query also takes the (agent_id, process_pid) of each batch connection with a uid,
+ * and spans from the oldest of those children and connections, less the look-back, to the
+ * newest; the Terminates query keeps the children's pairs and span. A connection's actor is
+ * the latest Launch R with its agent_id, process_pid and process_uid, and connection.time -
+ * PARENT_LOOKBACK_SECONDS <= R.time <= connection.time: its image and process name, or none.
+ * Without a uid the agent did not dispatch the Launch first (SPEC-019 §Operational §3), so a
+ * Launch stored for the pid is another run's, and no row is sent for it. A batch with such
+ * connections and no child runs the Launches query alone.
  */
-async function resolveParents(
+async function resolveProcesses(
   ch: ClickHouseClient,
   config: DetectConfig,
   children: ChildRow[],
-): Promise<Map<ChildRow, string | null>> {
-  if (children.length === 0) return new Map();
+  connections: ReadRow[],
+): Promise<{
+  parentImages: Map<ChildRow, string | null>;
+  actors: Map<ReadRow, Actor | null>;
+}> {
+  if (children.length === 0 && connections.length === 0) {
+    return { parentImages: new Map(), actors: new Map() };
+  }
 
-  // The batch's pairs, each once: the only list either query sends.
-  const pairs = new Map<string, TupleParam>();
+  // The batch's pairs, each once: the children's parents', for both queries, and the
+  // connections' own, for the Launches query alone.
+  const childPairs = new Map<string, TupleParam>();
   for (const c of children) {
     const key = processKey(c.agent_id, c.process_parent_pid);
-    if (!pairs.has(key)) pairs.set(key, new TupleParam([c.agent_id, c.process_parent_pid]));
+    if (!childPairs.has(key)) {
+      childPairs.set(key, new TupleParam([c.agent_id, c.process_parent_pid]));
+    }
   }
-  const times = children.map((c) => c.event_time);
-  const oldestChild = times.reduce((a, b) => (a < b ? a : b));
-  const newestChild = times.reduce((a, b) => (a > b ? a : b));
-  const span = {
-    org: config.orgId,
-    pairs: [...pairs.values()],
-    lo: oldestChild,
-    hi: newestChild,
-    lookback: PARENT_LOOKBACK_SECONDS,
+  const launchPairs = new Map(childPairs);
+  for (const c of connections) {
+    const key = processKey(c.agent_id, c.process_pid);
+    if (!launchPairs.has(key)) launchPairs.set(key, new TupleParam([c.agent_id, c.process_pid]));
+  }
+  const spanOf = (rows: readonly ReadRow[], pairs: Map<string, TupleParam>) => {
+    const times = rows.map((r) => r.event_time);
+    return {
+      org: config.orgId,
+      pairs: [...pairs.values()],
+      lo: times.reduce((a, b) => (a < b ? a : b)),
+      hi: times.reduce((a, b) => (a > b ? a : b)),
+      lookback: PARENT_LOOKBACK_SECONDS,
+    };
   };
   const inSpan = `
         AND (agent_id, process_pid) IN ({pairs:Array(Tuple(UUID, UInt32))})
@@ -324,13 +372,13 @@ async function resolveParents(
   // an event or none. Each aggregate takes a name of its own (launch_*, terminate_*): an
   // alias that named a column (agent_id, process_pid, time, process_uid) would stand for that
   // column in the filter (the NOTE on aliasing, above). JSONEachRow writes a UUID as text.
-  const [launchRs, terminateRs] = await Promise.all([
-    ch.query({
-      query: `
+  const launchQuery = ch.query({
+    query: `
         SELECT argMax(agent_id, arrived_at) AS launch_agent,
                argMax(process_pid, arrived_at) AS launch_pid,
                argMax(process_uid, arrived_at) AS launch_uid,
                argMax(image_file_name, arrived_at) AS launch_image,
+               argMax(process_name, arrived_at) AS launch_name,
                argMax(time, arrived_at) AS launch_time,
                toString(launch_time) AS event_time
         FROM cges_events
@@ -340,12 +388,15 @@ async function resolveParents(
         GROUP BY event_id
         ORDER BY launch_time ASC
       `,
-      query_params: span,
-      format: "JSONEachRow",
-      clickhouse_settings: EXCEPTION_AS_ROW,
-    }),
-    ch.query({
-      query: `
+    query_params: spanOf([...children, ...connections], launchPairs),
+    format: "JSONEachRow",
+    clickhouse_settings: EXCEPTION_AS_ROW,
+  });
+  const terminateQuery =
+    children.length === 0
+      ? null
+      : ch.query({
+          query: `
         SELECT argMax(agent_id, arrived_at) AS terminate_agent,
                argMax(process_uid, arrived_at) AS terminate_uid,
                toString(argMax(time, arrived_at)) AS event_time
@@ -356,23 +407,24 @@ async function resolveParents(
           AND process_uid != ''${inSpan}
         GROUP BY event_id
       `,
-      query_params: span,
-      format: "JSONEachRow",
-      clickhouse_settings: EXCEPTION_AS_ROW,
-    }),
-  ]);
+          query_params: spanOf(children, childPairs),
+          format: "JSONEachRow",
+          clickhouse_settings: EXCEPTION_AS_ROW,
+        });
+  const [launchRs, terminateRs] = await Promise.all([launchQuery, terminateQuery]);
   // Both results are read whole, together: a candidate list cut short by an exception
   // ClickHouse raised after its first rows fails the read rather than resolving a child to
   // another parent (debt #193), and the other result is still consumed.
   const [launchRows, terminateRows] = await Promise.all([
     clickHouseRows<LaunchQueryRow>(launchRs),
-    clickHouseRows<TerminateRow>(terminateRs),
+    terminateRs === null ? [] : clickHouseRows<TerminateRow>(terminateRs),
   ]);
   const launches: LaunchRow[] = launchRows.map((r) => ({
     agent_id: r.launch_agent,
     process_pid: r.launch_pid,
     process_uid: r.launch_uid,
     image_file_name: r.launch_image,
+    process_name: r.launch_name,
     event_time: r.event_time,
   }));
 
@@ -407,9 +459,287 @@ async function resolveParents(
     }
     return parent.image_file_name;
   };
+
+  // A connection's actor: the latest Launch of its agent, pid and uid, at or before it and
+  // inside the look-back. No Terminate is checked: the uid names the process itself.
+  const actorOf = (c: ReadRow): Actor | null => {
+    const candidates = launchesByProcess.get(processKey(c.agent_id, c.process_pid)) ?? [];
+    const launch = candidates.findLast(
+      (l) =>
+        l.process_uid === c.process_uid &&
+        l.event_time <= c.event_time &&
+        l.event_time >= minusSeconds(c.event_time, PARENT_LOOKBACK_SECONDS),
+    );
+    return launch === undefined
+      ? null
+      : { image: launch.image_file_name, name: launch.process_name };
+  };
   // Each row resolves on its own; a resent child's copies, whose columns are the same,
   // resolve alike.
-  return new Map(children.map((c) => [c, parentOf(c)]));
+  return {
+    parentImages: new Map(children.map((c) => [c, parentOf(c)])),
+    actors: new Map(connections.map((c) => [c, actorOf(c)])),
+  };
+}
+
+/**
+ * The window read's caps (SPEC-034 §Data contracts §4): rows per agent and group keys, per query.
+ * A string group-by column is no group key, so L3's accounts of one source share its cap.
+ */
+export const WINDOW_ROWS_PER_GROUP = 10_000;
+export const WINDOW_ROWS_PER_QUERY = 100_000;
+
+/**
+ * A correlation field's column as the window read filters on it (SPEC-034 §Data contracts §4):
+ * an integer column as stored, an address column through `toIPv6OrNull`; a field absent from
+ * this table, a string's or a value the event derives, is not filtered, and correlate groups it
+ * exactly. Each integer column with its ClickHouse type.
+ */
+const WINDOW_KEY_COLUMNS: Readonly<
+  Record<
+    string,
+    { kind: "int"; column: string; type: string } | { kind: "address"; column: string }
+  >
+> = {
+  ProcessId: { kind: "int", column: "process_pid", type: "UInt32" },
+  SourcePort: { kind: "int", column: "src_port", type: "UInt16" },
+  DestinationPort: { kind: "int", column: "dst_port", type: "UInt16" },
+  LogonType: { kind: "int", column: "logon_type_id", type: "UInt8" },
+  SourceIp: { kind: "address", column: "src_ip" },
+  DestinationIp: { kind: "address", column: "dst_ip" },
+  IpAddress: { kind: "address", column: "src_ip" },
+};
+
+/** The forward read's columns the window read takes by argMax, named `w_<column>` (§4). */
+const WINDOW_COLUMNS = [
+  "class_uid",
+  "activity_id",
+  "process_pid",
+  "process_uid",
+  "process_name",
+  "image_file_name",
+  "process_parent_pid",
+  "src_ip",
+  "src_port",
+  "dst_ip",
+  "dst_port",
+  "net_protocol",
+  "net_direction",
+  "logon_type_id",
+  "status_id",
+  "status_code",
+  "status_detail",
+  "auth_protocol",
+  "src_hostname",
+  "user_uid",
+  "user_name",
+] as const;
+
+/** A window read's row: the w_ columns, the time and arrival as text, and the LIMIT BY keys. */
+type WindowRow = { [K in (typeof WINDOW_COLUMNS)[number] as `w_${K}`]: ReadRow[K] } & {
+  w_agent_id: string;
+  w_event_id: string;
+  w_event_time: string;
+  w_arrived_at: string;
+} & Record<`w_key_${number}`, string | null>;
+
+/** An address as ClickHouse's IPv6 type reads it: an IPv4 address in its mapped form. */
+function ipv6Text(address: IpAddress): string {
+  const b = address.bytes;
+  if (address.family === 4) return `::ffff:${b[0]}.${b[1]}.${b[2]}.${b[3]}`;
+  const groups: string[] = [];
+  for (let i = 0; i < 16; i += 2) groups.push((((b[i] ?? 0) << 8) | (b[i + 1] ?? 0)).toString(16));
+  return groups.join(":");
+}
+
+/** Nanoseconds since the epoch as a DateTime64(9) literal, "YYYY-MM-DD HH:MM:SS.fffffffff". */
+function nanosToTime(nanos: bigint): string {
+  const seconds = nanos / 1_000_000_000n;
+  const fraction = nanos % 1_000_000_000n;
+  const iso = new Date(Number(seconds) * 1000).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 19)}.${fraction.toString().padStart(9, "0")}`;
+}
+
+/** The ends' windows `[E.time − timespan, E.time]`, merged where they meet, ascending. */
+function windowRanges(ends: readonly NormalizedEvent[], timespanSeconds: number) {
+  const span = BigInt(timespanSeconds) * 1_000_000_000n;
+  const ranges = ends
+    .map((e) => {
+      const hi = timeNanos(e.time);
+      return { lo: hi - span, hi };
+    })
+    .sort((a, b) => (a.lo < b.lo ? -1 : a.lo > b.lo ? 1 : 0));
+  const merged: { lo: bigint; hi: bigint }[] = [];
+  for (const r of ranges) {
+    const top = merged.at(-1);
+    if (top !== undefined && r.lo <= top.hi) {
+      if (r.hi > top.hi) top.hi = r.hi;
+    } else {
+      merged.push({ ...r });
+    }
+  }
+  return merged;
+}
+
+/** One correlation rule's window read: its rows, normalized, and whether a cap was reached. */
+export interface WindowRead {
+  rows: NormalizedEvent[];
+  capped: boolean;
+}
+
+/**
+ * The window read of one correlation rule (SPEC-034 §Data contracts §4): the rows of the rule's
+ * class (`activity_id` 1) in its org whose time lies in one of its ends' windows, merged where
+ * they meet, whose agent and group keys are an end's, at or before `last`, the batch's last row
+ * in `(arrived_at, event_id)`. No FINAL: a resend's copies collapse by `(agent_id, event_id)`,
+ * filter first, each column taken by argMax(_, arrived_at) and named `w_<column>`, which no
+ * column is (the NOTE on aliasing, above); an event id another agent reuses stays apart. Group
+ * keys: an integer column as stored, an address through `toIPv6OrNull` and the ends' values
+ * alike (`2001:DB8::5` meets `2001:db8::5`), a string none, so the filter merges no less than
+ * correlate, which groups exactly. The newest rows are kept, WINDOW_ROWS_PER_GROUP per agent and
+ * group keys and WINDOW_ROWS_PER_QUERY in all; reaching one logs `detect_correlation_capped` and
+ * the windows use what was read. An exception ClickHouse raised after the first rows fails the
+ * read (debt #193). Each row is normalized as the forward read's, with no parent or actor: a
+ * correlation rule reads neither.
+ */
+export async function readCorrelationWindow(
+  config: DetectConfig,
+  rule: SigmaRule,
+  ends: readonly NormalizedEvent[],
+  last: DetectCursor,
+): Promise<WindowRead> {
+  const correlation = rule.correlation;
+  if (correlation === undefined) throw new Error(`rule ${rule.id} carries no correlation`);
+  if (ends.length === 0) return { rows: [], capped: false };
+
+  // The group keys the filter takes, in group-by order, and the ends' tuples, each once.
+  const keys = correlation.groupBy.flatMap((field) => {
+    const column = WINDOW_KEY_COLUMNS[field];
+    return column === undefined ? [] : [{ field, ...column }];
+  });
+  const groups = new Map<string, TupleParam>();
+  for (const end of ends) {
+    const values: (string | number)[] = [end.agentId];
+    for (const key of keys) {
+      const value = correlationValue(rule.logsourceCategory, key.field, end);
+      if (value === null) break;
+      values.push(typeof value === "object" ? ipv6Text(value) : value);
+    }
+    // An end lacks no group-by value (correlate.ts); one that did would match no group.
+    if (values.length !== keys.length + 1) continue;
+    const id = JSON.stringify(values);
+    if (!groups.has(id)) groups.set(id, new TupleParam(values));
+  }
+  const keyExpr = (k: (typeof keys)[number]) =>
+    k.kind === "int" ? k.column : `toIPv6OrNull(${k.column})`;
+  const keyType = (k: (typeof keys)[number]) => (k.kind === "int" ? k.type : "IPv6");
+  const groupFilter =
+    keys.length === 0
+      ? "agent_id IN ({groups:Array(UUID)})"
+      : `(agent_id, ${keys.map(keyExpr).join(", ")}) IN ({groups:Array(Tuple(UUID, ${keys.map(keyType).join(", ")}))})`;
+  const groupParam =
+    keys.length === 0 ? [...new Set(ends.map((e) => e.agentId))] : [...groups.values()];
+
+  const ranges = windowRanges(ends, correlation.timespanSeconds);
+  const rangeParams: Record<string, string> = {};
+  const rangeFilter = ranges
+    .map((r, i) => {
+      rangeParams[`lo_${i}`] = nanosToTime(r.lo);
+      rangeParams[`hi_${i}`] = nanosToTime(r.hi);
+      return `time BETWEEN {lo_${i}:DateTime64(9, 'UTC')} AND {hi_${i}:DateTime64(9, 'UTC')}`;
+    })
+    .join(" OR ");
+  // The LIMIT BY keys, selected as text so that the cap's groups can be counted here.
+  const limitKeys = keys.map((k, i) =>
+    k.kind === "int"
+      ? `toString(w_${k.column}) AS w_key_${i}`
+      : `toString(toIPv6OrNull(w_${k.column})) AS w_key_${i}`,
+  );
+  const limitBy = ["w_agent_id", ...keys.map((_, i) => `w_key_${i}`)].join(", ");
+
+  return withClickHouse(config, async (ch) => {
+    const rs = await ch.query({
+      query: `
+        SELECT toString(agent_id) AS w_agent_id, event_id AS w_event_id,
+               ${WINDOW_COLUMNS.map((c) => `argMax(${c}, arrived_at) AS w_${c}`).join(",\n               ")},
+               argMax(time, arrived_at) AS w_time, toString(w_time) AS w_event_time,
+               toString(max(arrived_at)) AS w_arrived_at${limitKeys.map((k) => `,\n               ${k}`).join("")}
+        FROM cges_events
+        WHERE org_id = {org:String}
+          AND class_uid = {class:UInt32}
+          AND activity_id = 1
+          AND (${rangeFilter})
+          AND ${groupFilter}
+          AND arrived_at <= {lastAt:DateTime64(3, 'UTC')}
+          AND (arrived_at, event_id) <= ({lastAt:DateTime64(3, 'UTC')}, {lastId:UUID})
+        GROUP BY agent_id, event_id
+        ORDER BY w_time DESC, w_event_id
+        LIMIT ${WINDOW_ROWS_PER_GROUP} BY ${limitBy}
+        LIMIT ${WINDOW_ROWS_PER_QUERY}
+      `,
+      // The rule's id names its reads in system.query_log, where its cost is measured
+      // (SPEC-034 §Operational §3); the query's own text is the same for rules of one shape.
+      query_id: `${rule.id}/${globalThis.crypto.randomUUID()}`,
+      query_params: {
+        org: config.orgId,
+        class: ruleClassUid(rule),
+        groups: groupParam,
+        lastAt: last.arrivedAt,
+        lastId: last.eventId,
+        ...rangeParams,
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: EXCEPTION_AS_ROW,
+    });
+    const read = await clickHouseRows<WindowRow>(rs);
+
+    const perGroup = new Map<string, number>();
+    for (const r of read) {
+      const id = JSON.stringify([r.w_agent_id, ...keys.map((_, i) => r[`w_key_${i}`] ?? null)]);
+      perGroup.set(id, (perGroup.get(id) ?? 0) + 1);
+    }
+    const capped =
+      read.length >= WINDOW_ROWS_PER_QUERY ||
+      [...perGroup.values()].some((n) => n >= WINDOW_ROWS_PER_GROUP);
+    if (capped) {
+      config.log?.("detect_correlation_capped", { orgId: config.orgId, ruleId: rule.id });
+    }
+    const none = new Map();
+    const rows = read.map((r) =>
+      normalize(
+        {
+          event_id: r.w_event_id,
+          agent_id: r.w_agent_id,
+          class_uid: r.w_class_uid,
+          activity_id: r.w_activity_id,
+          process_pid: r.w_process_pid,
+          process_uid: r.w_process_uid,
+          process_name: r.w_process_name,
+          image_file_name: r.w_image_file_name,
+          process_parent_pid: r.w_process_parent_pid,
+          src_ip: r.w_src_ip,
+          src_port: r.w_src_port,
+          dst_ip: r.w_dst_ip,
+          dst_port: r.w_dst_port,
+          net_protocol: r.w_net_protocol,
+          net_direction: r.w_net_direction,
+          logon_type_id: r.w_logon_type_id,
+          status_id: r.w_status_id,
+          status_code: r.w_status_code,
+          status_detail: r.w_status_detail,
+          auth_protocol: r.w_auth_protocol,
+          src_hostname: r.w_src_hostname,
+          user_uid: r.w_user_uid,
+          user_name: r.w_user_name,
+          event_time: r.w_event_time,
+          arrived_at: r.w_arrived_at,
+        },
+        none,
+        none,
+      ),
+    );
+    return { rows, capped };
+  });
 }
 
 /** Read the per-org cursor (SPEC-018 §Data contracts); the start when no row exists yet. */
