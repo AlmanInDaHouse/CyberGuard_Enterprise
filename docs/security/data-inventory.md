@@ -1,0 +1,352 @@
+# Data inventory
+
+**Status:** written at commit `39e98c4` (`main`, 2026-12-15) and true of the code and the accepted
+ADRs and SPECs at that commit; a later commit can make a line untrue, and the commit that changes
+what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
+Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
+advice, and nothing here is a contractual commitment until counsel has turned it into one.
+
+This document is for a buyer's data-protection officer and security lead. It lists, datum by
+datum, what `cg-agent` reads on a Windows endpoint, what it sends, what the server stores, for how
+long, and who can read it. The installation's own record of processing, written for the operator
+who runs the bundle, is [`docs/operations/data-protection.md`](../operations/data-protection.md);
+where the two overlap this document cites it, and where they differ the code wins and both are to
+be corrected.
+
+## Who is responsible for the data
+
+- **[Owner] [Counsel]** CyberGuard is self-hosted. The server runs on one Linux host the client
+  operates (ADR-0022 §1, `docs/adr/0022-single-node-production-deployment.md:27-29`), and the
+  agents send only to the server they are configured for: the agent "does not initiate outbound
+  traffic beyond the server" (`docs/adr/0004-agent-server-protocol.md:98`). On the server, the
+  api, the dashboard and the three stores sit on internal networks alone, from which no route
+  leaves the host, so neither their code nor the third-party images they run can reach outside
+  it. Two containers have a route out: ingest, whose code connects only to the SMTP relay the
+  operator configures, and the proxy, whose Caddy may fetch an OCSP response from the issuer of a
+  certificate the operator provides (`docs/adr/0022-single-node-production-deployment.md:42-43`;
+  `deploy/docker/docker-compose.yml:318-335`;
+  [security-overview.md](security-overview.md#trust-boundaries)). The bundle sets no firewall
+  rule, so limiting that egress is the host's firewall (`docs/operations/install.md:53`). The
+  dashboard's image turns Next.js's telemetry off (`dashboard/Dockerfile:22`, `:77`), and the
+  product writes, collects and sends no crash dump (`docs/security/threat-model.md:355`; the
+  host's own dump policy is another matter, below). The sources of ingest, the api, the
+  dashboard, `cg-agent` and `cg-setup` name no address outside the installation but in a comment.
+  On that reading of the sources and the networks, not a measurement of a host's traffic, nothing
+  reports to the vendor, the client organisation is expected to be the controller of everything
+  listed below, and the product gives the vendor no access to it.
+  Whether the vendor becomes a processor, for example when it gives support with access to an
+  installation, and what data-processing agreement covers that, is for the owner and counsel.
+- **[Counsel]** The purposes, the legal basis, the information given to employees, the
+  consultation of their representatives where the law asks for it, and any data-protection impact
+  assessment are the client's to record; `data-protection.md` already says so
+  (`docs/operations/data-protection.md:3`). The product supplies the facts in this document.
+
+## How the data moves
+
+1. On the endpoint, the agent reads three Windows sources (below) and keeps what it captures in
+   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:537`), sent in
+   batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:62`). It writes no event to
+   disk (`docs/operations/data-protection.md:44`): ADR-0004's encrypted disk buffer is superseded
+   by the in-memory ring of ADR-0009 and not built (`docs/adr/0004-agent-server-protocol.md:167`).
+   An event still in memory when the agent stops is lost. When the ring is full, as while the
+   server is unreachable, each new event drops the oldest (`agent/cg-agent/src/etw/ring.rs:88-91`),
+   and a batch the server refuses repeatedly is dropped (`agent/cg-agent/src/delivery.rs:808-822`);
+   the agent counts what it dropped in its own memory and tells the server nothing of it.
+2. Each batch travels inside an envelope signed with the agent's Ed25519 key, over TLS 1.3 with
+   mutual authentication, to ingest ([security-overview.md](security-overview.md)).
+3. Ingest writes each event as one row of ClickHouse's `cges_events` table, with the agent's id,
+   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:83-152`).
+   Detection reads those rows and writes alerts and incidents to Postgres.
+4. People reach the data through the dashboard, which calls the api; the api reads Postgres and,
+   from ClickHouse, process events alone (below).
+
+## What the agent reads on the endpoint
+
+The agent opens three sources and no other:
+
+| Source | What it delivers | Where the code opens it |
+|---|---|---|
+| ETW provider `Microsoft-Windows-Kernel-Process` | A process start (event 1) and a process end (event 2) | `agent/cg-agent/src/etw/session.rs:57`, `:180` |
+| ETW provider `Microsoft-Windows-Kernel-Network`, IPv4 and IPv6 keywords | A TCP connection the host opened or accepted | `agent/cg-agent/src/etw/session.rs:70-74`, `:202-203` |
+| The Windows `Security` event log, events 4624 and 4625, written after the agent subscribes | A successful or a failed logon | `agent/cg-agent/src/logon/subscription.rs:55-56` |
+
+- Whether 4624 and 4625 are written at all is the host's audit policy, which the product neither
+  reads at installation nor changes (`docs/specs/SPEC-024-agent-installer-service.md:124-125`); a
+  host that does not audit logons sends none (`docs/operations/data-protection.md:48`).
+- A logon written while the agent is not running is not reported: the subscription takes only
+  events written after it opens, and keeps no position on disk
+  (`docs/adr/0019-cges-authentication-v0-1.md:89`).
+- **[Owner]** The agent has no setting that turns one of the three sources off: its configuration
+  holds the server, the identity, the heartbeat, the log, enrollment, TLS and envelope sections
+  alone (`agent/cg-agent/src/config.rs:8-28`). A buyer who wants processes without logons or
+  connections cannot have it today.
+
+## The events, field by field
+
+Every row of `cges_events` carries, beside its class's fields:
+
+| Column | What it holds | Source |
+|---|---|---|
+| `agent_id` | The agent the server assigned at enrollment | The server, from the agent's client certificate |
+| `org_id` | The organisation; always `default` in the MVP, which has one org (`docs/security/threat-model.md:305`) | The server, from the agent's row |
+| `event_id` | A UUIDv7 the agent generates when it captures the event | The agent |
+| `class_uid`, `activity_id` | The class and the activity, below | The agent |
+| `time` | The event's time, in nanoseconds, as the endpoint's clock gave it | The source's timestamp |
+| `arrived_at` | When ingest wrote the row; every retention period counts from it | The server |
+
+### Process activity (class 1007)
+
+| Wire field | Column | Source on the endpoint | Notes |
+|---|---|---|---|
+| `activity_id` | `activity_id` | The event id | 1 a start, 2 an end |
+| `process.pid` | `process_pid` | `ProcessID` | |
+| `process.uid` | `process_uid` | Built by the agent | `<agent_id>:<pid>:<creation time>` (`agent/cg-agent/src/etw/uid.rs:13-15`) |
+| `process.name` | `process_name` | The last segment of the image path | (`agent/cg-agent/src/cges/emit.rs:339-345`) |
+| `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone (`agent/cg-agent/src/etw/types.rs:52-56`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
+| `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty |
+| `process.parent_pid` | `process_parent_pid` | `ParentProcessID` | Empty when Windows gives 0 |
+| `process.exit_code` | `process_exit_code` | `ExitCode` | On an end only |
+| `process.command_line` | `process_command_line` | None | **Always empty.** The agent asks the provider for `CommandLine` (`agent/cg-agent/src/etw/session.rs:439`), which this provider does not have (`docs/adr/0020-process-command-line-and-user.md:12`, `:14`). |
+| `process.subject_user_sid` | `subject_user_sid` | None | **Always empty**, for the same reason (`agent/cg-agent/src/etw/session.rs:440`). |
+
+- **Purpose.** Detection: the ten rules read the process's name, its image path and its parent's
+  (`services/ingest/src/detect/read-model.ts:126-131`); and the incident's timeline, forensic
+  export and report, which show the events an incident's alerts cite.
+- **Command lines and users are not collected.** ADR-0020 designs their capture, with secrets
+  replaced on the agent and a 365-day limit on the column, but roadmap §B2, which would build it,
+  is parked (`docs/security/threat-model.md:297`). A release that captures them changes this
+  document, the threat model and `data-protection.md` first. Until then the guarantee rests on the
+  provider not having those fields: neither the agent nor ingest refuses a non-empty value
+  (`services/ingest/src/schemas.ts:65-66`).
+
+### Network activity (class 4001)
+
+| Wire field | Column | Source on the endpoint | Notes |
+|---|---|---|---|
+| `activity_id` | `activity_id` | | Always 1, a connection opened (`docs/adr/0018-cges-network-activity-v0-1.md:28`) |
+| `src_endpoint.ip`, `src_endpoint.port` | `src_ip`, `src_port` | The provider's addresses | The side that opened the connection |
+| `dst_endpoint.ip`, `dst_endpoint.port` | `dst_ip`, `dst_port` | The provider's addresses | The side that accepted it |
+| `connection_info.protocol_name` | `net_protocol` | | Always `tcp` |
+| `connection_info.direction` | `net_direction` | The provider's event id | `outbound` or `inbound`, from the host's point of view |
+| `actor.process.pid` | `process_pid` | `PID` | The local process the connection belongs to |
+| `actor.process.uid` | `process_uid` | Built by the agent | Only when the agent knew the process's creation time |
+
+- The agent does not report its own connections (`agent/cg-agent/src/lib.rs:490`;
+  `docs/adr/0018-cges-network-activity-v0-1.md:71-76`).
+- Not kept: the payload, the byte counts, the connection's end, TCP options, UDP and DNS
+  (`docs/adr/0018-cges-network-activity-v0-1.md:67-69`, `:105-111`).
+- **Purpose.** Telemetry for detection and investigation. **In this release no detection rule,
+  api route or dashboard page reads it**: detection reads class 1007 alone
+  (`services/ingest/src/detect/read-model.ts:131`) and the api's ClickHouse user is limited to the
+  rows of class 1007 by a row policy (`deploy/docker/clickhouse/initdb/10-users.sh:25-26`). Only
+  the server's administrator reads it, with `clickhouse-client`.
+- **[Owner] [Counsel]** Collecting addresses that no feature of this release reads is a
+  data-minimisation question for the buyer's DPO. The threat model records it as open risk R11
+  (`docs/security/threat-model.md:326`).
+
+### Authentication (class 3002)
+
+| Wire field | Column | Source in the Security log event | Notes |
+|---|---|---|---|
+| `status_id` | `status_id` | The event id | 1 for 4624 (success), 2 for 4625 (failure) |
+| `user.uid` | `user_uid` | `TargetUserSid` | The account's SID |
+| `user.name`, `user.domain` | `user_name`, `user_domain` | `TargetUserName`, `TargetDomainName` | As written, or `<withheld>` on a failure (below) |
+| `logon_type_id` | `logon_type_id` | `LogonType` | Mapped to OCSF's numbers (`agent/cg-agent/src/logon/mod.rs:226-232`) |
+| `auth_protocol`, `auth_protocol_id` | `auth_protocol`, `auth_protocol_id` | `AuthenticationPackageName` | |
+| `src_endpoint.ip` | `src_ip` | `IpAddress` | Only when the event has an address |
+| `src_endpoint.hostname` | `src_hostname` | `WorkstationName` | Only with an address, and when the name is neither `-` nor empty (`agent/cg-agent/src/logon/mod.rs:253-268`) |
+| `status_code`, `status_detail` | `status_code`, `status_detail` | `Status`, `SubStatus` | On a failure only |
+| `cg_elevated_token` | `elevated_token` | `ElevatedToken` | On a success, when the event carries it |
+
+What the agent leaves out before anything leaves the endpoint
+(`agent/cg-agent/src/logon/mod.rs:134-182`):
+
+- **Accounts that are not a person's.** A successful logon of `SYSTEM`, `LOCAL SERVICE`, `NETWORK
+  SERVICE`, a service, an application pool, a virtual machine, a user-mode driver, the Window
+  Manager, the Font Driver Host or a computer account (a name ending in `$`) is not reported
+  (`agent/cg-agent/src/logon/mod.rs:195-206`; ADR-0019 §3,
+  `docs/adr/0019-cges-authentication-v0-1.md:33-41`). Every failed logon is reported, as every
+  other successful one is, unless its record names no account SID or is dated before 1970
+  (`agent/cg-agent/src/logon/mod.rs:140-149`; `docs/operations/data-protection.md:50-53`).
+- **A failed logon's typed name.** A person sometimes types a password into the name field. On a
+  4625, the name and the domain are kept only when the failure code says the account exists (a
+  wrong password, an account locked, disabled or expired, and the other codes of
+  `agent/cg-agent/src/logon/mod.rs:44-54`); otherwise both become `<withheld>`
+  (`agent/cg-agent/src/logon/mod.rs:155-158`). No length or other trace of a withheld name is kept
+  (`docs/adr/0019-cges-authentication-v0-1.md:65-74`).
+- **Every other field of the event**: the subject, the logon ids and GUID, the process, the source
+  port, the event's XML (`docs/adr/0019-cges-authentication-v0-1.md:61`). The agent reads only
+  the values it maps (`agent/cg-agent/src/logon/mod.rs:59-74`).
+
+- **Purpose.** Detection of attacks against accounts and investigation
+  (`docs/adr/0019-cges-authentication-v0-1.md:40`). **In this release no detection rule, api route
+  or dashboard page reads it**, for the reasons given for class 4001; only the server's
+  administrator reads it, with `clickhouse-client` (`docs/operations/data-protection.md:69`).
+- **[Owner] [Counsel]** Each row ties an account, and through it a person, to a host, a time and,
+  for a network logon, a source address. The threat model records the logons as personal data
+  (R11, `docs/security/threat-model.md:326`).
+
+### Heartbeats and the endpoint's description
+
+| Datum | Where it is stored | Retention |
+|---|---|---|
+| Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:38-50`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
+| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:352-359`) | No period |
+| The start of the agent's process, from its last heartbeats, for the copy signal | The agent's row in Postgres | No period |
+
+A host name can name a person (`docs/operations/data-protection.md:32`).
+
+### Events kept apart (`cges_quarantine`)
+
+An event that ClickHouse refused to store is kept apart, whole, as its JSON text in base64, with
+its agent, org, sequence number, id, class and the error
+(`services/ingest/src/db/clickhouse-bootstrap.ts:151-167`). It is kept as long as its class's
+events are (`:202-204`), and only the server's administrator reads it.
+
+## Retention as implemented
+
+| Data | Kept | Setting |
+|---|---|---|
+| Process events (1007) | 365 days after arrival | `CG_RETENTION_PROCESS_DAYS` |
+| Connections (4001) | 365 days after arrival | `CG_RETENTION_NETWORK_DAYS` |
+| Logons (3002) | 365 days after arrival | `CG_RETENTION_LOGON_DAYS` |
+| Events kept apart | As their class | The three above |
+| Heartbeats | 30 days after arrival | `CG_RETENTION_HEARTBEAT_DAYS` |
+
+- The defaults and the bounds, 7 to 3650 days, are
+  `services/ingest/src/db/clickhouse-bootstrap.ts:12-21`; the rules are ClickHouse time-to-live
+  rules per class (`:186-206`), applied to rows already stored when a period changes
+  (`:216-233`).
+- ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
+  (`docs/operations/data-protection.md:137`).
+- **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
+  incidents, the triage history, playbook records, agents, enrollment tokens); nothing in the
+  product deletes a Postgres row (`docs/operations/data-protection.md:127`, `:140`). An alert keeps
+  the ids of the events it cites after the events are deleted.
+- The backups have no period of their own: removing them is the operator's
+  (`docs/operations/data-protection.md:210`).
+- **[Owner] [Counsel]** Whether 365 days is the right default for each class, and whether Postgres
+  records about people (the audit log, users) need a period, is the buyer's decision with counsel;
+  the product offers no period for them.
+
+## Who can read the events
+
+| Reader | What it reads | Basis |
+|---|---|---|
+| Detection, in ingest | Process events (1007) | `services/ingest/src/detect/read-model.ts:126-131` |
+| A signed-in user of any role (viewer, analyst, admin) | The process events an incident's alerts cite: ids, agent, activity, pids, the process's uid, name and image path, and the time | `services/api/src/read/routes.ts:100`; `docs/operations/data-protection.md:114` |
+| An analyst or an admin | The same events, in a signed forensic export or a PDF report that leaves the server; each one recorded in the audit log | `services/api/src/read/routes.ts:40`, `:121-168` |
+| The api's ClickHouse user | Rows of class 1007 of `cges_events` alone; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:25-26` |
+| Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:23`, `:27` |
+| The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:116` |
+
+No product role reads connections (4001), logons (3002), heartbeats or events kept apart.
+
+## What the agent does not collect
+
+Based on the three sources above and the fields the agent renders
+(`agent/cg-agent/src/cges/emit.rs:44-50`, `:193-249`):
+
+- command lines and the user a process runs as (the fields exist and are empty, above);
+- file activity: the schema has a file class (`schemas/cges/v0.1/classes/1001_filesystem_activity.json`),
+  the agent emits none, and ingest accepts the three classes above and no other
+  (`services/ingest/src/schemas.ts:175-180`);
+- network content: payloads, byte counts, DNS queries, UDP, URLs, TLS contents;
+- file contents, documents, email, browser history or other application data;
+- keystrokes, clipboard, screenshots, screen or camera recordings;
+- registry, services, scheduled tasks or installed software;
+- memory or crash dumps: the product writes, collects and sends none, and does not turn the
+  host's off. A host whose dump or Windows Error Reporting policy keeps or sends a dump of the
+  agent's process keeps or sends what that memory holds, the agent's private key and the events
+  not yet delivered among it; the product neither prevents nor reads it
+  (`docs/security/threat-model.md:355`);
+- any Security log event other than 4624 and 4625, and the fields of those two listed above as
+  left out.
+
+The agent has no channel through which the server can ask it for more: agents are sink-only
+(`docs/adr/0004-agent-server-protocol.md:97`), and containment is recorded in dry-run, never
+performed (`docs/security/threat-model.md:269`).
+
+## Data the agent keeps on the endpoint
+
+| Datum | Where | Who can read it |
+|---|---|---|
+| The agent's private key (Ed25519), sealed with DPAPI at machine scope, its certificate and identity file | `%ProgramData%\CyberGuard\agent\identity\` | SYSTEM alone (`docs/specs/SPEC-024-agent-installer-service.md:94-100`) |
+| The configuration, and the enrollment token until the agent has enrolled and removed it | `%ProgramData%\CyberGuard\agent\agent.toml` | SYSTEM and Administrators |
+| The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes; no user, SID, domain, workstation or logon address | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:44`) |
+| The service's starts and stops | The Application event log, source `CyberGuardAgent` | The host's interactive users |
+
+What a default uninstallation and the purge leave behind is in
+`docs/operations/data-protection.md:44` and `docs/operations/install.md`, *What the purge is
+not*.
+
+## Records the server derives from the events
+
+| Record | What can be personal in it | Store and retention |
+|---|---|---|
+| Alerts | The ids of the events they cite; a deduplication key that names a process; the agent | Postgres `ingest.alerts`, no period |
+| Incidents | The agent; the assignee, as a user id | Postgres `ingest.incidents`, no period |
+| Triage history | Each change of an incident's status or assignee, or an alert's status, with old and new values and the Postgres role that made it | Postgres `ingest.triage_history`, no period; the database refuses to change or delete a row |
+| Playbook records | Each step's outcome; a dry-run email step stores its rendered subject | Postgres `ingest.playbook_executions`, no period |
+| Notification emails | An incident's id, severity, title and agent id, sent to `CG_NOTIFY_RECIPIENT` through the operator's relay | Leaves the server; the supplied templates hold no account name, address or event body |
+
+Sources: `docs/operations/data-protection.md:80-81`, `:164-171`.
+
+## Data about CyberGuard's own users and the people who reach it
+
+| Datum | Where | Retention | Who reads it |
+|---|---|---|---|
+| Each user's email address (the sign-in name), role, status and times | Postgres `api.users` | No period; a user is disabled, never deleted | An admin (users page); analysts see the emails of assignable admins and analysts; every role sees an incident's assignee's email |
+| Password | `api.users`, as an Argon2id hash (`services/api/src/auth/password.ts:9-11`) | As the user | No route returns it |
+| TOTP secret | `api.users`, sealed by the api with AES-256-GCM (SPEC-028) | As the user | No route returns it |
+| Invitations and resets | `api.invitations`: the token's SHA-256 only, at most 72 hours valid, and the pending TOTP secret sealed | No period | The api |
+| The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
+| Sessions: user id, org, role, CSRF token, sign-in and last-use times | Valkey `cgsess:*` | 480 minutes idle and 24 hours at most, both configurable lower | The api |
+| Sign-in counters by email address and by client IP address | Valkey `rl:*` | 15 minutes, restarted by each failure | The api |
+| Accepted TOTP codes | Valkey `totp:replay:*` | 90 seconds | The api |
+| Client IP addresses of refused enrollments | Ingest's memory, at most 100 000 addresses | 15 minutes, and never past a restart | Ingest |
+| The notification recipient's address | `.env` | As set | Root on the host |
+| Request lines: the proxy's (client IP address, URI), the api's (its peer is the dashboard), ingest's (each endpoint's IP address) | Docker's `json-file` container logs | Five files of 10 MB per container, unless the operator ships them elsewhere | Root on the host |
+| A failed insert's row, a logon or a connection among them | ClickHouse's `query_log`, `text_log` and related tables; the ClickHouse server's own log inside its container | 7 days for those system tables (`deploy/docker/clickhouse/config.d/cyberguard.xml:13-23`); the server log until its rotation by size or the container's removal | ClickHouse's administrator |
+| An email address quoted by a Postgres error (a duplicate user) | The Postgres container log | As the container logs | Root on the host |
+| Two cookies, `__Host-cgsess` and `__Host-cgcsrf` | The user's browser | Until the browser session ends or the user signs out | The browser |
+
+Sources: `docs/operations/data-protection.md:21`, `:71-95`, `:142-162`. The audit log holds no
+email address, password, TOTP code, invitation link or enrollment token
+(`docs/operations/data-protection.md:78`).
+
+## Backups
+
+`backup.sh` writes two files, both encrypted with `gpg` (AES256) under `CG_BACKUP_PASSPHRASE`
+(`deploy/docker/backup.sh:58-59`): a dump of Postgres, with every record above, and an archive of
+ClickHouse's database, with every event of every class. They do not hold Valkey, the logs or
+`.env` (`docs/operations/data-protection.md:197-212`). Keeping and deleting them is the
+operator's.
+
+## Erasure and data-subject requests
+
+- The bundle has no command or route that exports or deletes one person's data
+  (`docs/operations/data-protection.md:237`). A user of CyberGuard is disabled, which ends their
+  sessions and keeps their rows.
+- An endpoint's events leave ClickHouse at the end of their period. The one lever that removes
+  them sooner is a shorter period for the whole class, 7 days at the least, which applies to every
+  person alike (`docs/operations/data-protection.md:239`).
+- The whole installation is erased with `docker compose down -v` and the removal of the backups,
+  `.env` and shipped logs (`docs/operations/data-protection.md:216-231`); that is logical
+  deletion, not a secure erasure of the media.
+- **[Owner] [Counsel]** How a client answers a request of access or erasure by an employee whose
+  logons or processes are stored, given that the product can neither export nor delete one
+  person's events, needs a documented position before the sale (roadmap step 9,
+  `docs/product/roadmap.md:803-806`).
+
+## Open points
+
+- **[Owner] [Counsel]** The controller and processor roles, the data-processing agreement, and the
+  vendor's access for support, if any.
+- **[Owner]** A switch per source on the agent (logons, connections), which the code does not have.
+- **[Owner] [Counsel]** The default periods, and a period for the Postgres records about people.
+- **[Owner] [Counsel]** A per-person export and erasure, or the documented position that stands in
+  for it.
+- **[Counsel]** Whether the employee-monitoring rules of the client's jurisdiction ask for more than
+  the facts above (notice to staff, consultation, proportionality); this document does not decide
+  it.

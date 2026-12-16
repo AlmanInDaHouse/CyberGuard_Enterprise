@@ -1,0 +1,299 @@
+# Security overview
+
+**Status:** written at commit `39e98c4` (`main`, 2026-12-15) and true of the code and the accepted
+ADRs, SPECs and threat model at that commit; a later commit can make a line untrue. No release has
+been published: the release-tag freeze is active (`docs/security/release-protection.md:9-39`).
+Lines marked **[Owner]** wait for Manuel's decision, and lines marked **[Counsel]** for his
+lawyer's reading. It is a summary for a buyer's security lead: the authority is the
+[threat model](threat-model.md), its amendments and the ADRs it cites, and where this summary and
+they differ, they win.
+
+## What the product is
+
+CyberGuard is a self-hosted SOC/XDR platform with two parts:
+
+- **The agent**, `cg-agent`, a Rust program that runs on Windows endpoints as the service
+  `CyberGuardAgent`, under LocalSystem (`docs/specs/SPEC-024-agent-installer-service.md:144-152`),
+  installed by a setup, `cyberguard-agent-<version>-x64-setup.exe`, that carries an MSI and the
+  setup's own elevated helper, `cg-setup` (`docs/operations/install.md:71-82`).
+- **The server**, a Docker Compose bundle on one Linux host
+  (`docs/adr/0022-single-node-production-deployment.md:27-29`): a TLS reverse proxy (Caddy), the
+  Next.js dashboard, the `api` and `ingest` services (TypeScript), PostgreSQL, ClickHouse and
+  Valkey. Ingest holds the agents' listeners, the internal CA, detection, incidents, email
+  notification and the SOAR playbook runner; the api holds human authentication, the read API, the
+  triage and user management, and the forensic export and report
+  (`docs/security/threat-model.md:280-286`).
+
+The data the agent collects and the server keeps is in [data-inventory.md](data-inventory.md).
+
+## Trust boundaries
+
+| Boundary | Who is on each side | What protects it |
+|---|---|---|
+| Endpoint to server | The agent on a client endpoint; ingest's two published ports, enrollment (8444) and heartbeats (8443) | TLS 1.3 with the agent's configured trust anchor; mutual TLS with a per-agent certificate for heartbeats; an Ed25519 signature on each envelope; replay protection (below) |
+| Browser to server | Users' browsers; the proxy on 443, with 80 redirecting | HTTPS with the operator's certificate and HSTS; the proxy forwards to the dashboard alone (`docs/adr/0022-single-node-production-deployment.md:35-38`) |
+| Dashboard to api | Two containers on the internal `app` network | Plain HTTP on a network no packet leaves the host by (open risk R13, below) |
+| Services to stores | Ingest and the api; Postgres, ClickHouse and Valkey on the internal `data` network | A credential per service, scoped to what its code uses (below); no TLS on the host's internal networks (`docs/adr/0022-single-node-production-deployment.md:44`) |
+| Server to outside | Ingest, on the `agents` network, and the proxy, on `public`: the two networks with a route off the host | Ingest's code connects out only to the operator's SMTP relay; the proxy's outbound requests are below. The api, the dashboard and the stores are on internal networks alone and have no egress (`docs/adr/0022-single-node-production-deployment.md:42-43`; `deploy/docker/docker-compose.yml:318-335`) |
+| Host administration | Root on the server host, or anyone who can use its Docker daemon | Trusted: such a person holds every secret. The threat model accepts the insider at server-administrator level (`docs/security/threat-model.md:220`). |
+| Endpoint administration | Elevated administrators and SYSTEM on an endpoint | Trusted: "elevated administrative maintenance ... is not a threat boundary" (`docs/specs/SPEC-024-agent-installer-service.md:106-107`) |
+
+The production compose publishes only the proxy's ports and ingest's agent ports
+(`docs/adr/0022-single-node-production-deployment.md:150`).
+
+The bundle does not filter egress: it sets no firewall rule (`docs/operations/install.md:53`),
+and the `agents` and `public` networks let ingest's and the proxy's containers open any
+connection the host routes. Limiting ingest to the relay, and the proxy to nothing or to its
+certificate's OCSP responder, is the host's firewall. The proxy runs Caddy, a third-party
+program. With its internal CA it issues the certificate itself and asks no one outside. With a provided certificate
+that names an OCSP responder, Caddy's documented default is to fetch a response from the
+certificate's issuer and staple it, and the Caddyfile leaves that default
+(`deploy/docker/proxy/Caddyfile:4-18`); that request goes to the issuer, not to the vendor. No
+test of the repository reads the proxy's outbound traffic.
+
+## Agent identity
+
+| Step | What happens | Basis |
+|---|---|---|
+| Token | An admin on the dashboard, or an operator with the host's command, issues an opaque 256-bit token. The server keeps its SHA-256 alone. A token is single-use for 15 minutes, or, issued by an admin, up to 1000 uses for up to 7 days, withdrawable. The database refuses a token beyond those bounds. | `docs/adr/0004-agent-server-protocol.md:207`; `services/ingest/src/db/migrations/0010_agent_certificates.ts:34-35`, `:89-93` |
+| Enrollment | Over TLS 1.3 only, trusting the configured anchor alone, never the public web roots. The agent generates its Ed25519 key pair on the endpoint and sends the public key; the private key never leaves the endpoint. The server checks the token's hash, scope, org, uses, withdrawal and expiry under a row lock before the CA signs anything. | `docs/adr/0004-agent-server-protocol.md:197`, `:207-208`; `docs/adr/0022-single-node-production-deployment.md:155` |
+| Rate limit | Once ten enrollments from one address have been refused for their tokens within 15 minutes, that address is refused for 15 minutes | `docs/operations/install.md:320`; `services/ingest/src/rate-limit.ts:9-11`; `services/ingest/src/routes/enroll.ts:52-61`, the one place a failure is counted |
+| Certificate | X.509, `CN` = the agent's id, 90 days, never past the CA's end | `docs/adr/0004-agent-server-protocol.md:209` |
+| Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99` |
+| Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:17-20`, `:265-274`; `agent/cg-agent/src/canonical.rs:1-3` |
+| Renewal | From 45 days before the end, the agent sends a new public key, signed by its current key and by the new one. The old certificate stops being accepted at the first accepted request under the new one. | `docs/adr/0004-agent-server-protocol.md:208`, `:210`; `agent/cg-agent/src/renewal.rs:31` |
+| Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:38-48` |
+| A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:54-63` |
+
+- The TLS listeners and the agent both restrict TLS to version 1.3 and the two suites
+  `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` (`agent/cg-agent/src/tls.rs:27-47`,
+  `:72-73`; `services/ingest/src/server.ts:20`, `:140-141`). The heartbeat listener requires and
+  verifies a client certificate (`services/ingest/src/server.ts:166-167`).
+- A signature is verified and not stored, and the sequence number is informational only, so a
+  stored event is not evidence non-repudiable against the agent's key
+  (`docs/security/threat-model.md:295`).
+- The agent sets each event's time, with no bound against its arrival (open risk R9).
+
+## Privilege model
+
+- **The agent's service runs as LocalSystem** (`docs/specs/SPEC-024-agent-installer-service.md:144-152`),
+  because opening its kernel ETW sessions needs an elevated token
+  (`docs/adr/0010-agent-privilege-model-mvp.md:22-26`). Only SYSTEM and elevated Administrators may
+  change, start, stop or delete the service.
+- **The agent receives no commands.** It sends to the server and takes nothing back but answers:
+  agents are sink-only (`docs/adr/0004-agent-server-protocol.md:97`). The playbook's isolation
+  step runs in dry-run only; containment is not performed
+  (`docs/security/threat-model.md:269`). There is no remote shell, file retrieval or script
+  execution.
+- **The setup's helper, `cg-setup`,** runs elevated and enables no privilege
+  (`docs/security/threat-model.md:401`). The setup and the MSI never take the token on a command
+  line, in an MSI property or in the environment
+  (`docs/specs/SPEC-024-agent-installer-service.md:129-131`).
+- **The server's containers** for ingest, the api, the dashboard and the proxy run as non-root
+  users, read-only, with every Linux capability dropped and `no-new-privileges`; the stores run
+  their publishers' images, unprivileged, without `NET_RAW`
+  (`docs/adr/0022-single-node-production-deployment.md:60-62`). The detection rules and playbooks
+  are files of the ingest image the process cannot write.
+- **The stores**: each service has its own credential in each store. In Postgres an owner role
+  migrates and a runtime role holds, table by table and column by column, the rights its code
+  uses; neither runtime role deletes a row; the api's runtime role cannot change or delete an
+  audit row; in ClickHouse the api's user reads only the rows of process events and writes
+  nothing; in Valkey each service reaches only its own key prefixes, and the default user is off
+  (`docs/adr/0022-single-node-production-deployment.md:48-50`, `:189-196`;
+  `deploy/docker/clickhouse/initdb/10-users.sh:23-27`).
+
+## Secrets custody
+
+- **The server's secrets** (every store password and the four passphrases) are generated by
+  `setup.sh`, 32 bytes from `/dev/urandom` each, into `.env`, mode `0600`, owned by root. The
+  bundle carries no secret and no default for one (`docs/operations/configuration.md:195`;
+  `docs/adr/0022-single-node-production-deployment.md:54-56`, `:153`).
+- **Keys at rest in Postgres**: the CA's private key, the forensic signing key and the users' TOTP
+  secrets are sealed in the services' own processes with AES-256-GCM, under keys derived by scrypt
+  from passphrases of `.env`; Postgres never receives a passphrase, a key or a plaintext secret
+  (SPEC-028; `services/api/src/sealed.ts:10-21`, `:47-49`; threat model R10 closed,
+  `docs/security/threat-model.md:974-976`).
+- **Stored as hashes only**: passwords (Argon2id), enrollment tokens and invitation tokens
+  (SHA-256) (`services/api/src/auth/password.ts:9-11`; `docs/operations/data-protection.md:79`,
+  `:82`).
+- **`.env` is the master secret**: whoever holds it with a backup can decrypt the backup and the
+  keys inside it (`docs/operations/backup-and-restore.md:24-30`).
+- **No rotation of generated secrets.** The bundle has no procedure that rotates a store password
+  or a passphrase after the first start (`docs/operations/configuration.md:197-202`). The remedy
+  for a leaked `.env` is a new installation
+  ([product-incident-response.md](product-incident-response.md)).
+  The secrets that come from outside, the SMTP password and the TLS keys, are the operator's to
+  change (`docs/operations/configuration.md:359-412`).
+- **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
+  Disk encryption is the operator's (`docs/operations/data-protection.md:182-188`). The threat
+  model accepts at-rest encryption at the storage layer as operational
+  (`docs/security/threat-model.md:219`).
+- **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
+  system volume unseals it; the system volume's encryption, such as BitLocker, is the deployment's
+  control (R18, `docs/security/threat-model.md:643-653`).
+- **[Owner]** No vault or HSM integration exists; the threat model reserves it for a later SPEC
+  (`docs/security/threat-model.md:200`), and an HSM-backed CA is deferred
+  (`docs/security/threat-model.md:215`).
+
+## Cryptography
+
+| Use | Algorithm | Where |
+|---|---|---|
+| Agent identity, envelope signatures, renewal proofs | Ed25519 | `agent/cg-agent/src/crypto.rs:1-5`; `agent/cg-agent/src/signing.rs:3`, `:10` |
+| Internal CA, agent certificates, ingest's own server certificate | Ed25519 X.509, the CA a 10-year root with no intermediate and no scheduled rotation | `services/ingest/src/ca.ts:20-23`; `docs/adr/0004-agent-server-protocol.md:213` |
+| Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:27-47`; `services/ingest/src/server.ts:20` |
+| Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
+| Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
+| Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:90` |
+| Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
+| Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-49`; `services/ingest/src/sealed.ts:37`, `:98` |
+| Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
+| Backups | `gpg`, symmetric, AES256 | `deploy/docker/backup.sh:58-59` |
+| Browser to proxy | HTTPS with the operator's certificate, HSTS | `docs/adr/0022-single-node-production-deployment.md:35-37` |
+
+**[Owner]** No FIPS 140 validation is claimed for any module the product uses.
+
+## People: authentication and roles
+
+- **Local accounts only.** No SSO, OIDC or external identity provider
+  (`docs/adr/0014-human-authentication-model.md:23-27`).
+- **Password and TOTP on every sign-in** (`services/api/src/auth/schemas.ts:44`). A new password
+  has 12 to 128 code points with at least one letter and one digit
+  (`services/api/src/auth/schemas.ts:24-31`).
+- **Accounts are created by invitation.** An admin creates a user; the user chooses the password
+  and enrolls the TOTP factor through a link valid at most 72 hours; no route shows the secret to
+  the admin. A reset is an invitation too (R14, `docs/security/threat-model.md:329`). Whoever
+  holds an invitation before its user completes it, the admin who issued it among them, can take
+  the account; the audit log and the user's lost access reveal it.
+- **Sessions** are opaque tokens in Valkey: 480 minutes idle and 24 hours at most, both settable
+  lower (`services/api/src/auth/session.ts:21-22`; `docs/operations/configuration.md:148-155`). A
+  role change, a disable, a reset or a password change deletes the user's sessions
+  (`services/api/src/auth/service.ts:252-278`).
+- **Cookies** `__Host-cgsess` and `__Host-cgcsrf`, `HttpOnly`, `Secure`, `SameSite=Strict`; every
+  mutation also passes an origin check and a CSRF token; the dashboard sends a nonce-based Content
+  Security Policy, `nosniff`, `Referrer-Policy: same-origin` and a `Permissions-Policy`
+  (`docs/security/threat-model.md:310`).
+- **Rate limits**: 5 failed sign-ins per account and 10 per address within 15 minutes; the TOTP
+  confirmation, an invitation's two routes and the password change are limited too
+  (`services/api/src/auth/ratelimit.ts:11-13`; `docs/security/threat-model.md:301`). There is no
+  progressive back-off.
+- **Not built**: WebAuthn, per-org session policy, more than three roles, more than one org.
+
+### Roles
+
+Three fixed roles, enforced by the api on every route
+(`docs/adr/0014-human-authentication-model.md:46-50`):
+
+| Capability | viewer | analyst | admin | Route gate |
+|---|---|---|---|---|
+| Sign in, sign out, change own password | yes | yes | yes | `services/api/src/auth/routes.ts:56-99` |
+| Read incidents, alerts, an incident's events and playbook records | yes | yes | yes | `services/api/src/read/routes.ts:68-110`, `:169`, `:183` |
+| Forensic export and PDF report | no | yes | yes | `services/api/src/read/routes.ts:40`, `:121-168` |
+| Change an incident's status or assignee, an alert's status | no | yes | yes | `services/api/src/triage/routes.ts:34`, `:48-58` |
+| Read agents, their host names and revocations | no | yes | yes | `services/api/src/fleet/routes.ts:31`, `:65-75` |
+| Revoke an agent | no | no | yes | `services/api/src/fleet/routes.ts:77-84` |
+| Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:40-62` |
+| Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:113-209` |
+| Read the audit log and the triage history | no | no | yes | `services/api/src/triage/routes.ts:60-70` |
+
+The first admin is created with a command on the server host (`docs/operations/install.md:279`).
+
+## Audit
+
+- `api.audit_log` records sign-ins and their failures, sign-outs, password and TOTP events,
+  invitations, user creation, role and status changes, token issue and withdrawal, agent
+  revocation, triage changes, each forensic export and report (with the events signed, the chain
+  head and the PDF's SHA-256), each read of the audit view, and requests refused for their role
+  or CSRF token (`services/api/src/auth/audit.ts:1-10`; `docs/operations/data-protection.md:78`).
+  Each row has the time, the acting user, the action, the target, the outcome, the request id and
+  the client address where the action has them.
+- **Append-only by grant** for the api's runtime role, which has `INSERT` and `SELECT` and no
+  `UPDATE` or `DELETE` (`docs/security/threat-model.md:302`). The triage history is written by a
+  trigger and refuses change or deletion (`docs/operations/data-protection.md:81`).
+- **Limits.** The superuser and the owner roles can change or delete rows: there is no signed or
+  external mirror of the audit log (`docs/security/threat-model.md:309`). A read writes no row,
+  except the audit view's and the triage history's. A token issued with the host's command writes
+  none (`docs/operations/install.md:316`). The log has no retention period. Copy suspicion on an
+  agent raises a flag, not an alert.
+- **Service logs** are each container's output, rotated at 10 MB, five files per container; a
+  year's retention is the operator's log shipping (`docs/operations/configuration.md:457-463`).
+  The product ships no SIEM forwarding of its own audit events. **[Owner]** whether to add one.
+
+## Forensic evidence
+
+- An analyst or an admin requests an incident's export or PDF report. The export orders the
+  events the incident's alerts cite by `(time, event_id)`, hashes each in its JCS form into a
+  SHA-256 chain, and signs the head with the api's dedicated Ed25519 forensic key, never the CA's
+  (`docs/adr/0016-forensic-evidence-hash-chain.md` §2, §3, §5).
+- The operator records the forensic key's fingerprint outside CyberGuard at installation, and a
+  verifier the product ships checks an export against it
+  (`docs/adr/0022-single-node-production-deployment.md:78-80`;
+  `docs/operations/forensic-verification.md:15`).
+- **What it does not prove** (`docs/operations/forensic-verification.md:173`): the key signs what
+  the stores hold when the export is requested, not what an agent captured. A compromised ingest
+  could rewrite events before an export, which would then verify; this is accepted for the first
+  release (R7, `docs/security/threat-model.md:927-931`). Evidence signed by the agent at capture
+  comes after the MVP. The PDF itself is not signed; it transcribes the export's seal.
+
+## Supply chain and release
+
+| Control | State at this commit | Basis |
+|---|---|---|
+| Dependency audit | `pnpm audit` over production dependencies fails on moderate or worse, over every dependency on critical; `cargo audit` fails on any vulnerability; the Windows package's NuGet pins are checked against NuGet's feed; on each change and every Monday | `docs/security/dependency-review.md:11-40`; `.github/workflows/dependency-audit.yml:51-53` |
+| Licences | The production pnpm dependencies, the agent's runtime crates and the setup's NuGet pins against an allowlist, in CI and in the release | `.github/scripts/check-licences.mjs`; `.github/workflows/release.yml:60-96` |
+| Actions | Every third-party action of every workflow pinned by commit SHA | debt #113 closed (`docs/debts.md:112`) |
+| Base images | Pinned by digest; the bundle names every image by digest | `docs/adr/0022-single-node-production-deployment.md:66`, `:154` |
+| Images | Built in CI for linux/amd64 with BuildKit's SBOM and provenance attestations, pushed to GHCR, and attested | `.github/workflows/release.yml:9-11`, `:99-200` |
+| Windows assets | The agent's executable, `cg-setup`, the MSI and the setup built on a pinned runner, checked against each other, attested, and listed with the other assets in `SHA256SUMS` | `.github/workflows/release.yml:202-262`, `:338`; `docs/security/threat-model.md:461` |
+| WiX | The tool and its packages pinned at one release and checked against recorded SHA-512 hashes before use | `docs/security/threat-model.md:463`, `:468`; `docs/security/dependency-review.md:104` |
+| Third-party notices and corresponding source | In each image, in the MSI and the setup, and as release assets | SPEC-029 |
+| Release guard | A repository ruleset freezes version tags until the owner approves a release | `docs/security/release-protection.md:9-39` |
+| Verification by the operator | `sha256sum` and `gh attestation verify` before installation | `docs/operations/install.md:91-106` |
+| Code signing | **None.** The setup, the MSI and the executables are not Authenticode-signed; SmartScreen may warn, and the elevation prompt names no verified publisher | `docs/adr/0022-single-node-production-deployment.md:67`, `:167` |
+| SBOM of the Windows assets | **None published** | `docs/specs/SPEC-029-third-party-notices-and-sources.md:54` |
+| Protection of `main` | **None**: no branch protection or ruleset; the CI gate before `main` is a written procedure | debt #181 (`docs/debts.md:78`) |
+
+## Risks the owner has accepted
+
+Each is in the threat model with its acceptance (*Threats explicitly accepted in MVP* and its
+amendments). The main ones for a buyer:
+
+| Risk | Where |
+|---|---|
+| Root, or an elevated administrator, on an endpoint defeats the agent's key custody | `docs/security/threat-model.md:214`, `:655-674` |
+| One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:76-92` |
+| A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
+| A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
+| What a compromised api can do through its rights: enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity | `docs/security/threat-model.md:740` |
+| The insider at server-administrator level | `docs/security/threat-model.md:220` |
+| A token for several uses is readable wherever it is distributed until it expires, is used up or is withdrawn | `docs/security/threat-model.md:714` |
+| Network-layer DDoS, dashboard phishing, at-rest encryption of the stores: the deployment's | `docs/security/threat-model.md:216-219` |
+| The setup's interactive route: its engine before elevation and its dialog on the administrator's desktop | `docs/security/threat-model.md:431`, `:449` |
+| A WiX release compromised upstream at its pinned version, or an unpublished vulnerability of it | `docs/security/threat-model.md:359`, `:432` |
+| Containment is not performed; SOAR can delay detection by up to 30 s per run | `docs/security/threat-model.md:269-270` |
+| An ordinary user can keep the setup or the service from running until an administrator repairs the directory (R17's residual) | `docs/security/threat-model.md:852-856` |
+
+## Open risks and open work
+
+| Item | State |
+|---|---|
+| R9, the agent sets each event's time | Open: no bound against arrival (`docs/security/threat-model.md:324`) |
+| R11, logons and connections are personal data | Open: kept 365 days by default; no product feature reads them yet (`docs/security/threat-model.md:326`) |
+| R12, not every dependency is audited to the same bar | Open: development dependencies fail only on critical; one allowed `cargo audit` warning (`docs/security/threat-model.md:327`; debts #110, #159) |
+| R13, the dashboard–api leg is plain HTTP | Open, on an internal single-host network; TLS when a deployment spans hosts (`docs/security/threat-model.md:328`) |
+| R18, an imaged or cloned enrolled endpoint carries its identity | Open: detected by the copy flag, not prevented; to be read on the isolated machines (`docs/security/threat-model.md:643-653`, `:708`) |
+| The CA inside ingest (debt #99) and no CA replacement (debt #173) | Accepted for the first release; an ADR separating the CA before general availability |
+| Authenticode signing | **[Owner]** Not yet: Manuel chose to buy it before the release (`docs/product/roadmap.md:878-879`) |
+| Penetration test | **[Owner]** Not yet done (`docs/product/roadmap.md:803-806`, `:882-883`) |
+| Validation on isolated machines, Windows 10 and Server 2019 included | In preparation: roadmap step 7 (`docs/product/validation-plan.md:17-36`; debt #59) |
+| Protection of `main` | Open: debt #181, before the first release |
+| SBOM of the Windows assets | **[Owner]** Not published; Manuel's to decide |
+| A signed mirror of the audit log, a vault, TLS to the stores, high availability | Not in the MVP (`docs/adr/0022-single-node-production-deployment.md:163`) |
+| Certifications (ISO 27001, SOC 2), FIPS | **[Owner]** None claimed |
+
+## Reporting a vulnerability
+
+[`SECURITY.md`](../../SECURITY.md) gives the private channel and the response times. How the
+product handles a report, and its own compromise, is
+[product-incident-response.md](product-incident-response.md).
