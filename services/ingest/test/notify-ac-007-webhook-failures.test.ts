@@ -99,6 +99,15 @@ test("a receiver that never answers is cut at the send's limit, ESENDLIMIT, whil
   expect(elapsed).toBeLessThan(300 + 1500);
 });
 
+test("a receiver silent for 10 000 ms after the connection is ETIMEDOUT, before the send's limit", async () => {
+  const silent = await listener({ hang: true });
+  const { code, elapsed } = await failingRun("notify-ac-007-silence", silent.url());
+  expect(code).toBe("ETIMEDOUT");
+  expect(silent.posts).toHaveLength(1);
+  expect(elapsed).toBeGreaterThanOrEqual(9500);
+  expect(elapsed).toBeLessThan(12_000);
+});
+
 test("a listener that never answers the TLS handshake is ETIMEDOUT, at the connection timeout", async () => {
   const tcp = await silentListener();
   try {

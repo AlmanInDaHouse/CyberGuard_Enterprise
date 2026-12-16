@@ -1,3 +1,4 @@
+import type { ClientRequest } from "node:http";
 import { type RequestOptions, request } from "node:https";
 import type { WebhookFormat } from "../config.js";
 import { SEND_TIMEOUT_CODE, WEBHOOK_CODES, isWebhookCode } from "./errors.js";
@@ -208,29 +209,37 @@ export function createWebhookSender(target: WebhookTarget): WebhookSender {
   return { post: (body, timeoutMs) => post(options, body, timeoutMs) };
 }
 
+/**
+ * The request, with §4's three headers beside those Node's client writes itself, or null
+ * when Node refuses its options at once; Node's error, which can quote the path, stays
+ * here.
+ */
+function openRequest(options: RequestOptions, length: number): ClientRequest | null {
+  try {
+    return request({
+      ...options,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": length,
+        "User-Agent": "CyberGuard",
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
 function post(options: RequestOptions, body: string, timeoutMs: number): Promise<void> {
   const bytes = Buffer.from(body, "utf8");
   if (bytes.length > WEBHOOK_BODY_MAX_BYTES) {
     return Promise.reject(new WebhookSendError(WEBHOOK_CODES.bodyTooLarge));
   }
   return new Promise<void>((resolve, reject) => {
+    const req = openRequest(options, bytes.length);
+    if (req === null) return reject(new WebhookSendError(undefined));
     let settled = false;
-    const req = request({
-      ...options,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Content-Length": bytes.length,
-        "User-Agent": "CyberGuard",
-      },
-    });
-    // The send's limit, and the connection's, TCP and TLS together.
-    const limit = setTimeout(() => finish(new WebhookSendError(SEND_TIMEOUT_CODE)), timeoutMs);
-    const connecting = setTimeout(
-      () => finish(new WebhookSendError(WEBHOOK_CODES.timedOut)),
-      WEBHOOK_CONNECTION_TIMEOUT_MS,
-    );
     // Destroying the request ends its connection: no send outlives its limit.
-    function finish(err?: WebhookSendError): void {
+    const finish = (err?: WebhookSendError): void => {
       if (settled) return;
       settled = true;
       clearTimeout(limit);
@@ -238,7 +247,13 @@ function post(options: RequestOptions, body: string, timeoutMs: number): Promise
       req.destroy();
       if (err) reject(err);
       else resolve();
-    }
+    };
+    // The send's limit, and the connection's, TCP and TLS together.
+    const limit = setTimeout(() => finish(new WebhookSendError(SEND_TIMEOUT_CODE)), timeoutMs);
+    const connecting = setTimeout(
+      () => finish(new WebhookSendError(WEBHOOK_CODES.timedOut)),
+      WEBHOOK_CONNECTION_TIMEOUT_MS,
+    );
     req.once("socket", (socket) => {
       socket.once("secureConnect", () => {
         clearTimeout(connecting);
