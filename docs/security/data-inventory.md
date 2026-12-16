@@ -1,7 +1,8 @@
 # Data inventory
 
 **Status:** written at commit `39e98c4` (`main`, 2026-12-15) and true of the code and the accepted
-ADRs and SPECs at that commit; a later commit can make a line untrue, and the commit that changes
+ADRs and SPECs at that commit, its lines on the api's reads restated when the api's ClickHouse user
+widened to connections and logons (SPEC-032 §Data contracts §7); a later commit can make a line untrue, and the commit that changes
 what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
 advice, and nothing here is a contractual commitment until counsel has turned it into one.
@@ -135,11 +136,12 @@ Every row of `cges_events` carries, beside its class's fields:
   `docs/adr/0018-cges-network-activity-v0-1.md:71-76`).
 - Not kept: the payload, the byte counts, the connection's end, TCP options, UDP and DNS
   (`docs/adr/0018-cges-network-activity-v0-1.md:67-69`, `:105-111`).
-- **Purpose.** Telemetry for detection and investigation. **In this release no detection rule,
-  api route or dashboard page reads it**: detection reads class 1007 alone
-  (`services/ingest/src/detect/read-model.ts:131`) and the api's ClickHouse user is limited to the
-  rows of class 1007 by a row policy (`deploy/docker/clickhouse/initdb/10-users.sh:25-26`). Only
-  the server's administrator reads it, with `clickhouse-client`.
+- **Purpose.** Telemetry for detection and investigation. **In this release no detection rule
+  reads it**: detection reads class 1007 alone (`services/ingest/src/detect/read-model.ts:131`).
+  The api's ClickHouse user reads the rows of classes 1007, 4001 and 3002
+  (`deploy/docker/clickhouse/initdb/10-users.sh:31`), and the api returns a connection only where
+  an incident's alert cites it, which no rule of this release does; the server's administrator
+  reads it with `clickhouse-client`.
 - **[Owner] [Counsel]** Collecting addresses that no feature of this release reads is a
   data-minimisation question for the buyer's DPO. The threat model records it as open risk R11
   (`docs/security/threat-model.md:326`).
@@ -179,9 +181,10 @@ What the agent leaves out before anything leaves the endpoint
   the values it maps (`agent/cg-agent/src/logon/mod.rs:59-74`).
 
 - **Purpose.** Detection of attacks against accounts and investigation
-  (`docs/adr/0019-cges-authentication-v0-1.md:40`). **In this release no detection rule, api route
-  or dashboard page reads it**, for the reasons given for class 4001; only the server's
-  administrator reads it, with `clickhouse-client` (`docs/operations/data-protection.md:69`).
+  (`docs/adr/0019-cges-authentication-v0-1.md:40`). **In this release no detection rule reads it**,
+  and the api returns a logon only where an incident's alert cites it, its user's name and domain
+  to an analyst or an admin alone, for the reasons given for class 4001; the server's administrator
+  reads it with `clickhouse-client` (`docs/operations/data-protection.md:69`).
 - **[Owner] [Counsel]** Each row ties an account, and through it a person, to a host, a time and,
   for a network logon, a source address. The threat model records the logons as personal data
   (R11, `docs/security/threat-model.md:326`).
@@ -236,7 +239,7 @@ events are (`:202-204`), and only the server's administrator reads it.
 | Detection, in ingest | Process events (1007) | `services/ingest/src/detect/read-model.ts:126-131` |
 | A signed-in user of any role (viewer, analyst, admin) | The process events an incident's alerts cite: ids, agent, activity, pids, the process's uid, name and image path, and the time | `services/api/src/read/routes.ts:100`; `docs/operations/data-protection.md:114` |
 | An analyst or an admin | The same events, in a signed forensic export or a PDF report that leaves the server; each one recorded in the audit log | `services/api/src/read/routes.ts:40`, `:121-168` |
-| The api's ClickHouse user | Rows of class 1007 of `cges_events` alone; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:25-26` |
+| The api's ClickHouse user | Rows of classes 1007, 4001 and 3002 of `cges_events` alone, each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:29-32` |
 | Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:23`, `:27` |
 | The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:116` |
 

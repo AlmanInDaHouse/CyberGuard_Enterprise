@@ -17,7 +17,7 @@ The steps, in order; stop on any nonzero command result:
 3. Run `setup.sh` there and review the added settings.
 4. Pull the newer images.
 5. Stop the dashboard, the api and ingest; take the pre-upgrade backup.
-6. Start the stores and run both migration one-shots, with the writers still stopped.
+6. Start the stores and run both migration one-shots, then the steps the newer release adds, with the writers still stopped.
 7. Start the services and check the installation.
 
 ### Unpack the newer bundle
@@ -119,6 +119,8 @@ docker compose up --no-deps --force-recreate --exit-code-from api-migrate api-mi
 
 Proceed only when both one-shots exited 0. The first applies ingest's Postgres migrations, then its ClickHouse tables and retention; the second applies the api's Postgres migrations. A normal whole-stack `up` can start ingest as soon as `ingest-migrate` succeeds, while `api-migrate` is still running. This upgrade procedure deliberately runs both before restarting either writer (debt #127).
 
+Then, with the writers still stopped, run each step [Steps a release adds](#steps-a-release-adds) gives for the newer release.
+
 ### Start and check the newer release
 
 <!-- upgrade: start -->
@@ -179,7 +181,44 @@ The stores' initialisation, `postgres/` and `clickhouse/initdb/` in the bundle, 
 
 Two kinds of change need no step: the rights on each Postgres table, which the services' migrations grant and the one-shots run at every `docker compose up`, and the key-value store's ACL file, which its container writes from `.env` at each start. ClickHouse's rights are granted in its initialisation alone, which names their tables, so a ClickHouse right a release adds is a step.
 
-No release brings such a step yet.
+Run each step below after [the migrations](#run-the-migrations-with-the-writers-stopped), with the stores up and the writers still stopped, and before [the start](#start-and-check-the-newer-release). A step changes nothing when it runs again, or on an installation that already has what it sets.
+
+#### The api's ClickHouse user reads connections and logons
+
+A bundle whose `clickhouse/initdb/10-users.sh` creates the row policy `cg_api_event_classes` lets the api's ClickHouse user, `cg_api`, read the rows of `cges_events` of classes 1007, 4001 and 3002, where an earlier bundle's row policy, `cg_api_process_activity`, admits class 1007 alone; and it gives `cg_api` the settings profile `cg_api_limits`, under which no query of `cg_api` runs longer than 300 seconds (SPEC-032 §Data contracts §7). On an upgrade to such a bundle, these statements replace the row policy and create the profile. The `clickhouse` container's own client runs them as the administrator, whose name and password it reads from the container's environment, as `backup.sh` does:
+
+<!-- upgrade: clickhouse-api -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+DROP ROW POLICY IF EXISTS cg_api_process_activity ON cyberguard.cges_events;
+CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
+SQL
+```
+
+It prints nothing. Then check what ClickHouse holds:
+
+<!-- upgrade: clickhouse-api-check -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+SHOW ROW POLICIES ON cyberguard.cges_events;
+SHOW CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events;
+SHOW CREATE SETTINGS PROFILE cg_api_limits;
+SQL
+```
+
+It prints the table's two row policies, `cg_api_event_classes` and `cg_every_row`, which lets ingest and the administrator read every row, `cg_api_process_activity` no longer among them; then the policy and the profile as ClickHouse keeps them:
+
+```text
+cg_api_event_classes
+cg_every_row
+CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api
+CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
+```
+
+Stop if it prints anything else, and keep the writers stopped: the installation's ClickHouse users then differ from those `clickhouse/initdb/10-users.sh` creates. An installation upgraded without this step goes on, with no error, with `cg_api` reading class 1007 alone and with no bound on its queries' time: the api returns no connection or logon, and counts those an incident's alerts cite among the events the store did not return ([forensic-verification.md](forensic-verification.md#what-the-export-and-the-report-carry)).
 
 ## Upgrading the agent on an endpoint
 

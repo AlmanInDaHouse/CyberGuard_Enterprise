@@ -320,31 +320,97 @@ export async function readIncidentForReport(
   return read && { detail: detailOf(read.inc, read.alerts), eventIds: sourceEventIds(read.alerts) };
 }
 
+/** The classes whose events alerts cite (ADR-0016 Amendment 2026-12-15, item 1). */
+const PROCESS = 1007;
+const NETWORK = 4001;
+const LOGON = 3002;
+
+/** A `cges_events` row as the drill's query reads it: every class's columns, as stored. The
+ *  logon's `user_name` and `user_domain` are absent from a read that does not select them. */
 interface TimelineRow {
+  class_uid: number;
   event_id: string;
   agent_id: string;
   activity_id: number;
+  event_time: string;
   process_pid: number;
   process_uid: string;
   process_name: string;
   image_file_name: string;
   process_parent_pid: number | null;
-  event_time: string;
+  src_ip: string;
+  dst_ip: string;
+  net_protocol: string;
+  net_direction: string;
+  src_port: number;
+  dst_port: number;
+  user_uid: string;
+  user_name?: string;
+  user_domain?: string;
+  status_code: string;
+  status_detail: string;
+  auth_protocol: string;
+  src_hostname: string;
+  logon_type_id: number;
+  status_id: number;
+  auth_protocol_id: number;
+  elevated_token: boolean | null;
 }
 
+/**
+ * SPEC-010 Amendment 2026-12-15, item 1: a row mapped by its `class_uid`. A member of the
+ * row's class carries its column as stored, "", 0 and a stored NULL included; a member of
+ * another class is `null`, never the column's default and never absent, so that the row's
+ * canonical form depends on its stored columns alone. A row of a class outside the three has
+ * its common members alone.
+ */
 function mapTimelineEvent(r: TimelineRow): TimelineEvent {
+  const cls = r.class_uid;
+  const of = <T>(value: T, ...classes: number[]): T | null =>
+    classes.includes(cls) ? value : null;
   return {
+    class_uid: cls,
     event_id: r.event_id,
     agent_id: r.agent_id,
     activity_id: r.activity_id,
-    process_pid: r.process_pid,
-    process_uid: r.process_uid,
-    process_name: r.process_name,
-    image_file_name: r.image_file_name,
-    process_parent_pid: r.process_parent_pid,
     event_time: r.event_time,
+    process_pid: of(r.process_pid, PROCESS, NETWORK),
+    process_uid: of(r.process_uid, PROCESS, NETWORK),
+    process_name: of(r.process_name, PROCESS),
+    image_file_name: of(r.image_file_name, PROCESS),
+    process_parent_pid: of(r.process_parent_pid, PROCESS),
+    src_ip: of(r.src_ip, NETWORK, LOGON),
+    dst_ip: of(r.dst_ip, NETWORK),
+    net_protocol: of(r.net_protocol, NETWORK),
+    net_direction: of(r.net_direction, NETWORK),
+    src_port: of(r.src_port, NETWORK),
+    dst_port: of(r.dst_port, NETWORK),
+    user_uid: of(r.user_uid, LOGON),
+    // Not read for a viewer (item 4): `null` then, whatever the store holds.
+    user_name: of(r.user_name ?? null, LOGON),
+    user_domain: of(r.user_domain ?? null, LOGON),
+    status_code: of(r.status_code, LOGON),
+    status_detail: of(r.status_detail, LOGON),
+    auth_protocol: of(r.auth_protocol, LOGON),
+    src_hostname: of(r.src_hostname, LOGON),
+    logon_type_id: of(r.logon_type_id, LOGON),
+    status_id: of(r.status_id, LOGON),
+    auth_protocol_id: of(r.auth_protocol_id, LOGON),
+    elevated_token: of(r.elevated_token, LOGON),
   };
 }
+
+/** The drill's columns: §Operational §2 step 4's, with `class_uid` and the columns of classes
+ *  4001 and 3002 (SPEC-010 Amendment 2026-12-15, item 2), but a logon's user name and domain. */
+const TIMELINE_COLUMNS = `toString(event_id) AS event_id, toString(agent_id) AS agent_id,
+             class_uid, activity_id, toString(time) AS event_time,
+             process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+             src_ip, dst_ip, net_protocol, net_direction, src_port, dst_port,
+             user_uid, status_code, status_detail, auth_protocol, src_hostname,
+             logon_type_id, status_id, auth_protocol_id, elevated_token`;
+
+/** A logon's user name and domain, which only a role that sees them reads (item 4). */
+const USER_NAME_COLUMNS = "user_name, user_domain";
 
 /**
  * SPEC-010 — the forensic event drill (step 1). Resolves an incident's grouped
@@ -357,36 +423,46 @@ function mapTimelineEvent(r: TimelineRow): TimelineEvent {
  * oracle); an existing incident that resolves to no source_events returns
  * `{ events: [] }` (200), never 404. The route answers a malformed `:id` with 404
  * before calling this (SPEC-009 Amendment 2026-10-14 §1).
+ *
+ * `userNames` reads a logon's `user_name` and `user_domain`: an admin's and an analyst's
+ * drill, and the export and the report, which only they request. By default, as a viewer's
+ * drill, neither is read (SPEC-010 Amendment 2026-12-15, item 4).
  */
 export async function getIncidentEventTimeline(
   pool: Pool,
   ch: ClickHouseClient,
   orgId: string,
   id: string,
+  userNames = false,
 ): Promise<EventTimeline | null> {
   const read = await readIncidentRows(pool, orgId, id);
   if (!read) return null;
-  return eventTimelineOf(ch, orgId, id, sourceEventIds(read.alerts));
+  return eventTimelineOf(ch, orgId, id, sourceEventIds(read.alerts), userNames);
 }
 
 /**
  * SPEC-010's read of an incident's events from ClickHouse, by the event ids its alerts
- * name: org-scoped, `FINAL`, in total order (time ASC, event_id ASC). No ids, no events.
+ * name: org-scoped, `FINAL`, in total order (time ASC, event_id ASC), with no class filter,
+ * each row mapped by its class (SPEC-010 Amendment 2026-12-15, items 1 and 2). No ids, no
+ * events and no ClickHouse read. `missing_cited_events` is the number of distinct ids no
+ * returned row carries (item 3): a set difference, never the ids' count less the rows'.
+ * `userNames` as `getIncidentEventTimeline`'s: without it the query names neither column, so
+ * the api withholds them before ClickHouse is asked.
  */
 export async function eventTimelineOf(
   ch: ClickHouseClient,
   orgId: string,
   id: string,
   eventIds: string[],
+  userNames = false,
 ): Promise<EventTimeline> {
-  if (eventIds.length === 0) return { incident_id: id, events: [] };
+  if (eventIds.length === 0) return { incident_id: id, events: [], missing_cited_events: 0 };
 
+  const columns = userNames ? `${TIMELINE_COLUMNS}, ${USER_NAME_COLUMNS}` : TIMELINE_COLUMNS;
   const rs = await fromStore(() =>
     ch.query({
       query: `
-      SELECT toString(event_id) AS event_id, toString(agent_id) AS agent_id, activity_id,
-             process_pid, process_uid, process_name, image_file_name,
-             process_parent_pid, toString(time) AS event_time
+      SELECT ${columns}
       FROM cges_events FINAL
       WHERE org_id = {org:String}
         AND toString(event_id) IN ({ids:Array(String)})
@@ -400,7 +476,10 @@ export async function eventTimelineOf(
   // An exception ClickHouse raised after the first rows fails the read: a timeline cut short
   // is never answered, nor sealed by the export and the report (debt #193).
   const rows = await fromStore(() => clickHouseRows<TimelineRow>(rs));
-  return { incident_id: id, events: rows.map(mapTimelineEvent) };
+  const events = rows.map(mapTimelineEvent);
+  const returned = new Set(events.map((e) => e.event_id));
+  const missing = new Set(eventIds.filter((e) => !returned.has(e))).size;
+  return { incident_id: id, events, missing_cited_events: missing };
 }
 
 export async function listAlerts(

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { computeChainHex, verifyChain } from "../src/forensic/hashchain.js";
 import type { TimelineEvent } from "../src/read/types.js";
+import { PROCESS_ROW_EXTRAS } from "./helpers/mixed-classes.js";
 
 // SPEC-012 hashchain_ac_004 (SC-HC-004) — tamper-evidence: mutating any byte of any
 // evidence unit (or reordering, or dropping/adding an event) changes chain_N, and
@@ -9,6 +10,7 @@ import type { TimelineEvent } from "../src/read/types.js";
 
 const events: TimelineEvent[] = [
   {
+    ...PROCESS_ROW_EXTRAS,
     event_id: "01934abc-def0-7000-89ab-000000000001",
     agent_id: "01934abc-def0-7000-89ab-0000000000a1",
     activity_id: 1,
@@ -20,6 +22,7 @@ const events: TimelineEvent[] = [
     event_time: "2026-06-05 10:00:00.000000000",
   },
   {
+    ...PROCESS_ROW_EXTRAS,
     event_id: "01934abc-def0-7000-89ab-000000000002",
     agent_id: "01934abc-def0-7000-89ab-0000000000a1",
     activity_id: 1,
@@ -45,7 +48,9 @@ test("hashchain_ac_004: a single-byte mutation changes chain_N and fails verific
 
 test("hashchain_ac_004: a numeric mutation (process_pid) changes chain_N", async () => {
   const original = await computeChainHex(events);
-  const tampered = events.map((e, i) => (i === 0 ? { ...e, process_pid: e.process_pid + 1 } : e));
+  const tampered = events.map((e, i) =>
+    i === 0 ? { ...e, process_pid: (e.process_pid ?? 0) + 1 } : e,
+  );
   expect(await computeChainHex(tampered)).not.toBe(original);
 });
 

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { buildTestApp, seedSession } from "./helpers/db.js";
 import { insertCgesEvent } from "./helpers/events-schema.js";
+import { CLASS_MEMBERS, COMMON_MEMBERS, ROW_MEMBERS } from "./helpers/mixed-classes.js";
 import { ensureAgent, insertAlertRow, insertIncidentRow } from "./helpers/read-schema.js";
 
 // drill_ac_001 — SPEC-010 marquee: the real cross-store join Postgres → ClickHouse.
@@ -87,4 +88,15 @@ test("incident drill resolves its raw cges_events timeline (time ASC, cross-stor
   expect(typeof e0.image_file_name).toBe("string");
   expect(e0.process_parent_pid).toBe(1000);
   expect(typeof e0.activity_id).toBe("number");
+  // SPEC-010 Amendment 2026-12-15, item 1: a process row also carries its class_uid and every
+  // member of classes 4001 and 3002, each null, none absent.
+  const others = ROW_MEMBERS.filter(
+    (m) => !COMMON_MEMBERS.includes(m) && !CLASS_MEMBERS[1007]?.includes(m),
+  );
+  expect(others.length).toBe(17);
+  for (const e of body.events) {
+    expect(Object.keys(e).sort()).toEqual(ROW_MEMBERS);
+    expect(e.class_uid).toBe(1007);
+    for (const m of others) expect(e[m], m).toBeNull();
+  }
 });

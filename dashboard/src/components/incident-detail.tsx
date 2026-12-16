@@ -12,7 +12,12 @@ import {
   railStyle,
 } from "@/components/ui/badges";
 import { buttonVariants } from "@/components/ui/button";
-import type { EventTimeline, IncidentDetail, PlaybookExecutions } from "@/lib/api/types";
+import type {
+  EventTimeline,
+  IncidentDetail,
+  PlaybookExecutions,
+  TimelineEvent,
+} from "@/lib/api/types";
 import type { AssignableUsers } from "@/lib/api/users";
 import { FileJson, FileText } from "lucide-react";
 import type { ReactNode } from "react";
@@ -61,6 +66,95 @@ function Part({
 /** A caption over a control of the triage panel. */
 function Caption({ children }: { children: string }) {
   return <span className="cg-eyebrow text-[10px]">{children}</span>;
+}
+
+/** The name the events table gives each class whose events alerts cite (SPEC-010 Amendment
+ *  2026-12-15, item 6). */
+const CLASS_NAMES: Record<number, string> = { 1007: "Process", 4001: "Connection", 3002: "Logon" };
+
+/** One member of an event: its label and its value, `—` when it is empty. */
+function Member({ label, value }: { label: string; value: string | number | null }) {
+  return (
+    <span className="whitespace-nowrap">
+      <span className="text-ink-faint">{label}</span>{" "}
+      <span className="cg-data">{value === null || value === "" ? "—" : value}</span>
+    </span>
+  );
+}
+
+/** An address and its port, an IPv6 address in brackets. */
+function endpoint(ip: string | null, port: number | null): string {
+  return `${ip?.includes(":") ? `[${ip}]` : (ip ?? "")}:${port ?? ""}`;
+}
+
+/**
+ * The members of an event's class (SPEC-010 Amendment 2026-12-15, item 6): a process's name,
+ * pids, image and uid; a connection's direction, protocol, endpoints, pid and uid; a logon's
+ * type and status (its code and detail on a failure), the user, the source and the protocol.
+ * A viewer's logon row has no user name or domain, which the api withholds: it shows the uid.
+ */
+function EventMembers({ e }: { e: TimelineEvent }) {
+  if (e.class_uid === 4001) {
+    return (
+      <>
+        <p className="font-semibold">
+          {e.net_direction} {e.net_protocol}{" "}
+          <span className="cg-data font-normal">
+            {endpoint(e.src_ip, e.src_port)} → {endpoint(e.dst_ip, e.dst_port)}
+          </span>
+        </p>
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-ink-muted">
+          <Member label="PID" value={e.process_pid} />
+          <Member label="UID" value={e.process_uid} />
+        </p>
+      </>
+    );
+  }
+  if (e.class_uid === 3002) {
+    const named = e.user_name !== null || e.user_domain !== null;
+    const status =
+      e.status_id === 1 ? "success" : e.status_id === 2 ? "failure" : String(e.status_id);
+    return (
+      <>
+        <p className="font-semibold">
+          Logon type {e.logon_type_id} · {status}
+          {e.status_id === 2 && (
+            <span className="cg-data font-normal">
+              {" "}
+              {e.status_code} {e.status_detail}
+            </span>
+          )}
+        </p>
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-ink-muted">
+          {named && (
+            <span data-testid="event-user-name" className="cg-data font-semibold text-ink">
+              {e.user_domain ?? ""}\{e.user_name ?? ""}
+            </span>
+          )}
+          <Member label="UID" value={e.user_uid} />
+          <Member label="Source" value={e.src_ip} />
+          <Member label="Host" value={e.src_hostname} />
+          <Member label="Protocol" value={e.auth_protocol} />
+          <Member
+            label="Elevated"
+            value={e.elevated_token === null ? null : e.elevated_token ? "yes" : "no"}
+          />
+        </p>
+      </>
+    );
+  }
+  if (e.class_uid !== 1007) return null;
+  return (
+    <>
+      <p className="font-semibold">{e.process_name}</p>
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-ink-muted">
+        <Member label="PID" value={e.process_pid} />
+        <Member label="Parent PID" value={e.process_parent_pid} />
+        <Member label="UID" value={e.process_uid} />
+      </p>
+      <p className="cg-data break-all text-ink-muted">{e.image_file_name}</p>
+    </>
+  );
 }
 
 /**
@@ -165,37 +259,52 @@ export function IncidentDetailView({
             >
               {events === null ? (
                 <p className="cg-quiet">The events could not be read.</p>
-              ) : events.events.length === 0 ? (
-                <p className="cg-quiet">No events.</p>
               ) : (
-                <div className="cg-panel overflow-x-auto">
-                  <table className="cg-table">
-                    <thead>
-                      <tr>
-                        <th>Time</th>
-                        <th>Process</th>
-                        <th className="text-right">PID</th>
-                        <th className="text-right">Parent PID</th>
-                        <th>Image</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {events.events.map((e) => (
-                        <tr key={e.event_id} data-testid="event-row" translate="no">
-                          <td className="w-[1%]">
-                            <Timestamp value={e.event_time} stacked />
-                          </td>
-                          <td className="font-semibold">{e.process_name}</td>
-                          <td className="cg-data text-right">{e.process_pid}</td>
-                          <td className="cg-data text-right text-ink-muted">
-                            {e.process_parent_pid ?? "—"}
-                          </td>
-                          <td className="cg-data break-all text-ink-muted">{e.image_file_name}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <>
+                  {events.events.length === 0 ? (
+                    <p className="cg-quiet">No events.</p>
+                  ) : (
+                    <div className="cg-panel overflow-x-auto">
+                      <table className="cg-table">
+                        <thead>
+                          <tr>
+                            <th>Time</th>
+                            <th>Class</th>
+                            <th>Event</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {events.events.map((e) => (
+                            <tr key={e.event_id} data-testid="event-row" translate="no">
+                              <td className="w-[1%]">
+                                <Timestamp value={e.event_time} stacked />
+                              </td>
+                              <td className="w-[1%] whitespace-nowrap">
+                                <span data-testid="event-class" className="font-semibold">
+                                  {CLASS_NAMES[e.class_uid] ?? `Class ${e.class_uid}`}
+                                </span>
+                                <span className="cg-data block text-[11px] text-ink-faint">
+                                  {e.class_uid} · act {e.activity_id}
+                                </span>
+                              </td>
+                              <td className="text-[12.5px]">
+                                <div className="flex flex-col gap-1">
+                                  <EventMembers e={e} />
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {events.missing_cited_events > 0 && (
+                    <p data-testid="events-missing" className="cg-quiet">
+                      {events.missing_cited_events} cited event
+                      {events.missing_cited_events === 1 ? "" : "s"} the store did not return.
+                    </p>
+                  )}
+                </>
               )}
             </Part>
           )}

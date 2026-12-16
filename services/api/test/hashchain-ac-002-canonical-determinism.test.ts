@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { canonicalEvent } from "../src/forensic/canonical.js";
 import { evidenceHash, toHex } from "../src/forensic/hashchain.js";
 import type { TimelineEvent } from "../src/read/types.js";
+import { PROCESS_ROW_EXTRAS } from "./helpers/mixed-classes.js";
 
 // SPEC-012 hashchain_ac_002 (SC-HC-002) — canonicalization is byte-for-byte
 // deterministic: the JCS (RFC 8785) form of a TimelineEvent is identical across
@@ -10,6 +11,7 @@ import type { TimelineEvent } from "../src/read/types.js";
 // touches none of them.
 
 const base: TimelineEvent = {
+  ...PROCESS_ROW_EXTRAS,
   event_id: "01934abc-def0-7000-89ab-000000000001",
   agent_id: "01934abc-def0-7000-89ab-0000000000a1",
   activity_id: 1,
@@ -37,6 +39,7 @@ test("hashchain_ac_002: canonical form is independent of field insertion order",
     activity_id: base.activity_id,
     agent_id: base.agent_id,
     event_id: base.event_id,
+    ...PROCESS_ROW_EXTRAS,
   };
   expect(canonicalEvent(reordered)).toBe(canonicalEvent(base));
 });

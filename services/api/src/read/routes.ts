@@ -97,12 +97,21 @@ export function registerReadRoutes(app: FastifyInstance, services: Services): vo
   // first read that crosses the Postgres→ClickHouse boundary (ADR-0015 — services.ch).
   // Same session preHandler + org-scope; read-only (no role gate, no CSRF, NFR-009-004).
   // 404 mirrors the detail handler above (malformed :id / not-found / cross-org).
+  // SPEC-010 Amendment 2026-12-15, item 4: a logon's user name and domain are read for an
+  // admin and an analyst alone; any other role's drill, a viewer's, never asks for them.
   app.get("/v1/incidents/:id/events", { onRequest: requireSession }, async (req, reply) => {
     const session = req.authSession;
     if (!session) throw new Error("unreachable: requireSession populates authSession");
     const id = incidentId(req);
     if (!id) return reply.code(404).send({ error: "not_found" });
-    const timeline = await getIncidentEventTimeline(services.pg, services.ch, session.org_id, id);
+    const userNames = session.role === "admin" || session.role === "analyst";
+    const timeline = await getIncidentEventTimeline(
+      services.pg,
+      services.ch,
+      session.org_id,
+      id,
+      userNames,
+    );
     if (!timeline) return reply.code(404).send({ error: "not_found" });
     return timeline;
   });

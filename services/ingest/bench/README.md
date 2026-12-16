@@ -114,7 +114,7 @@ prepares*, P2). Three parts, each where it runs:
 2. **On the server,** from the bundle's directory: `measure/lab-export.sh --project-dir <dir>
    --agent-id <id> --from <startMs> --to <endMs> > rows.jsonl`, the agent's rows of
    `cges_events` in the window, every class, read as the bundle's ClickHouse administrator in a
-   read-only session (`cg_api` reads process rows alone).
+   read-only session (`cg_api` reads the rows of classes 1007, 4001 and 3002 alone).
 3. **On the development host,** from `services/ingest`: `node --import tsx
    bench/measure/lab-analyze.ts 61|r --run <dir> --rows <rows.jsonl> [--node-shasums
    <SHASUMS256.txt>]` prints the lines `measure-61.test.ts` and `measure-r.test.ts` print, with
