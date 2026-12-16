@@ -95,14 +95,21 @@ test("suppress_ac_006: a start records its rules; a later start without one unlo
   await startAndClose(startConfig(rulesDir));
   const first = await catalog();
   expect(first.map((r) => r.rule_id)).toEqual(rules.map((r) => r.id).sort());
+  // The shipped set holds SPEC-030's three categories, each catalogued with its class.
+  const classOf: Record<string, number> = {
+    process_creation: 1007,
+    network_connection: 4001,
+    authentication: 3002,
+  };
+  expect([...new Set(first.map((r) => r.class_uid))].sort()).toEqual([1007, 3002, 4001]);
   for (const rule of rules) {
     const row = first.find((r) => r.rule_id === rule.id);
     expect(row).toMatchObject({
       title: rule.title,
       level: rule.level,
       severity_id: rule.severityId,
-      category: "process_creation",
-      class_uid: 1007,
+      category: rule.logsourceCategory,
+      class_uid: classOf[rule.logsourceCategory],
       cg_mitre: rule.cgMitre,
       loaded: true,
     });
