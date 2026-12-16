@@ -8,7 +8,11 @@ import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { buildTestApp, seedSession } from "./helpers/db.js";
-import { type MixedIncident, seedMixedIncident } from "./helpers/mixed-classes.js";
+import {
+  type MixedIncident,
+  seedFailedLogonIncident,
+  seedMixedIncident,
+} from "./helpers/mixed-classes.js";
 import { norm, pdfText } from "./helpers/pdf.js";
 
 // drill_ac_007 — SPEC-010 Amendment 2026-12-15, items 3, 4 and 6 (ADR-0016 Amendment
@@ -121,6 +125,30 @@ test("drill_ac_007: the report prints the connection's and the logon's lines and
   // The count, under the timeline and outside the integrity block.
   expect(t).toContain("cited events the store did not return: 0");
   expect(t.indexOf("cited events the store did not return")).toBeLessThan(t.indexOf("integrity"));
+});
+
+test("drill_ac_007: the report prints a failed logon's status with its code and detail", async () => {
+  // Item 6: "its logon type and status, with the code and the detail on a failure"; a stored
+  // NULL elevated_token printed as no value.
+  const failed = await seedFailedLogonIncident(config, "drill-ac-007-failure");
+  await seedSession(config, {
+    token: "tok-drill-ac007-failure",
+    userId: globalThis.crypto.randomUUID(),
+    role: "analyst",
+    orgId: failed.orgId,
+  });
+  const res = await apph.app.inject({
+    method: "GET",
+    url: `/v1/incidents/${failed.incidentId}/report`,
+    cookies: { cgsess: "tok-drill-ac007-failure" },
+  });
+  expect(res.statusCode).toBe(200);
+  const t = norm(await pdfText(res.rawPayload));
+  expect(t).toContain("timeline (1 event)");
+  expect(t).toContain("logon type=3 status=failure code=0xc000006d detail=0xc000006a");
+  expect(t).toContain("user=contoso\\a.smith uid=s-1-5-21-1004336348-1177238915-682003330-1105");
+  expect(t).toContain("src=192.0.2.45 host=ws-0043");
+  expect(t).toContain("protocol=ntlm elevated=—");
 });
 
 test("drill_ac_007: a viewer's export and report still answer 403", async () => {

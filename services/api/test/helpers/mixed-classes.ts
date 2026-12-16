@@ -260,6 +260,78 @@ export async function seedMixedIncident(config: Config, orgId: string): Promise<
   };
 }
 
+export interface FailedLogonIncident {
+  orgId: string;
+  incidentId: string;
+  /** The row the drill must answer, each member of class 3002 as seeded. */
+  expected: Record<string, unknown>;
+}
+
+/** An incident whose one alert cites one failed logon: its two codes, and its
+ *  `elevated_token` stored `NULL`, as ingest writes a failure's (SPEC-020), which the drill
+ *  answers as stored (SPEC-010 Amendment 2026-12-15, item 1) and the report prints with the
+ *  codes (item 6). */
+export async function seedFailedLogonIncident(
+  config: Config,
+  orgId: string,
+): Promise<FailedLogonIncident> {
+  const agentId = globalThis.crypto.randomUUID();
+  const incidentId = globalThis.crypto.randomUUID();
+  const alertId = globalThis.crypto.randomUUID();
+  const logonId = globalThis.crypto.randomUUID();
+  const time = "2026-12-15 09:00:00.000000000";
+  const columns = {
+    src_ip: "192.0.2.45",
+    user_uid: "S-1-5-21-1004336348-1177238915-682003330-1105",
+    user_name: "a.smith",
+    user_domain: "CONTOSO",
+    logon_type_id: 3,
+    status_id: 2,
+    status_code: "0xC000006D",
+    status_detail: "0xC000006A",
+    auth_protocol: "NTLM",
+    auth_protocol_id: 1,
+    src_hostname: "WS-0043",
+    elevated_token: null,
+  };
+
+  await ensureAgent(config, agentId, orgId);
+  await insertCgesEvent(config, {
+    agentId,
+    eventId: logonId,
+    orgId,
+    time,
+    classUid: 3002,
+    activityId: 1,
+    processPid: 0,
+    processUid: "",
+    processName: "",
+    processParentPid: null,
+    imageFileName: "",
+    columns,
+  });
+  await insertAlertRow(config, {
+    alertId,
+    agentId,
+    orgId,
+    ruleId: "rule.v1det_test",
+    sourceEvents: [logonId],
+  });
+  await insertIncidentRow(config, { incidentId, agentId, orgId, alertIds: [alertId] });
+  return {
+    orgId,
+    incidentId,
+    expected: {
+      class_uid: 3002,
+      event_id: logonId,
+      agent_id: agentId,
+      activity_id: 1,
+      event_time: time,
+      ...columns,
+    },
+  };
+}
+
 /** The row the drill must answer for `expected`: its class's members as given, every other
  *  member `null`. */
 export function fullRow(expected: Record<string, unknown>): Record<string, unknown> {

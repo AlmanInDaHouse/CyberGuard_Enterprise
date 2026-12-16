@@ -6,6 +6,7 @@ import {
   COMMON_MEMBERS,
   ROW_MEMBERS,
   fullRow,
+  seedFailedLogonIncident,
   seedMixedIncident,
 } from "./helpers/mixed-classes.js";
 
@@ -74,4 +75,32 @@ test("drill_ac_004: a mixed-class timeline, each row by its class_uid, every mem
   expect(logon?.status_code).toBe("");
   expect(logon?.process_pid).toBeNull();
   expect(logon?.elevated_token).toBe(false);
+});
+
+test("drill_ac_004: a failed logon's codes as stored, and its stored NULL elevated_token as null", async () => {
+  // Item 1: "a stored NULL included". A failure's elevated_token is stored NULL; the drill
+  // answers it as stored, never as the false of a success.
+  const seeded = await seedFailedLogonIncident(config, "drill-ac-004-failure");
+  await seedSession(config, {
+    token: "tok-drill-ac004-failure",
+    userId: globalThis.crypto.randomUUID(),
+    role: "admin",
+    orgId: seeded.orgId,
+  });
+
+  const res = await apph.app.inject({
+    method: "GET",
+    url: `/v1/incidents/${seeded.incidentId}/events`,
+    cookies: { cgsess: "tok-drill-ac004-failure" },
+  });
+  expect(res.statusCode).toBe(200);
+  const body = res.json() as { events: Record<string, unknown>[] };
+  expect(body.events.length).toBe(1);
+  const [row] = body.events as [Record<string, unknown>];
+  expect(Object.keys(row).sort()).toEqual(ROW_MEMBERS);
+  expect(row).toEqual(fullRow(seeded.expected));
+  expect(row.status_id).toBe(2);
+  expect(row.status_code).toBe("0xC000006D");
+  expect(row.status_detail).toBe("0xC000006A");
+  expect(row.elevated_token).toBeNull();
 });
