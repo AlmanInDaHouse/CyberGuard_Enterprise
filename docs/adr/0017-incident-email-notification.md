@@ -121,8 +121,9 @@ operator.
    severity, rule, agent and first time). It holds no field an endpoint writes: no host name, user
    name, process name, image path, command line or address. That SPEC also proposes two fixed
    shapes carrying the same values, those Teams' Workflows webhooks and Slack's incoming webhooks
-   read, chosen by a second variable, `INGEST_NOTIFY_WEBHOOK_FORMAT`; that variable is outside
-   Manuel's decision above, which named one, and waits for his yes apart. Without it the generic
+   read, chosen by a second variable, `INGEST_NOTIFY_WEBHOOK_FORMAT`; that variable was outside
+   Manuel's decision above, which named one, and he approved it apart on 2026-12-16
+   ("sí a los dos, ratifico ADR-0022 y la variable"). Unset, the generic
    body ships alone, and a receiver that needs another shape maps the body on its side. The body
    has a bound in bytes, which that SPEC fixes.
 3. **§2's contract, unchanged.** The webhook fires where the email fires, on an incident's creation
@@ -172,8 +173,7 @@ operator.
 - A vendor's API (Slack's Web API, Microsoft Graph): rejected, as A1 rejected the Gmail API, for an
   app registration and OAuth per vendor.
 - One body that every receiver reads: not found; Teams' Workflows webhooks read an Adaptive Card,
-  which Slack's incoming webhooks do not (SPEC-014 Amendment 2026-12-15, *Decisions*, 1). The
-  generic body is the fallback should the format variable be declined.
+  which Slack's incoming webhooks do not (SPEC-014 Amendment 2026-12-15, *Decisions*, 1).
 - The URL set by an admin on the dashboard and kept in Postgres: rejected; it puts a credential,
   and the destination of every notification, within the api's reach.
 - Following redirects: rejected (item 5).

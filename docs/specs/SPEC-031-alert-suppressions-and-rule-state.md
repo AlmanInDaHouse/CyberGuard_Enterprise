@@ -2,7 +2,7 @@
 
 - **ID:** SPEC-031
 - **Title:** Alert suppressions and per-org rule state
-- **Status:** Draft
+- **Status:** Accepted
 - **Depends on:**
   - Manuel's decisions of 2026-12-15: question 1, the v1 scope, "B ahora, C en v1.1 (Recomendado)",
     which puts alert suppressions in v1 with an expiry, for admins alone, at most 90 days,
@@ -10,8 +10,8 @@
     evidence, "a1+b1+c1 (Recomendado)", whose a1 shows a logon's user name to admins and analysts
     and only its uid to a viewer.
   - ADR-0022 §4 and its Amendment 2026-11-20: the api's rights on ingest's tables, a closed list
-    that this SPEC extends. The extension is a proposed Amendment 2026-12-15 (SPEC-031), which is
-    Manuel's to ratify before this SPEC is `Accepted` (*Effect on other documents*).
+    that this SPEC extends. The extension is its Amendment 2026-12-15 (SPEC-031), ratified by
+    Manuel on 2026-12-16 (*Effect on other documents*).
   - ADR-0012 §5 (the dedup key, unchanged), §6 (the `alerts` table, which gains two columns) and
     its Amendment 2026-06-07 (the production driver); ADR-0005, where a suppression is a
     reversible action.
@@ -838,7 +838,7 @@ so it passes the elevated gate (CLAUDE.md compensating control 4).
 |---|---|
 | A suppression too broad hides an attack | One rule per suppression; the narrowest suppression is the default of the alert's form; a suppression without conditions needs a confirmation; every suppressed alert is stored, listed and counted; 90 days at most after its creation |
 | A disable leaves a rule blind with nothing stored | The admin's alone, with a reason, audited, in the owner's history, shown on the Rules page with its warning; a suppression without conditions is the stored alternative (*Open questions* 1) |
-| A compromised api blinds detection | Bounded by the database's triggers and grants; recorded in the owner's history; accepted only by Manuel's ratification of ADR-0022's amendment (*Effect on other documents*) |
+| A compromised api blinds detection | Bounded by the database's triggers and grants; recorded in the owner's history; accepted by Manuel's ratification of ADR-0022's amendment on 2026-12-16 (*Effect on other documents*) |
 | The rest of a 5-minute bucket after a revocation writes nothing | At most one bucket; the suppressed alert of that bucket is listed (§Operational §4) |
 | An org piles up suppressions | 500 active per org; the cycle reads at most 1000 and logs beyond |
 | People data copied into Postgres | No user name in an alert's row; viewer withholding; no values in audit rows; retention at roadmap step 9 (*Open questions* 4; the threat model's R19) |
@@ -924,11 +924,10 @@ was chosen, and the alternative discarded with its reason.
 
 ## Effect on other documents
 
-**Manuel's to ratify** (CLAUDE.md, *Decision authority*), before this SPEC is `Accepted` and before
-its code lands:
+**Ratified by Manuel**, each on the date it gives, before this SPEC's code lands:
 
-- **ADR-0022, a proposed Amendment 2026-12-15 (SPEC-031): the api's rights for the detection
-  controls.** The list of the Amendment 2026-11-20 gains an item 5:
+- **ADR-0022, Amendment 2026-12-15 (SPEC-031): the api's rights for the detection
+  controls**, ratified on 2026-12-16 ("sí a los dos, ratifico ADR-0022 y la variable"). The list of the Amendment 2026-11-20 gains an item 5:
   - On ingest's `alert_suppressions`: `SELECT`; `INSERT` of its columns but its creation time and
     its revocation (`created_at`, `revoked_at`, `revoked_by`); `UPDATE` of its expiry and its
     revocation alone. On `rule_states`: `SELECT`; `INSERT` and `UPDATE` of a rule's state for an
@@ -941,7 +940,8 @@ its code lands:
     for the org. Each change commits with its `audit_log` row.
 
   Its *What a compromised api can now do* gains this SPEC's §Security considerations' two items.
-- **The threat model's Amendment 2026-12-15**, drafted in the same owner review. Its text is not
+- **The threat model's Amendment 2026-12-15**, ratified on 2026-12-15 ("sí, ratifico todo,
+  adelante con el código"). Its text is not
   this SPEC's to change. This SPEC meets, as they are written, its §3 *Repudiation* and
   *Elevation of Privilege* additions (each change's audit row holds no condition's value and no
   reason, §Data contracts §6; the routes are an admin's, §Operational §1), its §4 *Tampering*

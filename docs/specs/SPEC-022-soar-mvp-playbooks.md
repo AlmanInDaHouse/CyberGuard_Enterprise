@@ -467,8 +467,8 @@ through a webhook, the playbook's request belongs there too.
 
   Unlike SPEC-014's, whose `text` is one line, this `text` holds more than one: a receiver that
   shows `text` shows the title on the first line and the message below it, and `kind` tells the two
-  apart. With SPEC-014's format proposal (SPEC-014 Amendment 2026-12-15 §3, *Two fixed shapes,
-  proposed apart*), the step posts the same values in the shape the deployment's format names, as
+  apart. With SPEC-014's format variable (SPEC-014 Amendment 2026-12-15 §3, *Two fixed shapes,
+  approved apart*), the step posts the same values in the shape the deployment's format names, as
   SPEC-014's notification does; the four members above become facts there.
 
   The two cuts keep every body under SPEC-014's 32 768 bytes, in each shape. `text` holds at most

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-19
-- Last updated: 2026-12-05
+- Last updated: 2026-12-15
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -220,6 +220,79 @@ Each change the api makes to an ingest table commits in the same transaction as 
 - §4: each runtime role's data rights gain the `UPDATE` of its own key's column, `ca.private_key` for ingest's and `forensic_key.private_key` for the api's. A trigger its service's owner role holds limits that `UPDATE` to one conversion, from the format pgcrypto wrote to a sealed value (SPEC-028 §Operational §6).
 - No grant to the api reaches `ca`; the rest of §4 stands.
 - §5's other bullets, §Context 6 (a record of what the services did then) and *Consequences* stand. The environment file still holds the keys to the CA, the TOTP secrets and the forensic key.
+
+## Amendment 2026-12-15 (SPEC-031): the api's rights for the detection controls
+
+**Status.** Proposed by Claude Code on 2026-12-15, on Manuel's decision of that day on the scope
+of v1, in chat, question 1, "B ahora, C en v1.1 (Recomendado)", which put alert suppressions in
+v1: an admin's alone, each with an expiry at most 90 days away, audited, and the alerts they match
+stored and marked, never dropped. A rule's state per org is Claude Code's proposal beside them;
+whether it is bounded in time is Manuel's (SPEC-031 Open question 1). Ratified by Manuel on
+2026-12-16 ("sí a los dos, ratifico ADR-0022 y la variable"); SPEC-031's Open question 1 stays open, and
+until Manuel settles it a disable is built as SPEC-031 specifies it, without an expiry. Status
+stays `Accepted`.
+
+**What surfaced it.** The Amendment 2026-11-20 lists the api's rights on ingest's tables, a closed
+list, and records that a right with which the api changes what ingest honours moves the boundary
+of ADR-0014 §3, which is Manuel's to move. A suppression and a rule's state are such rights: the
+api writes them, and ingest's detection cycle evaluates no disabled rule and neither groups,
+notifies nor runs a playbook for a suppressed match (SPEC-031 §Operational §2).
+
+**The amendment.** The list of the Amendment 2026-11-20 gains an item 5, the detection controls,
+granted through ingest's migrations (SPEC-031 §Data contracts §1) and asserted by deploy_ac_004.
+On `alert_suppressions`: `SELECT`; `INSERT` of its columns but its creation time and its revocation
+(`created_at`, `revoked_at`, `revoked_by`); `UPDATE` of its expiry and its revocation alone. On
+`rule_states`: `SELECT`; `INSERT` and `UPDATE` of a rule's state for an org, with its reason and
+author. On `detection_rules`, the catalog of the rules ingest loaded, which ingest's runtime role
+writes at its start, and on the history below: `SELECT` alone. Triggers held by ingest's owner
+role, as item 3's are, set the time of each creation, revocation and change of state; refuse a
+change of a suppression's rule, conditions or reason, any change of one expired or revoked, an
+expiry already passed, and an update of a state that leaves it as it was; and, their function
+`SECURITY DEFINER`, record each change in a history the api reads and cannot change. Constraints
+the database holds whatever the writer require a reason and bound a suppression's expiry to 90
+days after its creation. No role has `DELETE` on these tables; the api has no `UPDATE` of an
+alert's suppression or matched attributes, which ingest writes at the alert's insert; ingest's
+runtime role reads the suppressions and the states and writes neither. With these rights an admin
+suppresses a rule's alerts, stored marked and never grouped, and disables a rule for the org; each
+change commits with its `audit_log` row, which holds no condition's value and no reason (SPEC-031
+§Data contracts §6).
+
+**What a compromised api can now do**, besides what the Amendment 2026-11-20 lists, which Manuel
+accepts by ratifying this amendment (SPEC-031 §Security considerations):
+
+- Suppress every rule's alerts in every org, one suppression per rule, each for at most 90 days
+  and created again when it ends, so that no incident, notification or playbook follows them; the
+  alerts are still stored, listed and counted.
+- Disable every rule in every org, so that detection writes nothing for it until a rule is enabled
+  again, the events read meanwhile never evaluated by that rule.
+
+Each change is kept in the owner's history, with its time and the role that made it, whether or not
+the api writes its `audit_log` row; the admin a change names is the api's to write, on the row and
+in `audit_log`. The api cannot delete a suppression, a rule state or a history row, cannot set the
+time of a creation, a revocation or a change of state, sets no expiry past 90 days after a
+creation, and cannot change an alert's suppression or matched attributes.
+
+**Effect on other sections.**
+
+- §4, *PostgreSQL*: the group role through which the api reads ingest's tables also reads the
+  catalog, the rule states, the suppressions and their history. The Amendment 2026-11-20's closing
+  sentences stand, so no grant reaches `ca`.
+- §6: the rules stay files of the ingest image, read-only to the process; a rule's state per org
+  is a row, and its content is unchanged (R8). §Compliance stands.
+- *Consequences*: R3 stays closed, and R7 is unchanged: the api writes no event and changes no
+  alert's suppression or matched attributes. The threat model follows by its Amendment
+  2026-12-15, whose R3 line and *What a compromised api adds* state this item.
+
+**Alternatives.**
+
+- The api writing the controls through ingest, over a network call: rejected; a first hop between
+  the services, carrying the human session into the agent boundary (ADR-0015 A1, ADR-0014 §3).
+- Suppressions held in ingest's configuration, a file of the image or `.env`: rejected; an admin
+  could not change one from the dashboard, and each change would need the operator and a restart.
+- The tables in the api's schema, read by ingest: rejected; an alert references its suppression,
+  and no foreign key crosses the schemas (SPEC-031 Decision record 1).
+- The 90 days and the record held by the api alone: rejected; a compromised api would skip them
+  (SPEC-031 Decision records 8 and 10).
 
 ## References
 

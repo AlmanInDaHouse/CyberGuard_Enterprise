@@ -129,11 +129,10 @@ authority* puts on Manuel's list. Manuel decided the channel and its variable on
 answering Session 122's first question on v1's scope: "B ahora, C en v1.1 (Recomendado)". v1 sends
 a webhook notification, configured by a new deployment variable, `INGEST_NOTIFY_WEBHOOK_URL`. Manuel
 ratified this text on 2026-12-15 ("sí, ratifico todo, adelante con el código"), with ADR-0017's Amendment
-2026-12-15, on which it depends. It also proposes a second variable, `INGEST_NOTIFY_WEBHOOK_FORMAT`
-(§3, *Two fixed shapes, proposed apart*). That variable is outside his decision, which named one,
-and waits for his yes apart: declined, that part of this amendment is withdrawn and the rest
-stands, the generic body of §3 shipping alone (ADR-0017 Amendment 2026-12-15, item 2). The SPEC's
-status stays **Accepted**.
+2026-12-15, on which it depends. It also adds a second variable, `INGEST_NOTIFY_WEBHOOK_FORMAT`
+(§3, *Two fixed shapes, approved apart*). That variable was outside his decision, which named one;
+Manuel approved it apart on 2026-12-16 ("sí a los dos, ratifico ADR-0022 y la variable") (ADR-0017 Amendment 2026-12-15,
+item 2). The SPEC's status stays **Accepted**.
 
 **What surfaced it.** Manuel's decision above. Microsoft Teams and Slack, where a SOC's team often
 works, take messages through an incoming webhook: an HTTPS URL that accepts a JSON `POST`. ADR-0017's
@@ -214,13 +213,13 @@ the receiver, which is often a third party's service.
 and a Teams incoming webhook that takes that shape does too. A Teams Workflows flow made from the
 template "Post to a channel when a webhook request is received" expects an `attachments` array of
 Adaptive Cards instead: with the generic body, its operator adds a step that maps the body, `text`
-and the other members, into a card, on the receiver's side; with the proposal below, the operator
+and the other members, into a card, on the receiver's side; with the format variable below, the operator
 sets `teams` instead (ADR-0017 Amendment 2026-12-15, item 2). A receiver that takes any JSON (a
 SOAR or ticketing tool, a Slack workflow's webhook trigger) reads the generic body's members
 directly. `docs/operations/configuration.md` gives the operator these cases.
 
-**Two fixed shapes, proposed apart.** This part waits for Manuel's yes apart from the rest of the
-amendment (its *Ratification*). It adds one optional variable of `services/ingest`'s EnvSchema:
+**Two fixed shapes, approved apart.** Manuel approved this part apart from the rest of the
+amendment on 2026-12-16 (its *Ratification*). It adds one optional variable of `services/ingest`'s EnvSchema:
 
 | Variable | Rule |
 |---|---|
@@ -343,7 +342,7 @@ logged.
   `event_time`. That path is under the elevated gate (CLAUDE.md, *Developer-local SPEC-006 marquee
   validation* §6), so the change runs it.
 - `deploy/docker/docker-compose.yml`, `deploy/docker/.env.example`, `infra/dev/docker-compose.dev.yml`
-  and `infra/dev/.env.example`: the variable of §2, and, with §3's proposal, its format's.
+  and `infra/dev/.env.example`: the variable of §2, and its format's.
   `deploy/docker/test/compose.test.mjs` asserts the URL's mapping, with no default, as it asserts
   `CG_SMTP_PASS`'s.
 - `docs/operations/configuration.md`: the bundle variables under *Notification*, with §3's receivers;
@@ -353,13 +352,14 @@ logged.
 
 **Decisions.**
 
-1. *A generic body by default, and two fixed shapes proposed apart.* No single body was found that
+1. *A generic body by default, and two fixed shapes approved apart.* No single body was found that
    every receiver accepts as its documented template reads it: Teams' Workflows template reads an
    `attachments` array of Adaptive Cards and fails without one, while a Slack incoming webhook reads
    `text` or `blocks` and treats `attachments` as its own legacy attachments. Alternatives:
-   - the generic body alone, which a Teams workflow maps on its side. It is what ships if Manuel
-     declines the format variable, since that variable is a second one a deployment reads, outside
-     his decision, which named one (ADR-0017 Amendment 2026-12-15, item 2);
+   - the generic body alone, which a Teams workflow maps on its side. It is the default, and what
+     ships when the format variable is unset; the variable is a second one a deployment reads,
+     outside Manuel's decision of 2026-12-15, which named one, and he approved it apart on
+     2026-12-16 (ADR-0017 Amendment 2026-12-15, item 2);
    - the format guessed from the URL's host, which fails silently when a service moves its webhooks
      to another host;
    - a template the operator writes, which is code an operator writes, and the templated routing
@@ -427,9 +427,8 @@ passes as the send's trusted roots, and the spy mailer of notify_ac_001; nothing
   - An empty value counts as unset.
   - The URL alone gives a carrier with the webhook part and no email part; neither the URL nor the
     SMTP block set gives no carrier, as before.
-- **notify_ac_010 (the fixed shapes; with §3's proposal alone).**
-  `services/ingest/test/notify-ac-010-webhook-formats.test.ts`. Declined, the proposal takes this
-  criterion with it.
+- **notify_ac_010 (the fixed shapes, §3's).**
+  `services/ingest/test/notify-ac-010-webhook-formats.test.ts`.
   - The configuration refuses a format other than `generic`, `teams` and `slack` with §3's reason,
     and reads an empty one as `generic`.
   - Through `runDetectionCycle`, with the webhook pointed at the listener: with `teams`, the body
@@ -447,8 +446,7 @@ passes as the send's trusted roots, and the spy mailer of notify_ac_001; nothing
 - **SC-NTF-007 — a failing receiver does not touch detection or the email.** Realised by
   notify_ac_007.
 - **SC-NTF-008 — the URL is a credential.** Realised by notify_ac_008 and notify_ac_009.
-- **SC-NTF-009 — a Teams or Slack receiver reads its own shape.** Realised by notify_ac_010, with
-  §3's proposal alone.
+- **SC-NTF-009 — a Teams or Slack receiver reads its own shape.** Realised by notify_ac_010.
 
 **Compliance added.**
 
@@ -469,13 +467,13 @@ passes as the send's trusted roots, and the spy mailer of notify_ac_001; nothing
 | The URL leaks, and anyone posts into the SOC's channel | It is never logged or recorded (notify_ac_008); it lives in `.env`, root's, mode `0600`. The remedy is the receiver's: a new URL, set in `.env`. |
 | The body reaches a third party's service | It holds no field an endpoint writes (§3); the operator chooses the receiver. |
 | A burst of incidents meets the receiver's rate limit | Each refused `POST` is logged `EHTTP 429`; the incidents persist and are in the dashboard. No batching in v1. |
-| A receiver does not show the body as it is: a Teams workflow made from its template, or a service that changes what it accepts | The bodies are fixed in one module; *Which receivers take it* (§3) names the mapping a Teams workflow needs with the generic body; §3's proposal adds the shape that workflow reads (*Open questions*, 5). |
+| A receiver does not show the body as it is: a Teams workflow made from its template, or a service that changes what it accepts | The bodies are fixed in one module; *Which receivers take it* (§3) names the mapping a Teams workflow needs with the generic body; §3's format variable adds the shape that workflow reads (*Open questions*, 5). |
 | An egress filter blocks ingest's connection to the receiver | *Ports to open* names the outbound connection; the failure's code names the cause. |
 
 **Effect.**
 
 - §Scope: *In scope* gains the webhook of this amendment. §Data contracts §3 gains §2's variable,
-  and, with §3's proposal, the format's. §Data contracts §2's email payload is unchanged.
+  and the format's. §Data contracts §2's email payload is unchanged.
 - §Compliance: as *Compliance added* says.
 - notify_ac_001 to notify_ac_004 are unchanged, and pass with no webhook configured. A deployment that
   leaves the URL unset behaves as before, except that the email's failure line gains `channel:
@@ -496,11 +494,10 @@ passes as the send's trusted roots, and the spy mailer of notify_ac_001; nothing
   **Reopen when** a client's operator needs either: each adds a variable, which is Manuel's.
 - **4. The host name in the body.** Personal data sent to a third party's service (*Decisions*, 3).
   **Reopen when** Manuel asks for it.
-- **5. `INGEST_NOTIFY_WEBHOOK_FORMAT`** (§3, *Two fixed shapes, proposed apart*; *Decisions*, 1).
-  A second variable a deployment reads, outside Manuel's decision of 2026-12-15, so his. **Settle
-  when** he answers it, apart from the rest of this amendment: yes, and §3's shapes and
-  notify_ac_010 stand; no, and they are withdrawn, the generic body shipping alone, which a Teams
-  workflow maps on its side.
+- **5. `INGEST_NOTIFY_WEBHOOK_FORMAT`** (§3, *Two fixed shapes, approved apart*; *Decisions*, 1).
+  A second variable a deployment reads, outside Manuel's decision of 2026-12-15, so his.
+  **Settled:** Manuel approved it on 2026-12-16 ("sí a los dos, ratifico ADR-0022 y la variable"); §3's shapes and
+  notify_ac_010 stand.
 
 ## References
 

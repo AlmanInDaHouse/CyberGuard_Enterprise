@@ -2,7 +2,7 @@
 
 - **ID:** SPEC-033
 - **Title:** The SOC overview — ATT&CK coverage, KPIs, playbook executions and the period report
-- **Status:** Draft
+- **Status:** Accepted
 - **Depends on:**
   - Manuel's decisions of 2026-12-15: (1) the scope of v1, "B ahora, C en v1.1 (Recomendado)",
     which puts the MITRE coverage and KPI views in v1; (2) the rules, "P1-P11 + red/logon
