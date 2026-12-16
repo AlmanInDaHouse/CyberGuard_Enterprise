@@ -968,6 +968,36 @@ was chosen, and the alternative discarded with its reason.
 **Claude Code's, with this SPEC's code:** the amendments by scope of *Depends on*, each summarised
 in the SPEC catalog. SPEC-014 and SPEC-022 are unchanged: their trigger is an incident's creation.
 
+## Amendment 2026-12-16: a creation serialized by its isolation
+
+**What surfaced it.** The code of §Operational §4. A creation "under a transaction-level advisory
+lock keyed on the org" runs as `cg_api`, and no runtime role takes an advisory lock: SPEC-023's
+Amendment 2026-10-25, item 2, revokes from `PUBLIC` the `EXECUTE` privilege on the sixteen
+advisory-lock functions that take a lock and grants it to the owner roles alone (debt #122), and
+deploy_ac_004 asserts that neither runtime role takes one
+(`services/api/test/deploy-ac-004-005-postgres.test.ts`, "neither runtime role takes an advisory
+lock; the owner roles do"). Granting `cg_api` a lock function again would give it every advisory
+key, the migrations' among them, which that amendment took away.
+
+**The amendment.** §Operational §4's creation runs in one transaction at the `SERIALIZABLE`
+isolation level, in place of the advisory lock; its checks, their order and their answers are
+unchanged.
+
+- Two creations of one org that both read its count of active suppressions and both insert cannot
+  both commit: Postgres fails one of them with SQLSTATE `40001`, and it changes nothing.
+- The api runs a creation that fails so again, in a transaction of its own that reads the count
+  again, three times in all, and answers `503` when the third fails so.
+- The cap of 500 active suppressions holds for every creation that commits, as it does under the
+  lock. What differs is that a creation is never kept waiting by another: under contention it can
+  answer `503`, an admin's request that the dashboard reports as the service's unavailability.
+
+**Effect.** §Operational §4's *Creation* reads with this isolation. §Data contracts §1's grants,
+§4 and §6 are unchanged, no right is added, and SPEC-023's revocation stands. suppressapi_ac_002
+gains a case: five creations sent at once for an org holding 499 active suppressions answer one
+`201` and four `409 suppression_limit`, and the org then holds 500
+(`services/api/test/suppressapi-ac-002-create.test.ts`). Backward-compatible: no route, body or
+answer changes.
+
 ## References
 
 - [ADR-0022](../adr/0022-single-node-production-deployment.md): §4, its Amendment 2026-11-20.

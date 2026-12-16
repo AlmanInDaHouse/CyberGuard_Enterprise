@@ -608,6 +608,23 @@ Each lands with this SPEC's implementation, through its pull request:
   through the implementation's pull request.
 - **`dashboard/README.md`**, *Visual design*: the charts.
 
+## Amendment 2026-12-16: what a viewer reads of an agent
+
+**What surfaced it.** The review of this SPEC's code. §Operational §1 says that a viewer reads "the
+counts of §Data contracts §4, never an agent's id, host name or version", while §Data contracts §6
+gives every role the org's playbook executions, each with its `agent_id`. Read alone, the first
+sentence forbids what the second grants.
+
+**The amendment.** §Operational §1's sentence speaks of the overview's agents: of the agents'
+inventory, a viewer reads the counts of §Data contracts §4 alone, never an agent's id, host name or
+version. An agent's id reaches a viewer where a record already names the agent it concerns: an
+incident and an alert, as SPEC-009's and SPEC-026's lists give them to every role
+(`services/api/src/read/types.ts:20`, `:34`), and an execution of §Data contracts §6, which names
+the agent of its incident.
+
+**Effect.** No route, field or right changes: the code of §Data contracts §6 already answers an
+execution's `agent_id` to every role, and the agents' inventory stays an admin's and an analyst's.
+
 ## References
 
 - [SPEC-009](SPEC-009-read-slice.md), [SPEC-013](SPEC-013-forensic-report-render.md),
