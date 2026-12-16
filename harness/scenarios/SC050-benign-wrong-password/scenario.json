@@ -1,0 +1,32 @@
+{
+  "id": "SC050",
+  "title": "Logon fails on a wrong password (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.logon_attempt_on_locked_out_account",
+  "description": "False-positive: a logon fails with 0xc000006d and 0xc000006a: a wrong password, not a locked-out account. rule.logon_attempt_on_locked_out_account must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 3002,
+        "activity_id": 1,
+        "src_ip": "10.0.0.31",
+        "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+        "user_name": "alice",
+        "user_domain": "EXAMPLE",
+        "logon_type_id": 3,
+        "status_id": 2,
+        "status_code": "0xc000006d",
+        "status_detail": "0xc000006a",
+        "auth_protocol": "NTLM",
+        "auth_protocol_id": 1,
+        "src_hostname": "WS-TEST-01",
+        "elevated_token": null
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

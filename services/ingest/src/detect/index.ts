@@ -9,8 +9,9 @@ import { scoreAlert } from "./scorer.js";
 import type { DetectConfig, DetectCycleResult } from "./types.js";
 
 /**
- * Per-cycle read cap (SPEC-006 NFR-006-002, amended by SPEC-018 NFR-018-002: rows
- * read, Launch and Terminate alike, duplicates included). Exported so the
+ * Per-cycle read cap (SPEC-006 NFR-006-002, amended by SPEC-018 NFR-018-002 and as
+ * SPEC-030 restates it: rows read, of classes 1007, 4001 and 3002 together, Launch
+ * and Terminate alike, duplicates included). Exported so the
  * production driver (driver.ts, ADR-0012 Amendment 2026-06-07) can detect a full
  * batch (`eventsEvaluated === BATCH_LIMIT`) and drain forward — without
  * re-declaring the constant. The cycle body below evaluates the driver's rule set
@@ -21,8 +22,10 @@ export const BATCH_LIMIT = 1000;
 /**
  * Run one detection cycle (SPEC-006 §Operational; ADR-0012 §7, amended
  * 2026-10-09): poll `cges_events` forward by the per-org arrival cursor (SPEC-018
- * §Operational §1, no FINAL), resolve each event's parent image, evaluate the
- * loaded rules, score each match (renormalized), and upsert the resulting alerts
+ * §Operational §1, no FINAL), over classes 1007, 4001 and 3002 (SPEC-030 §Data
+ * contracts §1), resolve each process child's parent image, evaluate the loaded
+ * rules — each event against the rules of its class's category alone (SPEC-030
+ * §Operational §1) — score each match (renormalized), and upsert the resulting alerts
  * into Postgres (ON CONFLICT DO NOTHING), and group each newly-persisted alert into
  * an incident (SPEC-007 §Operational §6). After processing, the cursor advances to
  * the `(arrived_at, event_id)` of the batch's last row; an empty read leaves it

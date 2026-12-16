@@ -1,0 +1,30 @@
+{
+  "id": "SC039",
+  "title": "Browser starts a native messaging host (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.browser_or_reader_spawns_shell",
+  "description": "False-positive: chrome.exe starts cmd.exe, the way Chromium browsers start an extension's native messaging host. rule.browser_or_reader_spawns_shell must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "chrome.exe",
+        "image_file_name": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "process_pid": 6230,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 6231,
+        "process_parent_pid": 6230
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

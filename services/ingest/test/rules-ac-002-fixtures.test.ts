@@ -3,20 +3,59 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { evaluateRule, loadRules } from "../src/detect/engine.js";
-import type { NormalizedProcessEvent, SigmaRule } from "../src/detect/types.js";
+import type { NormalizedEvent, SigmaRule } from "../src/detect/types.js";
 import { RULES_WINDOWS_DIR } from "./helpers/detect.js";
-import { evt } from "./helpers/eval.js";
+import { evt, logonEvt, netEvt } from "./helpers/eval.js";
 
-// SPEC-016 rules_ac_002 — fixtures wired (§Data contracts §3): every rule has a
-// rules/tests/<name>.test.json that meets the minimums, every case evaluates as
-// expected, and every fixture has its rule. No rule sits in a subdirectory of
-// rules/windows/: the loader does not recurse, so it would be ignored in silence.
-// (The near-miss requirement of §3 is an authoring rule, pinned by review.)
+// SPEC-016 rules_ac_002 — fixtures wired (§Data contracts §3), as SPEC-030
+// v1det_ac_009 amends it (§Data contracts §8): every rule has a
+// rules/tests/<name>.test.json that meets the minimums of its category, every case
+// evaluates as expected, as an event of the rule's class, every key of a case belongs
+// to its rule's category, and every fixture has its rule. No rule sits in a
+// subdirectory of rules/windows/: the loader does not recurse, so it would be ignored
+// in silence. (The near-miss requirement is an authoring rule, pinned by review.)
 
 const RULES_TESTS_DIR = join(RULES_WINDOWS_DIR, "..", "tests");
 
 /** A path in the device form the agent may emit (SPEC-016 §Context, fact 3). */
 const DEVICE_FORM = /^\\Device\\HarddiskVolume\d+\\/i;
+
+// The `event` of a case, per category. A process_creation case keeps both of its keys
+// (SPEC-016); in the other two a field omitted or null is absent (SPEC-030 §8).
+const processCase = z
+  .object({ Image: z.string().min(1), ParentImage: z.string().min(1).nullable() })
+  .strict();
+const networkCase = z
+  .object({
+    Initiated: z.enum(["true", "false"]).nullable(),
+    SourceIp: z.string().min(1).nullable(),
+    SourcePort: z.number().int().nullable(),
+    DestinationIp: z.string().min(1).nullable(),
+    DestinationPort: z.number().int().nullable(),
+    Protocol: z.string().min(1).nullable(),
+  })
+  .partial()
+  .strict();
+const authenticationCase = z
+  .object({
+    EventID: z.union([z.literal(4624), z.literal(4625)]).nullable(),
+    LogonType: z.number().int().nullable(),
+    Status: z.string().min(1).nullable(),
+    SubStatus: z.string().min(1).nullable(),
+    IpAddress: z.string().min(1).nullable(),
+    WorkstationName: z.string().min(1).nullable(),
+    AuthenticationPackageName: z.string().min(1).nullable(),
+  })
+  .partial()
+  .strict();
+
+const EVENT_SCHEMAS = {
+  process_creation: processCase,
+  network_connection: networkCase,
+  authentication: authenticationCase,
+} as const;
+
+type Category = keyof typeof EVENT_SCHEMAS;
 
 const fixtureSchema = z
   .object({
@@ -27,9 +66,7 @@ const fixtureSchema = z
         z
           .object({
             name: z.string().min(1),
-            event: z
-              .object({ Image: z.string().min(1), ParentImage: z.string().min(1).nullable() })
-              .strict(),
+            event: z.record(z.string(), z.unknown()),
             expected_match: z.boolean(),
           })
           .strict(),
@@ -39,6 +76,7 @@ const fixtureSchema = z
   .strict();
 
 type Fixture = z.infer<typeof fixtureSchema>;
+type Case = Fixture["cases"][number];
 
 const rules = loadRules(RULES_WINDOWS_DIR);
 const fixtureFiles = readdirSync(RULES_TESTS_DIR).filter((f) => f.endsWith(".test.json"));
@@ -52,13 +90,63 @@ function readFixture(name: string): Fixture {
   return fixtureSchema.parse(raw);
 }
 
-/** A fixture case as the Launch of a process with those two fields. */
-function caseEvent(event: Fixture["cases"][number]["event"]): NormalizedProcessEvent {
-  return evt({ activityId: 1, imageFileName: event.Image, parentImage: event.ParentImage });
+function categoryOf(rule: SigmaRule): Category {
+  const category = rule.logsourceCategory;
+  if (!Object.hasOwn(EVENT_SCHEMAS, category)) throw new Error(`unknown category ${category}`);
+  return category as Category;
 }
 
-const readsParent = (rule: SigmaRule): boolean =>
-  rule.blocks.some((b) => b.fields.some((f) => f.field === "ParentImage"));
+/** A case's event, every key of its rule's category, as an event of the rule's class. */
+function caseEvent(category: Category, raw: Record<string, unknown>): NormalizedEvent {
+  if (category === "process_creation") {
+    const e = processCase.parse(raw);
+    return evt({ activityId: 1, imageFileName: e.Image, parentImage: e.ParentImage });
+  }
+  if (category === "network_connection") {
+    const e = networkCase.parse(raw);
+    const direction =
+      e.Initiated === "true" ? "outbound" : e.Initiated === "false" ? "inbound" : "";
+    return netEvt({
+      activityId: 1,
+      direction,
+      srcIp: e.SourceIp ?? null,
+      srcPort: e.SourcePort ?? null,
+      dstIp: e.DestinationIp ?? null,
+      dstPort: e.DestinationPort ?? null,
+      protocol: e.Protocol ?? null,
+    });
+  }
+  const e = authenticationCase.parse(raw);
+  return logonEvt({
+    activityId: 1,
+    statusId: e.EventID === 4624 ? 1 : e.EventID === 4625 ? 2 : 0,
+    logonTypeId: e.LogonType ?? null,
+    statusCode: e.Status ?? null,
+    statusDetail: e.SubStatus ?? null,
+    srcIp: e.IpAddress ?? null,
+    srcHostname: e.WorkstationName ?? null,
+    authProtocol: e.AuthenticationPackageName ?? null,
+  });
+}
+
+/** The fields `rule` reads in any block. */
+const fieldsRead = (rule: SigmaRule): Set<string> =>
+  new Set(rule.blocks.flatMap((b) => b.fields.map((f) => f.field)));
+
+/** The address fields of the two new vocabularies (SPEC-030 §Data contracts §3). */
+const ADDRESS_FIELDS = ["SourceIp", "DestinationIp", "IpAddress"];
+
+/** Whether `rule` holds a cidr matcher, the form the non-public list takes (§6). */
+const testsRanges = (rule: SigmaRule): boolean =>
+  rule.blocks.some((b) => b.fields.some((f) => f.modifier === "cidr"));
+
+/** Whether `rule` tests for a failure: an EventID matcher with 4625. */
+const testsFailure = (rule: SigmaRule): boolean =>
+  rule.blocks.some((b) =>
+    b.fields.some((f) => f.field === "EventID" && (f.values as unknown[]).includes(4625)),
+  );
+
+const caseValue = (c: Case, field: string): unknown => c.event[field] ?? null;
 
 test("every rule has a fixture, and every fixture has its rule", () => {
   expect(rules.length).toBeGreaterThan(0);
@@ -70,29 +158,81 @@ test("every rule has a fixture, and every fixture has its rule", () => {
 });
 
 test.each(rules.map((rule) => [rule.id, rule] as const))(
-  "%s: the fixture meets the minimums and every case evaluates as expected",
+  "%s: the fixture meets the minimums of its category and every case evaluates as expected",
   (_id, rule) => {
+    const category = categoryOf(rule);
     const fixture = readFixture(ruleName(rule));
     const positives = fixture.cases.filter((c) => c.expected_match);
     const negatives = fixture.cases.filter((c) => !c.expected_match);
 
+    // Every key of a case belongs to the rule's category, with its field's type.
+    for (const c of fixture.cases) {
+      const parsed = EVENT_SCHEMAS[category].safeParse(c.event);
+      expect(parsed.success, `${c.name}: ${parsed.error?.message ?? ""}`).toBe(true);
+    }
+
     expect(positives.length, "positive cases").toBeGreaterThanOrEqual(2);
     expect(negatives.length, "negative cases").toBeGreaterThanOrEqual(2);
-    const deviceForm = positives.filter(
-      (c) =>
-        DEVICE_FORM.test(c.event.Image) &&
-        (c.event.ParentImage === null || DEVICE_FORM.test(c.event.ParentImage)),
-    );
-    expect(deviceForm.length, "positive cases with every path in the device form").toBeGreaterThan(
-      0,
-    );
-    if (readsParent(rule)) {
-      const unknownParent = negatives.filter((c) => c.event.ParentImage === null);
-      expect(unknownParent.length, "negative case with ParentImage null").toBeGreaterThan(0);
+
+    if (category === "process_creation") {
+      const deviceForm = positives.filter((c) => {
+        const image = caseValue(c, "Image");
+        const parent = caseValue(c, "ParentImage");
+        return (
+          typeof image === "string" &&
+          DEVICE_FORM.test(image) &&
+          (parent === null || (typeof parent === "string" && DEVICE_FORM.test(parent)))
+        );
+      });
+      expect(
+        deviceForm.length,
+        "positive cases with every path in the device form",
+      ).toBeGreaterThan(0);
+      if (fieldsRead(rule).has("ParentImage")) {
+        const unknownParent = negatives.filter((c) => caseValue(c, "ParentImage") === null);
+        expect(unknownParent.length, "negative case with ParentImage null").toBeGreaterThan(0);
+      }
+    }
+
+    // A rule that tests an address: a positive case with an IPv4 and one with an IPv6
+    // address, a negative with the address absent, and, for the non-public list, the
+    // two sides of the 172.16.0.0/12 edge.
+    for (const field of ADDRESS_FIELDS.filter((f) => fieldsRead(rule).has(f))) {
+      const addresses = positives.map((c) => caseValue(c, field));
+      expect(
+        addresses.some((a) => typeof a === "string" && a.includes(".")),
+        `positive with an IPv4 ${field}`,
+      ).toBe(true);
+      expect(
+        addresses.some((a) => typeof a === "string" && a.includes(":")),
+        `positive with an IPv6 ${field}`,
+      ).toBe(true);
+      expect(
+        negatives.some((c) => caseValue(c, field) === null),
+        `negative with ${field} absent`,
+      ).toBe(true);
+      if (testsRanges(rule)) {
+        expect(
+          negatives.some((c) => caseValue(c, field) === "172.31.255.255"),
+          `negative with ${field} 172.31.255.255`,
+        ).toBe(true);
+        expect(
+          positives.some((c) => caseValue(c, field) === "172.32.0.1"),
+          `positive with ${field} 172.32.0.1`,
+        ).toBe(true);
+      }
+    }
+
+    // A rule over failures has a negative case on a success.
+    if (testsFailure(rule)) {
+      expect(
+        negatives.some((c) => caseValue(c, "EventID") === 4624),
+        "negative case on a success (EventID 4624)",
+      ).toBe(true);
     }
 
     for (const c of fixture.cases) {
-      const matched = evaluateRule(rule, caseEvent(c.event)) !== null;
+      const matched = evaluateRule(rule, caseEvent(category, c.event)) !== null;
       expect(matched, c.name).toBe(c.expected_match);
     }
   },

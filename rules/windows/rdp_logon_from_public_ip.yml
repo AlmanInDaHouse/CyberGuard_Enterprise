@@ -1,0 +1,63 @@
+title: Remote Desktop Logon from a Public Address
+id: rule.rdp_logon_from_public_ip
+status: test
+description: >
+  A remote interactive logon (type 10) succeeded from a public address:
+  someone is in, over RDP, from the internet. Through a Remote Desktop Gateway
+  or a VPN the address is private and the rule is silent. A Remote Desktop
+  logon from a private address is not an alert in v1: it would open an
+  incident, and send its notification, for every help-desk session. The
+  account is not read (SPEC-030 §Open questions 3), and the rule sees a logon
+  only where the host audits the Logon subcategory's successes (SPEC-030
+  §Operational §5). An organisation that numbers its networks from public
+  space sees its own logons as public (SPEC-030 §Data contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1021/001/
+  - https://attack.mitre.org/techniques/T1133/
+  - https://attack.mitre.org/techniques/T1078/
+logsource:
+  product: windows
+  category: authentication
+detection:
+  rdp_logon:
+    EventID: 4624
+    LogonType: 10
+  source_present:
+    IpAddress|exists: true
+  non_public_source:
+    IpAddress|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: rdp_logon and source_present and not non_public_source
+falsepositives:
+  - Remote Desktop exposed to the internet on purpose, without a gateway or a VPN.
+level: high
+tags:
+  - attack.initial-access
+  - attack.lateral-movement
+  - attack.t1021.001
+  - attack.t1133
+  - attack.t1078
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.7
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - initial-access
+      - lateral-movement
+    techniques:
+      - T1021.001
+      - T1133
+      - T1078

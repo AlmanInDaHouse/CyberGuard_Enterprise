@@ -1,0 +1,125 @@
+{
+  "rule": "rule.inbound_remote_admin_from_public_ip",
+  "description": "A connection accepted on SSH, SMB, RDP or WinRM from a public peer matches, IPv4 and IPv6, past the edge of 172.16.0.0/12; a private peer, the edge's last address, an outbound connection, another port and a peer that is absent do not.",
+  "cases": [
+    {
+      "name": "RDP accepted from a public IPv4 peer -> match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "203.0.113.50",
+        "SourcePort": 51515,
+        "DestinationIp": "10.0.0.5",
+        "DestinationPort": 3389,
+        "Protocol": "tcp"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "SSH accepted from a public IPv6 peer -> match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "2001:db8::50",
+        "SourcePort": 40022,
+        "DestinationIp": "2001:db8::5",
+        "DestinationPort": 22,
+        "Protocol": "tcp"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "SMB accepted from 172.32.0.1, just past 172.16.0.0/12 -> match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "172.32.0.1",
+        "SourcePort": 50000,
+        "DestinationIp": "10.0.0.5",
+        "DestinationPort": 445,
+        "Protocol": "tcp"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "WinRM over HTTPS accepted from a public peer -> match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "198.51.100.77",
+        "SourcePort": 50001,
+        "DestinationIp": "10.0.0.5",
+        "DestinationPort": 5986,
+        "Protocol": "tcp"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "edge: RDP accepted from 172.31.255.255, the last address of 172.16.0.0/12 -> no match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "172.31.255.255",
+        "SourcePort": 50002,
+        "DestinationIp": "10.0.0.5",
+        "DestinationPort": 3389,
+        "Protocol": "tcp"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: RDP accepted from a private peer -> no match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "192.168.1.20",
+        "SourcePort": 50003,
+        "DestinationIp": "192.168.1.5",
+        "DestinationPort": 3389,
+        "Protocol": "tcp"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: HTTPS accepted from a public peer (port 443) -> no match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "203.0.113.50",
+        "SourcePort": 50004,
+        "DestinationIp": "10.0.0.5",
+        "DestinationPort": 443,
+        "Protocol": "tcp"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the host initiated RDP to a public address -> no match",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.5",
+        "SourcePort": 50005,
+        "DestinationIp": "203.0.113.50",
+        "DestinationPort": 3389,
+        "Protocol": "tcp"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "RDP accepted from a unique-local IPv6 peer -> no match",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "fd12:3456::7",
+        "SourcePort": 50006,
+        "DestinationIp": "fd12:3456::5",
+        "DestinationPort": 3389,
+        "Protocol": "tcp"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the peer's address is absent -> no match",
+      "event": {
+        "Initiated": "false",
+        "SourcePort": 50007,
+        "DestinationIp": "10.0.0.5",
+        "DestinationPort": 3389,
+        "Protocol": "tcp"
+      },
+      "expected_match": false
+    }
+  ]
+}

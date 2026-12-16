@@ -1,0 +1,23 @@
+{
+  "id": "SC042",
+  "title": "Netcat from the Nmap suite (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.offensive_discovery_tool_names",
+  "description": "False-positive: ncat.exe from the Nmap folder runs; it is not a scanner the rule names. rule.offensive_discovery_tool_names must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "ncat.exe",
+        "image_file_name": "C:\\Program Files (x86)\\Nmap\\ncat.exe",
+        "process_pid": 6260,
+        "process_parent_pid": 1060
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

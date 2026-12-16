@@ -1,26 +1,27 @@
-title: Backup or Recovery Tool Run from a Shell or Script Host
+title: Recovery Tool Started by a Script or Remote Parent
 id: rule.backup_destruction_binary_from_script_parent
 status: test
 description: >
-  vssadmin, wbadmin or bcdedit was launched by a command or script interpreter,
-  or wmic by a script host: the tools ransomware runs to delete shadow copies
-  and backup catalogs and to disable recovery before it encrypts. wmic counts
-  only under a script host: under a shell it is routine administration. Without
-  the command line the verb is not visible (deleting and listing shadow copies
-  look the same). Keys on process image lineage; the parent is resolved per
-  child with a 24 h look-back (SPEC-016 §Operational §1).
+  A tool that deletes shadow copies or disables recovery (vssadmin, wbadmin,
+  bcdedit, diskshadow) started under a shell, a script host, WMI, PsExec's
+  service, a remoting session or an Office application: the ransomware
+  precursor. The destructive verb is in the command line, which is not
+  visible, so an administrator listing shadow copies from a console raises it
+  too, hence level medium and 0.5: its value is mostly as a signal inside an
+  incident. Keys on process image lineage; the parent is resolved per child
+  with a 24 h look-back (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1490/
 logsource:
   product: windows
   category: process_creation
 detection:
-  recovery_tool:
+  selection:
     Image|endswith:
       - '\vssadmin.exe'
       - '\wbadmin.exe'
       - '\bcdedit.exe'
-  shell_or_script_parent:
+      - '\diskshadow.exe'
     ParentImage|endswith:
       - '\cmd.exe'
       - '\powershell.exe'
@@ -28,27 +29,23 @@ detection:
       - '\wscript.exe'
       - '\cscript.exe'
       - '\mshta.exe'
-  wmic_binary:
-    Image|endswith:
-      - '\wmic.exe'
-  script_host_parent:
-    ParentImage|endswith:
-      - '\wscript.exe'
-      - '\cscript.exe'
-      - '\mshta.exe'
-  condition: (recovery_tool and shell_or_script_parent) or (wmic_binary and script_host_parent)
+      - '\wmiprvse.exe'
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\psexesvc.exe'
+      - '\wsmprovhost.exe'
+  condition: selection
 falsepositives:
   - Administrators and backup scripts that list or resize shadow storage, run wbadmin backups
-    or change boot settings from a console. The command line, which would show the verb, is
-    not visible, hence level medium.
+    or change boot settings from a console.
 level: medium
 tags:
   - attack.impact
   - attack.t1490
-# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
 # for level medium; final_score equals heuristic_score for a rule-only alert.
 cg:
-  heuristic_score: 0.6
+  heuristic_score: 0.5
   severity_id: 3
   cg_detection_source: rule
   cg_mitre:

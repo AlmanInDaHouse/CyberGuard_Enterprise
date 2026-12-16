@@ -3,7 +3,7 @@ import { beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { advanceCursor, getCursor, readNewEvents } from "../src/detect/read-model.js";
 import { type InsertCgesEventRow, insertCgesEvents } from "./helpers/db.js";
-import { detectConfig } from "./helpers/detect.js";
+import { detectConfig, processEvents } from "./helpers/detect.js";
 
 // SPEC-018 late_ac_009 (Amendment 2026-12-06, ADR-0012 Amendment 2026-12-06): the parent
 // look-back collapses duplicates by event, with ADR-0012 §2's GROUP BY event_id +
@@ -103,7 +103,7 @@ test("a parent stored twice resolves as one, and the parent queries read without
 
   const { events } = await readNewEvents(cfg, await getCursor(cfg), 1000);
   expect(events).toHaveLength(2);
-  const byId = new Map(events.map((e) => [e.eventId, e]));
+  const byId = new Map(processEvents(events).map((e) => [e.eventId, e]));
   expect(byId.get(children[0]?.eventId ?? "")?.parentImage).toBe("first-parent.exe");
   // The second parent terminated before its child: not its parent.
   expect(byId.get(children[1]?.eventId ?? "")?.parentImage).toBeNull();

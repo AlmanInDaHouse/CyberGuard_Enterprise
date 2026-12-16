@@ -4,7 +4,7 @@
   "track": "rule",
   "expected_detection_source": "rule",
   "rule_id": "rule.uac_bypass_helper_spawns_child",
-  "description": "Positive: fodhelper.exe, an auto-elevating helper whose per-user registry key was hijacked, spawns cmd.exe. The parent is resolved per child, rule.uac_bypass_helper_spawns_child matches, and exactly one alert is emitted with final_score 0.8; no other rule fires on either event. Run in CI by rules_ac_003 against the whole rule set.",
+  "description": "Positive: fodhelper.exe, an auto-elevating helper whose per-user registry key was hijacked, spawns cmd.exe. rule.uac_bypass_helper_spawns_child matches, and exactly one alert is emitted with final_score 0.8; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
   "input": {
     "cges_events": [
       {

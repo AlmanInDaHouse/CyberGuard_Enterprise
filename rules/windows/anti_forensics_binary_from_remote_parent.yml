@@ -1,49 +1,60 @@
-title: Event Log Utility Run Remotely or from a Script Host
+title: Wiping Tool, or Log Tool from a Non-Interactive Parent
 id: rule.anti_forensics_binary_from_remote_parent
 status: test
 description: >
-  wevtutil was launched by the WMI provider host, a Windows Remote Management
-  host (wsmprovhost, winrshost), the service control manager or a script host:
-  how event logs are cleared from another machine or by a dropper script.
-  Without the command line the verb is not visible (clearing and querying a log
-  look the same). Keys on process image lineage; the parent is resolved per
-  child with a 24 h look-back (SPEC-016 §Operational §1). services.exe starts at
-  boot, before the agent, so that branch stays silent until the agent stamps
-  the parent (SPEC-016 §Out of scope, roadmap §B2).
+  A secure-deletion tool (SDelete, Eraser) ran, or wevtutil started under WMI,
+  PsExec's service, a remoting session, a script host or an Office
+  application. Log clearing normally happens at a console; the cl verb is in
+  the command line, which is not visible, so querying a log looks the same.
+  IT's secure-erase workflows raise the first branch. Keys on process image
+  and lineage; the parent is resolved per child with a 24 h look-back
+  (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1070/001/
+  - https://attack.mitre.org/techniques/T1070/004/
+  - https://attack.mitre.org/techniques/T1485/
 logsource:
   product: windows
   category: process_creation
 detection:
-  selection:
+  wiping_tool:
+    Image|endswith:
+      - '\sdelete.exe'
+      - '\sdelete64.exe'
+      - '\eraser.exe'
+  log_tool_from_unusual_parent:
+    Image|endswith: '\wevtutil.exe'
     ParentImage|endswith:
       - '\wmiprvse.exe'
+      - '\psexesvc.exe'
       - '\wsmprovhost.exe'
-      - '\winrshost.exe'
-      - '\services.exe'
       - '\wscript.exe'
       - '\cscript.exe'
       - '\mshta.exe'
-    Image|endswith:
-      - '\wevtutil.exe'
-  condition: selection
+      - '\winword.exe'
+      - '\excel.exe'
+  condition: wiping_tool or log_tool_from_unusual_parent
 falsepositives:
-  - Administrators and monitoring tools that query or export logs over WMI or WinRM, and
-    maintenance scripts that archive logs. The command line, which would show the verb, is
-    not visible, hence level medium.
+  - Secure-erase workflows, and administrators or monitoring tools that query or export logs
+    over WMI or WinRM.
 level: medium
 tags:
   - attack.defense-evasion
+  - attack.impact
   - attack.t1070.001
-# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+  - attack.t1070.004
+  - attack.t1485
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
 # for level medium; final_score equals heuristic_score for a rule-only alert.
 cg:
-  heuristic_score: 0.6
+  heuristic_score: 0.55
   severity_id: 3
   cg_detection_source: rule
   cg_mitre:
     tactics:
       - defense-evasion
+      - impact
     techniques:
       - T1070.001
+      - T1070.004
+      - T1485

@@ -1,21 +1,17 @@
-title: Remote Execution Host Spawns a Shell
+title: WMI or WinRM Spawns a Shell
 id: rule.remote_execution_parent_spawns_shell
 status: test
 description: >
-  The WMI provider host (wmiprvse), a Windows Remote Management host
-  (wsmprovhost for PowerShell remoting, winrshost for WinRS) or the service
-  control manager (services) launched a command or script interpreter: how WMI
-  process creation, WinRM and a service whose binary path is a shell run
-  commands sent from another machine. Keys on process image lineage; the parent
-  is resolved per child with a 24 h look-back (SPEC-016 §Operational §1).
-  services.exe starts at boot, before the agent, so its children keep an
-  unknown parent and that branch stays silent until the agent stamps the parent
-  (SPEC-016 §Out of scope, roadmap §B2); a wmiprvse that outlives the look-back
-  is missed the same way.
+  A shell or a proxy binary started under WMI's provider host (wmiprvse) or a
+  PowerShell remoting session (wsmprovhost): remote execution. Management
+  software does the same, hence level medium. Keys on process image lineage:
+  the command line, and the machine the request came from, are not visible.
+  services.exe is not a parent here: it starts at boot, before the agent, so
+  its children never resolve a parent. Both parents start on demand and
+  resolve (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1047/
   - https://attack.mitre.org/techniques/T1021/006/
-  - https://attack.mitre.org/techniques/T1569/002/
 logsource:
   product: windows
   category: process_creation
@@ -24,31 +20,29 @@ detection:
     ParentImage|endswith:
       - '\wmiprvse.exe'
       - '\wsmprovhost.exe'
-      - '\winrshost.exe'
-      - '\services.exe'
     Image|endswith:
       - '\cmd.exe'
       - '\powershell.exe'
       - '\pwsh.exe'
+      - '\mshta.exe'
       - '\wscript.exe'
       - '\cscript.exe'
-      - '\mshta.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
   condition: selection
 falsepositives:
-  - Management and monitoring tools that run commands over WMI or WinRM, administrators'
-    remote sessions, and services whose binary path is a script. The command line, which
-    would show the command, is not visible, hence level medium.
+  - Management and monitoring tools that run commands over WMI or WinRM, and administrators'
+    remote sessions.
 level: medium
 tags:
   - attack.execution
-  - attack.t1047
-  - attack.t1569.002
   - attack.lateral-movement
+  - attack.t1047
   - attack.t1021.006
-# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
 # for level medium; final_score equals heuristic_score for a rule-only alert.
 cg:
-  heuristic_score: 0.6
+  heuristic_score: 0.55
   severity_id: 3
   cg_detection_source: rule
   cg_mitre:
@@ -58,4 +52,3 @@ cg:
     techniques:
       - T1047
       - T1021.006
-      - T1569.002

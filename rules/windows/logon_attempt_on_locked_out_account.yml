@@ -1,0 +1,43 @@
+title: Logon Attempted on a Locked-Out Account
+id: rule.logon_attempt_on_locked_out_account
+status: test
+description: >
+  A logon failed because the account is locked out (0xc0000234). The lockout
+  itself, event 4740, is not captured; this is its visible tail on the host
+  that keeps being tried, typical of brute force and of a stale saved
+  credential alike. Windows is expected to write the code as Status, with a
+  SubStatus of 0x0; the rule matches either field, so it does not depend on
+  that expectation (SPEC-030 §Open questions 4). The account is not read
+  (SPEC-030 §Open questions 3), and the rule needs the host to audit the
+  Account Lockout subcategory's failures (SPEC-030 §Operational §5).
+references:
+  - https://attack.mitre.org/techniques/T1110/
+logsource:
+  product: windows
+  category: authentication
+detection:
+  failed_logon:
+    EventID: 4625
+  locked_out_status:
+    Status: '0xc0000234'
+  locked_out_substatus:
+    SubStatus: '0xc0000234'
+  condition: failed_logon and (locked_out_status or locked_out_substatus)
+falsepositives:
+  - A stale credential saved in a mapped drive, a service or a phone, retried after the
+    account locked.
+level: medium
+tags:
+  - attack.credential-access
+  - attack.t1110
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - credential-access
+    techniques:
+      - T1110

@@ -2,32 +2,53 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import {
+  type IpAddress,
+  type IpPrefix,
+  hasHostBits,
+  hostPrefix,
+  inPrefix,
+  isIpv4Mapped,
+  parseAddress,
+} from "./address.js";
 import { IDENTIFIER_RE, RESERVED_WORDS, evaluateCondition, parseCondition } from "./condition.js";
 import { UnsupportedRuleError } from "./errors.js";
 import type {
+  NormalizedEvent,
+  NormalizedLogonEvent,
+  NormalizedNetworkEvent,
   NormalizedProcessEvent,
   RuleMatch,
   SigmaBlock,
+  SigmaCategory,
   SigmaFieldMatcher,
+  SigmaFieldType,
   SigmaModifier,
   SigmaRule,
+  TextModifier,
 } from "./types.js";
 
-// SPEC-015 / SPEC-016 — the generalized Sigma-subset rule evaluator and its
-// loader. Loads the `*.yml` / `*.yaml` rules directly under rules/windows/ (the
-// loader does not recurse), validates each against the SPEC-015 §Scope subset
-// and the SPEC-016 §Data contracts §1 loader contract, and evaluates normalized
-// events against them. The subset:
-//   - fields Image and ParentImage — the populated v0.1 process fields (SPEC-006
-//     §Data contracts; ADR-0012:61). CommandLine / User are rejected (empty in
-//     v0.1, deferred to B2).
-//   - modifiers: exact match (no modifier), endswith, startswith, contains,
-//     all case-insensitive. An explicit `|exact` is rejected (Sigma has none).
+// SPEC-015 / SPEC-016 / SPEC-030 — the generalized Sigma-subset rule evaluator and
+// its loader. Loads the `*.yml` / `*.yaml` rules directly under rules/windows/ (the
+// loader does not recurse), validates each against the SPEC-015 §Scope subset, as
+// SPEC-030 §Data contracts §3 and §4 widen it, and the loader contract of SPEC-016
+// §Data contracts §1 and SPEC-030 §5, and evaluates normalized events against them.
+// The subset:
+//   - three logsource categories, each with its class and its fields (SPEC-030 §3):
+//     process_creation (class 1007: Image, ParentImage), network_connection (class
+//     4001: Initiated, SourceIp, SourcePort, DestinationIp, DestinationPort,
+//     Protocol) and authentication (class 3002: EventID, LogonType, Status,
+//     SubStatus, IpAddress, WorkstationName, AuthenticationPackageName).
+//     CommandLine / User are rejected (empty in v0.1, deferred to B2 and B3), and so
+//     is a logon's account (TargetUserName, TargetUserSid, TargetDomainName).
+//   - each field has a type, which sets its values and its modifiers (§4): a string
+//     takes exact match (no modifier), endswith, startswith and contains, all
+//     case-insensitive; a flag, a number, a port and a code exact match; an address
+//     exact match and cidr; every type `exists`. An explicit `|exact` is rejected
+//     (Sigma has none).
 //   - one or more named detection blocks (a block is the AND of its fields; a
 //     field is the OR of its values) combined by a boolean `condition` over
 //     and / or / not / parentheses (parsed by ./condition.js).
-//   - logsource.category resolved against a dispatch table; only
-//     `process_creation` is implemented (roadmap §D adds the others).
 // The loader contract, on top of the subset:
 //   - `id` is `rule.<file name without extension>` (`^rule\.[a-z0-9_]+$`), and
 //     no two files carry the same id;
@@ -40,26 +61,146 @@ import type {
 //     techniques TNNNN[.NNN], none repeated;
 //   - no value contains `\\` (one escaped backslash in Sigma; values are
 //     matched literally here);
-//   - the condition is false when every block is false: a rule must need at
-//     least one block to match.
+//   - the rule tests a value: its condition is false whenever every block that
+//     holds a matcher other than `exists` is false, whatever the blocks made only of
+//     `exists` matchers are (at most eight of them). With none, this is SPEC-016's
+//     check: a rule must need at least one block to match.
 // Anything outside is REJECTED at load (UnsupportedRuleError naming the
 // construct): a security evaluator that silently accepts a rule it cannot
 // evaluate is worse than one that does not detect. The SPEC-006 MVP rule
-// (rules/windows/office_spawns_script_host.yml) is valid under both and
+// (rules/windows/office_spawns_script_host.yml) is valid under all three and
 // evaluates identically.
 //
-// evaluateRule returns a RuleMatch (unchanged shape); it does NOT score (scorer)
-// or assemble/persist the alert (alerts).
+// evaluateRule dispatches by the event's class and activity (SPEC-030 §Operational
+// §1) and returns a RuleMatch; it does NOT score (scorer) or assemble/persist the
+// alert (alerts).
 
 // `UnsupportedRuleError` lives in ./errors.js; re-exported here so existing
 // imports from ./engine.js keep working unchanged.
 export { UnsupportedRuleError };
 
-/** An evaluator for one logsource category (SPEC-015 §Scope logsource dispatch). */
-type CategoryEvaluator = (rule: SigmaRule, event: NormalizedProcessEvent) => RuleMatch | null;
+/** What a field reads from an event: a string, a number, a parsed address, or null when absent. */
+type FieldValue = string | number | IpAddress | null;
+
+/** A field of a category's vocabulary: its type, how it reads an event, and the integers it admits. */
+interface FieldSpec<E> {
+  type: SigmaFieldType;
+  read: (event: E) => FieldValue;
+  /** For a number field, the values a rule may test and how an error names them. */
+  allowed?: { values: ReadonlySet<number>; describe: string };
+}
+
+/** The view of a field the loader needs, whatever its class. */
+type FieldDef = Pick<FieldSpec<never>, "type" | "allowed">;
+
+/** A string column's value, or null when it is '' (SPEC-030 §Data contracts §3). */
+const nonEmpty = (value: string | null): string | null =>
+  value === null || value === "" ? null : value;
+
+/** SPEC-030 §Data contracts §3, `process_creation` (SPEC-015, unchanged). */
+const PROCESS_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedProcessEvent>> = new Map<
+  string,
+  FieldSpec<NormalizedProcessEvent>
+>([
+  ["Image", { type: "string", read: (e) => nonEmpty(e.imageFileName) }],
+  ["ParentImage", { type: "string", read: (e) => nonEmpty(e.parentImage) }],
+]);
+
+/** SPEC-030 §Data contracts §3, `network_connection`: the initiator is the source (ADR-0018 §4). */
+const NETWORK_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedNetworkEvent>> = new Map<
+  string,
+  FieldSpec<NormalizedNetworkEvent>
+>([
+  [
+    "Initiated",
+    {
+      type: "flag",
+      read: (e) =>
+        e.direction === "outbound" ? "true" : e.direction === "inbound" ? "false" : null,
+    },
+  ],
+  ["SourceIp", { type: "address", read: (e) => parseAddress(e.srcIp) }],
+  ["SourcePort", { type: "port", read: (e) => e.srcPort }],
+  ["DestinationIp", { type: "address", read: (e) => parseAddress(e.dstIp) }],
+  ["DestinationPort", { type: "port", read: (e) => e.dstPort }],
+  ["Protocol", { type: "string", read: (e) => nonEmpty(e.protocol) }],
+]);
+
+/** SPEC-020 §Operational §4: the logon types the agent writes. */
+const LOGON_TYPES: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 99]);
+
+/** SPEC-030 §Data contracts §3, `authentication`: Windows Security's names for a logon's fields. */
+const LOGON_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedLogonEvent>> = new Map<
+  string,
+  FieldSpec<NormalizedLogonEvent>
+>([
+  [
+    "EventID",
+    {
+      type: "number",
+      read: (e) => (e.statusId === 1 ? 4624 : e.statusId === 2 ? 4625 : null),
+      allowed: { values: new Set([4624, 4625]), describe: "4624 or 4625" },
+    },
+  ],
+  [
+    "LogonType",
+    {
+      type: "number",
+      read: (e) => e.logonTypeId,
+      allowed: {
+        values: LOGON_TYPES,
+        describe: `a logon type the agent writes (${[...LOGON_TYPES].join(", ")})`,
+      },
+    },
+  ],
+  ["Status", { type: "code", read: (e) => nonEmpty(e.statusCode) }],
+  ["SubStatus", { type: "code", read: (e) => nonEmpty(e.statusDetail) }],
+  ["IpAddress", { type: "address", read: (e) => parseAddress(e.srcIp) }],
+  ["WorkstationName", { type: "string", read: (e) => nonEmpty(e.srcHostname) }],
+  ["AuthenticationPackageName", { type: "string", read: (e) => nonEmpty(e.authProtocol) }],
+]);
+
+/** logsource.category → its fields (SPEC-030 §Data contracts §3). */
+const CATEGORY_FIELDS: Readonly<Record<SigmaCategory, ReadonlyMap<string, FieldDef>>> = {
+  process_creation: PROCESS_FIELDS,
+  network_connection: NETWORK_FIELDS,
+  authentication: LOGON_FIELDS,
+};
+
+/** Fields that name a logon's account: no rule reads them in v1 (SPEC-030 §Open questions 3). */
+const ACCOUNT_FIELDS: ReadonlySet<string> = new Set([
+  "TargetUserName",
+  "TargetUserSid",
+  "TargetDomainName",
+]);
 
 /** The explicit modifiers (the no-modifier case is `exact`). */
-const SUPPORTED_MODIFIERS: ReadonlySet<string> = new Set(["endswith", "startswith", "contains"]);
+const SUPPORTED_MODIFIERS: ReadonlySet<string> = new Set([
+  "endswith",
+  "startswith",
+  "contains",
+  "cidr",
+  "exists",
+]);
+
+/** SPEC-030 §Data contracts §4: the modifiers each type takes (`exact` is no modifier). */
+const TYPE_MODIFIERS: Readonly<Record<SigmaFieldType, ReadonlySet<SigmaModifier>>> = {
+  string: new Set(["exact", "endswith", "startswith", "contains", "exists"]),
+  flag: new Set(["exact", "exists"]),
+  number: new Set(["exact", "exists"]),
+  port: new Set(["exact", "exists"]),
+  code: new Set(["exact", "exists"]),
+  address: new Set(["exact", "cidr", "exists"]),
+};
+
+/** A status code as the agent writes it (SPEC-030 §Data contracts §4), compared ignoring case. */
+const CODE_RE = /^0x(0|[1-9a-f][0-9a-f]{0,7})$/i;
+
+/** A cidr prefix length: decimal digits, no sign and no leading zero. */
+const PREFIX_LENGTH_RE = /^(0|[1-9][0-9]{0,2})$/;
+
+/** The most blocks made only of `exists` matchers whose assignments the loader checks (§5). */
+const MAX_EXISTS_ONLY_BLOCKS = 8;
 
 /** SPEC-016 §Data contracts §1 — a rule id. */
 const RULE_ID_RE = /^rule\.[a-z0-9_]+$/;
@@ -204,14 +345,24 @@ function checkRuleMetadata(r: RuleShell): void {
   assertNoRepeats(r.cg.cg_mitre.techniques, "cg.cg_mitre.techniques");
 }
 
-/** Validate a field's values: a string or a non-empty list of non-empty, wildcard-free strings. */
-function normalizeValues(field: string, block: string, raw: unknown): string[] {
+/** Whether `category` is one with an evaluator. */
+function isCategory(category: string): category is SigmaCategory {
+  return Object.hasOwn(CATEGORY_FIELDS, category);
+}
+
+/** A field's values as a list: a single value or a non-empty list of them. */
+function valueList(field: string, block: string, raw: unknown): unknown[] {
   const list = Array.isArray(raw) ? raw : [raw];
   if (list.length === 0) {
     throw new UnsupportedRuleError(`field "${field}" in block "${block}" has an empty value list`);
   }
+  return list;
+}
+
+/** Validate a string field's values: non-empty, wildcard-free strings, lowercased. */
+function stringValues(field: string, block: string, raw: unknown): string[] {
   const values: string[] = [];
-  for (const v of list) {
+  for (const v of valueList(field, block, raw)) {
     if (typeof v !== "string") {
       throw new UnsupportedRuleError(`field "${field}" in block "${block}" has a non-string value`);
     }
@@ -233,6 +384,117 @@ function normalizeValues(field: string, block: string, raw: unknown): string[] {
   return values;
 }
 
+/** Where a value sits, for an error message: `value <v> of <type> field "<f>" in block "<b>"`. */
+function valueAt(value: unknown, type: SigmaFieldType, field: string, block: string): string {
+  return `value ${JSON.stringify(value)} of ${type} field "${field}" in block "${block}"`;
+}
+
+/** A value that must be a YAML string, for a flag, code or address field. */
+function yamlString(v: unknown, type: SigmaFieldType, field: string, block: string): string {
+  if (typeof v !== "string") {
+    throw new UnsupportedRuleError(`${valueAt(v, type, field, block)} is not a YAML string`);
+  }
+  return v;
+}
+
+/** A flag's values: `'true'` or `'false'`, quoted. */
+function flagValues(field: string, block: string, raw: unknown): string[] {
+  return valueList(field, block, raw).map((v) => {
+    const s = yamlString(v, "flag", field, block);
+    if (s !== "true" && s !== "false") {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, "flag", field, block)} is not 'true' or 'false'`,
+      );
+    }
+    return s;
+  });
+}
+
+/** A code's values: the agent's form, `0x` and up to eight hexadecimal digits; lowercased. */
+function codeValues(field: string, block: string, raw: unknown): string[] {
+  return valueList(field, block, raw).map((v) => {
+    const s = yamlString(v, "code", field, block);
+    if (!CODE_RE.test(s)) {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, "code", field, block)} is not a status code (0x and up to eight hexadecimal digits, as the agent writes it)`,
+      );
+    }
+    return s.toLowerCase();
+  });
+}
+
+/** A number or port field's values: YAML integers in the field's range. */
+function numberValues(spec: FieldDef, field: string, block: string, raw: unknown): number[] {
+  return valueList(field, block, raw).map((v) => {
+    if (typeof v !== "number" || !Number.isInteger(v)) {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, spec.type, field, block)} is not a YAML integer`,
+      );
+    }
+    if (spec.type === "port" && (v < 0 || v > 65535)) {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, "port", field, block)} is not a port (0 to 65535)`,
+      );
+    }
+    if (spec.allowed !== undefined && !spec.allowed.values.has(v)) {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, spec.type, field, block)} is not ${spec.allowed.describe}`,
+      );
+    }
+    return v;
+  });
+}
+
+/** An address value: an IPv4 or IPv6 address, not IPv4-mapped (the agent writes the IPv4 form). */
+function addressValue(v: unknown, text: string, field: string, block: string): IpAddress {
+  const address = parseAddress(text);
+  if (address === null) {
+    throw new UnsupportedRuleError(
+      `${valueAt(v, "address", field, block)} is not an IPv4 or IPv6 address`,
+    );
+  }
+  if (isIpv4Mapped(address)) {
+    throw new UnsupportedRuleError(
+      `${valueAt(v, "address", field, block)} is IPv4-mapped (the agent writes the IPv4 form)`,
+    );
+  }
+  return address;
+}
+
+/** An address field's values, each as a prefix: its full length for exact match, as written for cidr. */
+function addressValues(
+  modifier: "exact" | "cidr",
+  field: string,
+  block: string,
+  raw: unknown,
+): IpPrefix[] {
+  return valueList(field, block, raw).map((v) => {
+    const s = yamlString(v, "address", field, block);
+    if (modifier === "exact") return hostPrefix(addressValue(v, s, field, block));
+    const slash = s.lastIndexOf("/");
+    const lengthText = slash === -1 ? "" : s.slice(slash + 1);
+    if (!PREFIX_LENGTH_RE.test(lengthText)) {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, "address", field, block)} is not an address, "/" and a prefix length`,
+      );
+    }
+    const address = addressValue(v, s.slice(0, slash), field, block);
+    const length = Number(lengthText);
+    const prefix = { ...address, length };
+    if (length > address.bytes.length * 8) {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, "address", field, block)} has a prefix length past ${address.bytes.length * 8}`,
+      );
+    }
+    if (hasHostBits(prefix)) {
+      throw new UnsupportedRuleError(
+        `${valueAt(v, "address", field, block)} has a bit set past its prefix length`,
+      );
+    }
+    return prefix;
+  });
+}
+
 /**
  * Resolve an EXPLICIT `|modifier`. The no-modifier case (`exact`) is the
  * caller's; an explicit `|exact` is rejected — Sigma has no `|exact`, and exact
@@ -252,36 +514,98 @@ function resolveModifier(field: string, modifier: string, block: string): SigmaM
   );
 }
 
-/** Parse one `Field` / `Field|modifier` key + its values into a matcher. */
-function parseFieldMatcher(block: string, key: string, raw: unknown): SigmaFieldMatcher {
+/** A field outside `category`'s vocabulary, refused with the reason that applies (SPEC-030 §3). */
+function refuseField(field: string, block: string, category: SigmaCategory): never {
+  if (field === "CommandLine" || field === "User") {
+    throw new UnsupportedRuleError(
+      `field "${field}" in block "${block}" is empty in CGES v0.1 and is deferred to B2 and B3`,
+    );
+  }
+  if (ACCOUNT_FIELDS.has(field)) {
+    throw new UnsupportedRuleError(
+      `field "${field}" in block "${block}" names a logon's account, which no rule reads in v1 (SPEC-030 §Open questions 3)`,
+    );
+  }
+  const owner = (Object.keys(CATEGORY_FIELDS) as SigmaCategory[]).find((c) =>
+    CATEGORY_FIELDS[c].has(field),
+  );
+  if (owner !== undefined) {
+    throw new UnsupportedRuleError(
+      `field "${field}" in block "${block}" is a "${owner}" field, not a "${category}" one (a rule reads the fields of its own category)`,
+    );
+  }
+  throw new UnsupportedRuleError(
+    `unsupported field "${field}" in block "${block}" (the fields of "${category}" are ${[...CATEGORY_FIELDS[category].keys()].join(", ")})`,
+  );
+}
+
+/** Parse one `Field` / `Field|modifier` key + its values into a matcher of `category`. */
+function parseFieldMatcher(
+  category: SigmaCategory,
+  block: string,
+  key: string,
+  raw: unknown,
+): SigmaFieldMatcher {
   const pipeCount = (key.match(/\|/g) ?? []).length;
   if (pipeCount > 1) {
     throw new UnsupportedRuleError(`field "${key}" in block "${block}" has more than one modifier`);
   }
   const sep = key.indexOf("|");
   const field = sep === -1 ? key : key.slice(0, sep);
+  const spec = CATEGORY_FIELDS[category].get(field);
+  if (spec === undefined) refuseField(field, block, category);
 
-  if (field === "CommandLine" || field === "User") {
+  // No `|` ⇒ exact (written without a modifier); an explicit `|modifier` must be one
+  // of SUPPORTED_MODIFIERS (resolveModifier rejects an explicit exact), and one the
+  // field's type takes.
+  const modifier = sep === -1 ? "exact" : resolveModifier(field, key.slice(sep + 1), block);
+  const type = spec.type;
+  if (!TYPE_MODIFIERS[type].has(modifier)) {
     throw new UnsupportedRuleError(
-      `field "${field}" in block "${block}" is empty in CGES v0.1 and is deferred to B2`,
+      `modifier "${modifier}" is not allowed on ${type} field "${field}" in block "${block}"`,
     );
   }
-  if (field !== "Image" && field !== "ParentImage") {
-    throw new UnsupportedRuleError(
-      `unsupported field "${field}" in block "${block}" (only Image and ParentImage)`,
-    );
+
+  if (modifier === "exists") {
+    if (typeof raw !== "boolean") {
+      throw new UnsupportedRuleError(
+        `exists on field "${field}" in block "${block}" takes one YAML boolean, not ${JSON.stringify(raw)}`,
+      );
+    }
+    return { kind: "exists", field, type, modifier, values: [raw] };
   }
-  return {
-    field,
-    // No `|` ⇒ exact (written without a modifier); an explicit `|modifier` must
-    // be one of SUPPORTED_MODIFIERS (resolveModifier rejects an explicit exact).
-    modifier: sep === -1 ? "exact" : resolveModifier(field, key.slice(sep + 1), block),
-    values: normalizeValues(field, block, raw),
-  };
+  if (type === "address") {
+    const addressModifier = modifier === "cidr" ? "cidr" : "exact";
+    return {
+      kind: "address",
+      field,
+      type,
+      modifier: addressModifier,
+      values: addressValues(addressModifier, field, block, raw),
+    };
+  }
+  if (type === "number" || type === "port") {
+    return {
+      kind: "number",
+      field,
+      type,
+      modifier: "exact",
+      values: numberValues(spec, field, block, raw),
+    };
+  }
+  // A string, flag or code: TYPE_MODIFIERS left only exact and the string modifiers.
+  const textModifier = modifier as TextModifier;
+  const values =
+    type === "flag"
+      ? flagValues(field, block, raw)
+      : type === "code"
+        ? codeValues(field, block, raw)
+        : stringValues(field, block, raw);
+  return { kind: "text", field, type, modifier: textModifier, values };
 }
 
 /** Parse one named detection block (a plain object of at least one field). */
-function parseBlock(name: string, value: unknown): SigmaBlock {
+function parseBlock(category: SigmaCategory, name: string, value: unknown): SigmaBlock {
   if (!IDENTIFIER_RE.test(name)) {
     throw new UnsupportedRuleError(`invalid block name "${name}"`);
   }
@@ -297,70 +621,46 @@ function parseBlock(name: string, value: unknown): SigmaBlock {
   if (entries.length === 0) {
     throw new UnsupportedRuleError(`block "${name}" has no fields`);
   }
-  return { name, fields: entries.map(([key, raw]) => parseFieldMatcher(name, key, raw)) };
-}
-
-function fieldValue(
-  field: SigmaFieldMatcher["field"],
-  event: NormalizedProcessEvent,
-): string | null {
-  return field === "Image" ? event.imageFileName : event.parentImage;
-}
-
-function matchOne(value: string, modifier: SigmaModifier, pattern: string): boolean {
-  if (modifier === "exact") {
-    return value === pattern;
-  }
-  if (modifier === "endswith") {
-    return value.endsWith(pattern);
-  }
-  if (modifier === "startswith") {
-    return value.startsWith(pattern);
-  }
-  return value.includes(pattern); // contains
-}
-
-/** A matcher over a null field is false; otherwise the OR of its values, case-insensitively. */
-function matcherMatches(matcher: SigmaFieldMatcher, event: NormalizedProcessEvent): boolean {
-  const raw = fieldValue(matcher.field, event);
-  if (raw === null) {
-    return false;
-  }
-  const value = raw.toLowerCase();
-  return matcher.values.some((pattern) => matchOne(value, matcher.modifier, pattern));
-}
-
-/** A block is the AND of its field matchers. */
-function blockMatches(block: SigmaBlock, event: NormalizedProcessEvent): boolean {
-  return block.fields.every((matcher) => matcherMatches(matcher, event));
-}
-
-function evaluateProcessCreation(rule: SigmaRule, event: NormalizedProcessEvent): RuleMatch | null {
-  // process_creation rules evaluate on Launch (activity_id = 1) only; the guard
-  // documents the intent rather than relying on Terminate carrying no parent.
-  if (event.activityId !== 1) {
-    return null;
-  }
-  const results = new Map<string, boolean>();
-  for (const block of rule.blocks) {
-    results.set(block.name, blockMatches(block, event));
-  }
-  if (!evaluateCondition(rule.condition, results)) {
-    return null;
-  }
   return {
-    ruleId: rule.id,
-    heuristicScore: rule.heuristicScore,
-    severityId: rule.severityId,
-    cgMitre: rule.cgMitre,
-    sourceEvent: event,
+    name,
+    fields: entries.map(([key, raw]) => parseFieldMatcher(category, name, key, raw)),
   };
 }
 
-/** logsource.category → evaluator. Only process_creation is implemented (roadmap §D). */
-const CATEGORY_DISPATCH: Record<string, CategoryEvaluator> = {
-  process_creation: evaluateProcessCreation,
-};
+/**
+ * SPEC-030 §Data contracts §5: a rule must test a value. With every block that holds a
+ * matcher other than `exists` false, the condition must be false under every
+ * assignment of the blocks made only of `exists` matchers — at most eight of them, so
+ * at most 256 assignments. With none it is SPEC-016's check: `not filter`, or
+ * `selection or not filter`, would fire on almost every event.
+ */
+function checkTestsAValue(
+  blocks: readonly SigmaBlock[],
+  condition: SigmaRule["condition"],
+  conditionRaw: string,
+): void {
+  const existsOnly = blocks
+    .filter((b) => b.fields.every((f) => f.kind === "exists"))
+    .map((b) => b.name);
+  if (existsOnly.length > MAX_EXISTS_ONLY_BLOCKS) {
+    throw new UnsupportedRuleError(
+      `detection has ${existsOnly.length} blocks made only of exists matchers (more than eight)`,
+    );
+  }
+  for (let assignment = 0; assignment < 2 ** existsOnly.length; assignment += 1) {
+    const results = new Map(blocks.map((b): [string, boolean] => [b.name, false]));
+    for (const [i, name] of existsOnly.entries()) {
+      results.set(name, ((assignment >> i) & 1) === 1);
+    }
+    if (evaluateCondition(condition, results)) {
+      throw new UnsupportedRuleError(
+        existsOnly.length === 0
+          ? `condition "${conditionRaw}" is true when no block matches (a rule must need at least one block to match)`
+          : `condition "${conditionRaw}" is true when no block that tests a value matches (a rule must test a value, not only that fields are present)`,
+      );
+    }
+  }
+}
 
 /** Validate and narrow a raw parsed rule into a SigmaRule, or throw UnsupportedRuleError. */
 export function parseRule(raw: unknown): SigmaRule {
@@ -372,9 +672,9 @@ export function parseRule(raw: unknown): SigmaRule {
   checkRuleMetadata(r);
 
   const category = r.logsource.category;
-  if (!Object.hasOwn(CATEGORY_DISPATCH, category)) {
+  if (!isCategory(category)) {
     throw new UnsupportedRuleError(
-      `unsupported logsource.category "${category}" (no evaluator; only "process_creation")`,
+      `unsupported logsource.category "${category}" (no evaluator; only "process_creation", "network_connection" and "authentication")`,
     );
   }
 
@@ -392,7 +692,7 @@ export function parseRule(raw: unknown): SigmaRule {
     if (name === "condition") {
       continue;
     }
-    blocks.push(parseBlock(name, value));
+    blocks.push(parseBlock(category, name, value));
   }
   if (blocks.length === 0) {
     throw new UnsupportedRuleError("detection has no blocks");
@@ -410,14 +710,7 @@ export function parseRule(raw: unknown): SigmaRule {
       throw new UnsupportedRuleError(`block "${name}" is not referenced by the condition`);
     }
   }
-  // SPEC-016 §Data contracts §1: a rule must need at least one block to match —
-  // `not filter`, or `selection or not filter`, would fire on almost every process.
-  const noBlockMatches = new Map(blocks.map((b): [string, boolean] => [b.name, false]));
-  if (evaluateCondition(ast, noBlockMatches)) {
-    throw new UnsupportedRuleError(
-      `condition "${conditionRaw}" is true when no block matches (a rule must need at least one block to match)`,
-    );
-  }
+  checkTestsAValue(blocks, ast, conditionRaw);
 
   return {
     id: r.id,
@@ -469,17 +762,95 @@ export function loadRules(rulesDir: string): SigmaRule[] {
   return rules;
 }
 
+/** Reads a rule field of one event. */
+type FieldReader = (field: string) => FieldValue;
+
 /**
- * Evaluate one event against one rule, dispatched by logsource category. Returns
- * a RuleMatch on match, else null. For process_creation: the `activity_id = 1`
- * guard holds; each block is the AND of its matchers (a matcher over a null
- * field is false — the documented v0.1 unknown-parent case, which never
- * suppresses); the parsed condition combines the block results.
+ * SPEC-030 §Operational §1 — dispatch by class: the reader of `event`'s fields when
+ * `category`'s rules evaluate it, else null. A `process_creation` rule evaluates class
+ * 1007 Launches, a `network_connection` rule class 4001 Opens, an `authentication`
+ * rule class 3002 Logons — `activity_id` 1 in each. The class is the event's, never
+ * inferred from its members: `activity_id` 1 is a Launch, an Open and a Logon in the
+ * three classes (ADR-0018 §9).
  */
-export function evaluateRule(rule: SigmaRule, event: NormalizedProcessEvent): RuleMatch | null {
-  const evaluator = CATEGORY_DISPATCH[rule.logsourceCategory];
-  if (evaluator === undefined) {
+function fieldReader(category: SigmaCategory, event: NormalizedEvent): FieldReader | null {
+  if (event.activityId !== 1) return null;
+  if (category === "process_creation" && event.classUid === 1007) {
+    return (field) => PROCESS_FIELDS.get(field)?.read(event) ?? null;
+  }
+  if (category === "network_connection" && event.classUid === 4001) {
+    return (field) => NETWORK_FIELDS.get(field)?.read(event) ?? null;
+  }
+  if (category === "authentication" && event.classUid === 3002) {
+    return (field) => LOGON_FIELDS.get(field)?.read(event) ?? null;
+  }
+  return null;
+}
+
+function matchOne(value: string, modifier: TextModifier, pattern: string): boolean {
+  if (modifier === "exact") {
+    return value === pattern;
+  }
+  if (modifier === "endswith") {
+    return value.endsWith(pattern);
+  }
+  if (modifier === "startswith") {
+    return value.startsWith(pattern);
+  }
+  return value.includes(pattern); // contains
+}
+
+/**
+ * A matcher over an absent (null) field is false, but `exists: false`; otherwise the
+ * OR of its values: strings case-insensitively, numbers as integers, addresses by
+ * their bytes in one family (SPEC-030 §Data contracts §4).
+ */
+function matcherMatches(matcher: SigmaFieldMatcher, value: FieldValue): boolean {
+  if (matcher.kind === "exists") {
+    return (value !== null) === matcher.values[0];
+  }
+  if (value === null) {
+    return false;
+  }
+  if (matcher.kind === "text") {
+    if (typeof value !== "string") return false;
+    const lower = value.toLowerCase();
+    return matcher.values.some((pattern) => matchOne(lower, matcher.modifier, pattern));
+  }
+  if (matcher.kind === "number") {
+    return typeof value === "number" && matcher.values.includes(value);
+  }
+  return typeof value === "object" && matcher.values.some((prefix) => inPrefix(value, prefix));
+}
+
+/**
+ * Evaluate one event against one rule. Returns a RuleMatch on match, else null: an
+ * event of another class or activity than the rule's category evaluates matches
+ * nothing (SPEC-030 §Operational §1). Each block is the AND of its matchers (a matcher
+ * over an absent field is false — the documented v0.1 unknown-parent case, which
+ * never suppresses — but `exists: false`); the parsed condition combines the block
+ * results.
+ */
+export function evaluateRule(rule: SigmaRule, event: NormalizedEvent): RuleMatch | null {
+  const read = fieldReader(rule.logsourceCategory, event);
+  if (read === null) {
     return null;
   }
-  return evaluator(rule, event);
+  const results = new Map<string, boolean>();
+  for (const block of rule.blocks) {
+    results.set(
+      block.name,
+      block.fields.every((matcher) => matcherMatches(matcher, read(matcher.field))),
+    );
+  }
+  if (!evaluateCondition(rule.condition, results)) {
+    return null;
+  }
+  return {
+    ruleId: rule.id,
+    heuristicScore: rule.heuristicScore,
+    severityId: rule.severityId,
+    cgMitre: rule.cgMitre,
+    sourceEvent: event,
+  };
 }

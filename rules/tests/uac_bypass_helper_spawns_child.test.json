@@ -1,6 +1,6 @@
 {
   "rule": "rule.uac_bypass_helper_spawns_child",
-  "description": "A UAC-bypass helper launching a shell, a script host, rundll32 or regsvr32 matches, in both path forms; the helpers' own children, a shell under another parent, and an unknown parent do not.",
+  "description": "An auto-elevating helper starting a shell or a proxy binary matches, in both path forms; eventvwr's own mmc child, a shell under explorer, and an unknown parent do not.",
   "cases": [
     {
       "name": "fodhelper.exe spawns cmd.exe -> match",
@@ -19,23 +19,23 @@
       "expected_match": true
     },
     {
-      "name": "sdclt.exe spawns rundll32.exe (SysWOW64) -> match",
+      "name": "ComputerDefaults.exe spawns regsvr32.exe (SysWOW64) -> match",
       "event": {
-        "Image": "C:\\Windows\\SysWOW64\\rundll32.exe",
-        "ParentImage": "C:\\Windows\\System32\\sdclt.exe"
+        "Image": "C:\\Windows\\SysWOW64\\regsvr32.exe",
+        "ParentImage": "C:\\Windows\\System32\\ComputerDefaults.exe"
       },
       "expected_match": true
     },
     {
-      "name": "WSReset.exe spawns mshta.exe -> match",
+      "name": "slui.exe spawns mshta.exe -> match",
       "event": {
         "Image": "C:\\Windows\\System32\\mshta.exe",
-        "ParentImage": "C:\\Windows\\System32\\WSReset.exe"
+        "ParentImage": "C:\\Windows\\System32\\slui.exe"
       },
       "expected_match": true
     },
     {
-      "name": "near miss: eventvwr.exe spawns mmc.exe (its own child) -> no match",
+      "name": "near miss: eventvwr.exe starts mmc.exe, its own child -> no match",
       "event": {
         "Image": "C:\\Windows\\System32\\mmc.exe",
         "ParentImage": "C:\\Windows\\System32\\eventvwr.exe"

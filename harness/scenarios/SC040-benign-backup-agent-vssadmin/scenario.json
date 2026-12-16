@@ -1,0 +1,30 @@
+{
+  "id": "SC040",
+  "title": "Backup agent runs a shadow copy tool (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.backup_destruction_binary_from_script_parent",
+  "description": "False-positive: a backup agent, backupagent.exe, starts vssadmin.exe. rule.backup_destruction_binary_from_script_parent must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "backupagent.exe",
+        "image_file_name": "C:\\Program Files\\Backup Agent\\backupagent.exe",
+        "process_pid": 6240,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "vssadmin.exe",
+        "image_file_name": "C:\\Windows\\System32\\vssadmin.exe",
+        "process_pid": 6241,
+        "process_parent_pid": 6240
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

@@ -1,7 +1,11 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Config } from "../../src/config.js";
-import type { DetectConfig } from "../../src/detect/types.js";
+import type {
+  DetectConfig,
+  NormalizedEvent,
+  NormalizedProcessEvent,
+} from "../../src/detect/types.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -22,4 +26,13 @@ export function detectConfig(ingest: Config, orgId = "default"): DetectConfig {
     rulesDir: RULES_WINDOWS_DIR,
     settleMarginMs: 0,
   };
+}
+
+/**
+ * The process events (class 1007) of a forward read, whose events are of three
+ * classes since SPEC-030 §Data contracts §1: the type a test that reads a process's
+ * members narrows to.
+ */
+export function processEvents(events: readonly NormalizedEvent[]): NormalizedProcessEvent[] {
+  return events.filter((e): e is NormalizedProcessEvent => e.classUid === 1007);
 }

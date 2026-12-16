@@ -1,14 +1,14 @@
-title: Script Host Spawns a Persistence Tool
+title: Script, WMI or Office Parent Starts a Persistence Tool
 id: rule.script_host_spawns_persistence_tool
 status: test
 description: >
-  Windows Script Host (wscript, cscript) or mshta launched schtasks, sc or reg:
-  a script or HTA dropper registering a scheduled task, a service or a Run key
-  for its payload. Without the command line the verb is not visible (creating
-  and querying a task look the same). schtasks under an Office application is
-  rule.office_spawns_lolbin's. Keys on process image lineage; the script host
-  is usually short-lived, and the parent is resolved per child (SPEC-016
-  §Operational §1).
+  A dropper sets up persistence: a script host, WMI or an Office application
+  started the scheduled task, service, registry or netsh tool. Office starting
+  schtasks.exe is rule.office_spawns_lolbin's, so the Office branch leaves it
+  out. Logon scripts and installers wrap the same tools, hence level medium
+  and 0.5. Keys on process image lineage: the verb, the task or the key is in
+  the command line, which is not visible. The parent is resolved per child
+  with a 24 h look-back (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1053/005/
   - https://attack.mitre.org/techniques/T1543/003/
@@ -17,30 +17,42 @@ logsource:
   product: windows
   category: process_creation
 detection:
-  selection:
+  script_or_wmi_parent:
     ParentImage|endswith:
       - '\wscript.exe'
       - '\cscript.exe'
       - '\mshta.exe'
+      - '\wmiprvse.exe'
     Image|endswith:
       - '\schtasks.exe'
       - '\sc.exe'
       - '\reg.exe'
-  condition: selection
+      - '\at.exe'
+      - '\netsh.exe'
+  office_parent:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\powerpnt.exe'
+    Image|endswith:
+      - '\sc.exe'
+      - '\reg.exe'
+      - '\at.exe'
+      - '\netsh.exe'
+  condition: script_or_wmi_parent or office_parent
 falsepositives:
-  - Logon and maintenance scripts written in VBScript or JScript that set registry values,
-    query or configure services, or schedule tasks. The command line, which would show the
-    verb, is not visible, hence level medium.
+  - Logon and maintenance scripts that set registry values, configure services or schedule
+    tasks, and installers that do the same.
 level: medium
 tags:
   - attack.persistence
   - attack.t1053.005
   - attack.t1543.003
   - attack.t1547.001
-# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
 # for level medium; final_score equals heuristic_score for a rule-only alert.
 cg:
-  heuristic_score: 0.6
+  heuristic_score: 0.5
   severity_id: 3
   cg_detection_source: rule
   cg_mitre:

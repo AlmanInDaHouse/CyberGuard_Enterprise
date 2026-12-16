@@ -2,19 +2,17 @@ title: Script Host Spawns a LOLBin
 id: rule.script_host_spawns_lolbin
 status: test
 description: >
-  Windows Script Host (wscript, cscript) or mshta launched a binary commonly
-  abused to proxy execution or to fetch a payload (rundll32, regsvr32, certutil,
-  bitsadmin, msiexec and similar): the second stage of a script or HTA dropper
-  that does not go through PowerShell. The list is rule.office_spawns_lolbin's
-  without schtasks and wmic: PowerShell children are
-  rule.script_host_spawns_powershell's, schtasks under a script host is
-  rule.script_host_spawns_persistence_tool's, and wmic under a script host is
-  rule.backup_destruction_binary_from_script_parent's. Keys on process image
-  lineage; the script host is usually short-lived, and the parent is resolved
-  per child (SPEC-016 §Operational §1).
+  Windows Script Host (wscript, cscript) or mshta started a binary commonly
+  abused to proxy execution or to fetch a payload. rule.office_spawns_lolbin
+  covers Office parents and rule.script_host_spawns_powershell a PowerShell
+  child. cmd.exe is not listed: logon scripts call it constantly. Keys on
+  process image lineage: the DLL, URL or package the child was given is in the
+  command line, which is not visible. The script host is usually short-lived,
+  and the parent is resolved per child (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1218/
   - https://attack.mitre.org/techniques/T1059/005/
+  - https://attack.mitre.org/techniques/T1059/007/
 logsource:
   product: windows
   category: process_creation
@@ -29,27 +27,27 @@ detection:
       - '\regsvr32.exe'
       - '\certutil.exe'
       - '\bitsadmin.exe'
-      - '\msbuild.exe'
+      - '\msiexec.exe'
       - '\installutil.exe'
       - '\regasm.exe'
       - '\regsvcs.exe'
-      - '\msiexec.exe'
       - '\cmstp.exe'
       - '\odbcconf.exe'
+      - '\msbuild.exe'
+      - '\wmic.exe'
       - '\curl.exe'
-      - '\forfiles.exe'
   condition: selection
 falsepositives:
   - Logon and deployment scripts written in VBScript or JScript that map printers through
-    rundll32, register components with regsvr32 or install packages with msiexec. The command
-    line, which would show the DLL, the URL or the package, is not visible, hence level medium.
+    rundll32, register components with regsvr32 or install packages with msiexec.
 level: medium
 tags:
   - attack.execution
-  - attack.t1059.005
   - attack.defense-evasion
   - attack.t1218
-# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 3 = OCSF Medium
+  - attack.t1059.005
+  - attack.t1059.007
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
 # for level medium; final_score equals heuristic_score for a rule-only alert.
 cg:
   heuristic_score: 0.6
@@ -60,5 +58,6 @@ cg:
       - execution
       - defense-evasion
     techniques:
-      - T1059.005
       - T1218
+      - T1059.005
+      - T1059.007

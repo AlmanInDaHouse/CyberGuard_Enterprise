@@ -1,22 +1,24 @@
 import { type ClickHouseClient, TupleParam } from "@clickhouse/client";
 import { EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
+import { parseAddress } from "./address.js";
 import { withClickHouse, withPool } from "./stores.js";
 import {
   type DetectConfig,
   type DetectCursor,
-  type NormalizedProcessEvent,
+  type NormalizedEvent,
   PARENT_LOOKBACK_SECONDS,
   SETTLE_MARGIN_MS,
 } from "./types.js";
 
-// SPEC-006 5b — the read-model. Reads CGES Process Activity (class_uid 1007)
-// from ClickHouse cges_events forward by a per-org arrival cursor (SPEC-018
-// §Operational §1, amending SPEC-006 §Operational §1 by scope; ADR-0012
-// Amendment 2026-10-09), resolves each child's parent image per child (SPEC-016
-// §Operational §1, amending SPEC-006 §Operational §2 by scope), and manages the
-// Postgres detect_watermark cursor. It does NOT evaluate rules (engine.ts),
-// score (scorer.ts), or persist alerts (alerts.ts); runDetectionCycle (index.ts)
-// wires those steps together.
+// SPEC-006 5b — the read-model. Reads CGES Process Activity (class_uid 1007),
+// Network Activity (4001) and Authentication (3002) from ClickHouse cges_events
+// forward by one per-org arrival cursor (SPEC-030 §Data contracts §1, amending
+// SPEC-018 §Operational §1 by scope; ADR-0012 Amendment 2026-10-09), normalizes
+// each row into an event of its class (SPEC-030 §2), resolves each process child's
+// parent image per child (SPEC-016 §Operational §1, amending SPEC-006 §Operational
+// §2 by scope), and manages the Postgres detect_watermark cursor. It does NOT
+// evaluate rules (engine.ts), score (scorer.ts), or persist alerts (alerts.ts);
+// runDetectionCycle (index.ts) wires those steps together.
 //
 // NOTE on aliasing: the projected timestamp is aliased `event_time`, NOT `time`.
 // Aliasing `toString(time) AS time` would shadow the DateTime64 `time` column in
@@ -31,22 +33,43 @@ const CURSOR_START: DetectCursor = {
   eventId: "00000000-0000-0000-0000-000000000000",
 };
 
-interface ChildRow {
+/**
+ * A row of the forward read: the columns of SPEC-030 §Data contracts §1, which every
+ * class carries, at their defaults where the class does not set them (SPEC-019,
+ * SPEC-020 §Data contracts).
+ */
+interface ReadRow {
   event_id: string;
   agent_id: string;
+  class_uid: number;
   activity_id: number;
   process_pid: number;
   process_uid: string;
   process_name: string;
   image_file_name: string;
   process_parent_pid: number | null;
+  src_ip: string;
+  src_port: number;
+  dst_ip: string;
+  dst_port: number;
+  net_protocol: string;
+  net_direction: string;
+  logon_type_id: number;
+  status_id: number;
+  status_code: string;
+  status_detail: string;
+  auth_protocol: string;
+  src_hostname: string;
   event_time: string;
   arrived_at: string;
 }
 
+/** A row of class 1007 that carries a parent pid: a child whose parent the read resolves. */
+type ChildRow = ReadRow & { process_parent_pid: number };
+
 /** One forward read: its events, and the cursor of its last row. */
 export interface ReadBatch {
-  events: NormalizedProcessEvent[];
+  events: NormalizedEvent[];
   /** The `(arrived_at, event_id)` of the last row returned; null when the read was empty. */
   cursor: DetectCursor | null;
 }
@@ -95,25 +118,30 @@ function minusSeconds(time: string, seconds: number): string {
 }
 
 /**
- * Read the next batch of Process Activity events after `cursor`, in arrival order
- * (SPEC-018 §Operational §1): the rows whose `(arrived_at, event_id)` is after the
- * cursor and whose `arrived_at` is at least the settle margin older than
- * ClickHouse's `now64(3)` (§2), ordered by `(arrived_at, event_id)`, at most
- * `limit`. No FINAL: a resent event is a later row and is read again; the
+ * Read the next batch of events of classes 1007, 4001 and 3002 after `cursor`, in
+ * arrival order (SPEC-030 §Data contracts §1, amending SPEC-018 §Operational §1 by
+ * scope): the rows whose `(arrived_at, event_id)` is after the cursor and whose
+ * `arrived_at` is at least the settle margin older than ClickHouse's `now64(3)`
+ * (§2), ordered by `(arrived_at, event_id)`, at most `limit` of the three classes
+ * together. No other class is read: a class that flows later is read only when a
+ * SPEC adds it. No FINAL: a resent event is a later row and is read again; the
  * dedup_key makes a repeated match a no-op (§3). The lower bound on `arrived_at`
  * is a predicate of its own beside the tuple comparison, which is what lets the
  * ix_arrived_at index prune (§7). The margin is measured on ClickHouse's clock,
  * the one that assigned `arrived_at`, never on this host's.
  *
- * The returned cursor is the `(arrived_at, event_id)` of the last row, as
- * ClickHouse returned it: ClickHouse orders and compares the pair, and this
- * service never orders `event_id` values itself. Each event carries its resolved
- * `parentImage` (null when no parent resolves — see resolveParents).
+ * The returned cursor is the `(arrived_at, event_id)` of the last row, whatever its
+ * class, as ClickHouse returned it: ClickHouse orders and compares the pair, and
+ * this service never orders `event_id` values itself. Each row becomes an event of
+ * its class (normalize); a process event carries its resolved `parentImage` (null
+ * when no parent resolves — see resolveParents).
  *
- * Column names are read VERBATIM from cges_events (process_pid, process_name,
- * image_file_name, process_parent_pid, …), NEVER the OCSF names (cmd_line / file
- * / user / parent_process), which are not columns. process_command_line and
- * subject_user_sid are structurally empty in v0.1 and are not projected.
+ * Column names are read VERBATIM from cges_events (process_pid, image_file_name,
+ * src_ip, logon_type_id, …), NEVER the OCSF names (cmd_line / file / user /
+ * parent_process), which are not columns. Not projected: process_command_line and
+ * subject_user_sid, structurally empty in v0.1 (roadmap §B2 adds the command line),
+ * and a logon's user_uid, user_name, user_domain, elevated_token and
+ * auth_protocol_id, which no rule field reads (SPEC-030 §Data contracts §1).
  */
 export async function readNewEvents(
   config: DetectConfig,
@@ -121,14 +149,16 @@ export async function readNewEvents(
   limit: number,
 ): Promise<ReadBatch> {
   return withClickHouse(config, async (ch) => {
-    const childRs = await ch.query({
+    const readRs = await ch.query({
       query: `
-        SELECT event_id, toString(agent_id) AS agent_id, activity_id,
-               process_pid, process_uid, process_name, image_file_name,
-               process_parent_pid, toString(time) AS event_time, arrived_at
+        SELECT event_id, toString(agent_id) AS agent_id, class_uid, activity_id,
+               process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+               src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+               logon_type_id, status_id, status_code, status_detail, auth_protocol,
+               src_hostname, toString(time) AS event_time, arrived_at
         FROM cges_events
         WHERE org_id = {org:String}
-          AND class_uid = 1007
+          AND class_uid IN (1007, 4001, 3002)
           AND arrived_at >= {cursorAt:DateTime64(3, 'UTC')}
           AND (arrived_at, event_id) > ({cursorAt:DateTime64(3, 'UTC')}, {cursorId:UUID})
           AND arrived_at <= subtractMilliseconds(now64(3), {settle:UInt32})
@@ -147,26 +177,81 @@ export async function readNewEvents(
     });
     // An exception ClickHouse raised after the first rows fails the read, and the cycle with
     // it: neither the cursor nor a parent is taken from a result cut short (debt #193).
-    const children = await clickHouseRows<ChildRow>(childRs);
-    const last = children.at(-1);
+    const rows = await clickHouseRows<ReadRow>(readRs);
+    const last = rows.at(-1);
     if (last === undefined) return { events: [], cursor: null };
 
+    // Parent resolution's children are the batch's rows of class 1007 that carry a
+    // parent pid; a row of class 4001 or 3002 is neither a child nor a parent.
+    const children = rows.filter(
+      (r): r is ChildRow => r.class_uid === 1007 && r.process_parent_pid !== null,
+    );
     const parentImages = await resolveParents(ch, config, children);
 
-    const events = children.map((c, i) => ({
-      eventId: c.event_id,
-      agentId: c.agent_id,
-      activityId: c.activity_id,
-      pid: c.process_pid,
-      uid: c.process_uid,
-      processName: c.process_name,
-      imageFileName: c.image_file_name,
-      parentPid: c.process_parent_pid,
-      parentImage: parentImages[i] ?? null,
-      time: c.event_time,
-    }));
+    const events = rows.map((row) => normalize(row, parentImages));
     return { events, cursor: { arrivedAt: last.arrived_at, eventId: last.event_id } };
   });
+}
+
+/** A string column's value, or null when it is '' (SPEC-030 §Data contracts §2). */
+const orNull = (value: string): string | null => (value === "" ? null : value);
+
+/** An address column's value, or null when it is '' or does not parse as an address. */
+const addressOrNull = (value: string): string | null =>
+  parseAddress(value) === null ? null : value;
+
+/**
+ * One row as the normalized event of its class (SPEC-030 §Data contracts §2), told
+ * apart by `class_uid`. `parentImages` holds each process child's resolved parent
+ * image by event id.
+ */
+function normalize(
+  row: ReadRow,
+  parentImages: ReadonlyMap<string, string | null>,
+): NormalizedEvent {
+  const base = {
+    eventId: row.event_id,
+    agentId: row.agent_id,
+    activityId: row.activity_id,
+    time: row.event_time,
+  };
+  if (row.class_uid === 4001) {
+    return {
+      ...base,
+      classUid: 4001,
+      pid: row.process_pid,
+      uid: orNull(row.process_uid),
+      direction: row.net_direction,
+      srcIp: addressOrNull(row.src_ip),
+      srcPort: row.src_port,
+      dstIp: addressOrNull(row.dst_ip),
+      dstPort: row.dst_port,
+      protocol: orNull(row.net_protocol),
+    };
+  }
+  if (row.class_uid === 3002) {
+    return {
+      ...base,
+      classUid: 3002,
+      statusId: row.status_id,
+      logonTypeId: row.logon_type_id,
+      statusCode: orNull(row.status_code),
+      statusDetail: orNull(row.status_detail),
+      srcIp: addressOrNull(row.src_ip),
+      srcHostname: orNull(row.src_hostname),
+      authProtocol: orNull(row.auth_protocol),
+    };
+  }
+  return {
+    ...base,
+    classUid: 1007,
+    pid: row.process_pid,
+    uid: row.process_uid,
+    processName: row.process_name,
+    imageFileName: row.image_file_name,
+    parentPid: row.process_parent_pid,
+    parentImage: parentImages.get(row.event_id) ?? null,
+  };
 }
 
 /**
@@ -187,25 +272,26 @@ export async function readNewEvents(
  * 2026-12-06, which records what each form read). Each child then picks its
  * own R, so a later reuse of the parent's pid in the same batch never replaces it.
  * A parent that started before the agent's ETW session was never captured and
- * resolves to null (SPEC-006 §Operational §2, unchanged). Returns one entry per
- * child, in order.
+ * resolves to null (SPEC-006 §Operational §2, unchanged). The children are the
+ * batch's rows of class 1007 that carry a parent pid, and both queries select
+ * `class_uid = 1007`: a row of class 4001, whose `activity_id` 1 means Open, is
+ * never a candidate (SPEC-030 §Data contracts §1). A batch with no child runs
+ * neither query. Returns each child's parent image by its event id.
  */
 async function resolveParents(
   ch: ClickHouseClient,
   config: DetectConfig,
   children: ChildRow[],
-): Promise<Array<string | null>> {
-  const withParent = children.filter((c) => c.process_parent_pid !== null);
-  if (withParent.length === 0) return children.map(() => null);
+): Promise<Map<string, string | null>> {
+  if (children.length === 0) return new Map();
 
   // The batch's pairs, each once: the only list either query sends.
   const pairs = new Map<string, TupleParam>();
-  for (const c of withParent) {
-    if (c.process_parent_pid === null) continue;
+  for (const c of children) {
     const key = processKey(c.agent_id, c.process_parent_pid);
     if (!pairs.has(key)) pairs.set(key, new TupleParam([c.agent_id, c.process_parent_pid]));
   }
-  const times = withParent.map((c) => c.event_time);
+  const times = children.map((c) => c.event_time);
   const oldestChild = times.reduce((a, b) => (a < b ? a : b));
   const newestChild = times.reduce((a, b) => (a > b ? a : b));
   const span = {
@@ -299,8 +385,7 @@ async function resolveParents(
     if (seen === undefined || t.event_time < seen) firstTerminate.set(key, t.event_time);
   }
 
-  return children.map((c) => {
-    if (c.process_parent_pid === null) return null;
+  const parentOf = (c: ChildRow): string | null => {
     const candidates = launchesByProcess.get(processKey(c.agent_id, c.process_parent_pid)) ?? [];
     // The most recent Launch at or before the child, inside the look-back.
     const parent = candidates.findLast((l) => l.event_time <= c.event_time);
@@ -312,7 +397,9 @@ async function resolveParents(
       if (terminated !== undefined && terminated < c.event_time) return null;
     }
     return parent.image_file_name;
-  });
+  };
+  // A resent child's copies share its event id and its columns, so they resolve alike.
+  return new Map(children.map((c) => [c.event_id, parentOf(c)]));
 }
 
 /** Read the per-org cursor (SPEC-018 §Data contracts); the start when no row exists yet. */

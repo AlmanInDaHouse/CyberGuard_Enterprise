@@ -1,20 +1,20 @@
 {
   "rule": "rule.offensive_discovery_tool_names",
-  "description": "A directory or network discovery tool under its public name matches, in both path forms and with no parent; a name that only ends like a listed one, and another program from the Nmap folder, do not.",
+  "description": "A directory collector or a network scanner under its public name matches, in both path forms; Nmap's ncat and the BloodHound interface do not.",
   "cases": [
     {
-      "name": "AdFind.exe on the Desktop, parent unknown -> match (no parent needed)",
+      "name": "SharpHound.exe on a desktop -> match",
       "event": {
-        "Image": "C:\\Users\\alice\\Desktop\\AdFind.exe",
-        "ParentImage": null
+        "Image": "C:\\Users\\alice\\Desktop\\SharpHound.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
       },
       "expected_match": true
     },
     {
-      "name": "device form: nmap.exe -> match",
+      "name": "device form: AdFind.exe -> match",
       "event": {
-        "Image": "\\Device\\HarddiskVolume3\\Program Files (x86)\\Nmap\\nmap.exe",
-        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe"
+        "Image": "\\Device\\HarddiskVolume3\\Users\\Public\\AdFind.exe",
+        "ParentImage": null
       },
       "expected_match": true
     },
@@ -27,26 +27,18 @@
       "expected_match": true
     },
     {
-      "name": "SharpHound.exe -> match",
+      "name": "near miss: Nmap's ncat.exe -> no match",
       "event": {
-        "Image": "C:\\ProgramData\\SharpHound.exe",
-        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
-      },
-      "expected_match": true
-    },
-    {
-      "name": "near miss: acme_netscan.exe (ends like netscan.exe, not its name) -> no match",
-      "event": {
-        "Image": "C:\\Program Files\\Acme Monitor\\acme_netscan.exe",
-        "ParentImage": null
+        "Image": "C:\\Program Files (x86)\\Nmap\\ncat.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
       },
       "expected_match": false
     },
     {
-      "name": "near miss: ncat.exe from the Nmap folder (not a scanner) -> no match",
+      "name": "near miss: BloodHound.exe, an analysis interface -> no match",
       "event": {
-        "Image": "C:\\Program Files (x86)\\Nmap\\ncat.exe",
-        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+        "Image": "C:\\Tools\\BloodHound\\BloodHound.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
       },
       "expected_match": false
     }

@@ -3,7 +3,7 @@ import type { Config } from "../src/config.js";
 import { advanceCursor, getCursor, readNewEvents } from "../src/detect/read-model.js";
 import type { NormalizedProcessEvent } from "../src/detect/types.js";
 import { insertCgesEvent } from "./helpers/db.js";
-import { detectConfig } from "./helpers/detect.js";
+import { detectConfig, processEvents } from "./helpers/detect.js";
 
 // Debt #3: the ids this file builds start with a prefix of its own run, so no other
 // file's rows in the shared stores can carry them.
@@ -65,7 +65,7 @@ async function readEvent(
 ): Promise<NormalizedProcessEvent | undefined> {
   const cfg = detectConfig(config, org);
   const { events } = await readNewEvents(cfg, await getCursor(cfg), 1000);
-  return events.find((e) => e.eventId === eventId);
+  return processEvents(events).find((e) => e.eventId === eventId);
 }
 
 /**

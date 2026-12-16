@@ -1,0 +1,33 @@
+{
+  "id": "SC023",
+  "title": "PDF reader spawns a shell",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.browser_or_reader_spawns_shell",
+  "description": "Positive: AcroRd32.exe spawns cmd.exe, as an exploited or weaponised PDF does. rule.browser_or_reader_spawns_shell matches, and exactly one alert is emitted with final_score 0.6; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "AcroRd32.exe",
+        "image_file_name": "C:\\Program Files\\Adobe\\Acrobat Reader DC\\Reader\\AcroRd32.exe",
+        "process_pid": 6030,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 6031,
+        "process_parent_pid": 6030
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.browser_or_reader_spawns_shell",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

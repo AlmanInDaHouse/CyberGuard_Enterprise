@@ -1,33 +1,41 @@
 {
   "rule": "rule.anti_forensics_binary_from_remote_parent",
-  "description": "wevtutil under the WMI provider host, a WinRM host, the service control manager or a script host matches, in both path forms; wevtutil at a console, a shell under the WMI provider host, and an unknown parent do not.",
+  "description": "A secure-deletion tool, whatever its parent, or wevtutil under WMI, PsExec's service, a remoting session, a script host or Office, matches, in both path forms; wevtutil at a console and wevtutil with an unknown parent do not.",
   "cases": [
     {
-      "name": "WmiPrvSE.exe spawns wevtutil.exe -> match",
+      "name": "sdelete64.exe from Downloads, parent unknown -> match",
       "event": {
-        "Image": "C:\\Windows\\System32\\wevtutil.exe",
-        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+        "Image": "C:\\Users\\alice\\Downloads\\sdelete64.exe",
+        "ParentImage": null
       },
       "expected_match": true
     },
     {
-      "name": "device form: wsmprovhost.exe spawns wevtutil.exe -> match",
+      "name": "device form: WmiPrvSE.exe spawns wevtutil.exe -> match",
       "event": {
         "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\wevtutil.exe",
-        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\wsmprovhost.exe"
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\wbem\\WmiPrvSE.exe"
       },
       "expected_match": true
     },
     {
-      "name": "cscript.exe spawns wevtutil.exe -> match",
+      "name": "EXCEL.EXE spawns wevtutil.exe -> match",
       "event": {
         "Image": "C:\\Windows\\System32\\wevtutil.exe",
-        "ParentImage": "C:\\Windows\\System32\\cscript.exe"
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE"
       },
       "expected_match": true
     },
     {
-      "name": "near miss: cmd.exe spawns wevtutil.exe (an administrator's console) -> no match",
+      "name": "Eraser.exe -> match",
+      "event": {
+        "Image": "C:\\Program Files\\Eraser\\Eraser.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: cmd.exe spawns wevtutil.exe at a console -> no match",
       "event": {
         "Image": "C:\\Windows\\System32\\wevtutil.exe",
         "ParentImage": "C:\\Windows\\System32\\cmd.exe"
@@ -35,15 +43,7 @@
       "expected_match": false
     },
     {
-      "name": "near miss: WmiPrvSE.exe spawns cmd.exe (not wevtutil) -> no match",
-      "event": {
-        "Image": "C:\\Windows\\System32\\cmd.exe",
-        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
-      },
-      "expected_match": false
-    },
-    {
-      "name": "parent unresolved (ParentImage null) -> no match",
+      "name": "wevtutil.exe with its parent unresolved (ParentImage null) -> no match",
       "event": {
         "Image": "C:\\Windows\\System32\\wevtutil.exe",
         "ParentImage": null

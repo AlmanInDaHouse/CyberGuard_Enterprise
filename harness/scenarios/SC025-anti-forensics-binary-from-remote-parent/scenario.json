@@ -1,0 +1,26 @@
+{
+  "id": "SC025",
+  "title": "Secure-deletion tool executed",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.anti_forensics_binary_from_remote_parent",
+  "description": "Positive: sdelete64.exe runs from a Downloads folder; its parent was not captured. rule.anti_forensics_binary_from_remote_parent matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "sdelete64.exe",
+        "image_file_name": "C:\\Users\\alice\\Downloads\\sdelete64.exe",
+        "process_pid": 6050,
+        "process_parent_pid": 1050
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.anti_forensics_binary_from_remote_parent",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

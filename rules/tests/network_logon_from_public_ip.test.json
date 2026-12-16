@@ -1,0 +1,90 @@
+{
+  "rule": "rule.network_logon_from_public_ip",
+  "description": "A network logon (type 3 or 8) that succeeded from a public address matches, IPv4 and IPv6, past the edge of 172.16.0.0/12; a private or shared source, the edge's last address, type 10, a failure and a logon without an address do not.",
+  "cases": [
+    {
+      "name": "type 3 succeeded from a public IPv6 address -> match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3,
+        "IpAddress": "2001:db8::5",
+        "AuthenticationPackageName": "NTLM"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "type 8 succeeded from a public IPv4 address -> match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 8,
+        "IpAddress": "203.0.113.80",
+        "AuthenticationPackageName": "Negotiate"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "type 3 succeeded from 172.32.0.1, just past 172.16.0.0/12 -> match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3,
+        "IpAddress": "172.32.0.1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "edge: type 3 succeeded from 172.31.255.255 -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3,
+        "IpAddress": "172.31.255.255"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: type 3 succeeded from a private address -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3,
+        "IpAddress": "172.16.4.2"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "type 3 succeeded from shared address space (100.64.0.0/10) -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3,
+        "IpAddress": "100.64.0.1"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: type 10 succeeded from a public address -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": "203.0.113.80"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "type 3 failed from a public address -> no match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 3,
+        "Status": "0xc000006d",
+        "SubStatus": "0xc0000064",
+        "IpAddress": "203.0.113.80"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "type 3 succeeded with no address -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3
+      },
+      "expected_match": false
+    }
+  ]
+}

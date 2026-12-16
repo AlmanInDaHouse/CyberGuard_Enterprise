@@ -1,0 +1,26 @@
+{
+  "id": "SC028",
+  "title": "Cloud sync tool executed",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.exfiltration_and_tunnel_tool_names",
+  "description": "Positive: rclone.exe runs under its public name; its parent was not captured. rule.exfiltration_and_tunnel_tool_names matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "rclone.exe",
+        "image_file_name": "C:\\Users\\alice\\AppData\\Local\\rclone\\rclone.exe",
+        "process_pid": 6080,
+        "process_parent_pid": 1080
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.exfiltration_and_tunnel_tool_names",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

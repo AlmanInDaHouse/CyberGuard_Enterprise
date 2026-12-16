@@ -1,0 +1,30 @@
+{
+  "id": "SC031",
+  "title": "RDP reached from a public address",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.inbound_remote_admin_from_public_ip",
+  "description": "Positive: the host accepts a TCP connection on port 3389 from 203.0.113.50, a public address. rule.inbound_remote_admin_from_public_ip matches, and exactly one alert is emitted with final_score 0.6; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 1188,
+        "src_ip": "203.0.113.50",
+        "src_port": 51515,
+        "dst_ip": "10.0.0.5",
+        "dst_port": 3389,
+        "net_protocol": "tcp",
+        "net_direction": "inbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.inbound_remote_admin_from_public_ip",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

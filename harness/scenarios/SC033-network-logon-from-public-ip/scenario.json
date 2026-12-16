@@ -1,0 +1,35 @@
+{
+  "id": "SC033",
+  "title": "Network logon from a public IPv6 address",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.network_logon_from_public_ip",
+  "description": "Positive: a logon of type 3 succeeds from 2001:db8::5, a public address. rule.network_logon_from_public_ip matches, and exactly one alert is emitted with final_score 0.6; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 3002,
+        "activity_id": 1,
+        "src_ip": "2001:db8::5",
+        "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+        "user_name": "alice",
+        "user_domain": "EXAMPLE",
+        "logon_type_id": 3,
+        "status_id": 1,
+        "status_code": "",
+        "status_detail": "",
+        "auth_protocol": "NTLM",
+        "auth_protocol_id": 1,
+        "src_hostname": "",
+        "elevated_token": false
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.network_logon_from_public_ip",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

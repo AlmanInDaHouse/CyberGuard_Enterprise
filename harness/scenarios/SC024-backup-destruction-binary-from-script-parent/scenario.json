@@ -1,0 +1,33 @@
+{
+  "id": "SC024",
+  "title": "Script host runs a shadow copy tool",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.backup_destruction_binary_from_script_parent",
+  "description": "Positive: wscript.exe spawns vssadmin.exe, as a ransomware dropper does before it deletes shadow copies. rule.backup_destruction_binary_from_script_parent matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "wscript.exe",
+        "image_file_name": "C:\\Windows\\System32\\wscript.exe",
+        "process_pid": 6040,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "vssadmin.exe",
+        "image_file_name": "C:\\Windows\\System32\\vssadmin.exe",
+        "process_pid": 6041,
+        "process_parent_pid": 6040
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.backup_destruction_binary_from_script_parent",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

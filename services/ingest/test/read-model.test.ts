@@ -2,7 +2,7 @@ import { beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { advanceCursor, getCursor, readNewEvents } from "../src/detect/read-model.js";
 import { insertCgesEvent } from "./helpers/db.js";
-import { detectConfig } from "./helpers/detect.js";
+import { detectConfig, processEvents } from "./helpers/detect.js";
 
 // Debt #3: the ids this file builds start with a prefix of its own run, so no other
 // file's rows in the shared stores can carry them.
@@ -50,7 +50,7 @@ test("projects verbatim cges_events columns into a NormalizedProcessEvent", asyn
 
   const cfg = detectConfig(config, org);
   const { events } = await readNewEvents(cfg, await getCursor(cfg), 100);
-  const e = events.find((x) => x.eventId === eventId);
+  const e = processEvents(events).find((x) => x.eventId === eventId);
 
   expect(e).toBeDefined();
   expect(e?.agentId).toBe(agentId);
@@ -205,6 +205,8 @@ test("parent-pid self-join: captured parent resolves; absent parent yields null"
   });
 
   const { events } = await readNewEvents(cfg, await getCursor(cfg), 100);
-  expect(events.find((e) => e.eventId === childWithParent)?.parentImage).toBe(WINWORD);
-  expect(events.find((e) => e.eventId === orphan)?.parentImage).toBeNull();
+  expect(processEvents(events).find((e) => e.eventId === childWithParent)?.parentImage).toBe(
+    WINWORD,
+  );
+  expect(processEvents(events).find((e) => e.eventId === orphan)?.parentImage).toBeNull();
 });

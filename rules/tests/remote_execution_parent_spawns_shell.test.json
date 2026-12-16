@@ -1,59 +1,51 @@
 {
   "rule": "rule.remote_execution_parent_spawns_shell",
-  "description": "The WMI provider host, a WinRM host or the service control manager launching a command or script interpreter matches, in both path forms; wmiprvse as the child, a shell under another parent, and an unknown parent do not.",
+  "description": "WMI's provider host or a PowerShell remoting session starting a shell or a proxy binary matches, in both path forms; WMI's own wmiadap child, a shell under services.exe, and an unknown parent do not.",
   "cases": [
     {
-      "name": "WmiPrvSE.exe spawns cmd.exe -> match",
+      "name": "WmiPrvSE.exe spawns powershell.exe -> match",
       "event": {
-        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
         "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
       },
       "expected_match": true
     },
     {
-      "name": "device form: wsmprovhost.exe spawns powershell.exe -> match",
+      "name": "device form: wsmprovhost.exe spawns cmd.exe -> match",
       "event": {
-        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
         "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\wsmprovhost.exe"
       },
       "expected_match": true
     },
     {
-      "name": "winrshost.exe spawns cmd.exe -> match",
+      "name": "WmiPrvSE.exe spawns rundll32.exe -> match",
       "event": {
-        "Image": "C:\\Windows\\System32\\cmd.exe",
-        "ParentImage": "C:\\Windows\\System32\\winrshost.exe"
+        "Image": "C:\\Windows\\System32\\rundll32.exe",
+        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
       },
       "expected_match": true
     },
     {
-      "name": "services.exe spawns cmd.exe (a service whose binary path is a shell) -> match",
+      "name": "near miss: WmiPrvSE.exe starts wmiadap.exe -> no match",
       "event": {
-        "Image": "C:\\Windows\\System32\\cmd.exe",
-        "ParentImage": "C:\\Windows\\System32\\services.exe"
-      },
-      "expected_match": true
-    },
-    {
-      "name": "near miss: svchost.exe spawns WmiPrvSE.exe (the provider host as the child) -> no match",
-      "event": {
-        "Image": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
-        "ParentImage": "C:\\Windows\\System32\\svchost.exe"
+        "Image": "C:\\Windows\\System32\\wbem\\wmiadap.exe",
+        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
       },
       "expected_match": false
     },
     {
-      "name": "near miss: explorer.exe spawns cmd.exe (an interactive console) -> no match",
+      "name": "near miss: services.exe spawns cmd.exe (services.exe is not a parent here) -> no match",
       "event": {
         "Image": "C:\\Windows\\System32\\cmd.exe",
-        "ParentImage": "C:\\Windows\\explorer.exe"
+        "ParentImage": "C:\\Windows\\System32\\services.exe"
       },
       "expected_match": false
     },
     {
       "name": "parent unresolved (ParentImage null) -> no match",
       "event": {
-        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
         "ParentImage": null
       },
       "expected_match": false

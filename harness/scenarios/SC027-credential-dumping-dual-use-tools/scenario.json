@@ -1,0 +1,26 @@
+{
+  "id": "SC027",
+  "title": "Memory dump tool executed",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.credential_dumping_dual_use_tools",
+  "description": "Positive: procdump64.exe runs; its parent was not captured. rule.credential_dumping_dual_use_tools matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "procdump64.exe",
+        "image_file_name": "C:\\Tools\\procdump64.exe",
+        "process_pid": 6070,
+        "process_parent_pid": 1070
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.credential_dumping_dual_use_tools",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

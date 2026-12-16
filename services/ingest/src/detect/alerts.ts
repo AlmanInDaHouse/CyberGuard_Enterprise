@@ -1,22 +1,16 @@
 import { v7 as uuidv7 } from "uuid";
 import { withPool } from "./stores.js";
-import type { DetectConfig, RuleMatch, SigmaRule } from "./types.js";
+import type { DetectConfig, NormalizedEvent, RuleMatch, SigmaRule } from "./types.js";
 
 // SPEC-006 5e — alert assembly + persist. Builds a CGES Alert (class_uid 10001)
 // from a 5c RuleMatch + the 5d final score and upserts it into the Postgres
 // alerts table (ADR-0012 §6). Dedup is declarative: ON CONFLICT (dedup_key) DO
-// NOTHING — a re-fire in the same (agent, rule, process, 5-min bucket) is a
+// NOTHING — a re-fire in the same (agent, rule, subject, 5-min bucket) is a
 // no-op and never resets a triaged status.
 
 /** Dedup bucket width = the ADR-0012 §8 correlation window (5 minutes). */
 const DEDUP_BUCKET_SECONDS = 300;
 
-/**
- * dedup_key = `<agent_id>::<rule_id>::<process_name>::<bucket_5min>` (ADR-0012
- * §5). The bucket is derived from the EVENT's `time` (not `now()`), so events
- * are bucketed by when they occurred. Sub-second precision is irrelevant to a
- * 5-minute bucket, so the seconds-granularity parse is sufficient.
- */
 /**
  * Event-occurrence time as integer Unix seconds (UTC), parsed from the ClickHouse
  * `time` string ("YYYY-MM-DD HH:MM:SS.fffffffff"). The shared basis for BOTH the
@@ -27,9 +21,30 @@ export function eventUnixSeconds(time: string): number {
   return Math.floor(Date.parse(`${time.slice(0, 10)}T${time.slice(11, 19)}Z`) / 1000);
 }
 
+/**
+ * ADR-0012 §5's subject discriminator, per class (SPEC-030 §Data contracts §10): a
+ * process's `process_name` (unchanged), `net/<net_direction>/<dst_port>` for a
+ * connection, `logon/<logon_type_id>/<status_id>` for a logon. Each component is the
+ * event's stored column, so a resent event gives the same key; none is data about a
+ * person (no address, SID, user name, domain or host name), and a `process_name`
+ * holds no `/`, so the subjects of the three classes never meet.
+ */
+function dedupSubject(event: NormalizedEvent): string {
+  if (event.classUid === 4001) return `net/${event.direction}/${event.dstPort ?? ""}`;
+  if (event.classUid === 3002) return `logon/${event.logonTypeId ?? ""}/${event.statusId}`;
+  return event.processName;
+}
+
+/**
+ * dedup_key = `<agent_id>::<rule_id>::<subject>::<bucket_5min>` (ADR-0012 §5;
+ * SPEC-030 §Data contracts §10 for the subject). The bucket is derived from the
+ * EVENT's `time` (not `now()`), so events are bucketed by when they occurred.
+ * Sub-second precision is irrelevant to a 5-minute bucket, so the
+ * seconds-granularity parse is sufficient.
+ */
 export function buildDedupKey(match: RuleMatch): string {
   const bucket = Math.floor(eventUnixSeconds(match.sourceEvent.time) / DEDUP_BUCKET_SECONDS);
-  return `${match.sourceEvent.agentId}::${match.ruleId}::${match.sourceEvent.processName}::${bucket}`;
+  return `${match.sourceEvent.agentId}::${match.ruleId}::${dedupSubject(match.sourceEvent)}::${bucket}`;
 }
 
 /**

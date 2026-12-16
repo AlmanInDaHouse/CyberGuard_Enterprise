@@ -2,7 +2,7 @@ import { beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { advanceCursor, getCursor, readNewEvents } from "../src/detect/read-model.js";
 import { type InsertCgesEventRow, insertCgesEvents } from "./helpers/db.js";
-import { detectConfig } from "./helpers/detect.js";
+import { detectConfig, processEvents } from "./helpers/detect.js";
 
 // SPEC-016 rules_ac_008 (Amendment 2026-12-06): the two parent queries select by the
 // batch's (agent_id, process_parent_pid) pairs. 60 agents each hold a Launch of each of
@@ -101,7 +101,7 @@ test("a batch whose agents and parent pids cross-match 3600 Launches resolves by
 
   const { events } = await readNewEvents(cfg, await getCursor(cfg), 1000);
   expect(events).toHaveLength(AGENTS);
-  const byId = new Map(events.map((e) => [e.eventId, e]));
+  const byId = new Map(processEvents(events).map((e) => [e.eventId, e]));
   for (const [i, child] of children.entries()) {
     const read = byId.get(child.eventId);
     expect(read, `child of agent ${i}`).toBeDefined();

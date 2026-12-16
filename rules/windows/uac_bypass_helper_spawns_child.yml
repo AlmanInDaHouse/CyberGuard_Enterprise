@@ -1,14 +1,14 @@
-title: UAC Bypass Helper Spawns a Shell or LOLBin
+title: UAC Bypass Helper Spawns a Shell
 id: rule.uac_bypass_helper_spawns_child
 status: test
 description: >
-  An auto-elevating Windows binary that UAC-bypass techniques hijack (fodhelper,
-  computerdefaults, sdclt, eventvwr, slui, wsreset) launched a shell, a script
-  host, rundll32 or regsvr32. These helpers run what a per-user registry key
-  names, with high integrity and without a consent prompt, and they do not
-  launch a shell on their own. Keys on process image lineage; the helper is
-  short-lived, and the parent is resolved per child with a 24 h look-back
-  (SPEC-016 §Operational §1).
+  An auto-elevating Windows binary (fodhelper, eventvwr, computerdefaults,
+  sdclt, slui), hijacked through the current user's registry, started a shell
+  or a proxy binary, which then runs elevated without a consent prompt.
+  eventvwr starting mmc is normal and mmc is not listed. Keys on process image
+  lineage: the registry key that was hijacked and the command line are not
+  visible. The helper is started on demand, after the agent, so its child
+  resolves the parent (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1548/002/
 logsource:
@@ -18,11 +18,10 @@ detection:
   selection:
     ParentImage|endswith:
       - '\fodhelper.exe'
+      - '\eventvwr.exe'
       - '\computerdefaults.exe'
       - '\sdclt.exe'
-      - '\eventvwr.exe'
       - '\slui.exe'
-      - '\wsreset.exe'
     Image|endswith:
       - '\cmd.exe'
       - '\powershell.exe'
@@ -34,15 +33,14 @@ detection:
       - '\regsvr32.exe'
   condition: selection
 falsepositives:
-  - None expected from the helpers' own use; eventvwr starts mmc and sdclt starts control,
-    neither listed. The command line is not visible, but the pair itself is the evidence,
-    hence level high.
+  - None expected from the helpers' own use; the pair itself is the evidence, hence level
+    high.
 level: high
 tags:
   - attack.privilege-escalation
   - attack.defense-evasion
   - attack.t1548.002
-# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 4 = OCSF High
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 4 = OCSF High
 # for level high; final_score equals heuristic_score for a rule-only alert.
 cg:
   heuristic_score: 0.8

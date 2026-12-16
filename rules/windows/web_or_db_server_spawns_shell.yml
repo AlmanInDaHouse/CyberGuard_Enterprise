@@ -2,18 +2,17 @@ title: Web or Database Server Spawns a Shell
 id: rule.web_or_db_server_spawns_shell
 status: test
 description: >
-  A web server worker (IIS w3wp, Apache httpd, nginx, the Tomcat service, PHP
-  CGI) or the SQL Server engine launched a command or script interpreter: a web
-  shell, command execution through an exploited application, or xp_cmdshell.
-  java.exe is not a parent here: it runs far too much else. Keys on process
-  image lineage; the parent is resolved per child with a 24 h look-back
-  (SPEC-016 §Operational §1). These servers are long-lived: one that started
-  before the agent, or more than 24 h before the child, leaves the parent
-  unknown and the rule silent (SPEC-016 §Ratification record, item 2). IIS
-  recycles its workers, so w3wp is the parent most often resolved.
+  A web server (IIS w3wp, Apache httpd, nginx, PHP CGI, the Tomcat service) or
+  the SQL Server engine started a shell, or a reconnaissance or download tool:
+  a web shell, or xp_cmdshell. Legitimate xp_cmdshell use raises it too.
+  Keys on process image lineage: the command line is not visible. The parents
+  are long-lived services: a child whose server started before the agent, or
+  more than 24 h before the child, keeps an unknown parent and is missed
+  (SPEC-016 §Operational §1; IIS recycles a pool after 29 hours by default).
 references:
   - https://attack.mitre.org/techniques/T1505/003/
   - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1059/003/
 logsource:
   product: windows
   category: process_creation
@@ -23,32 +22,32 @@ detection:
       - '\w3wp.exe'
       - '\httpd.exe'
       - '\nginx.exe'
-      - '\tomcat7.exe'
-      - '\tomcat8.exe'
-      - '\tomcat9.exe'
-      - '\tomcat10.exe'
-      - '\tomcat11.exe'
       - '\php-cgi.exe'
+      - '\tomcat9.exe'
       - '\sqlservr.exe'
     Image|endswith:
       - '\cmd.exe'
       - '\powershell.exe'
       - '\pwsh.exe'
-      - '\wscript.exe'
       - '\cscript.exe'
-      - '\mshta.exe'
+      - '\wscript.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\whoami.exe'
+      - '\net.exe'
+      - '\net1.exe'
   condition: selection
 falsepositives:
-  - Web applications that shell out by design (report generation, legacy CGI scripts), and
-    xp_cmdshell enabled for administration. The command line, which would show the command,
-    is not visible; the pair is rare enough in production for level high.
+  - Web applications that shell out by design, and xp_cmdshell enabled for administration.
 level: high
 tags:
   - attack.persistence
-  - attack.t1505.003
   - attack.initial-access
+  - attack.execution
+  - attack.t1505.003
   - attack.t1190
-# CyberGuard extension (SPEC-016 §Data contracts §2): severity_id 4 = OCSF High
+  - attack.t1059.003
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 4 = OCSF High
 # for level high; final_score equals heuristic_score for a rule-only alert.
 cg:
   heuristic_score: 0.75
@@ -58,6 +57,8 @@ cg:
     tactics:
       - persistence
       - initial-access
+      - execution
     techniques:
       - T1505.003
       - T1190
+      - T1059.003
