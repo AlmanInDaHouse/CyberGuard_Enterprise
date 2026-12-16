@@ -10,7 +10,7 @@
 // alerted or the drain wait ends. Each step prints one JSON line, `sizing_step`.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ import { parseArgs } from "node:util";
 import { type ClickHouseClient, type ClickHouseSettings, createClient } from "@clickhouse/client";
 import pg from "pg";
 import { pino } from "pino";
-import type { Config } from "../src/config.js";
+import { type Config, loadConfig } from "../src/config.js";
 import {
   buildDetectConfig,
   listEnrolledOrgs,
@@ -29,6 +29,7 @@ import { BATCH_LIMIT, runDetectionCycle } from "../src/detect/index.js";
 import type { DetectCycleResult } from "../src/detect/types.js";
 import { buildServices } from "../src/services.js";
 import { startBackends } from "../test/helpers/backends.js";
+import { RULES_WINDOWS_DIR } from "../test/helpers/detect.js";
 import type { LoadSpec } from "./detect-load.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,11 @@ const { values: opt } = parseArgs({
     "connection-bench": { type: "string", default: "200" },
     seed: { type: "string", default: "111" },
     out: { type: "string" },
+    // The api's events-sizing.ts (SPEC-032 explore_ac_013): the stores of its suite's backends,
+    // which hold ingest's tables, named in a JSON file (AttachSpec); and a hold after each step's
+    // history, until a line on stdin.
+    attach: { type: "string" },
+    hold: { type: "boolean", default: false },
   },
 });
 
@@ -83,6 +89,32 @@ const DRAIN_WAIT_MS = num("drain-wait-s", opt["drain-wait-s"]) * 1000;
 const BENCH = num("connection-bench", opt["connection-bench"]);
 const SEED = num("seed", opt.seed);
 const INSERT = opt.insert === "second" ? "second" : "post";
+
+/** `--attach`'s file: the stores another harness started, which this one neither starts nor stops
+ *  nor migrates. Postgres's URL sets ingest's search path. */
+interface AttachSpec {
+  pgUrl: string;
+  chUrl: string;
+  chUser: string;
+  chPassword: string;
+  chDb: string;
+  redisUrl: string;
+}
+
+/** `--hold`: the next line on stdin. */
+function nextLine(): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      process.stdin.off("data", done);
+      process.stdin.off("end", done);
+      process.stdin.pause();
+      resolve();
+    };
+    process.stdin.on("data", done);
+    process.stdin.on("end", done);
+    process.stdin.resume();
+  });
+}
 
 function out(event: string, fields: Record<string, unknown>): void {
   const line = JSON.stringify({ event, at: new Date().toISOString(), ...fields });
@@ -515,6 +547,19 @@ async function runStep(
       [ORG, last.at, MAX_UUID],
     );
   }
+  if (opt.hold) {
+    // The history in place and the cursor after it, the stores quiet: another harness measures
+    // them (the api's events-sizing.ts) and sends a line when the load may start.
+    out("sizing_history", {
+      k,
+      org: ORG,
+      agent_ids: ids,
+      rows: history.rows,
+      end_ms: stepServerMs - 10_000,
+      hours: HISTORY_S / 3600,
+    });
+    await nextLine();
+  }
 
   // The driver, wired as startProdDetectionDriver wires it, each cycle and pass recorded.
   const rules = loadDetectionRules(config);
@@ -525,6 +570,7 @@ async function runStep(
   const sessionsBefore = await pgSessions(pool);
   const loadStartServerMs = await serverNowMs(ch);
   const loadStart = Date.now();
+  if (opt.hold) out("sizing_load_start", { k, minutes: STEP_MS / 60_000 });
   const driver = startDetectionDriver({
     intervalMs: config.INGEST_DETECT_INTERVAL_MS,
     listOrgs: () => {
@@ -868,16 +914,17 @@ async function main(): Promise<void> {
   if (R.launch + R.terminate + R.network + R.logon === 0) {
     throw new Error("give r: --launch, --terminate, --network and --logon, events a second");
   }
-  const backends = await startBackends();
+  const backends = opt.attach === undefined ? await startBackends() : null;
   // Docker Desktop on Windows now and then hangs a new connection to localhost that goes to
   // ::1 (Session 111); the harness and the driver it runs connect to 127.0.0.1.
   const v4 = (url: string) =>
     url.replace("//localhost:", "//127.0.0.1:").replace("@localhost:", "@127.0.0.1:");
+  const base = backends?.config ?? attachedConfig(opt.attach as string);
   const config: Config = {
-    ...backends.config,
-    INGEST_CH_URL: v4(backends.config.INGEST_CH_URL),
-    INGEST_PG_URL: v4(backends.config.INGEST_PG_URL),
-    INGEST_REDIS_URL: v4(backends.config.INGEST_REDIS_URL),
+    ...base,
+    INGEST_CH_URL: v4(base.INGEST_CH_URL),
+    INGEST_PG_URL: v4(base.INGEST_PG_URL),
+    INGEST_REDIS_URL: v4(base.INGEST_REDIS_URL),
     INGEST_DETECT_INTERVAL_MS: DEFAULT_INTERVAL_MS,
   };
   const services = await buildServices(config, [], pino({ level: "warn" }));
@@ -907,8 +954,26 @@ async function main(): Promise<void> {
     }
   } finally {
     await services.close();
-    await backends.stop();
+    await backends?.stop();
   }
+}
+
+/** `--attach`'s stores, as ingest's configuration reads them: the repository's rule set,
+ *  notification unset, no migration (the other harness's suite ran ingest's); SOAR is idle, as
+ *  in the harness's own runs, with no playbook given to the services. */
+function attachedConfig(path: string): Config {
+  const spec = JSON.parse(readFileSync(path, "utf8")) as AttachSpec;
+  return loadConfig({
+    INGEST_PG_URL: spec.pgUrl,
+    INGEST_CH_URL: spec.chUrl,
+    INGEST_CH_USER: spec.chUser,
+    INGEST_CH_PASSWORD: spec.chPassword,
+    INGEST_CH_DB: spec.chDb,
+    INGEST_REDIS_URL: spec.redisUrl,
+    INGEST_CA_PASSPHRASE: "sizing-ca-passphrase",
+    INGEST_LOG_LEVEL: "warn",
+    INGEST_DETECT_RULES_DIR: RULES_WINDOWS_DIR,
+  });
 }
 
 main().catch((e: unknown) => {

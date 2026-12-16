@@ -49,6 +49,9 @@ export async function startBackends(): Promise<Backends> {
         CLICKHOUSE_USER: "cyberguard",
         CLICKHOUSE_PASSWORD: "cyberguard_dev",
         CLICKHOUSE_DB: "cyberguard",
+        // SPEC-032 §Test scenarios: as the bundle's (deploy/docker/docker-compose.yml), so that
+        // explore_ac_010 creates the api's user, its row policy and its settings profile.
+        CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1",
       })
       .withExposedPorts(8123)
       .withWaitStrategy(Wait.forHttp("/ping", 8123).forStatusCode(200))

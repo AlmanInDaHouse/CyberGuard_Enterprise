@@ -7,7 +7,10 @@
  * and status values; on the forensic rows (SPEC-009's third Amendment 2026-10-15), the
  * count of events signed and the hashes that identify them; on an `access.denied` row
  * (SPEC-008 Amendment 2026-10-16), the refusal's reason and route pattern; never an
- * address, a password, a code or a token.
+ * address, a password, a code or a token. The explorer's `events.search` and
+ * `events.timeline` rows (SPEC-032 §Data contracts §5, by scope SPEC-008's item 4) hold the
+ * search's parameters as admitted, a monitored host's address or range and a person's name
+ * and domain among them; never the requester's address, a password, a code or a token.
  */
 export interface AuditEvent {
   userId?: string | null;

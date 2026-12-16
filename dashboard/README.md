@@ -8,7 +8,8 @@ SPEC-026 §Operational §9 brings the pages in four phases, all built.
 
 - `/login`, and `/invitation`, where an invited user enrolls the authenticator and chooses a password.
 - `/incidents`: the incidents with their severity (SPEC-011), by status, a page at a time, read again every 30 seconds while open.
-- `/incidents/[id]`: an incident's assignee, MITRE mapping, alerts, events and playbook executions; for an admin or an analyst, the status and assignee controls, each alert's status control, and the forensic export's and report's downloads.
+- `/incidents/[id]`: an incident's assignee, MITRE mapping, alerts, events and playbook executions; for an admin or an analyst, the status and assignee controls, each alert's status control, and the forensic export's and report's downloads. Its *Timeline* tab (`?tab=timeline`, SPEC-032) reads the incident's agent's events from 30 minutes before its first alert to 30 minutes after its last, at most 7 days, the events its alerts cite marked, a page at a time, the cursor in the address.
+- `/events` (SPEC-032): the event explorer, every role's. A search of the org's process, network and logon events by range, agent, class and filters, newest first, or one host's timeline, oldest first; an admin and an analyst also search by a logon's user name and domain, which a viewer's answer never holds. The form posts to `POST /api/events/search` or `/api/events/timeline`, so that no filter is in a URL; the page's address holds the mode, the agent, the classes, the range and a process's uid alone, which a row's pivots set. Each search is recorded in the audit log, and none runs on a timer.
 - `/alerts`: the alerts, by status, severity and agent, a page at a time, read again every 30 seconds while open; for an admin or an analyst, each alert's status control.
 - `/agents`, for admins and analysts: the agents, by state and enrolling token, a page at a time, each with its host name, platform, version, last heartbeat, certificate's end, revocation and copy flag; for an admin, an agent's revocation with its reason.
 - `/tokens`, for admins: the enrollment tokens, a page at a time, a new token for one use or several shown once with a warning that it will not be shown again, a token's withdrawal and the agents it enrolled.
@@ -18,7 +19,7 @@ SPEC-026 §Operational §9 brings the pages in four phases, all built.
 
 The role read from `GET /v1/auth/session` shows or hides a page's controls; the api's checks decide.
 
-Every mutation is a route handler under `app/api/` that calls the api on the server (`src/lib/auth/mutations.ts`); the export and the report are handlers that stream the api's answer (`src/lib/api/downloads.ts`).
+Every mutation is a route handler under `app/api/` that calls the api on the server (`src/lib/auth/mutations.ts`); the export and the report are handlers that stream the api's answer (`src/lib/api/downloads.ts`); the explorer's two handlers read a JSON body and call the api's `GET` routes with its members in their query string, on the internal leg alone (`src/lib/api/explorer-handler.ts`).
 
 ## Visual design
 

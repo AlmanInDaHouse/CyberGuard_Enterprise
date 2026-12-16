@@ -11,11 +11,29 @@ export class AuthError extends Error {
   }
 }
 
-/** Too many attempts — mapped to 429 (rate-limit, SPEC-008 §Operational §3). */
+/** Too many attempts — mapped to 429 (rate-limit, SPEC-008 §Operational §3). Its `code` is the
+ *  body's `error`: `rate_limited`, or `busy` for the explorer's searches in flight (SPEC-032
+ *  §Data contracts §4). */
 export class RateLimitError extends Error {
-  constructor(message = "too many attempts") {
+  constructor(
+    message = "too many attempts",
+    readonly code: "rate_limited" | "busy" = "rate_limited",
+  ) {
     super(message);
     this.name = "RateLimitError";
+  }
+}
+
+/** A query ClickHouse stopped at one of the explorer's limits — mapped to 422 (SPEC-032 §Data
+ *  contracts §4): `too_many_rows` at the rows read, `timeout` at the time. No row is answered.
+ *  The ClickHouse error is the `cause`, logged without its message. */
+export class QueryLimitError extends Error {
+  constructor(
+    readonly code: "too_many_rows" | "timeout",
+    cause: unknown,
+  ) {
+    super(`query stopped at a limit (${code})`, { cause });
+    this.name = "QueryLimitError";
   }
 }
 
