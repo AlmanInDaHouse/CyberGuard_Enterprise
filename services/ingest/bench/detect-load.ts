@@ -28,7 +28,29 @@ export interface LoadSpec {
   /** "post": one insert per simulated POST, as the route; "second": one insert a second. */
   insert: "post" | "second";
   seed: number;
+  /**
+   * SPEC-034 corr_ac_012: an L1 burst and an N6 sweep, each a canary of its own, every this many
+   * ms; 0 or absent for none.
+   */
+  correlationCanaryEveryMs?: number;
+  /**
+   * SPEC-034 corr_ac_012: the logons are network logons (type 3) from the endpoint's own private
+   * address, a share of them wrong passwords, so that the correlation rules over logons have ends
+   * in every batch; absent or false, the service logons of SYSTEM, with no address.
+   */
+  networkLogons?: boolean;
+  /** SPEC-034 corr_ac_012: the share of connections to a private address (N6's ends); 0 by default. */
+  privateShare?: number;
 }
+
+/** The share of network logons that fail on a wrong password (`networkLogons`). */
+const WRONG_PASSWORD_SHARE = 0.08;
+/** The accounts an endpoint's network logons name: three, fewer than any correlation counts. */
+const LOGON_ACCOUNTS = [
+  ["svc-backup", "S-1-5-21-1000000001-2000000002-3000000003-1101"],
+  ["alice", "S-1-5-21-1000000001-2000000002-3000000003-1102"],
+  ["bob", "S-1-5-21-1000000001-2000000002-3000000003-1103"],
+] as const;
 
 /** The agent's batch latency (MAX_BATCH_LATENCY, agent/cg-agent/src/delivery.rs). */
 const BATCH_MS = 5000;
@@ -106,6 +128,8 @@ interface Agent {
   /** The agent's long-lived parents, explorer.exe and the services' hosts. */
   parents: number[];
   live: Live[];
+  /** The private address its network logons come from (`networkLogons`). */
+  logonSource: string;
 }
 
 function quantiles(values: number[]): { n: number; p50: number; p95: number; max: number } {
@@ -141,6 +165,7 @@ async function main(): Promise<void> {
     sequence: 0,
     parents: spec.parentPids[i] ?? [4],
     live: [],
+    logonSource: `10.200.${(i >> 8) & 255}.${i & 255}`,
   }));
   const parentOf = (agent: Agent) =>
     agent.parents[Math.floor(rand() * agent.parents.length)] ?? agent.parents[0] ?? 4;
@@ -169,7 +194,46 @@ async function main(): Promise<void> {
     };
   };
 
-  const counts = { launch: 0, terminate: 0, network: 0, logon: 0, firing: 0, canary: 0 };
+  /** A network logon (type 3) of `agent` from `source` at `at`: a success, or a wrong password. */
+  const logonRow = (
+    agent: Agent,
+    at: number,
+    source: string,
+    userName: string,
+    userUid: string,
+    failed: boolean,
+  ): Row => ({
+    agent_id: agent.id,
+    org_id: spec.orgId,
+    event_id: randomUUID(),
+    class_uid: 3002,
+    activity_id: 1,
+    process_pid: 0,
+    process_uid: "",
+    process_name: "",
+    src_ip: source,
+    user_uid: userUid,
+    user_name: userName,
+    user_domain: "SIZING",
+    logon_type_id: 3,
+    status_id: failed ? 2 : 1,
+    status_code: failed ? "0xc000006d" : "",
+    status_detail: failed ? "0xc000006a" : "",
+    auth_protocol: "NTLM",
+    auth_protocol_id: 1,
+    time: chTime(at),
+  });
+
+  const counts = {
+    launch: 0,
+    terminate: 0,
+    network: 0,
+    logon: 0,
+    firing: 0,
+    canary: 0,
+    burst: 0,
+    sweep: 0,
+  };
   let firingSeq = 0;
 
   /** One agent's batch: its events over the BATCH_MS before `at`. */
@@ -223,6 +287,9 @@ async function main(): Promise<void> {
     }
     for (let i = poisson(rand, r.network * (BATCH_MS / 1000)); i > 0; i--) {
       const image = IMAGES[8] ?? "";
+      // A share of the connections reach a private address on SMB: N6's ends (SPEC-034), at a
+      // rate no pid sweeps at.
+      const toPrivate = rand() < (spec.privateShare ?? 0);
       rows.push({
         agent_id: agent.id,
         org_id: spec.orgId,
@@ -235,8 +302,10 @@ async function main(): Promise<void> {
         image_file_name: image,
         src_ip: "10.0.0.10",
         src_port: 49152 + Math.floor(rand() * 16_000),
-        dst_ip: `203.0.113.${1 + Math.floor(rand() * 250)}`,
-        dst_port: 443,
+        dst_ip: toPrivate
+          ? `10.1.${Math.floor(rand() * 250)}.${1 + Math.floor(rand() * 250)}`
+          : `203.0.113.${1 + Math.floor(rand() * 250)}`,
+        dst_port: toPrivate ? 445 : 443,
         net_protocol: "tcp",
         net_direction: "outbound",
         time: chTime(when()),
@@ -244,23 +313,32 @@ async function main(): Promise<void> {
       counts.network += 1;
     }
     for (let i = poisson(rand, r.logon * (BATCH_MS / 1000)); i > 0; i--) {
-      rows.push({
-        agent_id: agent.id,
-        org_id: spec.orgId,
-        event_id: randomUUID(),
-        class_uid: 3002,
-        activity_id: 1,
-        process_pid: 0,
-        process_uid: "",
-        process_name: "",
-        user_uid: "S-1-5-18",
-        user_name: "SYSTEM",
-        user_domain: "NT AUTHORITY",
-        logon_type_id: 5,
-        status_id: 1,
-        auth_protocol: "Negotiate",
-        time: chTime(when()),
-      });
+      if (spec.networkLogons === true) {
+        // A network logon from the endpoint's own private address, a share of them a wrong
+        // password: ends of L1, L2 and L3 (SPEC-034) in every batch, at rates none fires at.
+        const [userName, userUid] =
+          LOGON_ACCOUNTS[Math.floor(rand() * LOGON_ACCOUNTS.length)] ?? LOGON_ACCOUNTS[0];
+        const failed = rand() < WRONG_PASSWORD_SHARE;
+        rows.push(logonRow(agent, when(), agent.logonSource, userName, userUid, failed));
+      } else {
+        rows.push({
+          agent_id: agent.id,
+          org_id: spec.orgId,
+          event_id: randomUUID(),
+          class_uid: 3002,
+          activity_id: 1,
+          process_pid: 0,
+          process_uid: "",
+          process_name: "",
+          user_uid: "S-1-5-18",
+          user_name: "SYSTEM",
+          user_domain: "NT AUTHORITY",
+          logon_type_id: 5,
+          status_id: 1,
+          auth_protocol: "Negotiate",
+          time: chTime(when()),
+        });
+      }
       counts.logon += 1;
     }
     // A long-lived process stays live: the table keeps the last 64 per agent.
@@ -318,6 +396,9 @@ async function main(): Promise<void> {
 
   let nextCanaryAt = start + spec.canaryEveryMs;
   let canarySeq = 0;
+  const correlationEveryMs = spec.correlationCanaryEveryMs ?? 0;
+  let nextCorrelationAt = start + correlationEveryMs;
+  let correlationSeq = 0;
   let nextReportAt = start + REPORT_MS;
   const secondRows: Row[] = [];
   const secondBeats: Row[] = [];
@@ -358,6 +439,7 @@ async function main(): Promise<void> {
         insert("cges_events", [parent.row, child.row]);
         counts.canary += 1;
         emit("canary", {
+          kind: "process",
           seq: canarySeq,
           agentId: agent.id,
           eventId: child.row.event_id,
@@ -366,6 +448,72 @@ async function main(): Promise<void> {
         });
       }
       nextCanaryAt += spec.canaryEveryMs;
+    }
+
+    if (correlationEveryMs > 0 && now >= nextCorrelationAt) {
+      // SPEC-034 corr_ac_012's canaries, each in a POST of its own from the next agent in turn,
+      // so that each alert's key (agent, rule, 5-minute bucket) is its own: an L1 burst, ten
+      // wrong passwords from one public address over 27 s; and an N6 sweep, one pid to 25
+      // private addresses over 24 s. Each fires at its newest event alone, the canary's.
+      correlationSeq += 1;
+      const burstAgent = agents[(2 * correlationSeq) % agents.length];
+      const sweepAgent = agents[(2 * correlationSeq + 1) % agents.length];
+      if (burstAgent !== undefined) {
+        const source = `198.51.100.${1 + (correlationSeq % 250)}`;
+        const burst = Array.from({ length: 10 }, (_, i) =>
+          logonRow(
+            burstAgent,
+            now - 30_000 + 3000 * i,
+            source,
+            "alice",
+            LOGON_ACCOUNTS[1][1],
+            true,
+          ),
+        );
+        insert("cges_events", burst);
+        counts.burst += 1;
+        emit("canary", {
+          kind: "burst",
+          seq: correlationSeq,
+          agentId: burstAgent.id,
+          eventId: burst[9]?.event_id,
+          sentAtMs: now,
+          offsetMs: now - start,
+        });
+      }
+      if (sweepAgent !== undefined) {
+        const pid = pidOf();
+        const subnet = correlationSeq % 250;
+        const sweep: Row[] = Array.from({ length: 25 }, (_, i) => ({
+          agent_id: sweepAgent.id,
+          org_id: spec.orgId,
+          event_id: randomUUID(),
+          class_uid: 4001,
+          activity_id: 1,
+          process_pid: pid,
+          process_uid: "",
+          process_name: "",
+          image_file_name: "",
+          src_ip: "10.0.0.10",
+          src_port: 49152 + i,
+          dst_ip: `10.3.${subnet}.${1 + i}`,
+          dst_port: 445,
+          net_protocol: "tcp",
+          net_direction: "outbound",
+          time: chTime(now - 25_000 + 1000 * i),
+        }));
+        insert("cges_events", sweep);
+        counts.sweep += 1;
+        emit("canary", {
+          kind: "sweep",
+          seq: correlationSeq,
+          agentId: sweepAgent.id,
+          eventId: sweep[24]?.event_id,
+          sentAtMs: now,
+          offsetMs: now - start,
+        });
+      }
+      nextCorrelationAt += correlationEveryMs;
     }
 
     if (spec.insert === "second" && now >= nextSecondAt) {

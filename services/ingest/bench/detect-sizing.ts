@@ -10,7 +10,14 @@
 // alerted or the drain wait ends. Each step prints one JSON line, `sizing_step`.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +36,7 @@ import { BATCH_LIMIT, runDetectionCycle } from "../src/detect/index.js";
 import type { DetectCycleResult } from "../src/detect/types.js";
 import { buildServices } from "../src/services.js";
 import { startBackends } from "../test/helpers/backends.js";
-import { RULES_WINDOWS_DIR } from "../test/helpers/detect.js";
+import { RULES_WINDOWS_DIR, WAVE2_RULES } from "../test/helpers/detect.js";
 import type { LoadSpec } from "./detect-load.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +68,14 @@ const { values: opt } = parseArgs({
     // history, until a line on stdin.
     attach: { type: "string" },
     hold: { type: "boolean", default: false },
+    // SPEC-034 corr_ac_012: the correlation canaries (an L1 burst and an N6 sweep) every this
+    // many seconds, 0 for none; logons from the endpoints' private addresses, a share of them
+    // failures; a share of the connections to private addresses; and the run without the
+    // wave-2 rules, its comparison.
+    "correlation-canary-every-s": { type: "string", default: "0" },
+    "network-logons": { type: "boolean", default: false },
+    "private-share": { type: "string", default: "0" },
+    "without-wave2": { type: "boolean", default: false },
   },
 });
 
@@ -89,6 +104,26 @@ const DRAIN_WAIT_MS = num("drain-wait-s", opt["drain-wait-s"]) * 1000;
 const BENCH = num("connection-bench", opt["connection-bench"]);
 const SEED = num("seed", opt.seed);
 const INSERT = opt.insert === "second" ? "second" : "post";
+const CORRELATION_CANARY_MS =
+  num("correlation-canary-every-s", opt["correlation-canary-every-s"]) * 1000;
+const NETWORK_LOGONS = opt["network-logons"] === true;
+const PRIVATE_SHARE = num("private-share", opt["private-share"]);
+const WITHOUT_WAVE2 = opt["without-wave2"] === true;
+
+/**
+ * The rules directory of a run without SPEC-034's eight rules: the repository's other rule files,
+ * copied to a directory of their own.
+ */
+function rulesWithoutWave2(): string {
+  const dir = mkdtempSync(join(tmpdir(), "cg-sizing-rules-"));
+  const wave2 = new Set(WAVE2_RULES.map((id) => `${id.replace(/^rule\./, "")}.yml`));
+  for (const file of readdirSync(RULES_WINDOWS_DIR)) {
+    if (/\.ya?ml$/.test(file) && !wave2.has(file)) {
+      copyFileSync(join(RULES_WINDOWS_DIR, file), join(dir, file));
+    }
+  }
+  return dir;
+}
 
 /** `--attach`'s file: the stores another harness started, which this one neither starts nor stops
  *  nor migrates. Postgres's URL sets ingest's search path. */
@@ -493,6 +528,8 @@ interface Cycle {
 }
 
 interface Canary {
+  /** `process`, the Launch pair; `burst` and `sweep`, SPEC-034's L1 and N6 (corr_ac_012). */
+  kind: "process" | "burst" | "sweep";
   seq: number;
   agentId: string;
   eventId: string;
@@ -616,6 +653,9 @@ async function runStep(
     canaryEveryMs: CANARY_MS,
     insert: INSERT,
     seed: SEED + Math.round(k * 1000),
+    correlationCanaryEveryMs: CORRELATION_CANARY_MS,
+    networkLogons: NETWORK_LOGONS,
+    privateShare: PRIVATE_SHARE,
   };
   writeFileSync(specPath, JSON.stringify(spec));
   const canaries: Canary[] = [];
@@ -636,7 +676,7 @@ async function runStep(
       nl = buffered.indexOf("\n");
       try {
         const m = JSON.parse(line) as Record<string, unknown> & { type: string };
-        if (m.type === "canary") canaries.push(m as unknown as Canary);
+        if (m.type === "canary") canaries.push({ kind: "process", ...m } as unknown as Canary);
         else if (m.type === "progress") progress.push(m);
         else if (m.type === "done" || m.type === "error") done = m;
       } catch {
@@ -693,7 +733,9 @@ async function runStep(
   const loadEnd = Date.now();
   const loadEndOffsetMs = (await serverNowMs(ch)) - Date.now();
 
-  // The drain: until every canary is alerted, or DRAIN_WAIT_MS.
+  // The drain: until every canary a rule of the run alerts is alerted, or DRAIN_WAIT_MS. Without
+  // the wave-2 rules the bursts and the sweeps alert nothing.
+  const awaited = canaries.filter((c) => c.kind === "process" || !WITHOUT_WAVE2);
   const alertedAt = new Map<string, number>();
   const readAlerts = async () => {
     const r = await pool.query<{ event_id: string; created_at: Date }>(
@@ -706,7 +748,7 @@ async function runStep(
   const drainStart = Date.now();
   while (Date.now() - drainStart < DRAIN_WAIT_MS) {
     await readAlerts();
-    if (alertedAt.size >= canaries.length) break;
+    if (awaited.every((c) => alertedAt.has(c.eventId))) break;
     await sleep(5000);
   }
   await readAlerts();
@@ -728,15 +770,36 @@ async function runStep(
     );
     for (const r of rows) arrived.set(r.id, Number(r.ms));
   }
-  const lags = canaries
-    .map((c) => {
-      const a = alertedAt.get(c.eventId);
-      const t = arrived.get(c.eventId);
-      return a === undefined || t === undefined ? null : { offsetMs: c.offsetMs, lagMs: a - t };
-    })
-    .filter((x): x is { offsetMs: number; lagMs: number } => x !== null);
+  /** The lags of the canaries of `kind`: the alert's created_at less the end's arrived_at. */
+  const lagsOf = (kind: Canary["kind"]) =>
+    canaries
+      .filter((c) => c.kind === kind)
+      .map((c) => {
+        const a = alertedAt.get(c.eventId);
+        const t = arrived.get(c.eventId);
+        return a === undefined || t === undefined ? null : { offsetMs: c.offsetMs, lagMs: a - t };
+      })
+      .filter((x): x is { offsetMs: number; lagMs: number } => x !== null);
+  const lags = lagsOf("process");
+  const processCanaries = canaries.filter((c) => c.kind === "process").length;
   const firstLags = lags.filter((l) => l.offsetMs < 5 * 60_000).map((l) => l.lagMs);
   const lastLags = lags.filter((l) => l.offsetMs >= STEP_MS - 5 * 60_000).map((l) => l.lagMs);
+  /** SPEC-034 corr_ac_012: a correlation canary's lags, and #35's two thresholds over them. */
+  const correlationCanary = (kind: "burst" | "sweep") => {
+    const own = lagsOf(kind);
+    const first = median(own.filter((l) => l.offsetMs < 5 * 60_000).map((l) => l.lagMs));
+    const last = median(own.filter((l) => l.offsetMs >= STEP_MS - 5 * 60_000).map((l) => l.lagMs));
+    const lagStats = stats(own.map((l) => l.lagMs));
+    return {
+      sent: canaries.filter((c) => c.kind === kind).length,
+      alerted: own.length,
+      lag_ms: lagStats,
+      median_first_5_min_ms: first,
+      median_last_5_min_ms: last,
+      lag_p95_over_25s: lagStats.p95 === null ? null : lagStats.p95 > 25_000,
+      lag_drift_over_5s: first === null || last === null ? null : last - first > 5_000,
+    };
+  };
 
   // The read-model's queries in ClickHouse's own log: their times and rows, and the client
   // ports that carried them, one per connection. The log holds each query as the server
@@ -753,9 +816,13 @@ async function runStep(
     orgClause: `(org_id = '${ORG}')`,
   };
   // The two parent queries are told apart by their pairs' filter and their activity, with or
-  // without FINAL (SPEC-018 Amendment 2026-12-06 dropped it).
+  // without FINAL (SPEC-018 Amendment 2026-12-06 dropped it). A correlation's window read
+  // (SPEC-034 §Data contracts §4) by its query id, its rule's id and a UUID, first: N6's
+  // filters on the same pairs' columns.
   const parents = `position(query, '(agent_id, process_pid) IN') > 0`;
-  const kindOf = `multiIf(query LIKE '%subtractMilliseconds(now64(3)%', 'children',
+  const kindOf = `multiIf(startsWith(query_id, 'rule.'),
+               concat('window:', splitByChar('/', query_id)[1]),
+               query LIKE '%subtractMilliseconds(now64(3)%', 'children',
                ${parents} AND position(query, 'activity_id = 1') > 0, 'launches',
                ${parents} AND position(query, 'activity_id = 2') > 0, 'terminates', 'other')`;
   const [connRow] = await chRows<{ ports: string }>(
@@ -771,8 +838,13 @@ async function runStep(
     p95: number;
     max: number;
     rows_p50: number;
+    rows_p95: number;
+    rows_max: number;
+    result_rows_max: number;
     bytes_p50: number;
     mem_p50: number;
+    mem_p95: number;
+    mem_max: number;
     ports: string;
   }>(
     ch,
@@ -783,8 +855,13 @@ async function runStep(
        quantile(0.95)(query_duration_ms) AS p95,
        max(query_duration_ms) AS max,
        quantile(0.5)(read_rows) AS rows_p50,
+       quantile(0.95)(read_rows) AS rows_p95,
+       max(read_rows) AS rows_max,
+       max(result_rows) AS result_rows_max,
        quantile(0.5)(read_bytes) AS bytes_p50,
        quantile(0.5)(memory_usage) AS mem_p50,
+       quantile(0.95)(memory_usage) AS mem_p95,
+       max(memory_usage) AS mem_max,
        uniqExact(port) AS ports
      FROM system.query_log
      WHERE ${readModel}
@@ -827,6 +904,10 @@ async function runStep(
     f: F,
     insert: INSERT,
     step_minutes: STEP_MS / 60_000,
+    rules: rules.length,
+    without_wave2: WITHOUT_WAVE2,
+    network_logons: NETWORK_LOGONS,
+    private_share: PRIVATE_SHARE,
     // ClickHouse's clock less the host's, at the history, the load's start and its end.
     clock_offset_ms: {
       history: stepServerMs - stepStart,
@@ -887,13 +968,19 @@ async function runStep(
     },
     store_after: shapeAfter,
     canaries: {
-      sent: canaries.length,
+      sent: processCanaries,
       alerted: lags.length,
       drain_ms: drainMs,
       lag_ms: lagStats,
       median_first_5_min_ms: median(firstLags),
       median_last_5_min_ms: median(lastLags),
     },
+    // SPEC-034 corr_ac_012: the L1 bursts' and the N6 sweeps' lags and #35's thresholds over
+    // them; none when the run has no correlation canary, or without the wave-2 rules.
+    correlation_canaries:
+      CORRELATION_CANARY_MS > 0 && !WITHOUT_WAVE2
+        ? { burst: correlationCanary("burst"), sweep: correlationCanary("sweep") }
+        : null,
     alerts_in_org: Number(alertCount?.n ?? 0),
     thresholds: {
       lag_p95_over_25s: lagStats.p95 === null ? null : lagStats.p95 > 25_000,
@@ -901,7 +988,7 @@ async function runStep(
         median(firstLags) === null || median(lastLags) === null
           ? null
           : (median(lastLags) ?? 0) - (median(firstLags) ?? 0) > 5_000,
-      unalerted_canaries: canaries.length - lags.length,
+      unalerted_canaries: processCanaries - lags.length,
       drain_cap_on_most_passes: passes > 0 ? drainCaps > passes / 2 : null,
       cycle_p95_over_2500ms: cycleStats.p95 === null ? null : cycleStats.p95 > 2500,
       connections_share_20pct_or_more:
@@ -926,6 +1013,8 @@ async function main(): Promise<void> {
     INGEST_PG_URL: v4(base.INGEST_PG_URL),
     INGEST_REDIS_URL: v4(base.INGEST_REDIS_URL),
     INGEST_DETECT_INTERVAL_MS: DEFAULT_INTERVAL_MS,
+    // The comparison of SPEC-034 corr_ac_012: the rule set less its eight rules.
+    ...(WITHOUT_WAVE2 ? { INGEST_DETECT_RULES_DIR: rulesWithoutWave2() } : {}),
   };
   const services = await buildServices(config, [], pino({ level: "warn" }));
   try {

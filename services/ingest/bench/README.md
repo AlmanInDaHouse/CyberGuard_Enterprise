@@ -45,6 +45,17 @@ node --import tsx bench/detect-sizing.ts --launch <r> --terminate <r> --network 
   `bench/events-sizing.ts` (SPEC-032's explore_ac_013) runs it so.
 - A step places its history and reads `system.query_log` on ClickHouse's clock, the Docker VM's,
   and records the VM's offset from the host (`clock_offset_ms`).
+- SPEC-034's corr_ac_012, the cost of the correlation rules, takes four options. `--network-logons`
+  makes the logons network logons from each endpoint's own private address, 8 % of them wrong
+  passwords, and `--private-share <s>` sends that share of the connections to private addresses
+  on 445, so that the rules over logons and N6 have ends, and read their windows, in every batch,
+  at rates none of them fires at. `--correlation-canary-every-s <s>` sends, that often, an L1
+  burst (ten wrong passwords from one public address over 27 s) and an N6 sweep (one pid to 25
+  private addresses over 24 s), each in a POST of its own from the next agent in turn; its line's
+  `correlation_canaries` gives each kind's lags, the alert's `created_at` less its newest event's
+  `arrived_at`, with #35's two thresholds. `--without-wave2` runs the rule set less SPEC-034's eight
+  rules, the comparison of the cycle's p95. `query_log` names each correlation's window read
+  `window:<rule id>`, by its query id.
 - On Docker Desktop a step at T takes the VM to its memory ceiling within two minutes: the page
   cache of the history's parts, not ClickHouse's own memory. The host needs about 9.5 GB free
   plus the VM's working set before a run. The VM's disk file grows by the parts ClickHouse keeps
