@@ -44,16 +44,30 @@ The export is a JSON document:
 |---|---|
 | `incident_id` | The incident exported. |
 | `events` | The evidence: the events the incident's alerts name, as ClickHouse holds them when the export is requested, ordered by time and then by `event_id`. |
+| `missing_cited_events` | How many of the event ids the incident's alerts name the store did not return (SPEC-010 Amendment 2026-12-15, item 3). |
 | `chain_root` | The chain head, in lowercase hexadecimal: a SHA-256 chain over the events in their order, each event in the canonical JSON form of RFC 8785 (SPEC-012 §Data contracts §2). |
 | `root_signature` | The forensic key's Ed25519 signature over the chain head's 32 bytes, in base64url. |
 | `forensic_pubkey` | The forensic public key, its 32 bytes in base64url. |
 | `forensic_pubkey_sha256` | The key's fingerprint, `sha256:<hex>`, as the server computed it. |
 
-Each event holds `event_id`, `agent_id`, `activity_id`, `process_pid`, `process_uid`, `process_name`, `image_file_name`, `process_parent_pid` and `event_time`. The events are process events (class 1007), the one class the api reads (SPEC-023 §Operational §4). An `image_file_name` can hold a user name inside its path, so an export holds personal data ([data-protection.md](data-protection.md)).
+An event is of one of three classes, which its `class_uid` names: 1007, a process; 4001, a network connection; 3002, a logon. The api's ClickHouse user reads the rows of these three classes alone (SPEC-032 §Data contracts §7). Each event holds every member of the three classes, each named as its column of `cges_events`. A member of the event's class holds the value stored, an empty text, a 0 or a `null` among them; a member of another class is `null` (SPEC-010 Amendment 2026-12-15, item 1):
 
-The report is a PDF of the incident. Its *Integrity* section prints `chain_root`, `root_signature`, `forensic_pubkey` and `forensic_pubkey_sha256`, and says that a verifier checks the key against the fingerprint recorded at installation. The PDF is not signed, and the verifier does not read it: the verifier checks an export.
+| Members | Their class |
+|---|---|
+| `class_uid`, `event_id`, `agent_id`, `activity_id`, `event_time` | Every class. |
+| `process_pid`, `process_uid` | 1007; 4001, the process that made the connection. |
+| `process_name`, `image_file_name`, `process_parent_pid` | 1007. |
+| `src_ip` | 4001 and 3002. |
+| `dst_ip`, `src_port`, `dst_port`, `net_protocol`, `net_direction` | 4001. |
+| `user_uid`, `user_name`, `user_domain`, `logon_type_id`, `status_id`, `status_code`, `status_detail`, `auth_protocol`, `auth_protocol_id`, `src_hostname`, `elevated_token` | 3002. |
 
-`forensic_pubkey_sha256`, in the export and in the report, is a convenience that a reader compares with the record. It vouches for nothing, since the server that signed the export computed it. The verifier does not read it: it computes the fingerprint from `forensic_pubkey`.
+An export holds personal data ([data-protection.md](data-protection.md)): an `image_file_name` can hold a user name inside its path, a logon holds the user's name, domain and SID, and a host name or an address can name a person or their workstation. The export and the report hold a logon's user name and domain, and go to an admin or an analyst alone; the incident page gives a viewer a logon's SID alone.
+
+An export made by an earlier release holds process events alone, without `class_uid` and without the members of the other classes. The verifier checks it as before, under the same recorded fingerprint: it hashes each event with the members the export carries, adding none and dropping none (ADR-0016 Amendment 2026-12-15, item 4). An export of the same incident made since carries `class_uid`, so its chain head differs from the earlier one's, even when the store holds the same events: compare each export with its own `forensic.export` row, never one's chain head with the other's.
+
+The report is a PDF of the incident. Its *Timeline* section prints a line for each event, by its class, and the number of cited events the store did not return. Its *Integrity* section prints `chain_root`, `root_signature`, `forensic_pubkey` and `forensic_pubkey_sha256`, and says that a verifier checks the key against the fingerprint recorded at installation. The PDF is not signed, and the verifier does not read it: the verifier checks an export.
+
+`forensic_pubkey_sha256`, in the export and in the report, is a convenience that a reader compares with the record. It vouches for nothing, since the server that signed the export computed it. The verifier does not read it: it computes the fingerprint from `forensic_pubkey`. `missing_cited_events` vouches for nothing either: it is outside the chain, and the verifier does not read it.
 
 ## Obtaining an export
 
@@ -173,11 +187,11 @@ Since verification starts from the record, a server compromised after the record
 ## What it does not prove
 
 - **Which event changed.** The export carries no hash per event, so the verifier cannot name the event that changed (SPEC-023 §Operational §11).
-- **What lies outside the events.** The signature covers the chain head alone, which the events give. `incident_id` and `forensic_pubkey_sha256` are outside it, and the verifier reads neither. The `forensic.export` row records the incident and the chain head of each export the api sends, but it is the server's own record (*The server's record of an export*): it does not bind `incident_id` to the events independently of the server.
+- **What lies outside the events.** The signature covers the chain head alone, which the events give. `incident_id`, `missing_cited_events` and `forensic_pubkey_sha256` are outside it, and the verifier reads none of them. The `forensic.export` row records the incident and the chain head of each export the api sends, but it is the server's own record (*The server's record of an export*): it does not bind `incident_id` to the events independently of the server.
 - **That the evidence was true when the key signed it.** The key signs what the stores hold when the export is requested. Whoever holds a credential that writes the events, the alerts or the incidents can change them before an export, and the key then signs what they wrote (threat model, R7). In the bundle the api's credentials write none of them. Ingest's can insert a row under the id of an event an alert names, which the export then reads, insert alerts, and change which alerts an incident lists, though not change an alert it wrote. The stores' owner and administrator credentials and the Postgres superuser's, whose passwords are in `.env`, can between them change anything the stores hold.
 - **That the key was not stolen.** The private key is on the server, in Postgres, encrypted under a passphrase of the same host's `.env`. Whoever takes the database, or one of its backups, and `.env` can sign as the server, and the exports signed after that are not distinguishable from earlier ones. The MVP has no hardware key store and no trusted timestamp (ADR-0016 Amendment 2026-10-19, item 4).
 - **When the export was signed.** The export carries no time of signing. The audit row's `occurred_at` is the time the server's database wrote it: the server's word, which no third party vouches for.
-- **That the evidence is complete, or the same at each export.** Each export signs the events the stores return at its request. An event that its retention period has deleted is absent (ADR-0022 §Consequences), and the export does not say that an alert names it. An incident that gains an alert gains its events too. Two exports of one incident, made at different times, can then carry different events and different chain heads, and each verifies. An export with no events verifies too, as `verified: 0 events, chain head e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`: the head of an empty chain is the SHA-256 of the empty input.
+- **That the evidence is complete, or the same at each export.** Each export signs the events the stores return at its request. An event that its retention period has deleted is absent (ADR-0022 §Consequences), though an alert still names it: an alert does not extend an event's life (ADR-0016 Amendment 2026-12-15, item 6). The export's `missing_cited_events` says how many of the ids its alerts name the store did not return, whether deleted, of a class the api's user does not read, or never stored, but not which, and the signature does not cover it. An incident that gains an alert gains its events too. Two exports of one incident, made at different times, can then carry different events and different chain heads, and each verifies. An export with no events verifies too, as `verified: 0 events, chain head e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`: the head of an empty chain is the SHA-256 of the empty input.
 
 ## After a restore
 

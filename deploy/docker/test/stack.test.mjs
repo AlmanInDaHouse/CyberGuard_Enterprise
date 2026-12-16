@@ -311,8 +311,10 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     assert.doesNotMatch(asDefault.stdout, /PONG/);
   });
 
-  test("deploy_ac_007: the api reads class 1007 alone and writes nothing; ingest reads every class", () => {
-    const ids = { 1007: crypto.randomUUID(), 4001: crypto.randomUUID(), 3002: crypto.randomUUID() };
+  // As SPEC-032 restates it (its §Data contracts §7; SPEC-030 v1det_ac_017): the api reads the
+  // three classes it returns, under a ceiling on a query's time that no query lifts.
+  test("deploy_ac_007: the api reads classes 1007, 4001 and 3002 alone, under its time ceiling, and writes nothing; ingest reads every class", () => {
+    const ids = { 1007: crypto.randomUUID(), 4001: crypto.randomUUID(), 3002: crypto.randomUUID(), 6003: crypto.randomUUID() };
     const rows = Object.entries(ids)
       .map(([cls, id]) => `(generateUUIDv4(), '${id}', ${cls}, 1, 1, 'u', 'n', now64(9))`)
       .join(", ");
@@ -324,9 +326,16 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     const which = `SELECT class_uid FROM cyberguard.cges_events WHERE toString(event_id) IN ('${Object.values(ids).join("','")}') ORDER BY class_uid`;
     const asApi = clickhouse("cg_api", apiPw, which);
     assert.equal(asApi.status, 0, asApi.stderr);
-    assert.equal(asApi.stdout.trim(), "1007");
+    assert.equal(asApi.stdout.trim().split("\n").join(","), "1007,3002,4001");
     const asIngest = clickhouse("cg_ingest", ingestPw, which);
-    assert.equal(asIngest.stdout.trim().split("\n").join(","), "1007,3002,4001");
+    assert.equal(asIngest.stdout.trim().split("\n").join(","), "1007,3002,4001,6003");
+    // The profile's ceiling: 300 s by default, and a query that sends more is refused.
+    const ceiling = clickhouse("cg_api", apiPw, "SELECT getSetting('max_execution_time')");
+    assert.equal(ceiling.status, 0, ceiling.stderr);
+    assert.equal(ceiling.stdout.trim(), "300");
+    const above = clickhouse("cg_api", apiPw, "SELECT 1 SETTINGS max_execution_time = 301");
+    assert.notEqual(above.status, 0, "cg_api ran a query above the ceiling");
+    assert.match(above.stderr, /SETTING_CONSTRAINT_VIOLATION/, above.stderr);
     const apiInsert = clickhouse("cg_api", apiPw, `INSERT INTO cyberguard.cges_events (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, time) VALUES (generateUUIDv4(), generateUUIDv4(), 1007, 1, 1, 'u', 'n', now64(9))`);
     assert.notEqual(apiInsert.status, 0, "cg_api inserted a row");
     assert.match(apiInsert.stderr, /READONLY|ACCESS_DENIED/, apiInsert.stderr);

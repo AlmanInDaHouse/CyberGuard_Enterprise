@@ -10,8 +10,8 @@
 # also the clock of cges_events' `time`, the agent's capture time.
 #
 # It reads as the bundle's ClickHouse administrator, cg_admin, which reads every row, in a
-# read-only session (readonly = 1). The api's user, cg_api, cannot serve it: its row policy admits
-# process rows alone, and the measurement counts connections too
+# read-only session (readonly = 1). The api's user, cg_api, does not serve it: its row policy
+# admits classes 1007, 4001 and 3002 alone, and the export reads every class
 # (deploy/docker/clickhouse/initdb/10-users.sh). The administrator's name and password are the
 # clickhouse container's environment (CLICKHOUSE_USER, CLICKHOUSE_PASSWORD), which
 # clickhouse-client reads, as the bundle's initialisation does: no password is in a process's
