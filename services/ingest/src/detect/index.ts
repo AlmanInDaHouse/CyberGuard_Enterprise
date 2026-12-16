@@ -133,8 +133,9 @@ export async function runDetectionCycle(
  * SPEC-034 §Operational §1 step 2 and §Data contracts §3: for each correlation rule of `rules`
  * with an end among `events`, its window read, bounded by `last`, the batch's last row, and
  * the ends at which it fires; each firing end's matches, in the order of `rules`. The reads run
- * together: none needs another's rows (corr_ac_012 measured them one after another at 1.23 times
- * the cycle's p95). A failed read rejects, before any alert of the cycle is written.
+ * together, which shortens the cycle (corr_ac_012): none needs another's rows, and step 2 asks
+ * only that all end before any alert is written. A failed read rejects, before any alert of the
+ * cycle is written.
  */
 async function correlationMatches(
   config: DetectConfig,

@@ -19,8 +19,9 @@ import { logonEvt, rawCategoryRule } from "./helpers/eval.js";
 // batch's last row: rows after that row, of another org, class or agent, or outside the ranges
 // are not read; a row stored `2001:DB8::5`, or with L3's `ALICE`, is read for an end's
 // `2001:db8::5`, `alice`; a copy is read once, and an id two agents carry once for each; 10 001
-// rows of a group return the 10 000 newest, logged as capped. Exercised on
-// readCorrelationWindow, each test in an org of its own.
+// rows of a group return the 10 000 newest, logged as capped, and for L3, whose account is no
+// key of the read, a source's accounts share that cap. Exercised on readCorrelationWindow, each
+// test in an org of its own.
 
 // Debt #3: the orgs this file writes carry a prefix of its own run.
 const ID_PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
@@ -268,5 +269,38 @@ test("corr_ac_004: 10 001 rows of a group return the 10 000 newest, logged as ca
   expect(capped).toBe(true);
   expect(logged).toEqual([
     ["detect_correlation_capped", { orgId: org, ruleId: "rule.corr_ac_004_burst" }],
+  ]);
+});
+
+test("corr_ac_004: L3's cap is per agent and address, its accounts sharing the 10 000 newest", async () => {
+  const org = `corr-ac-004-cap-names-${ID_PREFIX}`;
+  const agent = globalThis.crypto.randomUUID();
+  const source = "203.0.113.10";
+  // Two accounts' wrong passwords from one source, alternating, 5 ms apart, and alice's
+  // success the newest: a string group-by column is no key of the read (§Data contracts §4),
+  // so its accounts share one cap, which correlate's exact groups then split.
+  const failures = Array.from({ length: 10_000 }, (_, i) =>
+    failure(org, agent, source, before(100, i * 5), { userName: i % 2 === 0 ? "alice" : "bob" }),
+  );
+  const end = failure(org, agent, source, before(100, 10_000 * 5), {
+    statusId: 1,
+    statusCode: "",
+    statusDetail: "",
+  });
+  const group = [...failures, end];
+  await insertCgesRows(config, group.map(logonRow));
+
+  const logged: Array<[string, Record<string, unknown>]> = [];
+  const { rows, capped } = await readCorrelationWindow(
+    { ...detectConfig(config, org), log: (event, fields) => logged.push([event, fields]) },
+    SEQUENCE,
+    [endOf(end)],
+    await lastRow(org),
+  );
+  expect(rows).toHaveLength(10_000);
+  expect(keysOf(rows)).toEqual(keysOf(group.slice(1)));
+  expect(capped).toBe(true);
+  expect(logged).toEqual([
+    ["detect_correlation_capped", { orgId: org, ruleId: "rule.corr_ac_004_sequence" }],
   ]);
 });

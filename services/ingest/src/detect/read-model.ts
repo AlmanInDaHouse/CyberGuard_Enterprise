@@ -482,7 +482,10 @@ async function resolveProcesses(
   };
 }
 
-/** The window read's caps (SPEC-034 §Data contracts §4): rows per agent and group keys, per query. */
+/**
+ * The window read's caps (SPEC-034 §Data contracts §4): rows per agent and group keys, per query.
+ * A string group-by column is no group key, so L3's accounts of one source share its cap.
+ */
 export const WINDOW_ROWS_PER_GROUP = 10_000;
 export const WINDOW_ROWS_PER_QUERY = 100_000;
 

@@ -11,8 +11,11 @@ import { detectConfig, spiedStores } from "./helpers/detect.js";
 
 // SPEC-034 corr_ac_001 — the process of a connection (§Data contracts §1). A connection with a
 // uid resolves to the Launch of its agent, pid and uid inside the look-back, its image and its
-// process name; with a uid no Launch of its pid carries, or without a uid, or with its Launch
-// past the look-back, to none. The resolution rides SPEC-016's Launches query: a batch of
+// process name; with a uid no Launch of its pid carries (its pid's latest Launch among them, a
+// pid with one Launch and one with two), or without a uid, or with its Launch past the
+// look-back, to none. Where a pid has two Launches, each uid resolves to its own, the older
+// one's included: the uid names the process (§1, Resolution; Decision record 3), not the pid's
+// latest Launch. The resolution rides SPEC-016's Launches query: a batch of
 // children and connections sends one Launches and one Terminates query, a batch of connections
 // alone one Launches query. Exercised on readNewEvents, each test in an org of its own.
 
@@ -111,11 +114,16 @@ test("corr_ac_001: a connection resolves to the Launch of its pid and uid, or to
   const python = uidOf(agent, 5200, "a");
   const rundll32 = uidOf(agent, 5300, "a");
   const mstsc = uidOf(agent, 5400, "a");
+  // Pid 5500 has two runs: an older Launch (uid a) and its latest (uid b), both in the look-back.
+  const olderRun = uidOf(agent, 5500, "a");
+  const latestRun = uidOf(agent, 5500, "b");
   await insertCgesEvents(config, [
     launch(org, agent, 5100, certutil, CERTUTIL),
     launch(org, agent, 5200, python, PYTHON),
     launch(org, agent, 5300, rundll32, RUNDLL32),
     launch(org, agent, 5400, mstsc, MSTSC),
+    launch(org, agent, 5500, olderRun, WINWORD),
+    launch(org, agent, 5500, latestRun, POWERSHELL, "2026-12-10 10:00:05.000000000"),
   ]);
   await drain(cfg);
 
@@ -133,6 +141,18 @@ test("corr_ac_001: a connection resolves to the Launch of its pid and uid, or to
   // Its Launch exactly 24 h before resolves; 24 h 1 s before does not.
   const atLookback = await connect(org, agent, 5400, mstsc, "2026-12-11 10:00:00.000000000");
   const pastLookback = await connect(org, agent, 5400, mstsc, "2026-12-11 10:00:01.000000000");
+  // A uid neither Launch of pid 5500 carries, its latest among them: none, not the latest's.
+  const neitherRun = await connect(
+    org,
+    agent,
+    5500,
+    uidOf(agent, 5500, "c"),
+    "2026-12-10 10:00:13.000000000",
+  );
+  // The latest Launch's uid resolves to it; the older Launch's uid to the older Launch, which
+  // its pid and uid name (§Data contracts §1, Resolution), not to the pid's latest.
+  const ofLatest = await connect(org, agent, 5500, latestRun, "2026-12-10 10:00:14.000000000");
+  const ofOlder = await connect(org, agent, 5500, olderRun, "2026-12-10 10:00:15.000000000");
 
   const spied = spiedStores(config);
   try {
@@ -146,12 +166,16 @@ test("corr_ac_001: a connection resolves to the Launch of its pid and uid, or to
         .filter((e): e is NormalizedNetworkEvent => e.classUid === 4001)
         .map((e) => [e.eventId, e]),
     );
-    expect(byId.size).toBe(5);
+    expect(byId.size).toBe(8);
     expect(byId.get(resolved)?.image).toBe(CERTUTIL);
     expect(byId.get(resolved)?.processName).toBe("certutil.exe");
     expect(byId.get(atLookback)?.image).toBe(MSTSC);
     expect(byId.get(atLookback)?.processName).toBe("mstsc.exe");
-    for (const id of [otherRun, noUid, pastLookback]) {
+    expect(byId.get(ofLatest)?.image).toBe(POWERSHELL);
+    expect(byId.get(ofLatest)?.processName).toBe("powershell.exe");
+    expect(byId.get(ofOlder)?.image).toBe(WINWORD);
+    expect(byId.get(ofOlder)?.processName).toBe("WINWORD.EXE");
+    for (const id of [otherRun, noUid, pastLookback, neitherRun]) {
       expect(byId.get(id)?.image, id).toBeNull();
       expect(byId.get(id)?.processName, id).toBeNull();
     }

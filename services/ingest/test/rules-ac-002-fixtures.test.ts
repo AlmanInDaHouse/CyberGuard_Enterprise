@@ -2,9 +2,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { z } from "zod";
-import { correlate, correlationEnds } from "../src/detect/correlate.js";
-import { evaluateRule, loadRules } from "../src/detect/engine.js";
-import type { NormalizedEvent, SigmaRule } from "../src/detect/types.js";
+import { correlate, correlationEnds, timeNanos } from "../src/detect/correlate.js";
+import { correlationKey, evaluateRule, loadRules, ruleSelects } from "../src/detect/engine.js";
+import type { NormalizedEvent, SigmaCorrelation, SigmaRule } from "../src/detect/types.js";
 import { NEW_RULES, RULES_WINDOWS_DIR, WAVE2_RULES } from "./helpers/detect.js";
 import { evt, logonEvt, netEvt } from "./helpers/eval.js";
 
@@ -25,7 +25,11 @@ import { evt, logonEvt, netEvt } from "./helpers/eval.js";
 // case's name (rules/tests/README.md): `met`, `short`, `past timespan`, `two groups`,
 // `two agents`, `group-by absent`, and `repeated value` for value_count, `second step first`
 // for temporal_ordered; only `met` fires. A rule that groups by ProcessId alone has no
-// `group-by absent` case: a stored row's process_pid is never absent.
+// `group-by absent` case: a stored row's process_pid is never absent. What a tagged case holds is
+// measured too, apart from correlate.ts (windowMeasure): `met` meets the threshold exactly at its
+// first firing end, `short` falls one short, and each other tag's case meets the threshold once
+// what it tests is lifted (the timespan, the groups, the agents, distinct values, the order), or,
+// for `group-by absent`, falls one short and holds an event without a group-by value.
 
 const RULES_TESTS_DIR = join(RULES_WINDOWS_DIR, "..", "tests");
 
@@ -278,6 +282,141 @@ function requiredTags(rule: SigmaRule): string[] {
 
 const correlationRules = rules.filter((rule) => rule.correlation !== undefined);
 
+/** What a tag's case lifts when its window is measured (SPEC-034 §7's minimums). */
+interface Lifted {
+  /** The agent: groups of two agents meet. */
+  agent?: boolean;
+  /** The group-by values: groups of one agent meet. */
+  groupBy?: boolean;
+  /** The timespan's start. */
+  timespan?: boolean;
+  /** value_count's distinct values: events are counted. */
+  values?: boolean;
+  /** temporal_ordered's order: first-step events up to a timespan after the end count. */
+  order?: boolean;
+}
+
+const correlationOf = (rule: SigmaRule): SigmaCorrelation => {
+  if (rule.correlation === undefined) throw new Error(`rule ${rule.id} carries no correlation`);
+  return rule.correlation;
+};
+
+/** Whether a window of `rule` counts `event`: what its condition selects, or its first step. */
+const countedBy = (rule: SigmaRule, event: NormalizedEvent): boolean => {
+  const correlation = correlationOf(rule);
+  return correlation.type === "temporal_ordered"
+    ? ruleSelects(rule, event, correlation.first)
+    : ruleSelects(rule, event);
+};
+
+/** `event`'s group under `rule`, less what `lifted` lifts; null when a group-by value is absent. */
+function groupKey(rule: SigmaRule, event: NormalizedEvent, lifted: Lifted = {}): string | null {
+  const parts = lifted.agent === true ? [] : [event.agentId];
+  if (lifted.groupBy !== true) {
+    for (const field of correlationOf(rule).groupBy) {
+      const key = correlationKey(rule.logsourceCategory, field, event);
+      if (key === null) return null;
+      parts.push(key);
+    }
+  }
+  return JSON.stringify(parts);
+}
+
+/**
+ * The window of `end` among `events` (SPEC-034 §Data contracts §3), measured here apart from
+ * correlate.ts: the events its group counts in the timespan, their distinct values for
+ * value_count, its first-step events strictly before it for temporal_ordered; `lifted` lifts a
+ * bound, so that a case short of the threshold shows what alone keeps it short.
+ */
+function windowMeasure(
+  rule: SigmaRule,
+  events: readonly NormalizedEvent[],
+  end: NormalizedEvent,
+  lifted: Lifted = {},
+): number {
+  const correlation = correlationOf(rule);
+  const group = groupKey(rule, end, lifted);
+  const at = timeNanos(end.time);
+  const span = BigInt(correlation.timespanSeconds) * 1_000_000_000n;
+  const ordered = correlation.type === "temporal_ordered" && lifted.order !== true;
+  const members = events.filter((e) => {
+    if (!countedBy(rule, e) || groupKey(rule, e, lifted) !== group) return false;
+    const t = timeNanos(e.time);
+    if (lifted.timespan !== true && t < at - span) return false;
+    if (ordered) return t < at;
+    return t <= (lifted.order === true ? at + span : at);
+  });
+  if (correlation.type !== "value_count") return members.length;
+  const values = members.flatMap((e) => {
+    const key = correlationKey(rule.logsourceCategory, correlation.field, e);
+    return key === null ? [] : [key];
+  });
+  return lifted.values === true ? values.length : new Set(values).size;
+}
+
+/** A correlation case, its events expanded and its ends. */
+interface Expanded {
+  c: CorrelationCase;
+  events: NormalizedEvent[];
+  ends: NormalizedEvent[];
+}
+
+/**
+ * What a case of each tag holds (SPEC-034 §7): its description, and the check on its events.
+ * Every tagged case but `met` fires nowhere (the test asserts it apart), so each check says what
+ * keeps it short: the tag's own construct.
+ */
+function tagChecks(rule: SigmaRule): Record<string, [string, (x: Expanded) => boolean]> {
+  const correlation = correlationOf(rule);
+  const gte = correlation.gte;
+  const best = (x: Expanded, lifted: Lifted = {}): number =>
+    Math.max(0, ...x.ends.map((end) => windowMeasure(rule, x.events, end, lifted)));
+  const counted = (x: Expanded) => x.events.filter((e) => countedBy(rule, e));
+  const groups = (x: Expanded) => new Set(counted(x).flatMap((e) => groupKey(rule, e) ?? []));
+  const agents = (x: Expanded) => new Set(counted(x).map((e) => e.agentId));
+  return {
+    met: [
+      "meets the threshold exactly at its first firing end",
+      (x) => {
+        const first = x.c.fires_at[0];
+        const end = first === undefined ? undefined : x.events[first];
+        return end !== undefined && windowMeasure(rule, x.events, end) === gte;
+      },
+    ],
+    short: ["falls one short of the threshold", (x) => best(x) === gte - 1],
+    "past timespan": [
+      "meets the threshold once the timespan is lifted",
+      (x) => best(x, { timespan: true }) >= gte,
+    ],
+    "two groups": [
+      "holds two groups of one agent that meet the threshold together",
+      (x) => groups(x).size >= 2 && agents(x).size === 1 && best(x, { groupBy: true }) >= gte,
+    ],
+    "two agents": [
+      "holds two agents that meet the threshold together",
+      (x) => agents(x).size >= 2 && best(x, { agent: true }) >= gte,
+    ],
+    "group-by absent": [
+      "falls one short and holds an event without a group-by value",
+      (x) =>
+        best(x) === gte - 1 &&
+        x.events.some((e) =>
+          correlation.groupBy.some(
+            (field) => correlationKey(rule.logsourceCategory, field, e) === null,
+          ),
+        ),
+    ],
+    "repeated value": [
+      "meets the threshold in events, not in distinct values",
+      (x) => best(x, { values: true }) >= gte,
+    ],
+    "second step first": [
+      "meets the threshold once the order is lifted",
+      (x) => best(x, { order: true }) >= gte,
+    ],
+  };
+}
+
 test.each(correlationRules.map((rule) => [rule.id, rule] as const))(
   "%s: the correlation fixture meets SPEC-034 §7's minimums and every case fires where it says",
   (_id, rule) => {
@@ -288,15 +427,27 @@ test.each(correlationRules.map((rule) => [rule.id, rule] as const))(
     for (const tag of requiredTags(rule)) {
       expect(tags.has(tag), `a "${tag}:" case`).toBe(true);
     }
-    for (const c of cases) {
+    const expanded: Expanded[] = cases.map((c) => {
+      const events = expandEvents(category, c);
+      return { c, events, ends: correlationEnds(rule, events) };
+    });
+    for (const { c, events, ends } of expanded) {
       // Only the threshold met fires; every other required case is short of it.
       if (tagOf(c) === "met") expect(c.fires_at.length, c.name).toBeGreaterThan(0);
       else if (requiredTags(rule).includes(tagOf(c))) expect(c.fires_at, c.name).toEqual([]);
-      const events = expandEvents(category, c);
-      const fired = correlate(rule, events, correlationEnds(rule, events)).map((f) =>
-        events.indexOf(f.end),
-      );
+      const fired = correlate(rule, events, ends).map((f) => events.indexOf(f.end));
       expect(fired, c.name).toEqual(c.fires_at);
+    }
+    // A tag is told by its case's events, not by its name alone.
+    const checks = tagChecks(rule);
+    for (const tag of requiredTags(rule)) {
+      const check = checks[tag];
+      if (check === undefined) throw new Error(`no check for the tag "${tag}"`);
+      const [what, holds] = check;
+      expect(
+        expanded.some((x) => tagOf(x.c) === tag && holds(x)),
+        `a "${tag}:" case that ${what}`,
+      ).toBe(true);
     }
   },
 );
