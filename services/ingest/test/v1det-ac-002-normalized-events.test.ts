@@ -236,6 +236,14 @@ test("authentication: EventID 4624 on a success, and each LogonType value the ag
   expect(auth({ EventID: 4624, AuthenticationPackageName: "-" }, ids.bareSuccess)).toBe(true);
 });
 
+test("authentication: the read carries a logon's SID and user name for SPEC-031's conditions, outside the rule vocabulary", () => {
+  for (const id of [ids.failure, ids.bareSuccess, ...ids.logonTypes]) {
+    const event = read(id) as NormalizedEvent & { userUid: string | null; userName: string | null };
+    expect(event.userUid, id).toBe("S-1-5-21-1111111111-2222222222-3333333333-1001");
+    expect(event.userName, id).toBe("alice");
+  }
+});
+
 test("authentication: Status and SubStatus are absent on a success, IpAddress and WorkstationName on a logon without them", () => {
   for (const field of ["Status", "SubStatus"]) {
     expect(auth({ EventID: 4624, [`${field}|exists`]: false }, ids.bareSuccess), field).toBe(true);
