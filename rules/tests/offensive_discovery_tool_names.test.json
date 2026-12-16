@@ -1,0 +1,46 @@
+{
+  "rule": "rule.offensive_discovery_tool_names",
+  "description": "A directory collector or a network scanner under its public name matches, in both path forms; Nmap's ncat and the BloodHound interface do not.",
+  "cases": [
+    {
+      "name": "SharpHound.exe on a desktop -> match",
+      "event": {
+        "Image": "C:\\Users\\alice\\Desktop\\SharpHound.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: AdFind.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Users\\Public\\AdFind.exe",
+        "ParentImage": null
+      },
+      "expected_match": true
+    },
+    {
+      "name": "advanced_ip_scanner.exe -> match",
+      "event": {
+        "Image": "C:\\Program Files (x86)\\Advanced IP Scanner\\advanced_ip_scanner.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: Nmap's ncat.exe -> no match",
+      "event": {
+        "Image": "C:\\Program Files (x86)\\Nmap\\ncat.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: BloodHound.exe, an analysis interface -> no match",
+      "event": {
+        "Image": "C:\\Tools\\BloodHound\\BloodHound.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    }
+  ]
+}

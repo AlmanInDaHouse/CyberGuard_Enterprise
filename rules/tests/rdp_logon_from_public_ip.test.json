@@ -1,0 +1,92 @@
+{
+  "rule": "rule.rdp_logon_from_public_ip",
+  "description": "A Remote Desktop logon (type 10) that succeeded from a public address matches, IPv4 and IPv6, past the edge of 172.16.0.0/12; a private source, the edge's last address, loopback, another logon type, a failure and a logon without an address do not.",
+  "cases": [
+    {
+      "name": "type 10 succeeded from a public IPv4 address -> match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": "198.51.100.23",
+        "WorkstationName": "LAPTOP-7",
+        "AuthenticationPackageName": "Negotiate"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "type 10 succeeded from a public IPv6 address -> match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": "2001:db8::23",
+        "AuthenticationPackageName": "Negotiate"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "type 10 succeeded from 172.32.0.1, just past 172.16.0.0/12 -> match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": "172.32.0.1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "edge: type 10 succeeded from 172.31.255.255 -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": "172.31.255.255"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: type 10 succeeded from a private address -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": "10.20.0.15"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: type 3 succeeded from a public address -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3,
+        "IpAddress": "198.51.100.23"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "type 10 failed from a public address -> no match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 10,
+        "Status": "0xc000006d",
+        "SubStatus": "0xc000006a",
+        "IpAddress": "198.51.100.23"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "type 10 succeeded from loopback ::1 -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": "::1"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "type 10 succeeded with no address -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 10,
+        "IpAddress": null
+      },
+      "expected_match": false
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import type {
 } from "@/lib/api/types";
 import type { AssignableUsers } from "@/lib/api/users";
 import { FileJson, FileText } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 /** The incident's assignee as its page and its report show it: the email, else the stored id,
@@ -228,7 +229,11 @@ export function IncidentDetailView({
                   style={railStyle(a.severity_id)}
                 >
                   <div className="flex min-w-0 flex-col gap-1.5">
-                    <p className="font-semibold">{a.title}</p>
+                    <p className="font-semibold">
+                      <Link href={`/alerts/${a.alert_id}`} className="cg-link">
+                        {a.title}
+                      </Link>
+                    </p>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px]">
                       <SeverityBadge severityId={a.severity_id} />
                       <StatusBadge status={a.status} />

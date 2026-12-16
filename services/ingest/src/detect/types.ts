@@ -1,6 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import type pg from "pg";
 import type { Config } from "../config.js";
+import type { IpPrefix } from "./address.js";
 import type { ConditionAst } from "./condition.js";
 
 /**
@@ -52,7 +53,16 @@ export interface DetectConfig {
    * client of its own and ends it (stores.ts).
    */
   stores?: DetectStores;
+  /**
+   * Where the cycle logs what it does not throw (SPEC-031 §Operational §2: a capped read of the
+   * suppressions, `detect_suppressions_capped`). The production driver passes its log; a cycle
+   * without one logs nothing.
+   */
+  log?: DetectLog;
 }
+
+/** A detection cycle's log line: its event's name and fields. */
+export type DetectLog = (event: string, fields: Record<string, unknown>) => void;
 
 /** The service's Postgres pool and ClickHouse client, shared by every cycle. */
 export interface DetectStores {
@@ -71,18 +81,46 @@ export interface DetectCursor {
   eventId: string;
 }
 
-/** A comparison modifier for a field matcher (SPEC-015 §Scope). */
-export type SigmaModifier = "exact" | "endswith" | "startswith" | "contains";
+/**
+ * A comparison modifier for a field matcher (SPEC-015 §Scope; SPEC-030 §Data
+ * contracts §4 adds `cidr` and `exists`). No modifier is `exact`.
+ */
+export type SigmaModifier = "exact" | "endswith" | "startswith" | "contains" | "cidr" | "exists";
+
+/** The string modifiers: exact match and the three that compare part of a string. */
+export type TextModifier = "exact" | "endswith" | "startswith" | "contains";
+
+/** The logsource categories with an evaluator (SPEC-030 §Data contracts §3). */
+export type SigmaCategory = "process_creation" | "network_connection" | "authentication";
 
 /**
- * One `Field|modifier: values` matcher within a detection block. `values` are
- * lowercased at parse time (case-insensitive matching, SPEC-015 §Data contracts).
+ * A field's type (SPEC-030 §Data contracts §3): what its values are and which
+ * modifiers it takes (§4).
  */
-export interface SigmaFieldMatcher {
-  field: "Image" | "ParentImage";
-  modifier: SigmaModifier;
-  values: string[];
-}
+export type SigmaFieldType = "string" | "flag" | "number" | "port" | "code" | "address";
+
+/**
+ * One `Field|modifier: values` matcher within a detection block, by kind:
+ * - `text`, a string, flag or code field with no modifier or a string modifier;
+ *   `values` are lowercased at parse time (case-insensitive matching, SPEC-015 §Data
+ *   contracts);
+ * - `number`, a number or port field: integer equality with one of `values`;
+ * - `address`, an address field: `exact` holds each value as a prefix of its full
+ *   length, `cidr` the prefixes as written;
+ * - `exists`: `values` holds the one boolean, the presence the matcher tests.
+ * A value list is the OR of its values (SPEC-015, unchanged).
+ */
+export type SigmaFieldMatcher =
+  | { kind: "text"; field: string; type: SigmaFieldType; modifier: TextModifier; values: string[] }
+  | { kind: "number"; field: string; type: SigmaFieldType; modifier: "exact"; values: number[] }
+  | {
+      kind: "address";
+      field: string;
+      type: SigmaFieldType;
+      modifier: "exact" | "cidr";
+      values: IpPrefix[];
+    }
+  | { kind: "exists"; field: string; type: SigmaFieldType; modifier: "exists"; values: [boolean] };
 
 /** A named detection block: the AND of its field matchers (SPEC-015 §Data contracts). */
 export interface SigmaBlock {
@@ -92,17 +130,18 @@ export interface SigmaBlock {
 
 /**
  * A rule the generalized SPEC-015 evaluator understands: named detection blocks
- * over `Image` / `ParentImage` with exact match (no modifier), `endswith`,
- * `startswith`, and `contains`, combined by a parsed boolean `condition` and
- * dispatched by `logsourceCategory`. Carries the CyberGuard `cg:` scoring/severity/MITRE
- * block. Supersedes SPEC-006's single-`selection`, `|endswith`-only shape by
- * scope (SPEC-015); the SPEC-006 MVP rule remains valid and evaluates identically.
+ * over the fields of its category (SPEC-030 §Data contracts §3), with the modifiers
+ * their types allow (§4), combined by a parsed boolean `condition` and dispatched by
+ * `logsourceCategory` to the events of that category's class (§Operational §1).
+ * Carries the CyberGuard `cg:` scoring/severity/MITRE block. Supersedes SPEC-006's
+ * single-`selection`, `|endswith`-only shape by scope (SPEC-015); the SPEC-006 MVP
+ * rule remains valid and evaluates identically.
  */
 export interface SigmaRule {
   id: string;
   title: string;
   level: string;
-  logsourceCategory: string;
+  logsourceCategory: SigmaCategory;
   blocks: SigmaBlock[];
   condition: ConditionAst;
   heuristicScore: number;
@@ -110,11 +149,17 @@ export interface SigmaRule {
   cgMitre: { tactics: string[]; techniques: string[] };
 }
 
-/** A cges_events row normalized into the Sigma process_creation shape (SPEC-006 §Data contracts). */
-export interface NormalizedProcessEvent {
+/** The members every normalized event has (SPEC-030 §Data contracts §2). */
+interface NormalizedEventBase {
   eventId: string;
   agentId: string;
   activityId: number;
+  time: string;
+}
+
+/** A cges_events row of class 1007 normalized into the Sigma process_creation shape (SPEC-006 §Data contracts). */
+export interface NormalizedProcessEvent extends NormalizedEventBase {
+  classUid: 1007;
   pid: number;
   uid: string;
   processName: string;
@@ -125,8 +170,60 @@ export interface NormalizedProcessEvent {
    * parent pid lies within the look-back, or that process terminated before the child.
    */
   parentImage: string | null;
-  time: string;
 }
+
+/**
+ * A row of class 4001, a TCP connection opened (SPEC-030 §Data contracts §2). The
+ * source is the initiator and the destination the acceptor in both directions
+ * (ADR-0018 §4). An address that does not parse is null; a port or the logon type of
+ * a hand-built event may be null, absent, which a stored row never is.
+ */
+export interface NormalizedNetworkEvent extends NormalizedEventBase {
+  classUid: 4001;
+  /** The actor's pid, and its uid; null when the column is ''. */
+  pid: number;
+  uid: string | null;
+  /** `net_direction` as stored: `outbound` or `inbound`. */
+  direction: string;
+  srcIp: string | null;
+  srcPort: number | null;
+  dstIp: string | null;
+  dstPort: number | null;
+  /** `net_protocol`; null when the column is ''. */
+  protocol: string | null;
+}
+
+/**
+ * A row of class 3002, a logon that succeeded or failed (SPEC-030 §Data contracts
+ * §2). Each string member is null when its column is ''; an address that does not
+ * parse is null. No member that a rule reads holds a logon's SID, name or domain:
+ * `userUid` and `userName` are SPEC-031's, outside the rule vocabulary.
+ */
+export interface NormalizedLogonEvent extends NormalizedEventBase {
+  classUid: 3002;
+  /** `status_id`: 1 a success, 2 a failure. */
+  statusId: number;
+  logonTypeId: number | null;
+  statusCode: string | null;
+  statusDetail: string | null;
+  srcIp: string | null;
+  srcHostname: string | null;
+  authProtocol: string | null;
+  /**
+   * The logon's SID and user name (SPEC-031 §Operational §2 step 2, SPEC-030 §Data
+   * contracts §1): read for a suppression's `user_name` condition and an alert's
+   * matched attributes alone; no rule field maps to them. The name is held in memory
+   * for the cycle and never persisted (SPEC-031 §Data contracts §3).
+   */
+  userUid: string | null;
+  userName: string | null;
+}
+
+/** One normalized event of the forward read, told apart by `classUid` (SPEC-030 §Data contracts §2). */
+export type NormalizedEvent =
+  | NormalizedProcessEvent
+  | NormalizedNetworkEvent
+  | NormalizedLogonEvent;
 
 /** Score signals present for an alert; absent fields renormalize out (SPEC-006 §Operational §3). */
 export interface ScoreSignals {
@@ -140,7 +237,10 @@ export interface DetectCycleResult {
   /** The cursor the cycle advanced to: its last row read (null when the read was empty). */
   processedThrough: DetectCursor | null;
   eventsEvaluated: number;
+  /** The alerts inserted, suppressed or not; a match its dedup key collapses counts in neither. */
   alertsWritten: number;
+  /** The alerts inserted with a suppression (SPEC-031 §Operational §2). */
+  alertsSuppressed: number;
 }
 
 /**
@@ -154,7 +254,7 @@ export interface RuleMatch {
   heuristicScore: number;
   severityId: number;
   cgMitre: { tactics: string[]; techniques: string[] };
-  sourceEvent: NormalizedProcessEvent;
+  sourceEvent: NormalizedEvent;
 }
 
 /**

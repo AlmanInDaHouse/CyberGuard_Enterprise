@@ -14,11 +14,13 @@ const FULL: DetectCycleResult = {
   processedThrough: null,
   eventsEvaluated: BATCH_LIMIT,
   alertsWritten: 0,
+  alertsSuppressed: 0,
 };
 const SHORT: DetectCycleResult = {
   processedThrough: null,
   eventsEvaluated: BATCH_LIMIT - 1,
   alertsWritten: 0,
+  alertsSuppressed: 0,
 };
 
 type Logged = { event: string; fields?: Record<string, unknown> };

@@ -6,6 +6,11 @@ import {
   OUTCOMES,
   type TriageHistoryQuery,
 } from "@/lib/api/audit";
+import {
+  type DetectionHistoryQuery,
+  HISTORY_OBJECT_KINDS,
+  SUPPRESSED_FILTERS,
+} from "@/lib/api/detection";
 import { ALERT_STATUSES, INCIDENT_STATUSES, SEVERITIES, statusLabel } from "@/lib/triage";
 
 // SPEC-026 §Operational §9, phase 2: the lists' filters, plain forms that read the page again
@@ -38,15 +43,18 @@ export function IncidentsFilter({ status }: { status: string | undefined }) {
   );
 }
 
-/** `/alerts`'s filters: status, severity and agent. */
+/** `/alerts`'s filters: status, severity, agent and, since SPEC-031, the suppressed alerts:
+ *  hidden by default, included, or alone. */
 export function AlertsFilter({
   status,
   severityId,
   agentId,
+  suppressed,
 }: {
   status: string | undefined;
   severityId: string | undefined;
   agentId: string | undefined;
+  suppressed?: string | undefined;
 }) {
   return (
     <form method="get" action="/alerts" aria-label="Filter alerts" className={bar}>
@@ -87,6 +95,21 @@ export function AlertsFilter({
           placeholder="Any agent"
           className={`${input} cg-data w-[22rem]`}
         />
+      </label>
+      <label className={field} htmlFor="alerts-suppressed">
+        Suppressed
+        <select
+          id="alerts-suppressed"
+          name="suppressed"
+          defaultValue={suppressed ?? ""}
+          className={input}
+        >
+          {SUPPRESSED_FILTERS.map((s) => (
+            <option key={s.value} value={s.value === "exclude" ? "" : s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
       </label>
       <Button type="submit" variant="secondary" size="sm">
         Filter
@@ -249,6 +272,70 @@ export function TriageHistoryFilter({ query }: { query: TriageHistoryQuery }) {
         Until
         <input
           id="history-until"
+          name="until"
+          defaultValue={query.until ?? ""}
+          placeholder={timePlaceholder}
+          className={timeField}
+        />
+      </label>
+      <Button type="submit" variant="secondary" size="sm">
+        Filter
+      </Button>
+    </form>
+  );
+}
+
+/** `/audit`'s detection controls' history filters (SPEC-031): the object's kind, a rule or a
+ *  suppression, its id, and a time range. */
+export function DetectionHistoryFilter({ query }: { query: DetectionHistoryQuery }) {
+  return (
+    <form
+      method="get"
+      action="/audit"
+      aria-label="Filter the detection controls' history"
+      className={bar}
+    >
+      <input type="hidden" name="view" value="detection" />
+      <label className={field} htmlFor="detection-kind">
+        Object
+        <select
+          id="detection-kind"
+          name="object_kind"
+          defaultValue={query.object_kind ?? ""}
+          className={input}
+        >
+          <option value="">Any</option>
+          {HISTORY_OBJECT_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {statusLabel(k)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={field} htmlFor="detection-object">
+        Object id
+        <input
+          id="detection-object"
+          name="object_id"
+          defaultValue={query.object_id ?? ""}
+          placeholder="A rule id or a suppression id"
+          className={`${input} cg-data w-[22rem]`}
+        />
+      </label>
+      <label className={field} htmlFor="detection-since">
+        Since
+        <input
+          id="detection-since"
+          name="since"
+          defaultValue={query.since ?? ""}
+          placeholder={timePlaceholder}
+          className={timeField}
+        />
+      </label>
+      <label className={field} htmlFor="detection-until">
+        Until
+        <input
+          id="detection-until"
           name="until"
           defaultValue={query.until ?? ""}
           placeholder={timePlaceholder}

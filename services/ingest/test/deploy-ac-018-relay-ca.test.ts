@@ -59,7 +59,15 @@ function notifyWith(extra: Partial<Config>, port = smtp.port) {
   return { notify, logs };
 }
 
-const INCIDENT = { incidentId: "i", severityId: 4, title: "t", orgId: "o" };
+const INCIDENT = {
+  incidentId: "i",
+  severityId: 4,
+  title: "t",
+  orgId: "o",
+  agentId: "a",
+  ruleId: "rule.test",
+  eventTime: new Date("2026-05-31T12:00:01.000Z"),
+};
 
 test("with INGEST_SMTP_CA_FILE naming the relay's CA, a notification reaches the relay over TLS", async () => {
   const before = smtp.commandsOverTls.length;

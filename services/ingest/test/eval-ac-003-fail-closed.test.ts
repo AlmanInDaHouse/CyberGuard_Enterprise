@@ -100,11 +100,13 @@ test("an unreferenced block is rejected", () => {
 });
 
 test("another logsource category is rejected", () => {
+  // SPEC-030 v1det_ac_013: network_connection now loads, so the other category is one
+  // that none of the three implemented categories is.
   expect(() =>
     parseRule(
       rawRule(
         { selection: { "Image|endswith": ["\\a.exe"] }, condition: "selection" },
-        { logsource: { product: "windows", category: "network_connection" } },
+        { logsource: { product: "windows", category: "registry_event" } },
       ),
     ),
   ).toThrow(/logsource/);

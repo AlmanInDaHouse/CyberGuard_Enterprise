@@ -1,0 +1,62 @@
+{
+  "rule": "rule.uac_bypass_helper_spawns_child",
+  "description": "An auto-elevating helper starting a shell or a proxy binary matches, in both path forms; eventvwr's own mmc child, a shell under explorer, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "fodhelper.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\fodhelper.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: eventvwr.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\eventvwr.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ComputerDefaults.exe spawns regsvr32.exe (SysWOW64) -> match",
+      "event": {
+        "Image": "C:\\Windows\\SysWOW64\\regsvr32.exe",
+        "ParentImage": "C:\\Windows\\System32\\ComputerDefaults.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "slui.exe spawns mshta.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mshta.exe",
+        "ParentImage": "C:\\Windows\\System32\\slui.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: eventvwr.exe starts mmc.exe, its own child -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mmc.exe",
+        "ParentImage": "C:\\Windows\\System32\\eventvwr.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: explorer.exe spawns cmd.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

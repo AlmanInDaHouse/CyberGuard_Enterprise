@@ -1,0 +1,35 @@
+{
+  "id": "SC035",
+  "title": "Logon with new credentials",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.new_credentials_logon",
+  "description": "Positive: a logon of type 9, NewCredentials, succeeds. rule.new_credentials_logon matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 3002,
+        "activity_id": 1,
+        "src_ip": "::1",
+        "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+        "user_name": "alice",
+        "user_domain": "EXAMPLE",
+        "logon_type_id": 9,
+        "status_id": 1,
+        "status_code": "",
+        "status_detail": "",
+        "auth_protocol": "Negotiate",
+        "auth_protocol_id": 99,
+        "src_hostname": "",
+        "elevated_token": true
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.new_credentials_logon",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

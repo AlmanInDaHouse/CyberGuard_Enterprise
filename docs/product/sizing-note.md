@@ -21,9 +21,12 @@ under a contract of its own.
 ## The load
 
 - **The unit.** Rows per second into `cges_events` for one org, all classes; for the agent,
-  events per second on one host, by provider. The detection cycle reads process rows alone
-  (class 1007; `services/ingest/src/detect/read-model.ts:130`, `:239`, `:254`), so its cost
-  and the drain follow the process rate, and the other classes load the store alone.
+  events per second on one host, by provider. The detection cycle reads the rows of classes
+  1007, 4001 and 3002 with one cursor (SPEC-030 §Data contracts §1;
+  `services/ingest/src/detect/read-model.ts:161`), and its parent queries process rows alone
+  (`:331`, `:347`), so its cost and the drain follow the rate of the three classes, T rather
+  than Tp (SPEC-030 §Operational §4), and the other classes load the store alone. The
+  measurements below that read Tp were made when it read process rows alone.
 - **The target.** T, the per-org rate of the size the release states: N endpoints times the
   per-endpoint rate r; and Tp, its process rows, N times r's class 1007 part. N is 500
   (*The size the release states*). r is measured, not assumed: the mean and the highest

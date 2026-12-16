@@ -1,0 +1,54 @@
+{
+  "rule": "rule.remote_execution_parent_spawns_shell",
+  "description": "WMI's provider host or a PowerShell remoting session starting a shell or a proxy binary matches, in both path forms; WMI's own wmiadap child, a shell under services.exe, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "WmiPrvSE.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: wsmprovhost.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\wsmprovhost.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "WmiPrvSE.exe spawns rundll32.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\rundll32.exe",
+        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: WmiPrvSE.exe starts wmiadap.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\wmiadap.exe",
+        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: services.exe spawns cmd.exe (services.exe is not a parent here) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\services.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

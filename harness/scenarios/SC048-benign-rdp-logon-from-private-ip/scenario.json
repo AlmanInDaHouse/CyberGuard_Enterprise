@@ -1,0 +1,32 @@
+{
+  "id": "SC048",
+  "title": "Remote Desktop logon from a private address (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.rdp_logon_from_public_ip",
+  "description": "False-positive: a logon of type 10 succeeds from 10.20.0.15, a private address: a help-desk session. rule.rdp_logon_from_public_ip must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 3002,
+        "activity_id": 1,
+        "src_ip": "10.20.0.15",
+        "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+        "user_name": "alice",
+        "user_domain": "EXAMPLE",
+        "logon_type_id": 10,
+        "status_id": 1,
+        "status_code": "",
+        "status_detail": "",
+        "auth_protocol": "Negotiate",
+        "auth_protocol_id": 99,
+        "src_hostname": "HELPDESK-3",
+        "elevated_token": false
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

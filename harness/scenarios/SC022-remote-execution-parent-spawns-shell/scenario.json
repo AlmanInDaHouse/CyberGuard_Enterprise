@@ -1,0 +1,33 @@
+{
+  "id": "SC022",
+  "title": "WMI provider host spawns PowerShell",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.remote_execution_parent_spawns_shell",
+  "description": "Positive: WmiPrvSE.exe spawns powershell.exe, as remote WMI process creation does. rule.remote_execution_parent_spawns_shell matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "WmiPrvSE.exe",
+        "image_file_name": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
+        "process_pid": 6020,
+        "process_parent_pid": 1020
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 6021,
+        "process_parent_pid": 6020
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.remote_execution_parent_spawns_shell",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

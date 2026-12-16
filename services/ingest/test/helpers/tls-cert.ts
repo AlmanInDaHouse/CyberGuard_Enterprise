@@ -21,15 +21,23 @@ let made: Promise<LoopbackCert> | undefined;
 
 /** One certificate per test process. */
 export function loopbackCert(): Promise<LoopbackCert> {
-  made ??= make();
+  made ??= make("127.0.0.1", { type: "ip", value: "127.0.0.1" });
   return made;
 }
 
-async function make(): Promise<LoopbackCert> {
+/**
+ * A self-signed certificate for `name`, a DNS name, for the webhook suites' listener
+ * reached by a URL whose host is a name (SPEC-014 Amendment 2026-12-15, notify_ac_008).
+ */
+export function namedCert(name: string): Promise<LoopbackCert> {
+  return make(name, { type: "dns", value: name });
+}
+
+async function make(cn: string, san: { type: "ip" | "dns"; value: string }): Promise<LoopbackCert> {
   const keys = await globalThis.crypto.subtle.generateKey(ALG, true, ["sign", "verify"]);
   const cert = await x509.X509CertificateGenerator.createSelfSigned({
     serialNumber: "01",
-    name: "CN=127.0.0.1",
+    name: `CN=${cn}`,
     notBefore: new Date(Date.now() - 60_000),
     notAfter: new Date(Date.now() + 24 * 60 * 60 * 1000),
     signingAlgorithm: ALG,
@@ -41,7 +49,7 @@ async function make(): Promise<LoopbackCert> {
         true,
       ),
       new x509.ExtendedKeyUsageExtension([x509.ExtendedKeyUsage.serverAuth]),
-      new x509.SubjectAlternativeNameExtension([{ type: "ip", value: "127.0.0.1" }]),
+      new x509.SubjectAlternativeNameExtension([san]),
     ],
   });
   const der = await globalThis.crypto.subtle.exportKey("pkcs8", keys.privateKey);

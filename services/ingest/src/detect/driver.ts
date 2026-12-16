@@ -207,7 +207,12 @@ export function startProdDetectionDriver(
     listOrgs: () => listEnrolledOrgs(services.pool),
     runCycle: (orgId) =>
       runDetectionCycle(
-        { ...buildDetectConfig(config, orgId, { pool: services.pool, ch: services.ch }), rules },
+        {
+          ...buildDetectConfig(config, orgId, { pool: services.pool, ch: services.ch }),
+          rules,
+          // The cycle logs on the driver's log what it does not throw (SPEC-031 §Operational §2).
+          ...(log === undefined ? {} : { log }),
+        },
         services.notify ?? undefined,
         services.soar ?? undefined,
       ),

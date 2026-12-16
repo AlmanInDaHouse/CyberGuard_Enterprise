@@ -1,0 +1,54 @@
+title: WMI or WinRM Spawns a Shell
+id: rule.remote_execution_parent_spawns_shell
+status: test
+description: >
+  A shell or a proxy binary started under WMI's provider host (wmiprvse) or a
+  PowerShell remoting session (wsmprovhost): remote execution. Management
+  software does the same, hence level medium. Keys on process image lineage:
+  the command line, and the machine the request came from, are not visible.
+  services.exe is not a parent here: it starts at boot, before the agent, so
+  its children never resolve a parent. Both parents start on demand and
+  resolve (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1047/
+  - https://attack.mitre.org/techniques/T1021/006/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\wmiprvse.exe'
+      - '\wsmprovhost.exe'
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\mshta.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+  condition: selection
+falsepositives:
+  - Management and monitoring tools that run commands over WMI or WinRM, and administrators'
+    remote sessions.
+level: medium
+tags:
+  - attack.execution
+  - attack.lateral-movement
+  - attack.t1047
+  - attack.t1021.006
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - lateral-movement
+    techniques:
+      - T1047
+      - T1021.006

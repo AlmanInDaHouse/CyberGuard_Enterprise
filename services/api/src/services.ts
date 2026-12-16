@@ -24,7 +24,9 @@ import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
  * key (SPEC-012 / ADR-0016 §5) — the api's FIRST signing key, bootstrapped + opened
  * once per process, sealed in it (SPEC-028; mirrors how ingest exposes its `ca`);
  * it is NOT the ingest CA. `trustedProxies` is `API_TRUSTED_PROXIES`, read once (SPEC-008's
- * second Amendment 2026-10-15); `null` when it lists nothing.
+ * second Amendment 2026-10-15); `null` when it lists nothing. `releaseVersion` is the release
+ * version file's, read at the start (SPEC-033 §Data contracts §1), `null` when it is absent; a
+ * test passes its own.
  */
 export interface Services {
   pg: pg.Pool;
@@ -33,6 +35,7 @@ export interface Services {
   auth: AuthService;
   forensicKey: ForensicKey;
   trustedProxies: TrustedProxies | null;
+  releaseVersion: string | null;
   close(): Promise<void>;
 }
 
@@ -120,7 +123,11 @@ export function createClickHouseReader(
  * wrote (SPEC-028 §Operational §2), logging on `log` (pino at API_LOG_LEVEL by default). A
  * failure closes what was opened.
  */
-export async function buildServices(config: Config, log?: SealedLog): Promise<Services> {
+export async function buildServices(
+  config: Config,
+  log?: SealedLog,
+  releaseVersion: string | null = null,
+): Promise<Services> {
   const trustedProxies = parseTrustedProxies(config.API_TRUSTED_PROXIES);
   const storeLog = pino({ name: "api-stores", level: config.API_LOG_LEVEL });
   const pool = createPgPool(config.API_PG_URL, storeLog);
@@ -151,6 +158,7 @@ export async function buildServices(config: Config, log?: SealedLog): Promise<Se
     auth,
     forensicKey,
     trustedProxies,
+    releaseVersion,
     // Promise.allSettled (aligns with services/ingest/src/services.ts:74): one
     // rejected close (e.g. pool.end()) must not prevent closing redis + ch.
     async close() {

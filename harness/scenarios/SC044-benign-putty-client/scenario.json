@@ -1,0 +1,23 @@
+{
+  "id": "SC044",
+  "title": "Interactive SSH client (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.exfiltration_and_tunnel_tool_names",
+  "description": "False-positive: putty.exe, the interactive client rather than plink or pscp, runs. rule.exfiltration_and_tunnel_tool_names must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "putty.exe",
+        "image_file_name": "C:\\Program Files\\PuTTY\\putty.exe",
+        "process_pid": 6280,
+        "process_parent_pid": 1080
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

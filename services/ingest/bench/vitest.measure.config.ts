@@ -1,9 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-// The sizing note's elevated measurements, r and #61 (docs/product/sizing-note.md), which the
-// suite does not run: vitest.config.ts includes test/ alone. One file at a time, from
-// services/ingest, in an elevated terminal, with Docker up and a release agent built:
+// The sizing note's elevated measurements, r and #61 (docs/product/sizing-note.md), and SPEC-031's
+// cost of the suppressions, which the suite does not run: vitest.config.ts includes test/ alone.
+// One file at a time, from services/ingest, with Docker up; r and #61 in an elevated terminal,
+// with a release agent built:
 //   ./node_modules/.bin/vitest run --config bench/vitest.measure.config.ts bench/measure/<file>
 // The backends are the suite's (test/global-setup.ts), and so are the helpers the files import.
 export default defineConfig({

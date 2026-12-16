@@ -420,7 +420,7 @@ function realTime(s: string): boolean {
 }
 
 /** A time as ISO 8601 writes it, with its offset, naming a real instant. */
-const isoTime = z
+export const isoTime = z
   .string()
   .regex(
     /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$/,
@@ -463,7 +463,7 @@ function parseHistoryQuery(raw: unknown): ParsedHistoryQuery {
   return out;
 }
 
-function decodeHistoryCursor(raw: string): string {
+export function decodeHistoryCursor(raw: string): string {
   let value: unknown;
   try {
     value = JSON.parse(Buffer.from(raw, "base64url").toString());

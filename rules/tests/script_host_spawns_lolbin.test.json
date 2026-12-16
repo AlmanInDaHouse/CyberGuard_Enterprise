@@ -1,0 +1,70 @@
+{
+  "rule": "rule.script_host_spawns_lolbin",
+  "description": "A script host or mshta starting a proxy-execution or download LOLBin matches, in both path forms; a script host's notepad or cmd, a LOLBin under explorer, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "mshta.exe spawns rundll32.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\rundll32.exe",
+        "ParentImage": "C:\\Windows\\System32\\mshta.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: wscript.exe spawns regsvr32.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\regsvr32.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cscript.exe spawns wmic.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "wscript.exe spawns curl.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\curl.exe",
+        "ParentImage": "C:\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: wscript.exe spawns notepad.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\notepad.exe",
+        "ParentImage": "C:\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: cscript.exe spawns cmd.exe (not listed) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\cscript.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: explorer.exe spawns rundll32.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\rundll32.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\rundll32.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

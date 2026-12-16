@@ -1,0 +1,58 @@
+title: Network Logon from a Public Address
+id: rule.network_logon_from_public_ip
+status: test
+description: >
+  A network logon (type 3, SMB or WinRM among them) or a network logon with
+  cleartext credentials (type 8, IIS basic authentication among them)
+  succeeded from a public address. An anonymous logon from an internet
+  scanner is reported (ADR-0019 §3) and raises it: true for "exposed". The
+  account is not read (SPEC-030 §Open questions 3), and the rule sees a logon
+  only where the host audits the Logon subcategory's successes (SPEC-030
+  §Operational §5). An organisation that numbers its networks from public
+  space sees its own logons as public (SPEC-030 §Data contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1078/
+  - https://attack.mitre.org/techniques/T1133/
+logsource:
+  product: windows
+  category: authentication
+detection:
+  network_logon:
+    EventID: 4624
+    LogonType: [3, 8]
+  source_present:
+    IpAddress|exists: true
+  non_public_source:
+    IpAddress|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: network_logon and source_present and not non_public_source
+falsepositives:
+  - File shares, WinRM or web applications exposed to the internet on purpose, and anonymous
+    logons of internet scanners.
+level: medium
+tags:
+  - attack.initial-access
+  - attack.t1078
+  - attack.t1133
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - initial-access
+    techniques:
+      - T1078
+      - T1133

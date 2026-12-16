@@ -1,0 +1,56 @@
+title: Discovery Tool Executed
+id: rule.offensive_discovery_tool_names
+status: test
+description: >
+  An Active Directory collector (SharpHound, AdFind, Seatbelt, SharpView) or a
+  network scanner (Nmap, Masscan, NBTscan, SoftPerfect Network Scanner,
+  Advanced IP Scanner) ran under its public name. IT runs some of them, hence
+  level medium; renaming the binary evades the rule, as it does
+  rule.credential_theft_tool. bloodhound.exe, an analysis interface that
+  discovers nothing itself, is not listed, nor ldapdomaindump, a Python package
+  rather than an executable of its own. Keys on the image name alone: the
+  query or the range scanned is in the command line, which is not visible.
+references:
+  - https://attack.mitre.org/techniques/T1087/002/
+  - https://attack.mitre.org/techniques/T1482/
+  - https://attack.mitre.org/techniques/T1018/
+  - https://attack.mitre.org/techniques/T1046/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith:
+      - '\sharphound.exe'
+      - '\adfind.exe'
+      - '\seatbelt.exe'
+      - '\sharpview.exe'
+      - '\nmap.exe'
+      - '\masscan.exe'
+      - '\nbtscan.exe'
+      - '\netscan.exe'
+      - '\advanced_ip_scanner.exe'
+  condition: selection
+falsepositives:
+  - Network and directory administrators, auditors and penetration testers.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1087.002
+  - attack.t1482
+  - attack.t1018
+  - attack.t1046
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - discovery
+    techniques:
+      - T1087.002
+      - T1482
+      - T1018
+      - T1046

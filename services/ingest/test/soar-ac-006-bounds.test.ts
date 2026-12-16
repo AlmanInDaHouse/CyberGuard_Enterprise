@@ -22,6 +22,17 @@ beforeAll(() => {
   config = inject("ingestConfig");
 });
 
+/** An incident as SPEC-014's notification receives it at the seam. */
+const INCIDENT = {
+  incidentId: "i",
+  severityId: 4,
+  title: "t",
+  orgId: "o",
+  agentId: "a",
+  ruleId: "rule.test",
+  eventTime: new Date("2026-05-31T12:00:01.000Z"),
+};
+
 const EMAIL = (id: string, mode: "live" | "dry_run" = "live") => ({
   id,
   action: "notify.email" as const,
@@ -207,14 +218,15 @@ test("SPEC-014's notification, through the transport it is built with, ends with
   const started = Date.now();
   await notifyIncidentCreated(
     { ...built, log: { warn: (obj, msg) => logs.push({ obj, msg }) } },
-    { incidentId: "i", severityId: 4, title: "t", orgId: "o" },
+    INCIDENT,
   );
   const elapsed = Date.now() - started;
   expect(elapsed).toBeGreaterThanOrEqual(4500);
   expect(elapsed).toBeLessThan(9000);
   expect(logs).toHaveLength(1);
   expect(logs[0]?.msg).toBe("incident notification send failed");
-  expect(Object.keys(logs[0]?.obj ?? {}).sort()).toEqual(["code", "incident_id"]);
+  expect(Object.keys(logs[0]?.obj ?? {}).sort()).toEqual(["channel", "code", "incident_id"]);
+  expect(logs[0]?.obj.channel).toBe("email");
   // The greeting timeout is the transport's own: a failure with its code.
   expect(logs[0]?.obj.code).toBe("ETIMEDOUT");
 });
@@ -222,12 +234,7 @@ test("SPEC-014's notification, through the transport it is built with, ends with
 test("SPEC-014's notification gives its send 15 000 ms", async () => {
   const limits: number[] = [];
   const spy = spyNotify({ limits });
-  await notifyIncidentCreated(spy.notify, {
-    incidentId: "i",
-    severityId: 4,
-    title: "t",
-    orgId: "o",
-  });
+  await notifyIncidentCreated(spy.notify, INCIDENT);
   expect(limits).toEqual([15_000]);
 });
 
@@ -239,18 +246,20 @@ test("SPEC-014's notification logs ESENDLIMIT when its limit cuts a live send", 
     const started = Date.now();
     await notifyIncidentCreated(
       {
-        mailer: createBoundedSmtpMailer({
-          host: "127.0.0.1",
-          port: smtp.port,
-          user: "u",
-          pass: "p",
-        }),
-        from: MESSAGE.from,
-        recipient: MESSAGE.to,
+        email: {
+          mailer: createBoundedSmtpMailer({
+            host: "127.0.0.1",
+            port: smtp.port,
+            user: "u",
+            pass: "p",
+          }),
+          from: MESSAGE.from,
+          recipient: MESSAGE.to,
+        },
         log: { warn: (obj, msg) => logs.push({ obj, msg }) },
         sendLimitMs: 500,
       },
-      { incidentId: "i", severityId: 4, title: "t", orgId: "o" },
+      INCIDENT,
     );
     expect(Date.now() - started).toBeLessThan(2000);
     // The server read EHLO before the cut; the message itself never went.
@@ -539,12 +548,14 @@ test("a run whose server asks for credentials without TLS records ENOTLS, and SP
     const logs: { obj: Record<string, unknown>; msg: string }[] = [];
     await notifyIncidentCreated(
       {
-        mailer: createBoundedSmtpMailer(LOCAL(smtp.port)),
-        from: MESSAGE.from,
-        recipient: MESSAGE.to,
+        email: {
+          mailer: createBoundedSmtpMailer(LOCAL(smtp.port)),
+          from: MESSAGE.from,
+          recipient: MESSAGE.to,
+        },
         log: { warn: (obj, msg) => logs.push({ obj, msg }) },
       },
-      { incidentId: "i", severityId: 4, title: "t", orgId: "o" },
+      INCIDENT,
     );
     expect(logs.map((l) => [l.msg, l.obj.code])).toEqual([
       ["incident notification send failed", "ENOTLS"],

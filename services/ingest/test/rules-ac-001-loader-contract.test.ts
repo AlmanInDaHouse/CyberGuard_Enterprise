@@ -1,8 +1,8 @@
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { stringify } from "yaml";
+import { parse, stringify } from "yaml";
 import { loadRules, parseRule } from "../src/detect/engine.js";
 import { UnsupportedRuleError } from "../src/detect/errors.js";
 import { RULES_WINDOWS_DIR } from "./helpers/detect.js";
@@ -10,7 +10,8 @@ import { rawRule } from "./helpers/eval.js";
 
 // SPEC-016 rules_ac_001 — the loader contract (§Data contracts §1): each
 // rejection happens at load and names the construct in the error's detail; the
-// repo's rules load.
+// repo's rules load. SPEC-030 v1det_ac_008 amends the rule-set table to the 26
+// rules of its §Data contracts §7 and adds §6's non-public list.
 
 const SELECTION = { selection: { "Image|endswith": ["\\a.exe"] }, condition: "selection" };
 const CG = {
@@ -204,11 +205,13 @@ test("the repo's rules load, each with the id of its file name", () => {
   );
 });
 
-// SPEC-016 §Data contracts §2, the rule-set table: id, level → severity_id,
-// heuristic_score, tactics, techniques.
-const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
+// SPEC-030 §Data contracts §7, the v1 rule set (v1det_ac_008, amending SPEC-016
+// §Data contracts §2): id, category, level → severity_id, heuristic_score, tactics,
+// techniques. Rules 0 to 9 are SPEC-016's; P1 to P11, N5 and L4 to L7 follow.
+const RULE_SET: Array<[string, string, string, number, number, string[], string[]]> = [
   [
     "rule.office_spawns_script_host",
+    "process_creation",
     "high",
     4,
     0.9,
@@ -217,6 +220,7 @@ const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
   ],
   [
     "rule.office_spawns_lolbin",
+    "process_creation",
     "high",
     4,
     0.8,
@@ -225,6 +229,7 @@ const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
   ],
   [
     "rule.script_host_spawns_powershell",
+    "process_creation",
     "high",
     4,
     0.75,
@@ -233,6 +238,7 @@ const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
   ],
   [
     "rule.staged_payload_execution",
+    "process_creation",
     "high",
     4,
     0.8,
@@ -241,17 +247,43 @@ const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
   ],
   [
     "rule.deceptive_executable_name",
+    "process_creation",
     "high",
     4,
     0.85,
     ["execution", "defense-evasion"],
     ["T1204.002", "T1036.002", "T1036.007"],
   ],
-  ["rule.system_binary_masquerading", "high", 4, 0.8, ["defense-evasion"], ["T1036.005"]],
-  ["rule.exec_from_suspicious_folder", "medium", 3, 0.6, ["defense-evasion"], ["T1036"]],
-  ["rule.exec_from_startup_folder", "medium", 3, 0.7, ["persistence"], ["T1547.001"]],
+  [
+    "rule.system_binary_masquerading",
+    "process_creation",
+    "high",
+    4,
+    0.8,
+    ["defense-evasion"],
+    ["T1036.005"],
+  ],
+  [
+    "rule.exec_from_suspicious_folder",
+    "process_creation",
+    "medium",
+    3,
+    0.6,
+    ["defense-evasion"],
+    ["T1036"],
+  ],
+  [
+    "rule.exec_from_startup_folder",
+    "process_creation",
+    "medium",
+    3,
+    0.7,
+    ["persistence"],
+    ["T1547.001"],
+  ],
   [
     "rule.psexec_like_service",
+    "process_creation",
     "medium",
     3,
     0.6,
@@ -260,24 +292,211 @@ const RULE_SET: Array<[string, string, number, number, string[], string[]]> = [
   ],
   [
     "rule.credential_theft_tool",
+    "process_creation",
     "critical",
     5,
     0.9,
     ["credential-access"],
     ["T1003.001", "T1555", "T1558"],
   ],
+  [
+    "rule.uac_bypass_helper_spawns_child",
+    "process_creation",
+    "high",
+    4,
+    0.8,
+    ["privilege-escalation", "defense-evasion"],
+    ["T1548.002"],
+  ],
+  [
+    "rule.web_or_db_server_spawns_shell",
+    "process_creation",
+    "high",
+    4,
+    0.75,
+    ["persistence", "initial-access", "execution"],
+    ["T1505.003", "T1190", "T1059.003"],
+  ],
+  [
+    "rule.remote_execution_parent_spawns_shell",
+    "process_creation",
+    "medium",
+    3,
+    0.55,
+    ["execution", "lateral-movement"],
+    ["T1047", "T1021.006"],
+  ],
+  [
+    "rule.browser_or_reader_spawns_shell",
+    "process_creation",
+    "medium",
+    3,
+    0.6,
+    ["execution", "initial-access"],
+    ["T1203", "T1189"],
+  ],
+  [
+    "rule.backup_destruction_binary_from_script_parent",
+    "process_creation",
+    "medium",
+    3,
+    0.5,
+    ["impact"],
+    ["T1490"],
+  ],
+  [
+    "rule.anti_forensics_binary_from_remote_parent",
+    "process_creation",
+    "medium",
+    3,
+    0.55,
+    ["defense-evasion", "impact"],
+    ["T1070.001", "T1070.004", "T1485"],
+  ],
+  [
+    "rule.offensive_discovery_tool_names",
+    "process_creation",
+    "medium",
+    3,
+    0.55,
+    ["discovery"],
+    ["T1087.002", "T1482", "T1018", "T1046"],
+  ],
+  [
+    "rule.credential_dumping_dual_use_tools",
+    "process_creation",
+    "medium",
+    3,
+    0.5,
+    ["credential-access"],
+    ["T1003.001", "T1003.003"],
+  ],
+  [
+    "rule.exfiltration_and_tunnel_tool_names",
+    "process_creation",
+    "medium",
+    3,
+    0.5,
+    ["exfiltration", "command-and-control"],
+    ["T1567.002", "T1572", "T1090"],
+  ],
+  [
+    "rule.script_host_spawns_lolbin",
+    "process_creation",
+    "medium",
+    3,
+    0.6,
+    ["execution", "defense-evasion"],
+    ["T1218", "T1059.005", "T1059.007"],
+  ],
+  [
+    "rule.script_host_spawns_persistence_tool",
+    "process_creation",
+    "medium",
+    3,
+    0.5,
+    ["persistence"],
+    ["T1053.005", "T1543.003", "T1547.001"],
+  ],
+  [
+    "rule.inbound_remote_admin_from_public_ip",
+    "network_connection",
+    "medium",
+    3,
+    0.6,
+    ["initial-access", "lateral-movement"],
+    ["T1133", "T1021.001", "T1021.002", "T1021.004", "T1021.006"],
+  ],
+  [
+    "rule.rdp_logon_from_public_ip",
+    "authentication",
+    "high",
+    4,
+    0.7,
+    ["initial-access", "lateral-movement"],
+    ["T1021.001", "T1133", "T1078"],
+  ],
+  [
+    "rule.network_logon_from_public_ip",
+    "authentication",
+    "medium",
+    3,
+    0.6,
+    ["initial-access"],
+    ["T1078", "T1133"],
+  ],
+  [
+    "rule.logon_attempt_on_locked_out_account",
+    "authentication",
+    "medium",
+    3,
+    0.5,
+    ["credential-access"],
+    ["T1110"],
+  ],
+  [
+    "rule.new_credentials_logon",
+    "authentication",
+    "medium",
+    3,
+    0.5,
+    ["defense-evasion", "lateral-movement"],
+    ["T1550.002", "T1134.003"],
+  ],
 ];
 
-test("the ten rules of the rule set load, with the table's level, severity, score and ATT&CK mapping", () => {
+test("the twenty-six rules of the v1 rule set load, with the table's category, level, severity, score and ATT&CK mapping", () => {
   const rules = loadRules(RULES_WINDOWS_DIR);
+  expect(RULE_SET).toHaveLength(26);
   expect(rules.map((r) => r.id).sort()).toEqual(RULE_SET.map(([id]) => id).sort());
-  for (const [id, level, severityId, score, tactics, techniques] of RULE_SET) {
+  for (const [id, category, level, severityId, score, tactics, techniques] of RULE_SET) {
     const rule = rules.find((r) => r.id === id);
     expect(rule, id).toBeDefined();
+    expect(rule?.logsourceCategory, id).toBe(category);
     expect(rule?.level, id).toBe(level);
     expect(rule?.severityId, id).toBe(severityId);
     expect(rule?.heuristicScore, id).toBe(score);
     expect(rule?.cgMitre.tactics, id).toEqual(tactics);
     expect(rule?.cgMitre.techniques, id).toEqual(techniques);
+  }
+});
+
+// SPEC-030 §Data contracts §6: the non-public list, the same in each rule that tests
+// for a public address, written as its cidr values, in this order.
+const NON_PUBLIC = [
+  "0.0.0.0/8",
+  "10.0.0.0/8",
+  "100.64.0.0/10",
+  "127.0.0.0/8",
+  "169.254.0.0/16",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "::/128",
+  "::1/128",
+  "fc00::/7",
+  "fe80::/10",
+];
+
+test("the three rules that test a public address carry the non-public list, the same in each", () => {
+  const publicAddressRules = [
+    "inbound_remote_admin_from_public_ip",
+    "rdp_logon_from_public_ip",
+    "network_logon_from_public_ip",
+  ];
+  const lists = new Map<string, unknown[]>();
+  for (const file of readdirSync(RULES_WINDOWS_DIR).filter((f) => /\.ya?ml$/.test(f))) {
+    const doc = parse(readFileSync(join(RULES_WINDOWS_DIR, file), "utf-8")) as {
+      detection: Record<string, unknown>;
+    };
+    for (const block of Object.values(doc.detection)) {
+      if (block === null || typeof block !== "object") continue;
+      for (const [key, values] of Object.entries(block)) {
+        if (key.endsWith("|cidr")) lists.set(file.replace(/\.ya?ml$/, ""), values as unknown[]);
+      }
+    }
+  }
+  expect([...lists.keys()].sort()).toEqual([...publicAddressRules].sort());
+  for (const name of publicAddressRules) {
+    expect(lists.get(name), name).toEqual(NON_PUBLIC);
   }
 });

@@ -1,0 +1,54 @@
+title: UAC Bypass Helper Spawns a Shell
+id: rule.uac_bypass_helper_spawns_child
+status: test
+description: >
+  An auto-elevating Windows binary (fodhelper, eventvwr, computerdefaults,
+  sdclt, slui), hijacked through the current user's registry, started a shell
+  or a proxy binary, which then runs elevated without a consent prompt.
+  eventvwr starting mmc is normal and mmc is not listed. Keys on process image
+  lineage: the registry key that was hijacked and the command line are not
+  visible. The helper is started on demand, after the agent, so its child
+  resolves the parent (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1548/002/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\fodhelper.exe'
+      - '\eventvwr.exe'
+      - '\computerdefaults.exe'
+      - '\sdclt.exe'
+      - '\slui.exe'
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+  condition: selection
+falsepositives:
+  - None expected from the helpers' own use; the pair itself is the evidence, hence level
+    high.
+level: high
+tags:
+  - attack.privilege-escalation
+  - attack.defense-evasion
+  - attack.t1548.002
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.8
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - privilege-escalation
+      - defense-evasion
+    techniques:
+      - T1548.002

@@ -1,0 +1,23 @@
+{
+  "id": "SC043",
+  "title": "Process Explorer executed (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.credential_dumping_dual_use_tools",
+  "description": "False-positive: procexp64.exe, a process viewer beside procdump in the same toolkit, runs. rule.credential_dumping_dual_use_tools must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "procexp64.exe",
+        "image_file_name": "C:\\Tools\\procexp64.exe",
+        "process_pid": 6270,
+        "process_parent_pid": 1070
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

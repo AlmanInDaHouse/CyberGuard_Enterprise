@@ -283,6 +283,40 @@ export async function insertNetworkEvents(
   config: Config,
   rows: InsertNetworkEventRow[],
 ): Promise<void> {
+  await insertCgesRows(config, rows.map(networkRow));
+}
+
+/** A Network Activity row in the shape the route writes it (SPEC-019 §Data contracts). */
+export function networkRow(ev: InsertNetworkEventRow): Record<string, unknown> {
+  return {
+    agent_id: ev.agentId,
+    org_id: ev.orgId ?? "default",
+    event_id: ev.eventId,
+    class_uid: 4001,
+    activity_id: 1,
+    process_pid: ev.processPid,
+    process_uid: ev.processUid ?? "",
+    process_name: "",
+    src_ip: ev.srcIp,
+    src_port: ev.srcPort,
+    dst_ip: ev.dstIp,
+    dst_port: ev.dstPort,
+    net_protocol: "tcp",
+    net_direction: ev.direction,
+    time: ev.time,
+  };
+}
+
+/**
+ * Insert raw `cges_events` rows, column by column, in ONE ClickHouse INSERT: the rows
+ * of any class together, as one route INSERT writes them (SPEC-030 §Data contracts
+ * §9). A row without `arrived_at` gets the one arrival `stampArrival` gives the call
+ * (debt #41); a row with one is the test's to place.
+ */
+export async function insertCgesRows(
+  config: Config,
+  rows: Array<Record<string, unknown>>,
+): Promise<void> {
   const ch = createClient({
     url: config.INGEST_CH_URL,
     username: config.INGEST_CH_USER,
@@ -290,27 +324,12 @@ export async function insertNetworkEvents(
     database: config.INGEST_CH_DB,
   });
   try {
-    const arrivedAt = await stampArrival(ch);
+    const arrivedAt = rows.some((row) => row.arrived_at === undefined)
+      ? await stampArrival(ch)
+      : undefined;
     await ch.insert({
       table: "cges_events",
-      values: rows.map((ev) => ({
-        agent_id: ev.agentId,
-        org_id: ev.orgId ?? "default",
-        event_id: ev.eventId,
-        class_uid: 4001,
-        activity_id: 1,
-        process_pid: ev.processPid,
-        process_uid: ev.processUid ?? "",
-        process_name: "",
-        src_ip: ev.srcIp,
-        src_port: ev.srcPort,
-        dst_ip: ev.dstIp,
-        dst_port: ev.dstPort,
-        net_protocol: "tcp",
-        net_direction: ev.direction,
-        time: ev.time,
-        arrived_at: arrivedAt,
-      })),
+      values: rows.map((row) => ({ ...row, arrived_at: row.arrived_at ?? arrivedAt })),
       format: "JSONEachRow",
     });
   } finally {
@@ -365,16 +384,34 @@ export async function getLogonEvents(config: Config, agentId: string): Promise<L
   }
 }
 
-/** A synthetic Authentication row to insert (SPEC-020 auth_ac_004). */
+/**
+ * A synthetic Authentication row to insert (SPEC-020 auth_ac_004). The optional
+ * columns keep the defaults below when left out: no address, no host name, no codes,
+ * the domain `-` and the package `Negotiate`.
+ */
 export interface InsertLogonEventRow {
   agentId: string;
   orgId?: string;
   eventId: string;
   userUid: string;
   userName: string;
+  userDomain?: string;
   statusId: 1 | 2;
   logonTypeId: number;
+  statusCode?: string;
+  statusDetail?: string;
+  srcIp?: string;
+  srcHostname?: string;
+  authProtocol?: string;
   time: string;
+}
+
+/** A package's OCSF code as the agent maps it (SPEC-020 §Operational §4). */
+function authProtocolId(authProtocol: string): number {
+  const name = authProtocol.toLowerCase();
+  if (name === "ntlm") return 1;
+  if (name === "kerberos") return 2;
+  return name === "-" ? 0 : 99;
 }
 
 /** Insert Authentication rows directly into cges_events (bypassing the route). */
@@ -382,40 +419,34 @@ export async function insertLogonEvents(
   config: Config,
   rows: InsertLogonEventRow[],
 ): Promise<void> {
-  const ch = createClient({
-    url: config.INGEST_CH_URL,
-    username: config.INGEST_CH_USER,
-    password: config.INGEST_CH_PASSWORD,
-    database: config.INGEST_CH_DB,
-  });
-  try {
-    const arrivedAt = await stampArrival(ch);
-    await ch.insert({
-      table: "cges_events",
-      values: rows.map((ev) => ({
-        agent_id: ev.agentId,
-        org_id: ev.orgId ?? "default",
-        event_id: ev.eventId,
-        class_uid: 3002,
-        activity_id: 1,
-        process_pid: 0,
-        process_uid: "",
-        process_name: "",
-        user_uid: ev.userUid,
-        user_name: ev.userName,
-        user_domain: "-",
-        logon_type_id: ev.logonTypeId,
-        status_id: ev.statusId,
-        auth_protocol: "Negotiate",
-        auth_protocol_id: 99,
-        time: ev.time,
-        arrived_at: arrivedAt,
-      })),
-      format: "JSONEachRow",
-    });
-  } finally {
-    await ch.close();
-  }
+  await insertCgesRows(config, rows.map(logonRow));
+}
+
+/** An Authentication row in the shape the route writes it (SPEC-020 §Data contracts). */
+export function logonRow(ev: InsertLogonEventRow): Record<string, unknown> {
+  const authProtocol = ev.authProtocol ?? "Negotiate";
+  return {
+    agent_id: ev.agentId,
+    org_id: ev.orgId ?? "default",
+    event_id: ev.eventId,
+    class_uid: 3002,
+    activity_id: 1,
+    process_pid: 0,
+    process_uid: "",
+    process_name: "",
+    src_ip: ev.srcIp ?? "",
+    user_uid: ev.userUid,
+    user_name: ev.userName,
+    user_domain: ev.userDomain ?? "-",
+    logon_type_id: ev.logonTypeId,
+    status_id: ev.statusId,
+    status_code: ev.statusCode ?? "",
+    status_detail: ev.statusDetail ?? "",
+    auth_protocol: authProtocol,
+    auth_protocol_id: authProtocolId(authProtocol),
+    src_hostname: ev.srcHostname ?? "",
+    time: ev.time,
+  };
 }
 
 // SPEC-006 additions — synthetic cges_events insert + alerts/watermark helpers

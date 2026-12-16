@@ -37,6 +37,9 @@ COPY .github/scripts/third-party-notices.mjs .github/scripts/os-packages.mjs /no
 COPY .github/scripts/licence-texts /notices/licence-texts
 COPY --from=root /lib/apk/db/installed /notices/apk-installed
 ARG CG_VERSION=dev
+# The release version file the api reads at its start (SPEC-033 §Data contracts §1): the build's
+# version and one newline.
+RUN mkdir -p /release && printf '%s\n' "$CG_VERSION" > /release/release-version
 RUN node /notices/third-party-notices.mjs --image api \
       --base "node:22.23.4-alpine3.24@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914" \
       --base-software "Node.js and the Alpine Linux packages" \
@@ -71,6 +74,7 @@ COPY --from=build /deploy/node_modules ./node_modules
 # rootDir=src). /deploy supplies only package.json + prod node_modules,
 # so what code ships never depends on which files pnpm deploy selects.
 COPY --from=build /repo/services/api/dist ./dist
+COPY --from=build /release/release-version ./release-version
 COPY LICENSE NOTICE /usr/share/doc/cyberguard/
 COPY --from=build /notices/THIRD-PARTY-NOTICES /usr/share/doc/cyberguard/
 USER node

@@ -403,6 +403,28 @@ describe("the ingest image's files", () => {
   });
 });
 
+describe("the api image's files", () => {
+  const image = imageOf("api");
+  const sh = (script, user) => docker(["run", "--rm", ...(user ? ["--user", user] : []), "--entrypoint", "sh", image, "-c", script]);
+
+  // overview_ac_002 (SPEC-033 §Data contracts §1): the file the api reads at its start.
+  test("overview_ac_002: the api image's release version", () => {
+    const owner = sh("stat -c %u:%g /app/release-version");
+    assert.equal(owner.status, 0, owner.stderr);
+    assert.equal(owner.stdout.trim(), "0:0", "not owned by root");
+    const write = sh("if [ -w /app/release-version ]; then echo writable; fi; if echo x >> /app/release-version 2>/dev/null; then echo appended; fi", "1000");
+    assert.equal(write.status, 0, write.stderr);
+    assert.equal(write.stdout.trim(), "", `writable by uid 1000:\n${write.stdout}`);
+    const content = docker(["run", "--rm", "--entrypoint", "cat", image, "/app/release-version"]);
+    assert.equal(content.status, 0, content.stderr);
+    // The build's version and one newline: the label carries the same version.
+    const version = inspect(image).Config.Labels["org.opencontainers.image.version"];
+    if (process.env.CG_TEST_VERSION) assert.equal(version, process.env.CG_TEST_VERSION);
+    assert.equal(content.stdout, `${version}\n`);
+    assert.match(version, /^[0-9A-Za-z.+-]{1,64}$/);
+  });
+});
+
 describe("the dashboard image", () => {
   const image = imageOf("dashboard");
 

@@ -8,8 +8,9 @@ import { EventExplorer } from "../src/components/event-explorer";
 import { answerByPath, readUrls } from "./helpers/api-routes";
 
 // explore_ac_014 — SPEC-032 §Operational §6: every role has the "Events" entry, directly after
-// *Alerts* while SPEC-033's entries are absent; the explorer's form shows the user's name and
-// domain fields to an admin and an analyst, not to a viewer. `/events` reads the session first,
+// *Alerts* while SPEC-033's entries are absent and directly after *Playbooks* once they are
+// present, as they are now, SPEC-031's *Rules* after it; the explorer's form shows the user's
+// name and domain fields to an admin and an analyst, not to a viewer. `/events` reads the session first,
 // and, for an admin or an analyst, the agents' list for the picker; it runs no search until the
 // form is posted or the address names one.
 
@@ -48,9 +49,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("every role has the Events entry, directly after Alerts", () => {
+test("every role has the Events entry, directly after Playbooks", () => {
   const labels = (role: string) => navEntries(role).map((e) => `${e.label} ${e.href}`);
-  const common = ["Incidents /incidents", "Alerts /alerts", "Events /events"];
+  const common = [
+    "Incidents /incidents",
+    "Alerts /alerts",
+    "Overview /overview",
+    "Coverage /coverage",
+    "Playbooks /playbooks",
+    "Events /events",
+    "Rules /rules",
+  ];
   expect(labels("viewer")).toEqual([...common, "Account /account"]);
   expect(labels("analyst")).toEqual([...common, "Agents /agents", "Account /account"]);
   expect(labels("admin")).toEqual([

@@ -1,7 +1,9 @@
 # Security overview
 
 **Status:** written at commit `39e98c4` (`main`, 2026-12-15) and true of the code and the accepted
-ADRs, SPECs and threat model at that commit; a later commit can make a line untrue. No release has
+ADRs, SPECs and threat model at that commit, its lines on detection, the suppressions, the
+explorer, the overview and the webhook restated with v1's code (SPEC-030 to SPEC-033, SPEC-014's
+Amendment 2026-12-15); a later commit can make a line untrue. No release has
 been published: the release-tag freeze is active (`docs/security/release-protection.md:9-39`).
 Lines marked **[Owner]** wait for Manuel's decision, and lines marked **[Counsel]** for his
 lawyer's reading. It is a summary for a buyer's security lead: the authority is the
@@ -19,10 +21,11 @@ CyberGuard is a self-hosted SOC/XDR platform with two parts:
 - **The server**, a Docker Compose bundle on one Linux host
   (`docs/adr/0022-single-node-production-deployment.md:27-29`): a TLS reverse proxy (Caddy), the
   Next.js dashboard, the `api` and `ingest` services (TypeScript), PostgreSQL, ClickHouse and
-  Valkey. Ingest holds the agents' listeners, the internal CA, detection, incidents, email
-  notification and the SOAR playbook runner; the api holds human authentication, the read API, the
-  triage and user management, and the forensic export and report
-  (`docs/security/threat-model.md:280-286`).
+  Valkey. Ingest holds the agents' listeners, the internal CA, detection over processes,
+  connections and logons, incidents, email and webhook notification and the SOAR playbook runner;
+  the api holds human authentication, the read API, the event explorer, the triage and user
+  management, the rules' states and the alerts' suppressions, the overview and its period report,
+  and the forensic export and report (`docs/security/threat-model.md:280-286`).
 
 The data the agent collects and the server keeps is in [data-inventory.md](data-inventory.md).
 
@@ -34,7 +37,7 @@ The data the agent collects and the server keeps is in [data-inventory.md](data-
 | Browser to server | Users' browsers; the proxy on 443, with 80 redirecting | HTTPS with the operator's certificate and HSTS; the proxy forwards to the dashboard alone (`docs/adr/0022-single-node-production-deployment.md:35-38`) |
 | Dashboard to api | Two containers on the internal `app` network | Plain HTTP on a network no packet leaves the host by (open risk R13, below) |
 | Services to stores | Ingest and the api; Postgres, ClickHouse and Valkey on the internal `data` network | A credential per service, scoped to what its code uses (below); no TLS on the host's internal networks (`docs/adr/0022-single-node-production-deployment.md:44`) |
-| Server to outside | Ingest, on the `agents` network, and the proxy, on `public`: the two networks with a route off the host | Ingest's code connects out only to the operator's SMTP relay; the proxy's outbound requests are below. The api, the dashboard and the stores are on internal networks alone and have no egress (`docs/adr/0022-single-node-production-deployment.md:42-43`; `deploy/docker/docker-compose.yml:318-335`) |
+| Server to outside | Ingest, on the `agents` network, and the proxy, on `public`: the two networks with a route off the host | Ingest's code connects out only to the operator's SMTP relay and webhook receiver, the receiver over HTTPS with its certificate verified, no redirect followed and no proxy; the proxy's outbound requests are below. The api, the dashboard and the stores are on internal networks alone and have no egress (`docs/adr/0022-single-node-production-deployment.md:42-43`; `deploy/docker/docker-compose.yml:318-335`) |
 | Host administration | Root on the server host, or anyone who can use its Docker daemon | Trusted: such a person holds every secret. The threat model accepts the insider at server-administrator level (`docs/security/threat-model.md:220`). |
 | Endpoint administration | Elevated administrators and SYSTEM on an endpoint | Trusted: "elevated administrative maintenance ... is not a threat boundary" (`docs/specs/SPEC-024-agent-installer-service.md:106-107`) |
 
@@ -43,7 +46,7 @@ The production compose publishes only the proxy's ports and ingest's agent ports
 
 The bundle does not filter egress: it sets no firewall rule (`docs/operations/install.md:53`),
 and the `agents` and `public` networks let ingest's and the proxy's containers open any
-connection the host routes. Limiting ingest to the relay, and the proxy to nothing or to its
+connection the host routes. Limiting ingest to the relay and the webhook's receiver, and the proxy to nothing or to its
 certificate's OCSP responder, is the host's firewall. The proxy runs Caddy, a third-party
 program. With its internal CA it issues the certificate itself and asks no one outside. With a provided certificate
 that names an OCSP responder, Caddy's documented default is to fetch a response from the
@@ -93,7 +96,9 @@ test of the repository reads the proxy's outbound traffic.
   users, read-only, with every Linux capability dropped and `no-new-privileges`; the stores run
   their publishers' images, unprivileged, without `NET_RAW`
   (`docs/adr/0022-single-node-production-deployment.md:60-62`). The detection rules and playbooks
-  are files of the ingest image the process cannot write.
+  are files of the ingest image the process cannot write; an admin disables a rule, or suppresses
+  its alerts for up to 90 days, for the org through the api, each change recorded in the audit
+  log and in the owner's history.
 - **The stores**: each service has its own credential in each store. In Postgres an owner role
   migrates and a runtime role holds, table by table and column by column, the rights its code
   uses; neither runtime role deletes a row; the api's runtime role cannot change or delete an
@@ -116,17 +121,18 @@ test of the repository reads the proxy's outbound traffic.
   `docs/security/threat-model.md:974-976`).
 - **Stored as hashes only**: passwords (Argon2id), enrollment tokens and invitation tokens
   (SHA-256) (`services/api/src/auth/password.ts:9-11`; `docs/operations/data-protection.md:79`,
-  `:82`).
+  `:86`).
 - **`.env` is the master secret**: whoever holds it with a backup can decrypt the backup and the
   keys inside it (`docs/operations/backup-and-restore.md:24-30`).
 - **No rotation of generated secrets.** The bundle has no procedure that rotates a store password
   or a passphrase after the first start (`docs/operations/configuration.md:197-202`). The remedy
   for a leaked `.env` is a new installation
   ([product-incident-response.md](product-incident-response.md)).
-  The secrets that come from outside, the SMTP password and the TLS keys, are the operator's to
-  change (`docs/operations/configuration.md:359-412`).
+  The secrets that come from outside, the SMTP password, the webhook's URL, a credential since the
+  common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
+  are the operator's to change (`docs/operations/configuration.md:359-412`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
-  Disk encryption is the operator's (`docs/operations/data-protection.md:182-188`). The threat
+  Disk encryption is the operator's (`docs/operations/data-protection.md:195-201`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
@@ -146,7 +152,7 @@ test of the repository reads the proxy's outbound traffic.
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
-| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:90` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:94` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
 | Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-49`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
@@ -190,6 +196,9 @@ Three fixed roles, enforced by the api on every route
 |---|---|---|---|---|
 | Sign in, sign out, change own password | yes | yes | yes | `services/api/src/auth/routes.ts:56-99` |
 | Read incidents, alerts, an incident's events and playbook records | yes | yes | yes | `services/api/src/read/routes.ts:68-110`, `:169`, `:183` |
+| Search the org's events and read a host's timeline, each search recorded before it runs; a logon's user name and domain withheld from a viewer, who cannot search by them | yes | yes | yes | `services/api/src/explore/routes.ts:141-149` |
+| Read the rules with their states, the suppressions, and an alert's detail with its matched attributes; a logon's user name and a `user_name` condition withheld from a viewer | yes | yes | yes | `services/api/src/detection/routes.ts:50-58`, `:67-74`, `:103` |
+| Read the overview, the ATT&CK coverage and the org's playbook executions; download the period report, which names no person | yes | yes | yes | `services/api/src/overview/routes.ts:30-56` |
 | Forensic export and PDF report | no | yes | yes | `services/api/src/read/routes.ts:40`, `:121-168` |
 | Change an incident's status or assignee, an alert's status | no | yes | yes | `services/api/src/triage/routes.ts:34`, `:48-58` |
 | Read agents, their host names and revocations | no | yes | yes | `services/api/src/fleet/routes.ts:31`, `:65-75` |
@@ -197,6 +206,7 @@ Three fixed roles, enforced by the api on every route
 | Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:40-62` |
 | Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:113-209` |
 | Read the audit log and the triage history | no | no | yes | `services/api/src/triage/routes.ts:60-70` |
+| Create a suppression, change its expiry, revoke it; disable or enable a rule for the org; read the detection controls' history | no | no | yes | `services/api/src/detection/routes.ts:60-62`, `:75-77`, `:87-89`, `:93-95`, `:107-109` |
 
 The first admin is created with a command on the server host (`docs/operations/install.md:279`).
 
@@ -205,16 +215,22 @@ The first admin is created with a command on the server host (`docs/operations/i
 - `api.audit_log` records sign-ins and their failures, sign-outs, password and TOTP events,
   invitations, user creation, role and status changes, token issue and withdrawal, agent
   revocation, triage changes, each forensic export and report (with the events signed, the chain
-  head and the PDF's SHA-256), each read of the audit view, and requests refused for their role
-  or CSRF token (`services/api/src/auth/audit.ts:1-10`; `docs/operations/data-protection.md:78`).
+  head and the PDF's SHA-256), each period report (its dates and the PDF's SHA-256), each search
+  of the explorer (its range and filters, before it runs), each creation, change of expiry and
+  revocation of a suppression and each change of a rule's state (with no condition's value and no
+  reason), each read of the audit view and of the detection controls' history, and requests
+  refused for their role or CSRF token (`services/api/src/auth/audit.ts:1-10`;
+  `docs/operations/data-protection.md:78`).
   Each row has the time, the acting user, the action, the target, the outcome, the request id and
   the client address where the action has them.
 - **Append-only by grant** for the api's runtime role, which has `INSERT` and `SELECT` and no
-  `UPDATE` or `DELETE` (`docs/security/threat-model.md:302`). The triage history is written by a
-  trigger and refuses change or deletion (`docs/operations/data-protection.md:81`).
+  `UPDATE` or `DELETE` (`docs/security/threat-model.md:302`). The triage history and the
+  detection controls' history are written by triggers and refuse change or deletion
+  (`docs/operations/data-protection.md:81`, `:85`).
 - **Limits.** The superuser and the owner roles can change or delete rows: there is no signed or
   external mirror of the audit log (`docs/security/threat-model.md:309`). A read writes no row,
-  except the audit view's and the triage history's. A token issued with the host's command writes
+  except the audit view's, the triage history's, the detection controls' history's, the
+  explorer's searches and the period report. A token issued with the host's command writes
   none (`docs/operations/install.md:316`). The log has no retention period. Copy suspicion on an
   agent raises a flag, not an alert.
 - **Service logs** are each container's output, rotated at 10 MB, five files per container; a
@@ -266,7 +282,10 @@ amendments). The main ones for a buyer:
 | One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:76-92` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
-| What a compromised api can do through its rights: enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity | `docs/security/threat-model.md:740` |
+| What a compromised api can do through its rights: enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253` |
+| An admin silences detection within the record: a suppression keeps the alerts it applies to out of incidents, notifications and playbooks for up to 90 days, and a new one after it; a disabled rule evaluates nothing until enabled again; the alerts stay stored, listed and counted | `docs/security/threat-model.md:1234-1239` |
+| A user reads, within their role, every row the explorer reaches, page by page; each search is recorded after the fact | `docs/security/threat-model.md:1231-1233` |
+| The webhook's receiver is a third party: each post's incident fields reach the receiver the operator chose and its provider | `docs/security/threat-model.md:1254-1255` |
 | The insider at server-administrator level | `docs/security/threat-model.md:220` |
 | A token for several uses is readable wherever it is distributed until it expires, is used up or is withdrawn | `docs/security/threat-model.md:714` |
 | Network-layer DDoS, dashboard phishing, at-rest encryption of the stores: the deployment's | `docs/security/threat-model.md:216-219` |
@@ -280,7 +299,8 @@ amendments). The main ones for a buyer:
 | Item | State |
 |---|---|
 | R9, the agent sets each event's time | Open: no bound against arrival (`docs/security/threat-model.md:324`) |
-| R11, logons and connections are personal data | Open: kept 365 days by default; no product feature reads them yet (`docs/security/threat-model.md:326`) |
+| R11, logons and connections are personal data | Open: kept 365 days by default; detection, the explorer, the drill, the forensic export and report, and an alert's page read them, a logon's user name and domain shown to an admin or an analyst alone (`docs/security/threat-model.md:326`) |
+| R19, data about people kept in Postgres without a period | Open: an alert's matched attributes, a suppression's conditions and an explorer search's audit row outlive the event; a period is roadmap step 9's (`docs/security/threat-model.md:1221-1229`) |
 | R12, not every dependency is audited to the same bar | Open: development dependencies fail only on critical; one allowed `cargo audit` warning (`docs/security/threat-model.md:327`; debts #110, #159) |
 | R13, the dashboard–api leg is plain HTTP | Open, on an internal single-host network; TLS when a deployment spans hosts (`docs/security/threat-model.md:328`) |
 | R18, an imaged or cloned enrolled endpoint carries its identity | Open: detected by the copy flag, not prevented; to be read on the isolated machines (`docs/security/threat-model.md:643-653`, `:708`) |

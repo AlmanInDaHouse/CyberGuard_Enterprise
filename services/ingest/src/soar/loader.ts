@@ -4,7 +4,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Ajv2020 as Ajv2020Class, ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 import { parse } from "yaml";
-import type { LoadedPlaybooks, Playbook, PlaybookStep, SoarAction, StepMode } from "./types.js";
+import type {
+  EmailParams,
+  LoadedPlaybooks,
+  Playbook,
+  PlaybookStep,
+  StepMode,
+  WebhookParams,
+} from "./types.js";
 
 // SPEC-022 §Operational §1 — the playbook loader. It runs first in startIngest,
 // before any client is built, at every boot. A refused file stops the boot; an
@@ -69,10 +76,14 @@ function describeSchemaError(err: ErrorObject | undefined): string {
   return `${where} ${err.message ?? "is invalid"}${extra}`;
 }
 
+/** The templates of notify.email and of notify.webhook (SPEC-022 Amendment 2026-12-15). */
+type TemplateField = "subject" | "body" | "title" | "text";
+
 /** The placeholders of a template, or why the template is refused. */
-function checkTemplate(text: string, field: "subject" | "body"): string | null {
+function checkTemplate(text: string, field: TemplateField): string | null {
   const allowed = new Set<string>(PLACEHOLDERS);
-  if (field === "subject") allowed.delete("steps");
+  // A subject and a title are one line: {{steps}} in the body or the text only.
+  if (field === "subject" || field === "title") allowed.delete("steps");
   for (const match of text.matchAll(PLACEHOLDER)) {
     // Written {{name}}, with no spaces inside (SPEC-022 §Data contracts §1).
     const name = match[1] ?? "";
@@ -84,12 +95,11 @@ function checkTemplate(text: string, field: "subject" | "body"): string | null {
   return null;
 }
 
-interface RawStep {
-  id: string;
-  action: SoarAction;
-  mode?: StepMode;
-  params?: { subject: string; body: string };
-}
+/** A step as the schema admits it: its params are those of its action. */
+type RawStep =
+  | { id: string; action: "agent.isolate"; mode?: StepMode }
+  | { id: string; action: "notify.email"; mode?: StepMode; params: EmailParams }
+  | { id: string; action: "notify.webhook"; mode?: StepMode; params: WebhookParams };
 
 interface RawPlaybook {
   id: string;
@@ -109,13 +119,37 @@ function checkPolicy(doc: RawPlaybook): string | null {
     if (step.action === "agent.isolate" && step.mode === "live") {
       return `step ${step.id}: agent.isolate runs in dry_run only (ADR-0021 §3)`;
     }
-    if (step.params) {
-      const why =
-        checkTemplate(step.params.subject, "subject") ?? checkTemplate(step.params.body, "body");
-      if (why) return `step ${step.id}: ${why}`;
-    }
+    const why =
+      step.action === "notify.email"
+        ? (checkTemplate(step.params.subject, "subject") ?? checkTemplate(step.params.body, "body"))
+        : step.action === "notify.webhook"
+          ? (checkTemplate(step.params.title, "title") ?? checkTemplate(step.params.text, "text"))
+          : null;
+    if (why) return `step ${step.id}: ${why}`;
   }
   return null;
+}
+
+function toStep(s: RawStep): PlaybookStep {
+  const mode = s.mode ?? "dry_run";
+  switch (s.action) {
+    case "agent.isolate":
+      return { id: s.id, action: s.action, mode };
+    case "notify.email":
+      return {
+        id: s.id,
+        action: s.action,
+        mode,
+        params: { subject: s.params.subject, body: s.params.body },
+      };
+    case "notify.webhook":
+      return {
+        id: s.id,
+        action: s.action,
+        mode,
+        params: { title: s.params.title, text: s.params.text },
+      };
+  }
 }
 
 function toPlaybook(doc: RawPlaybook, file: string): Playbook {
@@ -125,14 +159,7 @@ function toPlaybook(doc: RawPlaybook, file: string): Playbook {
     name: doc.name,
     trustSources: [...doc.trust_sources],
     severityIdGte: doc.trigger.when.severity_id_gte,
-    steps: doc.steps.map(
-      (s): PlaybookStep => ({
-        id: s.id,
-        action: s.action,
-        mode: s.mode ?? "dry_run",
-        ...(s.params ? { params: { subject: s.params.subject, body: s.params.body } } : {}),
-      }),
-    ),
+    steps: doc.steps.map(toStep),
     file,
   };
 }

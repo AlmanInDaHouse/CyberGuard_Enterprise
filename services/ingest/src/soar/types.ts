@@ -2,18 +2,28 @@
 // playbooks on the incident-create seam of runDetectionCycle, after SPEC-014's
 // notification (ADR-0017 §2's fire-and-forget terms).
 
-/** The closed action list of ADR-0021 §3. */
-export type SoarAction = "agent.isolate" | "notify.email";
+/** The closed action list of ADR-0021 §3, with SPEC-022 Amendment 2026-12-15's webhook. */
+export type SoarAction = "agent.isolate" | "notify.email" | "notify.webhook";
 
 /** How a step runs; `dry_run` by default (SPEC-022 §Data contracts §1). */
 export type StepMode = "live" | "dry_run";
 
-/** One step of a loaded playbook. `params` is present for `notify.email` only. */
-export interface PlaybookStep {
-  id: string;
-  action: SoarAction;
-  mode: StepMode;
-  params?: { subject: string; body: string };
+/** One step of a loaded playbook, with the params its action takes. */
+export type PlaybookStep =
+  | { id: string; action: "agent.isolate"; mode: StepMode }
+  | { id: string; action: "notify.email"; mode: StepMode; params: EmailParams }
+  | { id: string; action: "notify.webhook"; mode: StepMode; params: WebhookParams };
+
+/** `notify.email`'s templates (SPEC-022 §Data contracts §1). */
+export interface EmailParams {
+  subject: string;
+  body: string;
+}
+
+/** `notify.webhook`'s templates (SPEC-022 Amendment 2026-12-15). */
+export interface WebhookParams {
+  title: string;
+  text: string;
 }
 
 /** A playbook as the loader returns it, validated against schema and policy. */
@@ -99,6 +109,10 @@ export interface IncidentCreated {
   agentId: string;
   title: string;
   severityId: number;
+  /** The id of the creating alert's rule, which the webhook's body carries. */
+  ruleId: string;
+  /** The creating alert's event_time (ADR-0013 §1), which the webhook's body carries. */
+  eventTime: Date;
   /** The creating alert's `cg_detection_source`; `rule` for every MVP rule. */
   detectionSource: string;
 }

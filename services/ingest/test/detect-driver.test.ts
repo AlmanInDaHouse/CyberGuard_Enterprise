@@ -29,6 +29,7 @@ const EMPTY_CYCLE: DetectCycleResult = {
   processedThrough: null,
   eventsEvaluated: 0,
   alertsWritten: 0,
+  alertsSuppressed: 0,
 };
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

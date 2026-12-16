@@ -189,7 +189,8 @@ export function registerReadRoutes(app: FastifyInstance, services: Services): vo
     },
   );
 
-  app.get("/v1/alerts", { onRequest: requireSession }, async (req) => {
+  // SPEC-031 §Data contracts §4: the list's suppression filter, and `Cache-Control: no-store`.
+  app.get("/v1/alerts", { config: { noStore: true }, onRequest: requireSession }, async (req) => {
     const session = req.authSession;
     if (!session) throw new Error("unreachable: requireSession populates authSession");
     const q = req.query as {
@@ -198,6 +199,7 @@ export function registerReadRoutes(app: FastifyInstance, services: Services): vo
       severity_id?: string;
       limit?: string;
       cursor?: string;
+      suppressed?: string;
     };
     return listAlerts(services.pg, session.org_id, {
       status: q.status,
@@ -205,6 +207,7 @@ export function registerReadRoutes(app: FastifyInstance, services: Services): vo
       severityId: q.severity_id,
       limit: q.limit,
       cursor: q.cursor,
+      suppressed: q.suppressed,
     });
   });
 }

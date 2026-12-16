@@ -1,0 +1,26 @@
+{
+  "id": "SC026",
+  "title": "Directory discovery tool executed",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.offensive_discovery_tool_names",
+  "description": "Positive: SharpHound.exe, an Active Directory collector, runs under its public name; its parent was not captured. rule.offensive_discovery_tool_names matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 26 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "SharpHound.exe",
+        "image_file_name": "C:\\Users\\alice\\Desktop\\SharpHound.exe",
+        "process_pid": 6060,
+        "process_parent_pid": 1060
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.offensive_discovery_tool_names",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

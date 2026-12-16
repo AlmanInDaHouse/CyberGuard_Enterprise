@@ -1,0 +1,62 @@
+{
+  "rule": "rule.browser_or_reader_spawns_shell",
+  "description": "A PDF reader starting a shell, or a browser starting a script host or a download tool, matches, in both path forms; a browser's cmd.exe (native messaging), a script host under explorer, and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "AcroRd32.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Program Files (x86)\\Adobe\\Acrobat Reader DC\\Reader\\AcroRd32.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: chrome.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "msedge.exe spawns mshta.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mshta.exe",
+        "ParentImage": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "firefox.exe spawns certutil.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\certutil.exe",
+        "ParentImage": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: chrome.exe starts cmd.exe, a native messaging host -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: explorer.exe spawns wscript.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wscript.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

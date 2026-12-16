@@ -251,7 +251,12 @@ describe("deploy_ac_004 — the roles", () => {
       "incidents",
       "playbook_executions",
       "triage_history",
-    ];
+      // SPEC-031 §Data contracts §1.
+      "alert_suppressions",
+      "detection_control_history",
+      "detection_rules",
+      "rule_states",
+    ].sort();
     const r = await as("postgres").query<{ tablename: string; tableowner: string }>(
       `SELECT tablename, tableowner FROM pg_tables
         WHERE schemaname = 'ingest' AND tablename = ANY($1)
@@ -638,6 +643,155 @@ describe("deploy_ac_004 — the roles", () => {
     }
   });
 
+  // SPEC-031 deploy_ac_004's rows (§Data contracts §1): the api inserts and updates the rule states
+  // and the suppressions by column, and reads the catalog and the history; ingest's triggers set
+  // the times and write the history, as cg_api's; nothing else.
+  test("cg_api: on the detection controls, SPEC-031's rights alone; a suppression's history row as cg_api", async () => {
+    const api = as("cg_api", "api");
+    const owner = as("postgres");
+    const rule = "rule.deploy_004_controls";
+    const org = `deploy-004-controls-${globalThis.crypto.randomUUID().slice(0, 8)}`;
+    await owner.query(
+      `INSERT INTO ingest.detection_rules
+         (rule_id, title, level, category, severity_id, class_uid, cg_mitre, loaded)
+       VALUES ($1, 't', 'high', 'process_creation', 4, 1007, '{"tactics":[],"techniques":[]}', true)
+       ON CONFLICT (rule_id) DO NOTHING`,
+      [rule],
+    );
+    const id = globalThis.crypto.randomUUID();
+    for (const t of [
+      "detection_rules",
+      "rule_states",
+      "alert_suppressions",
+      "detection_control_history",
+    ]) {
+      await allowed(api, `SELECT * FROM ingest.${t}`);
+    }
+    await allowed(
+      api,
+      `INSERT INTO ingest.alert_suppressions
+         (suppression_id, org_id, rule_id, agent_id, image, parent_image, src_ip, dst_ip,
+          user_name, reason, created_by, expires_at)
+       VALUES ('${id}', '${org}', '${rule}', NULL, 'C:/a.exe', NULL, '10.0.0.0/8', NULL, NULL,
+               'r', gen_random_uuid(), now() + interval '1 day')`,
+    );
+    const history = await owner.query(
+      "SELECT field, changed_by_role FROM ingest.detection_control_history WHERE object_id = $1",
+      [id],
+    );
+    expect(history.rows).toEqual([{ field: "created", changed_by_role: "cg_api" }]);
+    await allowed(
+      api,
+      `UPDATE ingest.alert_suppressions SET expires_at = now() + interval '2 days'
+        WHERE suppression_id = '${id}'`,
+    );
+    // Its creation time and revocation are the database's, never the api's to send.
+    await refused(
+      api,
+      `INSERT INTO ingest.alert_suppressions
+         (suppression_id, org_id, rule_id, reason, created_by, created_at, expires_at)
+       VALUES (gen_random_uuid(), '${org}', '${rule}', 'r', gen_random_uuid(), now(),
+               now() + interval '1 day')`,
+    );
+    for (const set of [
+      "image = 'C:/b.exe'",
+      "reason = 'x'",
+      `rule_id = '${rule}'`,
+      "created_at = now()",
+      "org_id = 'x'",
+    ]) {
+      await refused(api, `UPDATE ingest.alert_suppressions SET ${set}`);
+    }
+    await allowed(
+      api,
+      `INSERT INTO ingest.rule_states (org_id, rule_id, enabled, reason, changed_by)
+       VALUES ('${org}', '${rule}', false, 'r', gen_random_uuid())`,
+    );
+    await allowed(
+      api,
+      `UPDATE ingest.rule_states SET enabled = true, reason = 'back', changed_by = gen_random_uuid()
+        WHERE org_id = '${org}' AND rule_id = '${rule}'`,
+    );
+    await refused(api, "UPDATE ingest.rule_states SET org_id = 'x'");
+    await refused(api, "UPDATE ingest.rule_states SET changed_at = now()");
+    await refused(
+      api,
+      `INSERT INTO ingest.detection_rules
+         (rule_id, title, level, category, severity_id, class_uid, cg_mitre, loaded)
+       VALUES ('rule.deploy_004_x', 't', 'high', 'process_creation', 4, 1007, '{}', true)`,
+    );
+    await refused(api, "UPDATE ingest.detection_rules SET loaded = false");
+    await refused(
+      api,
+      `INSERT INTO ingest.detection_control_history
+         (org_id, object_kind, object_id, field, changed_at, changed_by_role)
+       VALUES ('${org}', 'rule', '${rule}', 'enabled', now(), 'x')`,
+    );
+    await refused(api, "UPDATE ingest.detection_control_history SET new_value = 'x'");
+    await refused(api, `UPDATE ingest.alerts SET suppression_id = '${id}'`);
+    await refused(api, `UPDATE ingest.alerts SET match_fields = '{}'`);
+    for (const t of [
+      "detection_rules",
+      "rule_states",
+      "alert_suppressions",
+      "detection_control_history",
+    ]) {
+      await refused(api, `DELETE FROM ingest.${t}`);
+    }
+    await allowed(
+      api,
+      `UPDATE ingest.alert_suppressions SET revoked_at = now(), revoked_by = gen_random_uuid()
+        WHERE suppression_id = '${id}'`,
+    );
+    const all = await owner.query(
+      `SELECT field, changed_by_role FROM ingest.detection_control_history
+        WHERE org_id = $1 ORDER BY history_id`,
+      [org],
+    );
+    expect(all.rows).toEqual([
+      { field: "created", changed_by_role: "cg_api" },
+      { field: "expires_at", changed_by_role: "cg_api" },
+      { field: "enabled", changed_by_role: "cg_api" },
+      { field: "enabled", changed_by_role: "cg_api" },
+      { field: "revoked_at", changed_by_role: "cg_api" },
+    ]);
+  });
+
+  test("cg_ingest: on the detection controls, the catalog written, the states and the suppressions read alone", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    await allowed(
+      ingest,
+      `INSERT INTO detection_rules
+         (rule_id, title, level, category, severity_id, class_uid, cg_mitre, loaded)
+       VALUES ('rule.deploy_004_ingest', 't', 'high', 'process_creation', 4, 1007,
+               '{"tactics":[],"techniques":[]}', true)
+       ON CONFLICT (rule_id) DO UPDATE SET loaded = true, last_loaded_at = now()`,
+    );
+    await allowed(
+      ingest,
+      "UPDATE detection_rules SET loaded = false WHERE rule_id = 'rule.deploy_004_ingest'",
+    );
+    await allowed(ingest, "SELECT * FROM rule_states");
+    await allowed(ingest, "SELECT * FROM alert_suppressions");
+    await refused(
+      ingest,
+      `INSERT INTO rule_states (org_id, rule_id, enabled, reason, changed_by)
+       VALUES ('deploy-004', 'rule.deploy_004_ingest', false, 'r', gen_random_uuid())`,
+    );
+    await refused(ingest, "UPDATE rule_states SET enabled = true");
+    await refused(
+      ingest,
+      `INSERT INTO alert_suppressions (suppression_id, org_id, rule_id, reason, created_by, expires_at)
+       VALUES (gen_random_uuid(), 'deploy-004', 'rule.deploy_004_ingest', 'r', gen_random_uuid(),
+               now() + interval '1 day')`,
+    );
+    await refused(ingest, "UPDATE alert_suppressions SET revoked_at = now()");
+    await refused(ingest, "SELECT 1 FROM detection_control_history");
+    for (const t of ["detection_rules", "rule_states", "alert_suppressions"]) {
+      await refused(ingest, `DELETE FROM ${t}`);
+    }
+  });
+
   // SPEC-026 deploy_ac_004's rows: `SELECT` on audit_log, for the audit view, besides its INSERT.
   test("cg_api: INSERT into audit_log and forensic_key; neither UPDATE nor DELETE; SELECT on audit_log", async () => {
     const api = as("cg_api", "api");
@@ -728,6 +882,62 @@ describe("deploy_ac_004 — the roles", () => {
     expect(removed.rowCount).toBe(2);
     await runMigrations({ API_PG_URL: url("cg_api_owner", "api") });
     expect(await rights()).toEqual(before);
+  });
+
+  // Ingest's latest migrations run again over its own schema, the roles present, change none of
+  // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1), nor its indexes
+  // (SPEC-033 §Data contracts §2).
+  test("0013_detection_controls and 0014_overview_indexes run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
+    const rights = async () =>
+      (
+        await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
+          `SELECT grantee AS g, table_name AS t, NULL AS c, privilege_type AS p
+             FROM information_schema.table_privileges
+            WHERE grantee IN ('cg_api', 'cg_ingest', 'cg_incident_reader')
+              AND table_schema = 'ingest'
+           UNION ALL
+           SELECT grantee, table_name, column_name, privilege_type
+             FROM information_schema.column_privileges
+            WHERE grantee IN ('cg_api', 'cg_ingest', 'cg_incident_reader')
+              AND table_schema = 'ingest'
+           ORDER BY 1, 2, 3, 4`,
+        )
+      ).rows;
+    const before = await rights();
+    expect(before).toContainEqual({
+      g: "cg_api",
+      t: "alert_suppressions",
+      c: "revoked_at",
+      p: "UPDATE",
+    });
+    expect(before).toContainEqual({ g: "cg_ingest", t: "detection_rules", c: null, p: "INSERT" });
+    const indexes = async () =>
+      (
+        await as("postgres").query<{ indexname: string; indexdef: string }>(
+          "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'ingest' ORDER BY 1",
+        )
+      ).rows;
+    const indexesBefore = await indexes();
+    expect(indexesBefore.map((i) => i.indexname)).toEqual(
+      expect.arrayContaining([
+        "alerts_org_created",
+        "incidents_org_created",
+        "playbook_executions_org_started",
+      ]),
+    );
+    // The ledger's last rows, so that the run has them pending in their order.
+    const removed = await as("postgres").query(
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes')",
+    );
+    expect(removed.rowCount).toBe(2);
+    const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
+      runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
+    };
+    expect(await ingest.runPgMigrations({ INGEST_PG_URL: url("cg_ingest_owner", "ingest") })).toBe(
+      true,
+    );
+    expect(await rights()).toEqual(before);
+    expect(await indexes()).toEqual(indexesBefore);
   });
 
   test("either runtime role: no temporary table, and its migration ledger neither read nor written", async () => {
@@ -936,6 +1146,81 @@ describe("the api's code runs as cg_api", () => {
     expect(items.map((i) => [i.field, i.changed_by_role])).toEqual([
       ["assigned_to", "cg_api"],
       ["status", "cg_api"],
+    ]);
+  });
+
+  // SPEC-031: the detection controls' routes, each change and read as cg_api.
+  test("the detection controls' routes create, change and revoke a suppression, disable a rule and read the history, as cg_api", async () => {
+    const org = "deploy-004-controls-routes";
+    const rule = "rule.deploy_004_routes";
+    const owner = new pg.Pool({ connectionString: fixtures.API_PG_URL });
+    try {
+      await owner.query(
+        `INSERT INTO ingest.detection_rules
+           (rule_id, title, level, category, severity_id, class_uid, cg_mitre, loaded)
+         VALUES ($1, 't', 'high', 'process_creation', 4, 1007, '{"tactics":[],"techniques":[]}', true)
+         ON CONFLICT (rule_id) DO NOTHING`,
+        [rule],
+      );
+    } finally {
+      await owner.end();
+    }
+    const admin = await insertUserDirect(fixtures, {
+      email: "controls@deploy004.test",
+      role: "admin",
+      orgId: org,
+    });
+    await seedSession(runtime, {
+      token: "tok-deploy-004-controls",
+      userId: admin,
+      role: "admin",
+      orgId: org,
+    });
+    const as = {
+      cookies: { cgsess: "tok-deploy-004-controls" },
+      headers: { "x-csrf-token": "csrf-tok-deploy-004-controls" },
+    };
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/suppressions",
+      payload: { rule_id: rule, conditions: { image: "C:/x.exe" }, days: 10, reason: "r" },
+      ...as,
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { suppression_id: string }).suppression_id;
+    const expiry = await app.inject({
+      method: "POST",
+      url: `/v1/suppressions/${id}/expiry`,
+      payload: { days: 5 },
+      ...as,
+    });
+    expect(expiry.statusCode, expiry.body).toBe(200);
+    const revoked = await app.inject({
+      method: "POST",
+      url: `/v1/suppressions/${id}/revoke`,
+      payload: {},
+      ...as,
+    });
+    expect(revoked.statusCode, revoked.body).toBe(204);
+    const disabled = await app.inject({
+      method: "POST",
+      url: `/v1/rules/${rule}/state`,
+      payload: { enabled: false, reason: "not here" },
+      ...as,
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    for (const url of ["/v1/rules", `/v1/rules/${rule}`, "/v1/suppressions", "/v1/alerts"]) {
+      const res = await app.inject({ method: "GET", url, ...as });
+      expect(res.statusCode, `${url}: ${res.body}`).toBe(200);
+    }
+    const history = await app.inject({ method: "GET", url: "/v1/detection-history", ...as });
+    expect(history.statusCode, history.body).toBe(200);
+    const items = (history.json() as { items: { field: string; changed_by_role: string }[] }).items;
+    expect(items.map((i) => [i.field, i.changed_by_role])).toEqual([
+      ["enabled", "cg_api"],
+      ["revoked_at", "cg_api"],
+      ["expires_at", "cg_api"],
+      ["created", "cg_api"],
     ]);
   });
 

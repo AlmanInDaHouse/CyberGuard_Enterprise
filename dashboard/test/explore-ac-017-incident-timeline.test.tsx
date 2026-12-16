@@ -197,8 +197,10 @@ test("an incident page without the tab reads no timeline, and shows its Overview
   render(await IncidentDetailPage({ params: Promise.resolve({ id: ID }) }));
   expect(timelineReads()).toEqual([]);
   expect(screen.getByTestId("incident-detail")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
-  expect(screen.getByRole("link", { name: "Timeline" })).toHaveAttribute(
+  // The incident's tabs, apart from the main navigation, whose SPEC-033 entry is also *Overview*.
+  const tabs = within(screen.getByRole("navigation", { name: "Incident tabs" }));
+  expect(tabs.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  expect(tabs.getByRole("link", { name: "Timeline" })).toHaveAttribute(
     "href",
     `/incidents/${ID}?tab=timeline`,
   );

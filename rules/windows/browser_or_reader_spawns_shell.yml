@@ -1,0 +1,72 @@
+title: Browser or PDF Reader Spawns a Script Host
+id: rule.browser_or_reader_spawns_shell
+status: test
+description: >
+  A browser started a script host or a download tool, or a PDF reader started
+  a shell: an exploit, or a drive-by download run. cmd.exe is not a browser's
+  child here: Chromium browsers start an extension's native messaging host
+  through cmd.exe, and without the command line, which is not visible, the two
+  look alike. Keys on process image lineage; a browser left open more than
+  24 h, or started before the agent, no longer resolves as a parent (SPEC-016
+  §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1203/
+  - https://attack.mitre.org/techniques/T1189/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  browser_spawns_script:
+    ParentImage|endswith:
+      - '\chrome.exe'
+      - '\msedge.exe'
+      - '\firefox.exe'
+      - '\iexplore.exe'
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\regsvr32.exe'
+  reader_spawns_shell:
+    ParentImage|endswith:
+      - '\acrord32.exe'
+      - '\acrobat.exe'
+      - '\foxitreader.exe'
+      - '\foxitpdfreader.exe'
+      - '\sumatrapdf.exe'
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\regsvr32.exe'
+  condition: browser_spawns_script or reader_spawns_shell
+falsepositives:
+  - Intranet pages that hand users a script to open, and a PDF launch action a user approves.
+level: medium
+tags:
+  - attack.execution
+  - attack.initial-access
+  - attack.t1203
+  - attack.t1189
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - initial-access
+    techniques:
+      - T1203
+      - T1189

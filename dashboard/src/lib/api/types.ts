@@ -18,6 +18,8 @@ export interface ResolvedAlert {
   final_score: number;
   // SPEC-026 §Data contracts §3: what a triage write sends back.
   revision: string;
+  // SPEC-031 §Data contracts §4: the suppression that marked the alert, or null.
+  suppression_id?: string | null;
 }
 
 export interface IncidentListItem {

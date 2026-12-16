@@ -6,22 +6,72 @@ import { z } from "zod";
 import type { Config } from "../src/config.js";
 import { loadRules } from "../src/detect/engine.js";
 import { runDetectionCycle } from "../src/detect/index.js";
-import { enrollTestAgent, getAlerts, getCursor, insertCgesEvent } from "./helpers/db.js";
-import { RULES_WINDOWS_DIR, detectConfig } from "./helpers/detect.js";
+import { enrollTestAgent, getAlerts, getCursor, insertCgesRows } from "./helpers/db.js";
+import { NEW_RULES, RULES_WINDOWS_DIR, detectConfig } from "./helpers/detect.js";
 
-// SPEC-016 rules_ac_003 — scenarios wired (§Data contracts §4): every
-// harness/scenarios/*/scenario.json runs through one runDetectionCycle against
-// the whole of rules/windows/, and coverage holds. The runner derives what a
-// scenario leaves out: org_id = the scenario id; one agent per scenario and each
-// event_id derived deterministically from the id and the event's position; time =
-// a fixed base plus the position in seconds. Alerts are counted per agent, not
-// from the cycle's result, so a driver tick that runs the cycle first changes
-// nothing.
+// SPEC-016 rules_ac_003 — scenarios wired (§Data contracts §4), as SPEC-030
+// v1det_ac_010 amends it (§Data contracts §9): every
+// harness/scenarios/*/scenario.json runs through one runDetectionCycle against the
+// whole of rules/windows/, and coverage holds. A scenario's row is of any class: a
+// row without `class_uid` is of class 1007; a row of class 4001 or 3002 lists the
+// columns the route sets for its class, and the runner inserts it as the route would.
+// The runner derives what a scenario leaves out: org_id = the scenario id; one agent
+// per scenario and each event_id derived deterministically from the id and the
+// event's position; time = a fixed base plus the position in seconds. Alerts are
+// counted per agent, not from the cycle's result, so a driver tick that runs the
+// cycle first changes nothing.
 
 const SCENARIOS_DIR = join(RULES_WINDOWS_DIR, "..", "..", "harness", "scenarios");
 
 /** The fixed event-time base of every scenario (the position adds seconds). */
 const TIME_BASE_MS = Date.parse("2026-09-27T10:00:00Z");
+
+/** A Process Activity row (SPEC-006 §Data contracts); `class_uid` 1007, or left out. */
+const processRow = z
+  .object({
+    class_uid: z.literal(1007).optional(),
+    activity_id: z.number().int(),
+    process_name: z.string().min(1),
+    image_file_name: z.string().min(1),
+    process_pid: z.number().int().nonnegative(),
+    process_parent_pid: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+/** A Network Activity row: `activity_id`, `process_pid` and the six columns of SPEC-019. */
+const networkRow = z
+  .object({
+    class_uid: z.literal(4001),
+    activity_id: z.number().int(),
+    process_pid: z.number().int().nonnegative(),
+    src_ip: z.string(),
+    src_port: z.number().int().min(0).max(65535),
+    dst_ip: z.string(),
+    dst_port: z.number().int().min(0).max(65535),
+    net_protocol: z.string(),
+    net_direction: z.enum(["outbound", "inbound"]),
+  })
+  .strict();
+
+/** An Authentication row: the columns of SPEC-020's Storage table the route sets. */
+const logonRow = z
+  .object({
+    class_uid: z.literal(3002),
+    activity_id: z.number().int(),
+    src_ip: z.string(),
+    user_uid: z.string().min(1),
+    user_name: z.string().min(1),
+    user_domain: z.string().min(1),
+    logon_type_id: z.number().int().min(0).max(99),
+    status_id: z.union([z.literal(1), z.literal(2)]),
+    status_code: z.string(),
+    status_detail: z.string(),
+    auth_protocol: z.string().min(1),
+    auth_protocol_id: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(99)]),
+    src_hostname: z.string(),
+    elevated_token: z.boolean().nullable(),
+  })
+  .strict();
 
 const scenarioSchema = z
   .object({
@@ -33,19 +83,7 @@ const scenarioSchema = z
     description: z.string().min(1),
     input: z
       .object({
-        cges_events: z
-          .array(
-            z
-              .object({
-                activity_id: z.number().int(),
-                process_name: z.string().min(1),
-                image_file_name: z.string().min(1),
-                process_pid: z.number().int().nonnegative(),
-                process_parent_pid: z.number().int().nonnegative().nullable(),
-              })
-              .strict(),
-          )
-          .nonempty(),
+        cges_events: z.array(z.union([processRow, networkRow, logonRow])).nonempty(),
       })
       .strict(),
     expected: z
@@ -61,6 +99,7 @@ const scenarioSchema = z
   .strict();
 
 type Scenario = z.infer<typeof scenarioSchema>;
+type ScenarioRow = Scenario["input"]["cges_events"][number];
 
 const scenarioDirs = readdirSync(SCENARIOS_DIR, { withFileTypes: true })
   .filter((e) => e.isDirectory())
@@ -85,6 +124,39 @@ function derivedUuid(name: string): string {
 function eventTime(position: number): string {
   const iso = new Date(TIME_BASE_MS + position * 1000).toISOString();
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)}.000000000`;
+}
+
+/**
+ * The `cges_events` row of a scenario's row, as the route writes one of its class
+ * (SPEC-019, SPEC-020 §Data contracts): the shared columns, the class's own, and a
+ * 4001 or 3002 row's process columns without a default set as the route sets them.
+ */
+function storedRow(
+  row: ScenarioRow,
+  ids: { agentId: string; orgId: string; eventId: string; time: string },
+): Record<string, unknown> {
+  const shared = {
+    agent_id: ids.agentId,
+    org_id: ids.orgId,
+    event_id: ids.eventId,
+    time: ids.time,
+  };
+  if (row.class_uid === 4001) {
+    return { ...shared, ...row, process_uid: "", process_name: "" };
+  }
+  if (row.class_uid === 3002) {
+    return { ...shared, ...row, process_pid: 0, process_uid: "", process_name: "" };
+  }
+  return {
+    ...shared,
+    class_uid: 1007,
+    activity_id: row.activity_id,
+    process_pid: row.process_pid,
+    process_uid: "",
+    process_name: row.process_name,
+    process_parent_pid: row.process_parent_pid,
+    image_file_name: row.image_file_name,
+  };
 }
 
 let config: Config;
@@ -122,29 +194,36 @@ test("coverage: every rule has a positive scenario, and every scenario names an 
   }
 });
 
+test("coverage: each of the sixteen new rules has a positive scenario raising one alert, and a benign one", () => {
+  expect(NEW_RULES).toHaveLength(16);
+  for (const id of NEW_RULES) {
+    const positives = scenarios.filter(([, s]) => s.expected.alert && s.rule_id === id);
+    expect(positives.length, `positive scenario for ${id}`).toBeGreaterThan(0);
+    for (const [dir, s] of positives) {
+      expect(s.expected.alert_count, `${dir} raises exactly one alert`).toBe(1);
+    }
+    const benign = scenarios.filter(([, s]) => !s.expected.alert && s.rule_id === id);
+    expect(benign.length, `benign scenario for ${id}`).toBeGreaterThan(0);
+  }
+});
+
 test.each(scenarios)("%s passes against the whole rule set", async (_dir, s) => {
   const orgId = s.id;
   const agentId = derivedUuid(`${s.id}/agent`);
   await enrollTestAgent(config, agentId, orgId);
-  for (const [position, e] of s.input.cges_events.entries()) {
-    await insertCgesEvent(config, {
-      agentId,
-      orgId,
-      eventId: derivedUuid(`${s.id}/event/${position}`),
-      activityId: e.activity_id,
-      processPid: e.process_pid,
-      processName: e.process_name,
-      imageFileName: e.image_file_name,
-      processParentPid: e.process_parent_pid,
-      time: eventTime(position),
-    });
+  for (const [position, row] of s.input.cges_events.entries()) {
+    const eventId = derivedUuid(`${s.id}/event/${position}`);
+    await insertCgesRows(config, [
+      storedRow(row, { agentId, orgId, eventId, time: eventTime(position) }),
+    ]);
   }
 
   await runDetectionCycle(detectConfig(config, orgId));
 
   // The cycle ran over the scenario's org (a zero-alert pass is not vacuous) ...
   expect(await getCursor(config, orgId)).not.toBeNull();
-  // ... and the scenario's agent has exactly the expected alerts.
+  // ... and the scenario's agent has exactly the expected alerts: none, of any rule,
+  // for a benign scenario.
   const alerts = await getAlerts(config, { agentId });
   expect(alerts).toHaveLength(s.expected.alert_count);
   for (const alert of alerts) {

@@ -7,6 +7,8 @@ import type { IncidentCreated } from "./types.js";
 export interface TemplateContext {
   incident: IncidentCreated;
   playbookId: string;
+  /** Not a placeholder: the webhook step's body carries it (SPEC-022 Amendment 2026-12-15). */
+  playbookVersion: number;
   executionId: string;
   /** The steps that ran before the one being rendered. */
   stepsSoFar: UnlinkedStep[];

@@ -100,6 +100,15 @@ function checkListParams(p: ListParams): void {
   if (statuses.some((s) => typeof s === "string" && s.includes("\u0000"))) {
     throw new BadRequestError("malformed status");
   }
+  // SPEC-031: another value, or one given twice, is a 400; an empty one is absent, the default.
+  const suppressed: unknown = p.suppressed;
+  if (
+    suppressed !== undefined &&
+    suppressed !== "" &&
+    !(SUPPRESSED_FILTERS as readonly unknown[]).includes(suppressed)
+  ) {
+    throw new BadRequestError("malformed suppressed");
+  }
 }
 
 export interface ListParams {
@@ -108,7 +117,13 @@ export interface ListParams {
   severityId?: string;
   limit?: string;
   cursor?: string;
+  /** The alerts list's suppression filter (SPEC-031 §Data contracts §4). */
+  suppressed?: string;
 }
+
+/** The alerts list's suppression filter: the suppressed alerts left out (the default), included
+ *  or alone. */
+export const SUPPRESSED_FILTERS = ["exclude", "include", "only"] as const;
 
 interface IncidentRow {
   incident_id: string;
@@ -195,7 +210,7 @@ interface IncidentDetailRow {
   revision: string;
   assignee_email: string | null;
 }
-interface AlertRow {
+export interface AlertRow {
   alert_id: string;
   title: string;
   severity_id: number;
@@ -209,9 +224,11 @@ interface AlertRow {
   // consumes it; mapAlert does NOT expose it (ResolvedAlert/IncidentDetail unchanged).
   source_events: string[];
   revision: string;
+  // SPEC-031 §Data contracts §4: the suppression that marked the alert, or null.
+  suppression_id: string | null;
 }
 
-function mapAlert(a: AlertRow): ResolvedAlert {
+export function mapAlert(a: AlertRow): ResolvedAlert {
   return {
     alert_id: a.alert_id,
     title: a.title,
@@ -222,10 +239,11 @@ function mapAlert(a: AlertRow): ResolvedAlert {
     event_time: a.event_time.toISOString(),
     final_score: a.final_score,
     revision: a.revision,
+    suppression_id: a.suppression_id,
   };
 }
 
-const ALERT_COLS = `alert_id, title, severity_id, status, rule_id, cg_mitre, event_time, final_score::float8 AS final_score, source_events, ${REVISION_SQL} AS revision`;
+export const ALERT_COLS = `alert_id, title, severity_id, status, rule_id, cg_mitre, event_time, final_score::float8 AS final_score, source_events, ${REVISION_SQL} AS revision, suppression_id`;
 
 /**
  * The incident's row and its alert rows, org-scoped: the one resolution the detail, the
@@ -503,6 +521,9 @@ export async function listAlerts(
     args.push(Number(p.severityId));
     where.push(`severity_id = $${args.length}`);
   }
+  // SPEC-031 §Data contracts §4: the suppressed alerts are left out unless asked for.
+  if (p.suppressed === "only") where.push("suppression_id IS NOT NULL");
+  else if (p.suppressed !== "include") where.push("suppression_id IS NULL");
   const cur = p.cursor ? decodeCursor(p.cursor) : null;
   if (cur) {
     args.push(cur.t, cur.id);

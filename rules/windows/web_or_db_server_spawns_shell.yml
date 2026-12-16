@@ -1,0 +1,64 @@
+title: Web or Database Server Spawns a Shell
+id: rule.web_or_db_server_spawns_shell
+status: test
+description: >
+  A web server (IIS w3wp, Apache httpd, nginx, PHP CGI, the Tomcat service) or
+  the SQL Server engine started a shell, or a reconnaissance or download tool:
+  a web shell, or xp_cmdshell. Legitimate xp_cmdshell use raises it too.
+  Keys on process image lineage: the command line is not visible. The parents
+  are long-lived services: a child whose server started before the agent, or
+  more than 24 h before the child, keeps an unknown parent and is missed
+  (SPEC-016 §Operational §1; IIS recycles a pool after 29 hours by default).
+references:
+  - https://attack.mitre.org/techniques/T1505/003/
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1059/003/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\w3wp.exe'
+      - '\httpd.exe'
+      - '\nginx.exe'
+      - '\php-cgi.exe'
+      - '\tomcat9.exe'
+      - '\sqlservr.exe'
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\cscript.exe'
+      - '\wscript.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\whoami.exe'
+      - '\net.exe'
+      - '\net1.exe'
+  condition: selection
+falsepositives:
+  - Web applications that shell out by design, and xp_cmdshell enabled for administration.
+level: high
+tags:
+  - attack.persistence
+  - attack.initial-access
+  - attack.execution
+  - attack.t1505.003
+  - attack.t1190
+  - attack.t1059.003
+# CyberGuard extension (SPEC-030 §Data contracts §7): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.75
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - persistence
+      - initial-access
+      - execution
+    techniques:
+      - T1505.003
+      - T1190
+      - T1059.003
