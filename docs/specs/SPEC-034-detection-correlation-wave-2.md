@@ -463,6 +463,33 @@ Each point is superseded by scope where it differs; the text stays, each keeps `
   **SPEC-015** §Scope: `correlation`; **SPEC-018** §Operational §1: the window reads; the sizing
   note and the READMEs of `rules/windows/`, `rules/tests/` and `harness/scenarios/`, with the code.
 
+## Amendment 2026-12-16: three points the code surfaced
+
+Session 122's build of this SPEC on `feat/s122-wave2` and its review surfaced three points where
+the text says less than the code needs, or says it in two ways. None changes a rule, a threshold,
+a column or what is written about a person.
+
+1. **The process of a connection (corr_ac_001).** The criterion's "with a uid its pid's latest
+   Launch lacks, to none" reads against §Data contracts §1 *Resolution*, which resolves by the
+   connection's `agent_id`, `process_pid` and `process_uid` over the look-back, and Decision record
+   3, by the uid. §1 holds: a connection resolves to the Launch in the look-back with its agent,
+   pid and uid, whichever of the pid's Launches that is; a uid no Launch of its pid in the look-back
+   carries resolves to none. corr_ac_001 asserts it with two Launches of one pid, each uid resolving
+   to its own Launch and a third uid to none.
+2. **An end must hold what it counts (§Data contracts §3).** For `value_count`, an event whose
+   counted field is absent (`TargetUserName` `''`, `-` or `<withheld>`) is neither counted nor an
+   end; for every type, an event with a group-by field absent is in no group, as §3 already states.
+   L2 selects wrong passwords, whose names SPEC-020 §Operational §3 keeps, so in events the agent
+   writes the case is a forged or malformed one.
+3. **The fixtures' group-by absent case (§Data contracts §7).** §7 asks every fixture for "a
+   group-by field absent". It applies to the fixtures whose group-by field can be absent: L1, L2
+   and L3 (an address or a name). N6 groups by `ProcessId`, which a stored connection always
+   carries (`process_pid`, `services/ingest/src/schemas.ts:111`), so its fixture has no such case.
+   rules_ac_002 checks each case's content against its tag, not the tag alone.
+
+Effect: §Data contracts §1, §3 and §7 are read as above, and corr_ac_001 and rules_ac_002 with
+them; nothing else changes. The code lands with this amendment on `main` before it.
+
 ## References
 
 *Depends on*'s documents, [ADR-0012](../adr/0012-normalize-before-correlate-pipeline.md), [SPEC-030](SPEC-030-detection-network-logon-and-process-pack.md),
