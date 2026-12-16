@@ -156,8 +156,15 @@ const GLOBAL_AGENT_IN_CHILD = [
   'req.end("{}");',
 ].join("\n");
 
-/** `code`, an ES module, run by a child Node that loads the sources through tsx: its output. */
-function runChild(code: string, env: Record<string, string>): Promise<string> {
+/**
+ * `code`, an ES module, run by a child Node that loads the sources through tsx: what it
+ * printed. Its stderr is apart: Node 22 warns there that its proxy support is
+ * experimental.
+ */
+function runChild(
+  code: string,
+  env: Record<string, string>,
+): Promise<{ out: string; err: string }> {
   const base = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !DROPPED.has(name.toUpperCase())),
   );
@@ -169,14 +176,15 @@ function runChild(code: string, env: Record<string, string>): Promise<string> {
       timeout: 20_000,
     });
     let out = "";
+    let err = "";
     child.stdout.on("data", (chunk: Buffer) => {
       out += chunk.toString("utf8");
     });
     child.stderr.on("data", (chunk: Buffer) => {
-      out += chunk.toString("utf8");
+      err += chunk.toString("utf8");
     });
     child.once("error", reject);
-    child.once("exit", () => resolve(out.trim()));
+    child.once("exit", () => resolve({ out: out.trim(), err }));
   });
 }
 
@@ -220,12 +228,13 @@ test("the send reads no proxy variable: with NODE_USE_ENV_PROXY and HTTPS_PROXY 
       CG_TEST_CA_FILE: await certFile(),
     };
     const before = listener.posts.length;
-    expect(await runChild(SEND_IN_CHILD, env)).toBe("posted");
+    const sent = await runChild(SEND_IN_CHILD, env);
+    expect(sent.out, sent.err).toBe("posted");
     expect(listener.posts.length - before).toBe(1);
     expect(proxy.offered()).toBe(0);
     // The control: under the same variables, Node's own agent goes to the proxy.
-    await runChild(GLOBAL_AGENT_IN_CHILD, env);
-    expect(proxy.offered()).toBeGreaterThan(0);
+    const control = await runChild(GLOBAL_AGENT_IN_CHILD, env);
+    expect(proxy.offered(), `${control.out} ${control.err}`).toBeGreaterThan(0);
     expect(listener.posts.length - before).toBe(1);
   } finally {
     await proxy.close();
@@ -236,11 +245,9 @@ test("the receiver's certificate is verified against Node's roots and those NODE
   const env = { CG_TEST_MODULE: MODULE, CG_TEST_URL: listener.url("/hook/extra-ca") };
   const before = listener.posts.length;
   // Without the variable, the listener's self-signed certificate is among no roots.
-  expect(await runChild(SEND_IN_CHILD, env)).toBe(
-    "webhook send failed: DEPTH_ZERO_SELF_SIGNED_CERT",
-  );
-  expect(await runChild(SEND_IN_CHILD, { ...env, NODE_EXTRA_CA_CERTS: await certFile() })).toBe(
-    "posted",
-  );
+  const refused = await runChild(SEND_IN_CHILD, env);
+  expect(refused.out, refused.err).toBe("webhook send failed: DEPTH_ZERO_SELF_SIGNED_CERT");
+  const trusted = await runChild(SEND_IN_CHILD, { ...env, NODE_EXTRA_CA_CERTS: await certFile() });
+  expect(trusted.out, trusted.err).toBe("posted");
   expect(listener.posts.length - before).toBe(1);
 });
