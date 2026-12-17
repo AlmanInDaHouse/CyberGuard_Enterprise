@@ -700,8 +700,8 @@ recommended option:
    is done; step 6 is next (`docs/handoff-session-105.md`).
 6. **Release preparation, and v1's product scope** (since Manuel's decisions of 2026-12-15:
    SPEC-030 to SPEC-034; S122 landed SPEC-030 to SPEC-033 with the webhook, `7546e98`, `9066fef`,
-   `753cf7d`, under one elevated gate; SPEC-034, wave 2, is on its branch; the response channel is
-   v1.1, ADR-0023 on owner review): the protection of `main` with required checks,
+   `753cf7d`, under one elevated gate; SPEC-034, wave 2, under a second, `bf3596b`, 34 rules; the
+   response channel is v1.1, ADR-0023 ratified, `3652dda`): the protection of `main` with required checks,
    failing closed and compatible with the workflows' path filters (#181,
    SPEC-027's Open question 1; Manuel's D8, 2026-12-04), #162 and #113,
    #42's connection reuse (moved
