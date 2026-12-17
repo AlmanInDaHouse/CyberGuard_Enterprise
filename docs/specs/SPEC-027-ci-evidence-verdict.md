@@ -387,6 +387,18 @@ The tool reads every file under `.github/workflows/` at the candidate's tree. Fo
 - **CLAUDE.md's *CI tools* bullet** runs the new test file too.
 - Status stays **Accepted**.
 
+## Amendment 2026-12-17: the tool's tests on a self-hosted runner
+
+**What surfaced it.** On 2026-12-16 GitHub stopped starting the account's hosted jobs for its billing, and Manuel moved the jobs of `ts-ci`, `markdown-lint`, `schema-validation`, `ci-tools`, `infra-ci` and `dependency-audit` to a Linux runner of his own, `[self-hosted, Linux, X64]`, in WSL on the development host (CLAUDE.md, *Environment facts*). *Test scenarios* says the tool's tests run in `ci-tools.yml` on `ubuntu-24.04`.
+
+**The amendment.**
+
+1. `ci-tools.yml` runs on `[self-hosted, Linux, X64]`. Its tests are unchanged.
+2. The tool reads no runner's identity: it derives a candidate's jobs from the candidate's workflows by their names (§Data contracts §2), which the move keeps, so it changes none of the states the tool reports.
+3. A budget counts from a run's creation, so the queue of one runner counts against it; CLAUDE.md's table gives each of the six workflows 60 minutes (Manuel's decision, 2026-12-17).
+
+**Effect.** §Data contracts and the tool's code are unchanged. The record of #199's shards on `ubuntu-24.04` (Amendment 2026-12-05 (second)) is history and stays as written. Status stays **Accepted**.
+
 ## References
 
 - CLAUDE.md *CI monitoring*, *Integration path*, *Session protocol*.
