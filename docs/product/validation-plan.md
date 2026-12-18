@@ -969,6 +969,21 @@ development host frees room on C: for it first.
   - A trigger removes what it wrote.
   - The simulator refuses to run when a rule of the build has no trigger, and names the rule, as
     `rules_ac_003` fails for a rule with no positive scenario (`harness/README.md`).
+
+  **Note, 2026-12-18.** With SPEC-035, 46 rules; 31 have a trigger under these terms. The other 15
+  cannot be triggered here without breaking them, and each is listed as not simulated, with its
+  reason, in `simulate.ps1`'s list, which the simulator and its tests read in place of the
+  refusal above: a public peer (the six outbound rules to a public address, the inbound one, and
+  the two logons from a public address), since no trigger connects to the internet; 25 private
+  hosts that accept a connection within a minute (`internal_host_sweep`); a second machine logging
+  on to V-11 (the burst, the spray and the success after failures); a locked-out or restricted lab
+  account with its password (`logon_attempt_on_locked_out_account`,
+  `failed_logon_restricted_account`). The verifier reports each as `NOT_SIMULATED`; such a rule
+  stays unread on V-11, as a blocked trigger's does, until the lab gives it what it lacks (a
+  listener on H3 at a documentation address is one way, in the simulator's README).
+  `remote_admin_port_from_unexpected_process`'s trigger connects to DC's port 445, the parameter
+  file's `e14AdminPortPeer`.
+
 - **P5.2 The trigger record.** For each trigger: the rule's id, its start and end on V-11's clock,
   which DC synchronizes; the processes it started, with their ids; the connections and logons it
   made; its exit. JSON lines under the evidence folder. The triggers run one at a time, in the
