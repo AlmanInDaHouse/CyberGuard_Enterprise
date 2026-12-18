@@ -1,22 +1,23 @@
 # Detection simulator (E14)
 
 E14 runs the build's detection rules on V-11 and checks two things. Each rule of
-[`rules/windows/`](../../../rules/windows/) must fire on a benign trigger, and its alert must
-reach an incident the analyst sees on the dashboard. An hour of ordinary use must be read for
-false positives.
+[`rules/windows/`](../../../rules/windows/) that a benign trigger can reach on V-11 alone must
+fire on it, and its alert must reach an incident the analyst sees on the dashboard; each other
+rule is reported not simulated, with its reason. An hour of ordinary use must be read for false
+positives.
 
 These scripts serve E14 and P5 of the plan
 ([`docs/product/validation-plan.md`](../../../docs/product/validation-plan.md), *The experiments*
 and *What Claude Code prepares*), under P1.5 to P1.7's terms. The endpoint part runs on V-11
-alone. The triggers reproduce [`harness/scenarios/`](../../scenarios/) SC001 and SC011 to SC019
-with real processes. None of this is part of the product. The lab mark, the guard, the parameter
+alone. The triggers reproduce [`harness/scenarios/`](../../scenarios/) SC001, SC011 to SC030,
+SC035, SC055 and SC068 to SC075 with real processes, a real connection and a real logon. None of this is part of the product. The lab mark, the guard, the parameter
 file's keys and the exit codes are the kit's, in [`../README.md`](../README.md).
 
 ## Files
 
 | File | Plan | Runs on | What it does |
 |---|---|---|---|
-| `simulate.ps1` | P5.1, P5.2, P5.5 to P5.7 | V-11: Windows PowerShell 5.1, 64-bit, elevated, from `C:\cg-lab\e14-sim` | `-Mode HourStart` and `-Mode HourEnd` record the hour's window. `-Mode Triggers` runs one benign trigger per rule. `-Mode Cleanup` removes what an interrupted run left. `-List` runs nothing and checks the trigger table against the build's rules. |
+| `simulate.ps1` | P5.1, P5.2, P5.5 to P5.7 | V-11: Windows PowerShell 5.1, 64-bit, elevated, from `C:\cg-lab\e14-sim` | `-Mode HourStart` and `-Mode HourEnd` record the hour's window. `-Mode Triggers` runs one benign trigger per rule it can exercise, and records the others as not simulated, each with its reason. `-Mode Cleanup` removes what an interrupted run left. `-List` runs nothing and checks the trigger table against the build's rules. |
 | `export-detections.sh` | P5.3, E14 step 3 | S, as root, Bash | The verifier on S. It reads the agent's alerts, incidents and playbook executions in a window from Postgres, and the agent's events of every class from ClickHouse, both read-only. |
 | `verify.mjs` | P5.4 | The development host, Node.js 22, no package | The comparison. For each trigger, it checks the trigger's alert, its severity, its incident, the delay and the other rules' alerts. For the hour, it counts each rule's alerts. |
 | `verify.test.mjs` | P1.7, P5.6 | The development host: `node --test harness/lab/detection-sim/verify.test.mjs` | Tests the comparison on synthetic records. Checks the trigger table against `rules/windows/` and the plan's constants. |
@@ -74,8 +75,9 @@ parameter files*, gives every key of the kit.
   too. [`lab-params.example.v11.json`](lab-params.example.v11.json) shows the keys `simulate.ps1`
   reads: `computerName` and `role` (this machine, and `V-11`), `evidenceRoot` (`C:\cg-evidence`),
   `commit` (the build under test's full commit SHA), `version` (the setup's dry-run version
-  installed, `0.9.1`), and `serverParameterFile` (H3's parameter file, its absolute path on H3,
-  for the printed export line).
+  installed, `0.9.1`), `serverParameterFile` (H3's parameter file, its absolute path on H3,
+  for the printed export line), and `e14AdminPortPeer` (DC's IPv4 address on the lab's network,
+  `h3.network.dcAddress`, a private one, whose SMB port 445 the connection trigger reaches).
 - **H3's file** is [`../h3/lab-params.example.json`](../h3/lab-params.example.json)'s format.
   `export-detections.sh` reads `computerName`, `evidenceRoot` and `s.bundleDir` from it.
 
@@ -107,9 +109,11 @@ and V-11 is reverted after E14 (*Roles*), so nothing of E14 stays on V-11.
 ## The triggers
 
 Each rule's trigger is the entry of `$Triggers` named by the rule's id, without `rule.`. A rule
-of the build with no trigger stops `-Mode Triggers` before its first action (exit code 2), and
-`-List` names it (P5.1). The triggers run one at a time, in the rules' id order, 30 s apart.
-Before the first one, the script waits 300 quiet seconds (P5.2, E14 step 2).
+that no trigger can reach on V-11 alone, safely, has a line in `$NotSimulated` instead, with its
+reason (*The rules not simulated*). A rule of the build with neither, or with both, stops
+`-Mode Triggers` before its first action (exit code 2), and `-List` names it (P5.1). The triggers
+run one at a time, in the rules' id order, 30 s apart. Before the first one, the script waits 300
+quiet seconds (P5.2, E14 step 2).
 
 Every executable a trigger runs is one of two things:
 
@@ -122,58 +126,116 @@ A copy of `hostname.exe` prints the host's name and exits. A parent is a stand-i
 (`services/ingest/test/detect-ac-001-marquee.test.ts:225-239`). It runs with
 `/d /c "<child>" <arguments>`, starts the child, waits for it and exits. So the parent's Launch
 comes before the child's, and its Terminate after, which SPEC-016's termination check needs
-(`docs/specs/SPEC-016-detection-rule-set-v1.md:378`).
+(`docs/specs/SPEC-016-detection-rule-set-v1.md:378`). A copy named after a tool is the tool's
+name alone: nothing of the tool is on V-11.
 
 | Rule | Trigger | The chain | Where | Scenario |
 |---|---|---|---|---|
-| `rule.credential_theft_tool` | `credential_theft_tool` | `mimikatz.exe`, a copy of `hostname.exe` | the run's folder | SC019 |
+| `rule.anti_forensics_binary_from_remote_parent` | `anti_forensics_binary_from_remote_parent` | `sdelete.exe`, a copy of `hostname.exe` | the run's folder | SC025 |
+| `rule.backup_destruction_binary_from_script_parent` | `backup_destruction_binary_from_script_parent` | `excel.exe` stand-in > `vssadmin.exe`, a copy of `hostname.exe` | the run's folder | SC024 |
+| `rule.browser_launches_downloaded_executable` | `browser_launches_downloaded_executable` | `chrome.exe` stand-in > `cg-lab-setup.exe` | the child in a `Downloads` folder of the run's folder | SC073 |
+| `rule.browser_or_reader_spawns_shell` | `browser_or_reader_spawns_shell` | `msedge.exe` stand-in > System32's `powershell.exe -Command exit 0` | the run's folder | SC023 |
+| `rule.credential_dumping_dual_use_tools` | `credential_dumping_dual_use_tools` | `procdump.exe` | the run's folder | SC027 |
+| `rule.credential_theft_tool` | `credential_theft_tool` | `mimikatz.exe` | the run's folder | SC019 |
 | `rule.deceptive_executable_name` | `deceptive_executable_name` | `cg-lab-invoice.pdf.exe` | the run's folder | SC014 |
+| `rule.exec_from_archive_temp_folder` | `exec_from_archive_temp_folder` | `cg-lab-archived.exe` | `%LOCALAPPDATA%\Temp\7zOcg-lab-sim-<run>`, named as 7-Zip names the folder it opens a file in | SC074 |
 | `rule.exec_from_startup_folder` | `exec_from_startup_folder` | `cg-lab-helper.exe` | the user's Start Menu Startup folder | SC017 |
 | `rule.exec_from_suspicious_folder` | `exec_from_suspicious_folder` | `cg-lab-update.exe` | `%PUBLIC%` | SC016 |
+| `rule.exfiltration_and_tunnel_tool_names` | `exfiltration_and_tunnel_tool_names` | `rclone.exe` | the run's folder | SC028 |
+| `rule.mmc_spawns_shell` | `mmc_spawns_shell` | `mmc.exe` stand-in > System32's `cmd.exe /d /c exit 0` | the run's folder | SC069 |
+| `rule.new_credentials_logon` | `new_credentials_logon` | System32's `powershell.exe` runs a script of the run's that calls `LogonUser` with logon type 9 | the run's folder | SC035 |
+| `rule.office_or_hta_spawns_discovery_command` | `office_or_hta_spawns_discovery_command` | `winword.exe` stand-in > System32's `hostname.exe` | the run's folder | SC071 |
+| `rule.office_or_reader_spawns_from_user_writable_folder` | `office_or_reader_spawns_from_user_writable_folder` | `winword.exe` stand-in > `cg-lab-plugin.exe` | the child in `%ProgramData%` | SC072 |
+| `rule.office_or_script_host_spawns_compiler` | `office_or_script_host_spawns_compiler` | `winword.exe` stand-in > `csc.exe`, a copy of `hostname.exe` | the run's folder | SC070 |
 | `rule.office_spawns_lolbin` | `office_spawns_lolbin` | `excel.exe` stand-in > System32's `curl.exe --version` | the run's folder | SC011 |
 | `rule.office_spawns_script_host` | `office_spawns_script_host` | `winword.exe` stand-in > System32's `powershell.exe -Command exit 0` | the run's folder | SC001 |
+| `rule.offensive_discovery_tool_names` | `offensive_discovery_tool_names` | `adfind.exe` | the run's folder | SC026 |
+| `rule.proxy_binary_spawns_shell` | `proxy_binary_spawns_shell` | `hh.exe` stand-in > System32's `cmd.exe /d /c exit 0` | the run's folder | SC068 |
 | `rule.psexec_like_service` | `psexec_like_service` | `PSEXESVC.exe`, a plain process, no service | the run's folder | SC018 |
+| `rule.remote_access_tool_execution` | `remote_access_tool_execution` | `anydesk.exe` | the run's folder | SC075 |
+| `rule.remote_admin_port_from_unexpected_process` | `remote_admin_port_from_unexpected_process` | System32's `curl.exe` connects to `e14AdminPortPeer`'s port 445, DC's SMB, and sends one HTTP request, which the SMB server drops | the run's folder | SC055 |
+| `rule.remote_execution_parent_spawns_shell` | `remote_execution_parent_spawns_shell` | `wmiprvse.exe` stand-in > System32's `cmd.exe /d /c exit 0` | the run's folder | SC022 |
+| `rule.script_host_spawns_lolbin` | `script_host_spawns_lolbin` | System32's `cscript.exe` runs a two-line JScript > `curl.exe --version` | the run's folder | SC029 |
+| `rule.script_host_spawns_persistence_tool` | `script_host_spawns_persistence_tool` | System32's `cscript.exe` runs a two-line JScript > `reg.exe query HKCU\Environment`, a read | the run's folder | SC030 |
 | `rule.script_host_spawns_powershell` | `script_host_spawns_powershell` | System32's `cscript.exe` runs a two-line JScript > `powershell.exe -Command exit 0` | the run's folder | SC012 |
 | `rule.staged_payload_execution` | `staged_payload_execution` | `winword.exe` stand-in > `cg-lab-staged.exe` | the child in the user's `%LOCALAPPDATA%\Temp` | SC013 |
 | `rule.system_binary_masquerading` | `system_binary_masquerading` | `svchost.exe` | the run's folder | SC015 |
+| `rule.uac_bypass_helper_spawns_child` | `uac_bypass_helper_spawns_child` | `fodhelper.exe` stand-in > System32's `cmd.exe /d /c exit 0` | the run's folder | SC020 |
+| `rule.web_or_db_server_spawns_shell` | `web_or_db_server_spawns_shell` | `w3wp.exe` stand-in > System32's `whoami.exe` | the run's folder | SC021 |
 
-Four more entries cover other branches of a rule's condition:
+Two triggers make a connection or a logon, and the record keeps what they asked for:
+
+- `remote_admin_port_from_unexpected_process` connects to DC, on the lab's network, as the
+  domain's members do. Its alert cites the connection's event (class 4001) of curl's process to
+  port 445.
+- `new_credentials_logon` makes a new-credentials logon, the logon `runas /netonly` makes. Windows
+  checks no part of its identity, `CGLAB-E14\cg-lab-e14-nobody` with `cg-lab-not-a-password`,
+  because it would be offered to a remote server only, and the script connects nowhere. No
+  account of that name exists, and the password is no password, as the kit's
+  `cg-lab-not-a-token` is no token. Its alert cites the logon's event (class 3002) of type 9 in the trigger's window.
+
+Five more entries cover other branches of a rule's condition:
 
 - `staged_payload_execution.outlook_cache`: `cg-lab-attachment.exe` in a `Content.Outlook` folder.
 - `deceptive_executable_name.screensaver`: `cg-lab-screen.scr`.
 - `deceptive_executable_name.right_to_left`: `cg-lab-` U+202E `fdp.exe`.
 - `psexec_like_service.paexec`: `PAExec-cglab.exe`.
+- `browser_or_reader_spawns_shell.reader`: an `acrord32.exe` stand-in > System32's
+  `cmd.exe /d /c exit 0`.
 
 They run only with `-Branches`, or when `-Select` names them. E14 runs each rule's trigger
 once.
 
-The run's folder is `C:\cg-lab\cg-lab-sim-<run>`. In Temp, Public and Startup, the copies go
-into a folder of the same name. Every one of these folders is made with a DACL that admits
-Administrators and SYSTEM alone, by SID, and checked after it is made. A folder or a link that
-another account placed at that name first is refused, never used. In Startup, the copy sits in a
-subfolder of the run's folder, not in the Startup folder itself. Each path is listed in
-`manifest.txt` before it is made. Each trigger's copies are removed after the trigger, and the
-run's folders at the end of the run. A removal never follows a link: a junction or a symbolic
-link is removed as a link, never what it points to.
+The run's folder is `C:\cg-lab\cg-lab-sim-<run>`. In Temp, Public, ProgramData and Startup, the
+copies go into a folder of the same name, and in Archive's Temp into `7zOcg-lab-sim-<run>`. Every
+one of these folders is made with a DACL that admits Administrators and SYSTEM alone, by SID, and
+checked after it is made. A folder or a link that another account placed at that name first is
+refused, never used. In Startup, the copy sits in a subfolder of the run's folder, not in the
+Startup folder itself. Each path is listed in `manifest.txt` before it is made. Each trigger's
+copies and scripts are removed after the trigger, and the run's folders at the end of the run. A
+removal never follows a link: a junction or a symbolic link is removed as a link, never what it
+points to.
 
 Each trigger records the following (P5.2):
 
 - its rule's id, and its UTC start and end on V-11's clock, which DC synchronizes;
 - the pid of the process it started, its exit code, and its process tree from
   `Win32_ProcessStartTrace`;
-- the connections and logons it made, none for the current table;
+- the connection or the logon it asked for, for the two triggers that make one;
 - Microsoft Defender's detections of it (E14 4.4).
 
 After the last trigger, the script waits 10 s and reads Defender's detection history
 (`Get-MpThreatDetection`, `Get-MpThreat`). Each detection whose resources lie in the run's
 folders goes to the trigger whose folder it names. Nothing of Defender is changed.
 
+### The rules not simulated
+
+Fifteen rules have no trigger. Each needs what V-11 alone cannot make safely, and `triggers.json`
+lists each with its reason under `not_simulated`. The comparison reports each `NOT_SIMULATED`,
+with its reason: not a finding about the rule, which stays unread in E14.
+
+| Rule | What it needs |
+|---|---|
+| `rule.inbound_remote_admin_from_public_ip` | An inbound SSH, SMB, RDP or WinRM connection from a public address |
+| `rule.lolbin_or_script_host_outbound_public`, `rule.office_outbound_nonweb_port_public`, `rule.outbound_to_c2_typical_port`, `rule.powershell_outbound_nonweb_port_public`, `rule.non_network_binary_outbound_public`, `rule.outbound_smb_to_public_ip` | A peer at a public address that accepts the connection. A refused attempt made no 4001 event in S34 and S35, and none is known for an attempt no peer answers |
+| `rule.internal_host_sweep` | 25 private addresses that accept a connection within one minute; E14 runs with DC and V-11 alone on the lab's network |
+| `rule.rdp_logon_from_public_ip`, `rule.network_logon_from_public_ip` | An RDP or a network logon from a public address |
+| `rule.logon_attempt_on_locked_out_account` | A lab account locked out by the lockout policy, after wrong passwords for it |
+| `rule.failed_logon_restricted_account` | The password of a disabled, expired or restricted lab account: Windows checks the password before the restriction, and the simulator holds no credential |
+| `rule.failed_logon_burst_from_source`, `rule.password_spray_from_source`, `rule.logon_success_after_failures` | Failed network logons from one other machine, for five accounts for the spray, and a right password after five wrong ones for the last; the simulator runs on V-11 alone |
+
+The lab's network is private, and P5.1 forbids the internet, so no address in it is public for
+these rules. What would reach them is a change to the lab, outside this simulator: a peer on H3
+holding an address the rules count as public, such as one of `198.51.100.0/24` (RFC 5737), with
+listeners on the rules' ports, and a second machine that logs on to V-11 for the correlations.
+
 ### What a run raises on S
 
 Incidents group a run's alerts by tactic set within a 1800 s window
-(`services/ingest/src/detect/incidents.ts:30-41`, `types.ts:22`). The ten rules carry six tactic
-sets, so one run opens six incidents, or more when it crosses a 30-minute boundary. A second run
-within 1800 s joins the open incidents, which the comparison reports as `joined`.
+(`services/ingest/src/detect/incidents.ts:30-41`, `types.ts:22`). The 31 rules the triggers
+exercise carry 16 tactic sets, so one run opens 16 incidents, or more when it crosses a 30-minute
+boundary. A second run within 1800 s joins the open incidents, which the comparison reports as
+`joined`.
 
 An incident created with severity 4 or more runs `pb_high_severity_containment` once. That
 playbook records the agent's isolation in dry-run, and nothing reaches the endpoint. It also
@@ -207,8 +269,9 @@ DC runs, and no other endpoint VM. Defender's real-time protection stays as Wind
 
    Then, elevated again, `-Mode HourEnd -RunId <run>` ends the hour. It refuses before 60
    minutes, and it prints the export line.
-3. **The triggers** (E14 step 2). Elevated, `-Mode Triggers`, which takes about 10 minutes. It
-   prints the export line and removes the simulator's folder.
+3. **The triggers** (E14 step 2). Elevated, `-Mode Triggers`, which takes about 22 minutes: 300
+   quiet seconds, then 31 triggers 30 s apart. It prints the export line and removes the
+   simulator's folder.
 4. **The verifier on S** (E14 step 3, P5.3), 120 s or more after each run's end. Run each
    printed line as root:
 
@@ -226,8 +289,10 @@ DC runs, and no other endpoint VM. Defender's real-time protection stays as Wind
    node harness/lab/detection-sim/verify.mjs --record <triggers.json or hour.json> --export <export folder> --rules-dir rules/windows --out <report.json>
    ```
 
-   A triggers run passes when the report ends `verdict: ALL FIRED`, with exit code 0. The hour's
-   report ends `verdict: READ`, and its alerts are the false positives.
+   A triggers run passes when the report ends `verdict: ALL FIRED`, with exit code 0: every rule
+   the simulator exercises fired, and the report names each rule not simulated, with its reason,
+   before that line. The hour's report ends `verdict: READ`, and its alerts are the false
+   positives.
 6. **The analyst's view.** An analyst signs in to the dashboard and opens **Alerts**. Then the
    analyst opens each incident at the `dashboard:` paths the report lists. The record notes
    what each page shows.
@@ -239,7 +304,7 @@ The trigger verdicts:
 
 | Verdict | Meaning |
 |---|---|
-| `FIRED` | Exactly one alert of the rule in the trigger's window. It cites the trigger's own process, carries the severity the rule's level gives, and an incident holds it. |
+| `FIRED` | Exactly one alert of the rule in the trigger's window. It cites the trigger's own event, carries the severity the rule's level gives, and an incident holds it. The event is the Launch of the trigger's process, or of its child for a chain or a script; the connection of its process to the port it asked for; or a logon of the type and status it asked for in its window. |
 | `FIRED_NO_INCIDENT` | That alert, and no incident holds it. |
 | `WRONG_SEVERITY` | That alert, with another severity than the rule's. |
 | `NOT_ONE_ALERT` | An alert cites the trigger's process, and the window holds another count of the rule's alerts than one. |
@@ -250,10 +315,14 @@ The trigger verdicts:
 | `NOT_TRIGGERED` | `simulate.ps1` could not run the trigger, and Defender recorded nothing. The record gives the error. |
 | `NOT_IN_RULE_SET` | The trigger's rule is not in `--rules-dir`. |
 
+A rule's verdict is its trigger's. A rule with no trigger in the run is `NOT_SIMULATED`, with its
+reason, when the record lists it as not simulated (*The rules not simulated*), and
+`NOT_EXERCISED` otherwise, which fails the run.
+
 For each trigger, the report also gives these readings:
 
-- the delay from the trigger's Launch to the alert's `created_at`, in seconds and in detection
-  intervals (`--detect-interval-ms`, `CG_DETECT_INTERVAL_MS`, 5000 by default);
+- the delay from the trigger's event (*FIRED*, above) to the alert's `created_at`, in seconds
+  and in detection intervals (`--detect-interval-ms`, `CG_DETECT_INTERVAL_MS`, 5000 by default);
 - whether the alert opened its incident or joined it;
 - the other rules' alerts in the window;
 - Defender's detections.
@@ -290,9 +359,12 @@ directory. No password appears in a process's arguments on S.
 
 ## Safety
 
-- **What `simulate.ps1` never does.** It runs no offensive tool and no payload, and connects
-  nowhere. It never touches Microsoft Defender or its settings. It installs no service and no
-  scheduled task. It never changes the agent or its files. The hour's modes run no activity.
+- **What `simulate.ps1` never does.** It runs no offensive tool and no payload. It connects
+  nowhere but DC, on the lab's network, once, to its SMB port. It uses no credential: its one
+  logon is a new-credentials logon with a made-up identity, which Windows does not check. It
+  never touches Microsoft Defender or its settings. It installs no service and no scheduled
+  task, and creates no account. It never changes the agent or its files. The hour's modes run no
+  activity.
 - **Defender.** With real-time protection on, Defender can block or quarantine a copy named
   like a tool, or flag a renamed binary's behaviour. The record keeps Defender's detection, and
   the comparison reads it as `BLOCKED`, which is not a finding. Defender's default sample
@@ -317,7 +389,8 @@ $t = $null; $e = $null
 if ($e.Count) { $e; exit 1 }
 ```
 
-The rest, in Git Bash. `-List` exits 0 when every rule has its trigger. The last two refuse
+The rest, in Git Bash. `-List` exits 0 when every rule has its trigger or its line of
+`$NotSimulated`, and not both. The last two refuse
 with exit code 2, because the development host has no lab mark:
 
 ```sh
@@ -334,4 +407,4 @@ bash harness/lab/detection-sim/export-detections.sh --params harness/lab/h3/lab-
 |---|---|---|---|
 | `simulate.ps1` | done | failed: a trigger not run, a path left behind, or the simulator's folder not removed | refused before its first action: the mark, the parameter file, the command line, a rule with no trigger, an open hour, a precondition (not elevated, 32-bit, the service not running, the simulator's folder, the evidence root) |
 | `export-detections.sh` | done | failed | refused before its first action: the mark, the parameter file, the command line, not root, the evidence root, too early, no Docker, the bundle's stores not running |
-| `verify.mjs` | every trigger `FIRED` and every rule of the set `FIRED`, with no error; for the hour, the report made with no error | otherwise | usage, or an unreadable input |
+| `verify.mjs` | every trigger `FIRED` and every rule of the set `FIRED` or `NOT_SIMULATED`, with no error; for the hour, the report made with no error | otherwise | usage, or an unreadable input |

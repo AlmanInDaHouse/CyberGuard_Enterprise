@@ -178,6 +178,7 @@ parameter files, and keep their own field names.
 | `e7LogonUser` | The lab's domain user, `DOMAIN\name` | `policy/e7-eventlog-restart.ps1` |
 | `e11Account` | `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or a group managed service account `DOMAIN\name$` | `policy/e11-service-account.ps1` |
 | `serverParameterFile` | H3's parameter file, its absolute path on H3, for the export line V-11 prints | `detection-sim/simulate.ps1` |
+| `e14AdminPortPeer` | DC's IPv4 address on the lab's network, `h3.network.dcAddress`, a private one: E14's connection trigger reaches its SMB port, 445 | `detection-sim/simulate.ps1` |
 
 ### DC
 

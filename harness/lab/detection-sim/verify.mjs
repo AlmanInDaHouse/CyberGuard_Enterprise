@@ -20,8 +20,10 @@
 //
 // A trigger's verdict:
 //   FIRED              exactly one alert of its rule in its window; it cites the trigger's own
-//                      process (the event id of its Launch, found by pid, image and time), carries
-//                      the severity the rule's level gives, and an incident holds it;
+//                      event (the event id of its process's Launch, found by pid, image and time;
+//                      of a connection of its processes to the expected port, class 4001; or of
+//                      a logon of the expected type and status in its window, class 3002),
+//                      carries the severity the rule's level gives, and an incident holds it;
 //   FIRED_NO_INCIDENT  that alert, and no incident holds it;
 //   WRONG_SEVERITY     that alert, with another severity than the rule's;
 //   NOT_ONE_ALERT      an alert of the rule cites the trigger's process, and the window holds
@@ -36,15 +38,18 @@
 //   NOT_TRIGGERED      simulate.ps1 could not run it, and Defender recorded nothing;
 //   NOT_IN_RULE_SET    its rule is not in --rules-dir.
 // A rule's verdict is its trigger's (the entry named by the rule's id), or, when only branches of
-// it ran, FIRED when each is FIRED and the first other verdict otherwise; NOT_EXERCISED when none
-// of its triggers ran.
+// it ran, FIRED when each is FIRED and the first other verdict otherwise; NOT_SIMULATED, with its
+// reason, when none ran and the record lists it as not simulated (simulate.ps1's $NotSimulated:
+// what the rule needs that V-11 alone cannot make safely); NOT_EXERCISED when none of its
+// triggers ran otherwise.
 //
 // The reading is refused (an error, exit 1) when the export is another agent's or another
 // host's, was read sooner than 120 s after the run's end (E14 step 3), or does not cover the
 // run's window; an hour shorter than 60 minutes too (P5.5).
 //
-// Exit codes: 0 every trigger FIRED, every rule of --rules-dir FIRED and no error (for the hour,
-// the report made with no error), 1 otherwise, 2 usage or an unreadable input.
+// Exit codes: 0 every trigger FIRED, every rule of --rules-dir FIRED or NOT_SIMULATED and no
+// error (for the hour, the report made with no error), 1 otherwise, 2 usage or an unreadable
+// input.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -364,6 +369,25 @@ function defenderText(list) {
   return list.map((d) => d.threat_name ?? `threat ${d.threat_id}`).join(", ");
 }
 
+/**
+ * Whether a dedup key's subject is the one ingest gives `row` (services/ingest/src/detect/
+ * alerts.ts:38-47): a process's `process_name`; `net/<direction>/<port>`, with the actor's
+ * process name after it for a rule that reads `Image`, for a connection;
+ * `logon/<type>/<status>` for a logon.
+ */
+function dedupSubjectMatcher(row, actorName) {
+  const cls = Number(row.class_uid);
+  if (cls === 4001) {
+    const base = `net/${row.net_direction}/${row.dst_port}`;
+    return (subject) => subject === base || subject === `${base}/${actorName ?? ""}`;
+  }
+  if (cls === 3002) {
+    const base = `logon/${row.logon_type_id}/${row.status_id}`;
+    return (subject) => subject === base;
+  }
+  return (subject) => subject === row.process_name;
+}
+
 function isPrimary(t) {
   if (typeof t.primary === "boolean") return t.primary;
   return `rule.${t.trigger_id}` === t.rule_id;
@@ -424,19 +448,39 @@ function verifyTrigger(t, exp, ctx) {
     rows.find(
       (r) => r.process_pid === pid && endsWithCi(r.image_file_name, leafSuffix(t.launched.image)),
     ) ?? null;
-  const subjects =
-    expect.subject === "self"
-      ? launchedRow === null
-        ? []
-        : [launchedRow]
-      : rows.filter(
-          (r) => r.process_parent_pid === pid && endsWithCi(r.image_file_name, expect.image_suffix),
-        );
+  const tree = treeEventIds(rows, pid, launchedRow);
+  const treePids = new Set([pid, ...rows.filter((r) => tree.has(r.event_id)).map((r) => r.process_pid)]);
+  const others = exp.events.filter((r) => inWindow(chTimeMs(r.time)));
+  let subjects;
+  if (expect.subject === "self") subjects = launchedRow === null ? [] : [launchedRow];
+  else if (expect.subject === "connection") {
+    // The connections of the trigger's processes, to its port (class 4001).
+    subjects = others.filter(
+      (r) =>
+        Number(r.class_uid) === 4001 &&
+        treePids.has(r.process_pid) &&
+        (expect.dst_port == null || Number(r.dst_port) === Number(expect.dst_port)),
+    );
+  } else if (expect.subject === "logon") {
+    // The logons of its type and status in the trigger's window (class 3002): a logon event
+    // names no process of the trigger's.
+    subjects = others.filter(
+      (r) =>
+        Number(r.class_uid) === 3002 &&
+        Number(r.logon_type_id) === Number(expect.logon_type_id) &&
+        (expect.status_id == null || Number(r.status_id) === Number(expect.status_id)),
+    );
+  } else {
+    subjects = rows.filter(
+      (r) => r.process_parent_pid === pid && endsWithCi(r.image_file_name, expect.image_suffix),
+    );
+  }
   const pick = (r) => ({
     event_id: r.event_id,
+    class_uid: Number(r.class_uid),
     pid: r.process_pid,
-    parent_pid: r.process_parent_pid,
-    image: r.image_file_name,
+    parent_pid: r.process_parent_pid ?? null,
+    image: r.image_file_name ?? null,
     time: r.time,
   });
   out.captured = {
@@ -444,7 +488,6 @@ function verifyTrigger(t, exp, ctx) {
     subjects: subjects.map(pick),
   };
   const subjectOf = new Map(subjects.map((r) => [r.event_id, r]));
-  const tree = treeEventIds(rows, pid, launchedRow);
   const cites = (a, ids) => (a.source_events ?? []).some((e) => ids.has(e));
   const matched = ruleAlerts.filter((a) => cites(a, subjectOf));
   out.also_fired = exp.alerts
@@ -452,10 +495,16 @@ function verifyTrigger(t, exp, ctx) {
     .map((a) => ({ alert_id: a.alert_id, rule_id: a.rule_id }));
   if (matched.length === 0) {
     if (subjects.length === 0) {
-      const missing =
-        launchedRow === null
-          ? `no Launch of pid ${pid} (${leafSuffix(t.launched.image)}) in cges_events in the window`
-          : `the launched process is in cges_events, its child ${expect.image_suffix} is not`;
+      let missing;
+      if (expect.subject === "connection") {
+        missing = `no connection of pid ${pid}'s processes to port ${expect.dst_port} in cges_events in the window`;
+      } else if (expect.subject === "logon") {
+        missing = `no logon of type ${expect.logon_type_id} in cges_events in the window`;
+      } else if (launchedRow === null) {
+        missing = `no Launch of pid ${pid} (${leafSuffix(t.launched.image)}) in cges_events in the window`;
+      } else {
+        missing = `the launched process is in cges_events, its child ${expect.image_suffix} is not`;
+      }
       if (blocked) {
         out.verdict = "BLOCKED";
         out.reason = `Defender: ${defenderText(out.defender)}; ${missing}`;
@@ -467,10 +516,13 @@ function verifyTrigger(t, exp, ctx) {
     }
     for (const s of subjects) {
       const bucket = Math.floor(chTimeMs(s.time) / 1000 / DEDUP_SECONDS);
+      // A connection's actor: the process name of the Launch of its pid in the window.
+      const actor = rows.find((r) => r.process_pid === s.process_pid)?.process_name;
+      const same = dedupSubjectMatcher(s, actor);
       const earlier = exp.alerts.find((a) => {
         const k = parseDedupKey(a.dedup_key);
         if (k === null) return false;
-        return k.ruleId === t.rule_id && k.processName === s.process_name && k.bucket === bucket;
+        return k.ruleId === t.rule_id && same(k.processName) && k.bucket === bucket;
       });
       if (earlier) {
         out.verdict = "DEDUPLICATED";
@@ -528,14 +580,25 @@ export function analyzeTriggers(record, exp, opts = {}) {
     if (!byRule.has(r.rule_id)) byRule.set(r.rule_id, []);
     byRule.get(r.rule_id).push(r);
   }
+  // The rules simulate.ps1 lists as not simulated, each with its reason (its $NotSimulated).
+  const notSimulated = new Map(
+    (record.not_simulated ?? []).map((n) => [n.rule_id, n.reason ?? null]),
+  );
   const rules = [];
   for (const rule of opts.rules ?? []) {
     const results = byRule.get(rule.id) ?? [];
+    let verdict = results.length === 0 ? "NOT_EXERCISED" : ruleVerdict(results);
+    let reason = null;
+    if (results.length === 0 && notSimulated.has(rule.id)) {
+      verdict = "NOT_SIMULATED";
+      reason = notSimulated.get(rule.id);
+    }
     rules.push({
       rule_id: rule.id,
       severity_id: rule.severity_id,
       triggers: results.map((r) => `${r.trigger_id}:${r.verdict}`),
-      verdict: results.length === 0 ? "NOT_EXERCISED" : ruleVerdict(results),
+      verdict,
+      reason,
     });
   }
   for (const [id, results] of byRule) {
@@ -545,14 +608,17 @@ export function analyzeTriggers(record, exp, opts = {}) {
         severity_id: null,
         triggers: results.map((r) => `${r.trigger_id}:${r.verdict}`),
         verdict: "NOT_IN_RULE_SET",
+        reason: null,
       });
     }
   }
+  // A rule simulate.ps1 cannot exercise is reported NOT_SIMULATED, with its reason, and does
+  // not stand in the way of ALL FIRED, which then reads: every rule the simulator exercises.
   const ok =
     errors.length === 0 &&
     triggers.length > 0 &&
     triggers.every((r) => r.verdict === "FIRED") &&
-    rules.every((r) => r.verdict === "FIRED");
+    rules.every((r) => r.verdict === "FIRED" || r.verdict === "NOT_SIMULATED");
   return {
     mode: "triggers",
     run_id: record.run_id,
@@ -673,13 +739,17 @@ export function formatTriggers(report) {
     }
   }
   const fired = report.rules.filter((r) => r.verdict === "FIRED").length;
-  lines.push(`rules: ${fired} of ${report.rules.length} fired`);
+  const notSimulated = report.rules.filter((r) => r.verdict === "NOT_SIMULATED").length;
+  lines.push(
+    `rules: ${fired} of ${report.rules.length} fired, ${notSimulated} not simulated`,
+  );
   for (const r of report.rules.filter((x) => x.verdict !== "FIRED")) {
-    lines.push(`  ${r.rule_id}: ${r.verdict}`);
+    lines.push(`  ${r.rule_id}: ${r.verdict}${r.reason ? `: ${r.reason}` : ""}`);
   }
   const paths = new Set(report.triggers.flatMap((t) => t.incidents.map((i) => i.dashboard_path)));
   if (paths.size > 0) lines.push(`dashboard: ${[...paths].join(" ")}`);
-  lines.push(report.ok ? "verdict: ALL FIRED" : "verdict: NOT ALL FIRED");
+  const tail = notSimulated > 0 ? ` (${notSimulated} rules not simulated, listed above)` : "";
+  lines.push(report.ok ? `verdict: ALL FIRED${tail}` : "verdict: NOT ALL FIRED");
   return lines.join("\n");
 }
 

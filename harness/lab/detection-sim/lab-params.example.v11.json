@@ -4,5 +4,6 @@
   "evidenceRoot": "C:\\cg-evidence",
   "commit": "<the build under test's full commit SHA, 40 lowercase hexadecimal digits>",
   "version": "0.9.1",
-  "serverParameterFile": "<H3's parameter file, its absolute path on H3, such as /root/cg-lab/lab-params.json>"
+  "serverParameterFile": "<H3's parameter file, its absolute path on H3, such as /root/cg-lab/lab-params.json>",
+  "e14AdminPortPeer": "<DC's IPv4 address on the lab's network, as h3.network.dcAddress gives it, such as 10.77.0.10>"
 }
