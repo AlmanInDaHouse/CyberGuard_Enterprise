@@ -1,0 +1,33 @@
+{
+  "id": "SC071",
+  "title": "Office runs whoami",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.office_or_hta_spawns_discovery_command",
+  "description": "Positive: EXCEL.EXE starts whoami.exe directly, a macro reading who runs it. rule.office_or_hta_spawns_discovery_command matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "EXCEL.EXE",
+        "image_file_name": "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE",
+        "process_pid": 6830,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "whoami.exe",
+        "image_file_name": "C:\\Windows\\System32\\whoami.exe",
+        "process_pid": 6831,
+        "process_parent_pid": 6830
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.office_or_hta_spawns_discovery_command",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

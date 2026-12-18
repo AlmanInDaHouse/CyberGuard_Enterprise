@@ -1,0 +1,54 @@
+{
+  "rule": "rule.browser_launches_downloaded_executable",
+  "description": "A6: a browser starting a program from a Downloads folder matches, in both path forms; the same program under explorer, a browser's own helper under Program Files and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "chrome.exe launches a program from Downloads -> match",
+      "event": {
+        "Image": "C:\\Users\\alice\\Downloads\\meeting_setup.exe",
+        "ParentImage": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: msedge.exe launches a program from Downloads -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Users\\alice\\Downloads\\tool.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "firefox.exe launches a program from a Downloads subfolder -> match",
+      "event": {
+        "Image": "C:\\Users\\alice\\Downloads\\drivers\\install.exe",
+        "ParentImage": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: explorer.exe launches the program from Downloads -> no match",
+      "event": {
+        "Image": "C:\\Users\\alice\\Downloads\\meeting_setup.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "msedge.exe starts its own identity_helper.exe -> no match",
+      "event": {
+        "Image": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\131.0.2903.70\\identity_helper.exe",
+        "ParentImage": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Users\\alice\\Downloads\\meeting_setup.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

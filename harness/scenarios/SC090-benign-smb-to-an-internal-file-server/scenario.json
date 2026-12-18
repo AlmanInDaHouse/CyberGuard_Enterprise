@@ -1,0 +1,27 @@
+{
+  "id": "SC090",
+  "title": "SMB to an internal file server (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.outbound_smb_to_public_ip",
+  "description": "False-positive: the kernel's SMB client (pid 4, no Launch) opens a TCP connection to 10.0.0.5:445, an internal file server. rule.outbound_smb_to_public_ip must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 4,
+        "src_ip": "10.0.0.21",
+        "src_port": 50311,
+        "dst_ip": "10.0.0.5",
+        "dst_port": 445,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

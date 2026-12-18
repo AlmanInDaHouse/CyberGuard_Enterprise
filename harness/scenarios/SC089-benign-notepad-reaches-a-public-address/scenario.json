@@ -1,0 +1,36 @@
+{
+  "id": "SC089",
+  "title": "Notepad reaches a public address (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.non_network_binary_outbound_public",
+  "description": "False-positive: notepad.exe, launched with its process_uid, opens a TCP connection to 198.51.100.77:443; Windows 11's Notepad reaches Microsoft's services and is left out. rule.non_network_binary_outbound_public must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "notepad.exe",
+        "image_file_name": "C:\\Windows\\System32\\notepad.exe",
+        "process_pid": 6990,
+        "process_parent_pid": null,
+        "process_uid": "sc089-notepad-6990"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 6990,
+        "process_uid": "sc089-notepad-6990",
+        "src_ip": "10.0.0.21",
+        "src_port": 50311,
+        "dst_ip": "198.51.100.77",
+        "dst_port": 443,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

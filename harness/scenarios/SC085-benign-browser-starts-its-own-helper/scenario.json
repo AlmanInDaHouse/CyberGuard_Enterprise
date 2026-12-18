@@ -1,0 +1,30 @@
+{
+  "id": "SC085",
+  "title": "Browser starts its own helper (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.browser_launches_downloaded_executable",
+  "description": "False-positive: msedge.exe starts its identity_helper.exe under Program Files. rule.browser_launches_downloaded_executable must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "msedge.exe",
+        "image_file_name": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "process_pid": 6950,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "identity_helper.exe",
+        "image_file_name": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\131.0.2903.70\\identity_helper.exe",
+        "process_pid": 6951,
+        "process_parent_pid": 6950
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

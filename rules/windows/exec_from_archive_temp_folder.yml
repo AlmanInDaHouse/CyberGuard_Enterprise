@@ -1,0 +1,45 @@
+title: Program Run from Inside an Opened Archive
+id: rule.exec_from_archive_temp_folder
+status: test
+description: >
+  A program ran from the temporary folder an archive tool extracts an opened
+  archive to: 7-Zip's %TEMP%\7zO..., WinRAR's %TEMP%\Rar$EX..., or File
+  Explorer's %TEMP%\Temp1_<name>.zip. Phishing ships a payload in an archive so
+  that it is run straight from it, past mail filters and, with some tools, the
+  mark of the web. A user running an installer from a zip without extracting
+  it raises it, hence level low. Does not need the parent. Other archive tools,
+  and an archive extracted first and run from its folder, are not seen.
+references:
+  - https://attack.mitre.org/techniques/T1204/002/
+  - https://attack.mitre.org/techniques/T1553/005/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|contains:
+      - '\appdata\local\temp\7zo'
+      - '\appdata\local\temp\rar$ex'
+      - '\appdata\local\temp\temp1_'
+  condition: selection
+falsepositives:
+  - A user running an installer straight from a zip or a 7z archive.
+level: low
+tags:
+  - attack.execution
+  - attack.defense-evasion
+  - attack.t1204.002
+  - attack.t1553.005
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 2 = OCSF Low
+# for level low; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.4
+  severity_id: 2
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - defense-evasion
+    techniques:
+      - T1204.002
+      - T1553.005

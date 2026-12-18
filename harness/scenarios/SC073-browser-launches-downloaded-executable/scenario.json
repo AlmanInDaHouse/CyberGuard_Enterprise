@@ -1,0 +1,33 @@
+{
+  "id": "SC073",
+  "title": "Browser launches a downloaded program",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.browser_launches_downloaded_executable",
+  "description": "Positive: chrome.exe starts C:\\Users\\alice\\Downloads\\meeting_setup.exe from its download bar. rule.browser_launches_downloaded_executable matches, and exactly one alert is emitted with final_score 0.3; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "chrome.exe",
+        "image_file_name": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "process_pid": 6850,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "meeting_setup.exe",
+        "image_file_name": "C:\\Users\\alice\\Downloads\\meeting_setup.exe",
+        "process_pid": 6851,
+        "process_parent_pid": 6850
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.browser_launches_downloaded_executable",
+    "detection_source": "rule",
+    "final_score": 0.3
+  }
+}

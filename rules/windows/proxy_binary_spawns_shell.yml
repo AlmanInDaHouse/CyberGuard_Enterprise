@@ -1,0 +1,74 @@
+title: Signed Proxy Binary Spawns a Shell
+id: rule.proxy_binary_spawns_shell
+status: test
+description: >
+  A signed binary that proxies execution (rundll32, regsvr32, hh, cmstp,
+  odbcconf, installutil, regasm, regsvcs, msxsl) started a shell or a script
+  host, or mshta started cmd.exe: a DLL, help file, INF or HTA payload handing
+  off to a shell. msbuild is not a parent here: a build's Exec task runs
+  cmd.exe. mshta starting PowerShell is rule.script_host_spawns_powershell's.
+  Keys on process image lineage: the DLL, file or script the parent ran is in
+  its command line, which is not visible, and a renamed binary escapes it. A
+  parent started before the agent, or more than 24 h before, does not resolve
+  (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1218/011/
+  - https://attack.mitre.org/techniques/T1218/010/
+  - https://attack.mitre.org/techniques/T1218/001/
+  - https://attack.mitre.org/techniques/T1218/005/
+  - https://attack.mitre.org/techniques/T1220/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  proxy_binary_parent:
+    ParentImage|endswith:
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+      - '\hh.exe'
+      - '\cmstp.exe'
+      - '\odbcconf.exe'
+      - '\installutil.exe'
+      - '\regasm.exe'
+      - '\regsvcs.exe'
+      - '\msxsl.exe'
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+  hta_spawns_cmd:
+    ParentImage|endswith: '\mshta.exe'
+    Image|endswith: '\cmd.exe'
+  condition: proxy_binary_parent or hta_spawns_cmd
+falsepositives:
+  - An INF or legacy installer run through rundll32 that calls a batch file.
+  - rundll32 url.dll,FileProtocolHandler or shell32.dll,ShellExec_RunDLL opening a .bat or .ps1.
+  - OEM and vendor tools that run scripts through rundll32.
+level: medium
+tags:
+  - attack.defense-evasion
+  - attack.execution
+  - attack.t1218.011
+  - attack.t1218.010
+  - attack.t1218.001
+  - attack.t1218.005
+  - attack.t1220
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+      - execution
+    techniques:
+      - T1218.011
+      - T1218.010
+      - T1218.001
+      - T1218.005
+      - T1220

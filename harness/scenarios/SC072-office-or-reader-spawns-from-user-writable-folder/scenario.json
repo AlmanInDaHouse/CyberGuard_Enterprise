@@ -1,0 +1,33 @@
+{
+  "id": "SC072",
+  "title": "Office starts a program from ProgramData",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.office_or_reader_spawns_from_user_writable_folder",
+  "description": "Positive: WINWORD.EXE starts C:\\ProgramData\\SyncHelper\\synchelper.exe, a payload a document wrote where the user can write. rule.office_or_reader_spawns_from_user_writable_folder matches, and exactly one alert is emitted with final_score 0.6; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "WINWORD.EXE",
+        "image_file_name": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+        "process_pid": 6840,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "synchelper.exe",
+        "image_file_name": "C:\\ProgramData\\SyncHelper\\synchelper.exe",
+        "process_pid": 6841,
+        "process_parent_pid": 6840
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.office_or_reader_spawns_from_user_writable_folder",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

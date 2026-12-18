@@ -1,0 +1,149 @@
+{
+  "rule": "rule.powershell_outbound_nonweb_port_public",
+  "description": "A9: PowerShell, joined to its Launch, opening a TCP connection to a public address off ports 80 and 443. Pins the web ports, the non-public list's 172.16.0.0/12 edge on both sides, an absent destination or port, an inbound connection, another process and the device form.",
+  "cases": [
+    {
+      "name": "powershell.exe to a public IPv4 address on 8081",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "203.0.113.50",
+        "DestinationPort": 8081,
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "pwsh.exe to a public IPv6 address on 4443",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "fd00::21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "2001:db8::50",
+        "DestinationPort": 4443,
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "powershell.exe in the device form to 172.32.0.1 on 22",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "172.32.0.1",
+        "DestinationPort": 22,
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: powershell.exe to the same address on 443",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "203.0.113.50",
+        "DestinationPort": 443,
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "powershell.exe on 80",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "203.0.113.50",
+        "DestinationPort": 80,
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "powershell.exe to 172.31.255.255 on 8081",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "172.31.255.255",
+        "DestinationPort": 8081,
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "powershell.exe with no destination address",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": null,
+        "DestinationPort": 8081,
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "powershell.exe with no destination port",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "203.0.113.50",
+        "DestinationPort": null,
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "an inbound connection to powershell.exe",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "203.0.113.50",
+        "SourcePort": 8081,
+        "Protocol": "tcp",
+        "DestinationIp": "10.0.0.21",
+        "DestinationPort": 50311,
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "python.exe, which is not listed, on 8081",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "203.0.113.50",
+        "DestinationPort": 8081,
+        "Image": "C:\\Python312\\python.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "an actor whose Launch did not resolve, on 8081",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "203.0.113.50",
+        "DestinationPort": 8081,
+        "Image": null
+      },
+      "expected_match": false
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "SC078",
+  "title": "SMB to a public address",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.outbound_smb_to_public_ip",
+  "description": "Positive: the kernel's SMB client (pid 4, no Launch, so no image) opens a TCP connection to 198.51.100.30:445, which can leak the user's NTLM hash. rule.outbound_smb_to_public_ip matches: exactly one alert with final_score 0.5; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 4,
+        "src_ip": "10.0.0.21",
+        "src_port": 50311,
+        "dst_ip": "198.51.100.30",
+        "dst_port": 445,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.outbound_smb_to_public_ip",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

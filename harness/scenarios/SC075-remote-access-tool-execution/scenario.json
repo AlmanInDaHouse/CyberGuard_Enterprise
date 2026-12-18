@@ -1,0 +1,26 @@
+{
+  "id": "SC075",
+  "title": "Remote access tool executed",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.remote_access_tool_execution",
+  "description": "Positive: AnyDesk.exe runs from Program Files (x86); its parent was not captured. rule.remote_access_tool_execution matches, and exactly one alert is emitted with final_score 0.35; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "AnyDesk.exe",
+        "image_file_name": "C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe",
+        "process_pid": 6870,
+        "process_parent_pid": null
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.remote_access_tool_execution",
+    "detection_source": "rule",
+    "final_score": 0.35
+  }
+}

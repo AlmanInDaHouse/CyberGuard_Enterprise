@@ -1,0 +1,32 @@
+{
+  "id": "SC091",
+  "title": "Logon fails on an expired password (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.failed_logon_restricted_account",
+  "description": "False-positive: a network logon fails with Status 0xc000006e and SubStatus 0xc0000071: the password has expired, as every rotation shows. rule.failed_logon_restricted_account must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "class_uid": 3002,
+        "activity_id": 1,
+        "src_ip": "10.0.0.31",
+        "user_uid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+        "user_name": "alice",
+        "user_domain": "EXAMPLE",
+        "logon_type_id": 3,
+        "status_id": 2,
+        "status_code": "0xc000006e",
+        "status_detail": "0xc0000071",
+        "auth_protocol": "NTLM",
+        "auth_protocol_id": 1,
+        "src_hostname": "WS-TEST-01",
+        "elevated_token": null
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

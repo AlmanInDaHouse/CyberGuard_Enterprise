@@ -1,0 +1,53 @@
+title: Remote Access Tool Executed
+id: rule.remote_access_tool_execution
+status: test
+description: >
+  A remote access tool ran: AnyDesk, RustDesk, TeamViewer, ScreenConnect,
+  NetSupport (client32), Remote Utilities, MeshAgent, TightVNC, UltraVNC,
+  Ammyy, Supremo or Atera. Intruders and support scams install them for
+  hands-on access that looks like support. Organisations sanction some of
+  them, hence level low; a suppression by image answers a sanctioned one.
+  Quick Assist, which Windows ships, is left out. Keys on the image name: a
+  renamed binary, and who connected, are not visible.
+references:
+  - https://attack.mitre.org/techniques/T1219/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith:
+      - '\anydesk.exe'
+      - '\rustdesk.exe'
+      - '\teamviewer.exe'
+      - '\teamviewer_service.exe'
+      - '\screenconnect.windowsclient.exe'
+      - '\screenconnect.clientservice.exe'
+      - '\client32.exe'
+      - '\rutserv.exe'
+      - '\rfusclient.exe'
+      - '\meshagent.exe'
+      - '\tvnserver.exe'
+      - '\winvnc.exe'
+      - '\aa_v3.exe'
+      - '\supremo.exe'
+      - '\ateraagent.exe'
+  condition: selection
+falsepositives:
+  - Remote-support software the organisation sanctions.
+  - Other software that ships a binary with the generic name client32.exe or winvnc.exe.
+level: low
+tags:
+  - attack.command-and-control
+  - attack.t1219
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 2 = OCSF Low
+# for level low; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.35
+  severity_id: 2
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - command-and-control
+    techniques:
+      - T1219

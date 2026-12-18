@@ -1,0 +1,30 @@
+{
+  "id": "SC080",
+  "title": "MSBuild runs a build step (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.proxy_binary_spawns_shell",
+  "description": "False-positive: MSBuild.exe starts cmd.exe, a build's Exec task. rule.proxy_binary_spawns_shell must not fire (msbuild is left out), and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "MSBuild.exe",
+        "image_file_name": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe",
+        "process_pid": 6900,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 6901,
+        "process_parent_pid": 6900
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

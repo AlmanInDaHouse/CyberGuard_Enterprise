@@ -1,0 +1,39 @@
+{
+  "id": "SC076",
+  "title": "PowerShell reaches a public address off the web ports",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.powershell_outbound_nonweb_port_public",
+  "description": "Positive: powershell.exe, launched with its process_uid, opens a TCP connection to 203.0.113.50:8081, a public address off 80 and 443. rule.powershell_outbound_nonweb_port_public matches: exactly one alert with final_score 0.55; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 6880,
+        "process_parent_pid": null,
+        "process_uid": "sc076-powershell-6880"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 6880,
+        "process_uid": "sc076-powershell-6880",
+        "src_ip": "10.0.0.21",
+        "src_port": 50311,
+        "dst_ip": "203.0.113.50",
+        "dst_port": 8081,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.powershell_outbound_nonweb_port_public",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

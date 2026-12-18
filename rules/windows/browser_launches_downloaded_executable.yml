@@ -1,0 +1,48 @@
+title: Browser Launches a Downloaded Program
+id: rule.browser_launches_downloaded_executable
+status: test
+description: >
+  A browser (Chrome, Edge, Firefox, Internet Explorer) started a program from a
+  Downloads folder: the user opened what the browser fetched, the step of a
+  drive-by or a fake-update lure. Users run installers this way, hence level
+  low. The URL, the file's origin and its signature are
+  not visible; a program opened from Downloads through File Explorer has
+  explorer.exe as its parent and is not seen. A browser left open more than
+  24 h, or started before the agent, does not resolve as a parent (SPEC-016
+  §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1204/002/
+  - https://attack.mitre.org/techniques/T1189/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\chrome.exe'
+      - '\msedge.exe'
+      - '\firefox.exe'
+      - '\iexplore.exe'
+    Image|contains: '\downloads\'
+  condition: selection
+falsepositives:
+  - A user running an installer from the browser's download bar.
+level: low
+tags:
+  - attack.execution
+  - attack.initial-access
+  - attack.t1204.002
+  - attack.t1189
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 2 = OCSF Low
+# for level low; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.3
+  severity_id: 2
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - initial-access
+    techniques:
+      - T1204.002
+      - T1189

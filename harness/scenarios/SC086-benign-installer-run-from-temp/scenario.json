@@ -1,0 +1,30 @@
+{
+  "id": "SC086",
+  "title": "Installer run from Temp (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.exec_from_archive_temp_folder",
+  "description": "False-positive: explorer.exe runs setup.exe from %TEMP%, outside any archive's folder. rule.exec_from_archive_temp_folder must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "explorer.exe",
+        "image_file_name": "C:\\Windows\\explorer.exe",
+        "process_pid": 6960,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "setup.exe",
+        "image_file_name": "C:\\Users\\alice\\AppData\\Local\\Temp\\setup.exe",
+        "process_pid": 6961,
+        "process_parent_pid": 6960
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

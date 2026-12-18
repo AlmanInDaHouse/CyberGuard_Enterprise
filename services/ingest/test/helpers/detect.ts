@@ -47,6 +47,22 @@ export const WAVE2_RULES: readonly string[] = [
   "rule.logon_success_after_failures",
 ];
 
+/** SPEC-035's twelve wave-A rules (§Data contracts §1): A1 to A12. */
+export const WAVE_A_RULES: readonly string[] = [
+  "rule.proxy_binary_spawns_shell",
+  "rule.mmc_spawns_shell",
+  "rule.office_or_script_host_spawns_compiler",
+  "rule.office_or_hta_spawns_discovery_command",
+  "rule.office_or_reader_spawns_from_user_writable_folder",
+  "rule.browser_launches_downloaded_executable",
+  "rule.exec_from_archive_temp_folder",
+  "rule.remote_access_tool_execution",
+  "rule.powershell_outbound_nonweb_port_public",
+  "rule.non_network_binary_outbound_public",
+  "rule.outbound_smb_to_public_ip",
+  "rule.failed_logon_restricted_account",
+];
+
 /** The four of them that carry a correlation block (N6, L1 to L3). */
 export const WAVE2_CORRELATION_RULES: readonly string[] = [
   "rule.internal_host_sweep",

@@ -1,0 +1,78 @@
+{
+  "rule": "rule.proxy_binary_spawns_shell",
+  "description": "A1: a signed proxy binary (rundll32, regsvr32, hh, cmstp, odbcconf, installutil, regasm, regsvcs, msxsl) starting a shell or script host, or mshta starting cmd, matches, in both path forms; a proxy binary starting a non-shell, msbuild's build step, mshta's PowerShell (rule 2's) and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "rundll32.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\rundll32.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: regsvr32.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\regsvr32.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "hh.exe spawns mshta.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mshta.exe",
+        "ParentImage": "C:\\Windows\\hh.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "installutil.exe spawns wscript.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wscript.exe",
+        "ParentImage": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\InstallUtil.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "mshta.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\mshta.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: rundll32.exe spawns notepad.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\notepad.exe",
+        "ParentImage": "C:\\Windows\\System32\\rundll32.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "MSBuild.exe runs a build step through cmd.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "mshta.exe spawns powershell.exe, rule 2's -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\mshta.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

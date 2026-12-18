@@ -1,0 +1,71 @@
+title: SMB to a Public Address
+id: rule.outbound_smb_to_public_ip
+status: test
+description: >
+  The host opened a TCP connection to a public address on SMB (139 or 445):
+  a UNC path in a document, a shortcut or a mail that hands the user's NTLM
+  hash to whoever answers, or data copied out over SMB. The kernel's SMB client
+  owns most such connections and has no Launch, so no image; a connection
+  whose process does resolve counts too, but Word, Excel and PowerPoint, which
+  are rule.office_outbound_nonweb_port_public's. A proxy binary on 445 raises
+  rule.lolbin_or_script_host_outbound_public too. The share's path is not
+  visible. A file share in a public cloud (Azure Files) raises it, and an
+  organisation that numbers its networks from public space sees its own
+  connections as public (SPEC-030 §Data contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1187/
+  - https://attack.mitre.org/techniques/T1048/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  outbound_smb:
+    Initiated: 'true'
+    DestinationIp|exists: true
+    DestinationPort: [139, 445]
+  no_image:
+    Image|exists: false
+  image_present:
+    Image|exists: true
+  office:
+    Image|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\powerpnt.exe'
+  non_public_destination:
+    DestinationIp|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: outbound_smb and not non_public_destination and (no_image or (image_present and not office))
+falsepositives:
+  - A file share in a public cloud, such as Azure Files.
+  - A NAS reached by a public address or a dynamic DNS name.
+  - Any process whose Launch did not resolve counts as having no image.
+level: medium
+tags:
+  - attack.credential-access
+  - attack.exfiltration
+  - attack.t1187
+  - attack.t1048
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - credential-access
+      - exfiltration
+    techniques:
+      - T1187
+      - T1048

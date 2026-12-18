@@ -1,0 +1,89 @@
+{
+  "rule": "rule.failed_logon_restricted_account",
+  "description": "A12: a failed logon whose Status or SubStatus names a disabled, expired or restricted account matches; a wrong or expired password, a locked-out account and a success do not.",
+  "cases": [
+    {
+      "name": "a disabled account over the network (0xc000006e / 0xc0000072) -> match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 3,
+        "Status": "0xc000006e",
+        "SubStatus": "0xc0000072",
+        "IpAddress": "10.0.0.31",
+        "WorkstationName": "WS-TEST-01",
+        "AuthenticationPackageName": "NTLM"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a logon type not granted over RDP (0xc000015b) -> match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 10,
+        "Status": "0xc000015b",
+        "SubStatus": "0x0",
+        "IpAddress": "10.0.0.32",
+        "AuthenticationPackageName": "Negotiate"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "an expired account at the console (0xc0000193), no address -> match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 2,
+        "Status": "0xc000006e",
+        "SubStatus": "0xc0000193",
+        "AuthenticationPackageName": "Negotiate"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: an expired password (0xc0000071) -> no match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 3,
+        "Status": "0xc000006e",
+        "SubStatus": "0xc0000071",
+        "IpAddress": "10.0.0.31",
+        "WorkstationName": "WS-TEST-01",
+        "AuthenticationPackageName": "NTLM"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a wrong password (0xc000006a) -> no match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 3,
+        "Status": "0xc000006d",
+        "SubStatus": "0xc000006a",
+        "IpAddress": "10.0.0.31",
+        "AuthenticationPackageName": "NTLM"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a locked-out account (0xc0000234), rule 24's -> no match",
+      "event": {
+        "EventID": 4625,
+        "LogonType": 3,
+        "Status": "0xc0000234",
+        "SubStatus": "0x0",
+        "IpAddress": "10.0.0.31",
+        "AuthenticationPackageName": "NTLM"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a successful network logon -> no match",
+      "event": {
+        "EventID": 4624,
+        "LogonType": 3,
+        "IpAddress": "10.0.0.31",
+        "AuthenticationPackageName": "NTLM"
+      },
+      "expected_match": false
+    }
+  ]
+}

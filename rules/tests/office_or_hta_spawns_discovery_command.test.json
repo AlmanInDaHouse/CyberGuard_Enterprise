@@ -1,0 +1,62 @@
+{
+  "rule": "rule.office_or_hta_spawns_discovery_command",
+  "description": "A4: Office (Outlook included) or mshta starting a discovery command directly matches, in both path forms; the same command at a console, under a logon script, and under an unknown parent does not.",
+  "cases": [
+    {
+      "name": "EXCEL.EXE spawns whoami.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\whoami.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: WINWORD.EXE spawns nltest.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\nltest.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "mshta.exe spawns systeminfo.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\systeminfo.exe",
+        "ParentImage": "C:\\Windows\\System32\\mshta.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "OUTLOOK.EXE spawns net.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: cmd.exe spawns whoami.exe at a console -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\whoami.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "wscript.exe (a logon script) spawns net.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\whoami.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "rule": "rule.mmc_spawns_shell",
+  "description": "A2: mmc.exe starting a shell or a script host matches, in both path forms; mmc.exe opening its help, explorer.exe starting cmd.exe and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "mmc.exe spawns powershell.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\mmc.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: mmc.exe spawns cmd.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\mmc.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "mmc.exe spawns mshta.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mshta.exe",
+        "ParentImage": "C:\\Windows\\System32\\mmc.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: mmc.exe opens its help, hh.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\hh.exe",
+        "ParentImage": "C:\\Windows\\System32\\mmc.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "explorer.exe spawns cmd.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}
