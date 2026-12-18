@@ -1,0 +1,48 @@
+title: MMC Spawns a Shell
+id: rule.mmc_spawns_shell
+status: test
+description: >
+  The Microsoft Management Console (mmc.exe) started a shell or a script host:
+  a console instantiated over DCOM (MMC20.Application) from another host and
+  told to run a command, or a crafted .msc file. Keys on process image lineage:
+  the console file, the snap-in and the machine a DCOM request came from are
+  not visible. Event Viewer starting its own mmc.exe is a child, not a parent
+  here. An administrator's taskpad that runs a script raises it.
+references:
+  - https://attack.mitre.org/techniques/T1021/003/
+  - https://attack.mitre.org/techniques/T1218/014/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith: '\mmc.exe'
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+  condition: selection
+falsepositives:
+  - An administrator's MMC taskpad whose task runs a script.
+level: medium
+tags:
+  - attack.lateral-movement
+  - attack.execution
+  - attack.t1021.003
+  - attack.t1218.014
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - lateral-movement
+      - execution
+    techniques:
+      - T1021.003
+      - T1218.014

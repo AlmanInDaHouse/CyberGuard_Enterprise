@@ -1,0 +1,33 @@
+{
+  "id": "SC074",
+  "title": "Program run from inside an opened zip",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.exec_from_archive_temp_folder",
+  "description": "Positive: explorer.exe runs invoice.exe from inside invoice.zip, which File Explorer extracts to %TEMP%\\Temp1_invoice.zip. rule.exec_from_archive_temp_folder matches, and exactly one alert is emitted with final_score 0.4; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "explorer.exe",
+        "image_file_name": "C:\\Windows\\explorer.exe",
+        "process_pid": 6860,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "invoice.exe",
+        "image_file_name": "C:\\Users\\alice\\AppData\\Local\\Temp\\Temp1_invoice.zip\\invoice.exe",
+        "process_pid": 6861,
+        "process_parent_pid": 6860
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.exec_from_archive_temp_folder",
+    "detection_source": "rule",
+    "final_score": 0.4
+  }
+}

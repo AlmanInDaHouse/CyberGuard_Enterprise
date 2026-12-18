@@ -1,0 +1,110 @@
+{
+  "rule": "rule.non_network_binary_outbound_public",
+  "description": "A10: a binary that does not use the network itself (cmd, conhost, calc, charmap, wordpad, write, regedit, gpupdate), joined to its Launch, opening a TCP connection to a public address. Pins the non-public list's 172.16.0.0/12 edge on both sides, an absent destination, a private destination, Notepad (left out) and an unresolved actor.",
+  "cases": [
+    {
+      "name": "gpupdate.exe to a public IPv4 address on 443",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "198.51.100.77",
+        "DestinationPort": 443,
+        "Image": "C:\\Windows\\System32\\gpupdate.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cmd.exe to a public IPv6 address on 4444",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "fd00::21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "2001:db8::77",
+        "DestinationPort": 4444,
+        "Image": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "calc.exe in the device form to 172.32.0.1 on 443",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "172.32.0.1",
+        "DestinationPort": 443,
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\calc.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: notepad.exe to the same address",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "198.51.100.77",
+        "DestinationPort": 443,
+        "Image": "C:\\Windows\\System32\\notepad.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "gpupdate.exe to 172.31.255.255",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "172.31.255.255",
+        "DestinationPort": 443,
+        "Image": "C:\\Windows\\System32\\gpupdate.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "gpupdate.exe to a domain controller at 10.0.0.10",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "10.0.0.10",
+        "DestinationPort": 389,
+        "Image": "C:\\Windows\\System32\\gpupdate.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "gpupdate.exe with no destination address",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": null,
+        "DestinationPort": 443,
+        "Image": "C:\\Windows\\System32\\gpupdate.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "an actor whose Launch did not resolve",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "198.51.100.77",
+        "DestinationPort": 443,
+        "Image": null
+      },
+      "expected_match": false
+    }
+  ]
+}

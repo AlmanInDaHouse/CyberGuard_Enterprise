@@ -1,0 +1,54 @@
+{
+  "rule": "rule.exec_from_archive_temp_folder",
+  "description": "A7: a program run from the temporary folder that 7-Zip, WinRAR or File Explorer extracts an opened archive to matches, in both path forms, whatever its parent; a program elsewhere under Temp, or in a folder named like one outside Temp, does not.",
+  "cases": [
+    {
+      "name": "explorer.exe runs a program inside a zip (Temp1_) -> match",
+      "event": {
+        "Image": "C:\\Users\\alice\\AppData\\Local\\Temp\\Temp1_invoice.zip\\invoice.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: 7zFM.exe runs a program from 7zO -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Users\\alice\\AppData\\Local\\Temp\\7zO8A3B2C1D\\setup.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Program Files\\7-Zip\\7zFM.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "WinRAR.exe runs a program from Rar$EX -> match",
+      "event": {
+        "Image": "C:\\Users\\alice\\AppData\\Local\\Temp\\Rar$EXa1234.5678\\document.exe",
+        "ParentImage": "C:\\Program Files\\WinRAR\\WinRAR.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "parent unresolved, Temp1_ -> match",
+      "event": {
+        "Image": "C:\\Users\\alice\\AppData\\Local\\Temp\\Temp1_invoice.zip\\invoice.exe",
+        "ParentImage": null
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: explorer.exe runs an installer elsewhere under Temp -> no match",
+      "event": {
+        "Image": "C:\\Users\\alice\\AppData\\Local\\Temp\\setup.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a Temp1_ folder outside Temp -> no match",
+      "event": {
+        "Image": "C:\\Users\\alice\\Documents\\Temp1_notes\\viewer.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    }
+  ]
+}

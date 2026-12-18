@@ -5,7 +5,7 @@ import { z } from "zod";
 import { correlate, correlationEnds, timeNanos } from "../src/detect/correlate.js";
 import { correlationKey, evaluateRule, loadRules, ruleSelects } from "../src/detect/engine.js";
 import type { NormalizedEvent, SigmaCorrelation, SigmaRule } from "../src/detect/types.js";
-import { NEW_RULES, RULES_WINDOWS_DIR, WAVE2_RULES } from "./helpers/detect.js";
+import { NEW_RULES, RULES_WINDOWS_DIR, WAVE2_RULES, WAVE_A_RULES } from "./helpers/detect.js";
 import { evt, logonEvt, netEvt } from "./helpers/eval.js";
 
 // SPEC-016 rules_ac_002 — fixtures wired (§Data contracts §3), as SPEC-030
@@ -473,8 +473,13 @@ test.each(
     expect(negatives.length, "negative cases").toBeGreaterThanOrEqual(2);
 
     // A new rule's fixture has a near miss: a negative one field away from a positive. SPEC-034
-    // §7 keeps SPEC-030 §8's single-event cases for N1 to N4.
-    if (NEW_RULES.includes(rule.id) || WAVE2_RULES.includes(rule.id)) {
+    // §7 keeps SPEC-030 §8's single-event cases for N1 to N4; SPEC-035 §2 (rules3_ac_002) for
+    // A1 to A12.
+    if (
+      NEW_RULES.includes(rule.id) ||
+      WAVE2_RULES.includes(rule.id) ||
+      WAVE_A_RULES.includes(rule.id)
+    ) {
       const nearMiss = negatives.some((n) =>
         positives.some((p) => differingFields(n, p).length === 1),
       );

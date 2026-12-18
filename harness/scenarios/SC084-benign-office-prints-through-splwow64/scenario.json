@@ -1,0 +1,30 @@
+{
+  "id": "SC084",
+  "title": "Office prints through splwow64 (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.office_or_reader_spawns_from_user_writable_folder",
+  "description": "False-positive: WINWORD.EXE starts C:\\Windows\\splwow64.exe to print. rule.office_or_reader_spawns_from_user_writable_folder must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "WINWORD.EXE",
+        "image_file_name": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+        "process_pid": 6940,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "splwow64.exe",
+        "image_file_name": "C:\\Windows\\splwow64.exe",
+        "process_pid": 6941,
+        "process_parent_pid": 6940
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

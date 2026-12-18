@@ -1,0 +1,72 @@
+title: Office or HTA Host Runs a Discovery Command
+id: rule.office_or_hta_spawns_discovery_command
+status: test
+description: >
+  An Office application (Outlook included) or mshta started a discovery
+  command directly (whoami, hostname, systeminfo, ipconfig, net, nltest,
+  dsquery, quser, qwinsta, klist, cmdkey, tasklist, netstat, arp, nslookup): a
+  macro or HTA payload surveying the host and its domain. A command run through
+  cmd.exe is rule.office_spawns_script_host's. wscript and cscript are not
+  parents here: logon scripts run net use. The command's arguments are not
+  visible. A parent started before the agent, or more than 24 h before, does
+  not resolve (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1033/
+  - https://attack.mitre.org/techniques/T1082/
+  - https://attack.mitre.org/techniques/T1016/
+  - https://attack.mitre.org/techniques/T1087/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\powerpnt.exe'
+      - '\msaccess.exe'
+      - '\onenote.exe'
+      - '\mspub.exe'
+      - '\outlook.exe'
+      - '\mshta.exe'
+    Image|endswith:
+      - '\whoami.exe'
+      - '\hostname.exe'
+      - '\systeminfo.exe'
+      - '\ipconfig.exe'
+      - '\net.exe'
+      - '\net1.exe'
+      - '\nltest.exe'
+      - '\dsquery.exe'
+      - '\quser.exe'
+      - '\qwinsta.exe'
+      - '\klist.exe'
+      - '\cmdkey.exe'
+      - '\tasklist.exe'
+      - '\netstat.exe'
+      - '\arp.exe'
+      - '\nslookup.exe'
+  condition: selection
+falsepositives:
+  - A corporate macro or add-in that runs ipconfig, hostname or net use itself.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1033
+  - attack.t1082
+  - attack.t1016
+  - attack.t1087
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - discovery
+    techniques:
+      - T1033
+      - T1082
+      - T1016
+      - T1087

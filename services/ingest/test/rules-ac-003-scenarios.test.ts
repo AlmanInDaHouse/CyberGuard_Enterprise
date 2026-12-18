@@ -7,7 +7,13 @@ import type { Config } from "../src/config.js";
 import { loadRules } from "../src/detect/engine.js";
 import { runDetectionCycle } from "../src/detect/index.js";
 import { enrollTestAgent, getAlerts, getCursor, insertCgesRows } from "./helpers/db.js";
-import { NEW_RULES, RULES_WINDOWS_DIR, WAVE2_RULES, detectConfig } from "./helpers/detect.js";
+import {
+  NEW_RULES,
+  RULES_WINDOWS_DIR,
+  WAVE2_RULES,
+  WAVE_A_RULES,
+  detectConfig,
+} from "./helpers/detect.js";
 
 // SPEC-016 rules_ac_003 — scenarios wired (§Data contracts §4), as SPEC-030
 // v1det_ac_010 amends it (§Data contracts §9): every
@@ -234,6 +240,21 @@ test("coverage: each of the sixteen new rules has a positive scenario raising on
 test("coverage: each of SPEC-034's eight rules has a positive scenario raising one alert, and a benign one", () => {
   expect(WAVE2_RULES).toHaveLength(8);
   for (const id of WAVE2_RULES) {
+    const positives = scenarios.filter(([, s]) => s.expected.alert && s.rule_id === id);
+    expect(positives.length, `positive scenario for ${id}`).toBeGreaterThan(0);
+    for (const [dir, s] of positives) {
+      expect(s.expected.alert_count, `${dir} raises exactly one alert`).toBe(1);
+    }
+    const benign = scenarios.filter(([, s]) => !s.expected.alert && s.rule_id === id);
+    expect(benign.length, `benign scenario for ${id}`).toBeGreaterThan(0);
+  }
+});
+
+// SPEC-035 rules3_ac_003 (§Data contracts §2): each of its twelve rules has a positive scenario
+// raising its rule alone, and a benign one.
+test("coverage: each of SPEC-035's twelve rules has a positive scenario raising one alert, and a benign one", () => {
+  expect(WAVE_A_RULES).toHaveLength(12);
+  for (const id of WAVE_A_RULES) {
     const positives = scenarios.filter(([, s]) => s.expected.alert && s.rule_id === id);
     expect(positives.length, `positive scenario for ${id}`).toBeGreaterThan(0);
     for (const [dir, s] of positives) {

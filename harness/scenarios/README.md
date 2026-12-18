@@ -69,8 +69,32 @@ End-to-end scenarios driving the harness.
 | [SC065](SC065-benign-nine-failed-logons/) | Nine failed logons from one address (false positive) | rule |
 | [SC066](SC066-benign-four-account-failures/) | Wrong passwords for four accounts from one address (false positive) | rule |
 | [SC067](SC067-benign-logon-before-failures/) | A logon succeeds before five wrong passwords (false positive) | rule |
+| [SC068](SC068-proxy-binary-spawns-shell/) | Proxy binary spawns a shell | rule |
+| [SC069](SC069-mmc-spawns-shell/) | MMC spawns PowerShell | rule |
+| [SC070](SC070-office-or-script-host-spawns-compiler/) | Office compiles code with csc | rule |
+| [SC071](SC071-office-or-hta-spawns-discovery-command/) | Office runs whoami | rule |
+| [SC072](SC072-office-or-reader-spawns-from-user-writable-folder/) | Office starts a program from ProgramData | rule |
+| [SC073](SC073-browser-launches-downloaded-executable/) | Browser launches a downloaded program | rule |
+| [SC074](SC074-exec-from-archive-temp-folder/) | Program run from inside an opened zip | rule |
+| [SC075](SC075-remote-access-tool-execution/) | Remote access tool executed | rule |
+| [SC076](SC076-powershell-outbound-nonweb-port-public/) | PowerShell reaches a public address off the web ports | rule |
+| [SC077](SC077-non-network-binary-outbound-public/) | A binary that does not network reaches a public address | rule |
+| [SC078](SC078-outbound-smb-to-public-ip/) | SMB to a public address | rule |
+| [SC079](SC079-failed-logon-restricted-account/) | Logon attempted with a disabled account | rule |
+| [SC080](SC080-benign-msbuild-runs-a-build-step/) | MSBuild runs a build step (false positive) | rule |
+| [SC081](SC081-benign-mmc-opens-its-help/) | MMC opens its help (false positive) | rule |
+| [SC082](SC082-benign-powershell-compiles-with-add-type/) | PowerShell compiles with Add-Type (false positive) | rule |
+| [SC083](SC083-benign-whoami-at-a-console/) | whoami at a console (false positive) | rule |
+| [SC084](SC084-benign-office-prints-through-splwow64/) | Office prints through splwow64 (false positive) | rule |
+| [SC085](SC085-benign-browser-starts-its-own-helper/) | Browser starts its own helper (false positive) | rule |
+| [SC086](SC086-benign-installer-run-from-temp/) | Installer run from Temp (false positive) | rule |
+| [SC087](SC087-benign-quick-assist-executed/) | Quick Assist executed (false positive) | rule |
+| [SC088](SC088-benign-powershell-reaches-a-public-address-over-https/) | PowerShell reaches a public address over HTTPS (false positive) | rule |
+| [SC089](SC089-benign-notepad-reaches-a-public-address/) | Notepad reaches a public address (false positive) | rule |
+| [SC090](SC090-benign-smb-to-an-internal-file-server/) | SMB to an internal file server (false positive) | rule |
+| [SC091](SC091-benign-logon-fails-on-an-expired-password/) | Logon fails on an expired password (false positive) | rule |
 
-Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1); SC020–SC051 land with SPEC-030, which makes the set 26 rules: a positive scenario for each of its sixteen rules (SC020–SC035) and a false-positive one, its nearest benign case (SC036–SC051). SC052–SC067 land with SPEC-034, which makes it 34: a positive scenario for each of its eight rules (SC052–SC059) and a false-positive one (SC060–SC067). SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4, as SPEC-030 §Data contracts §9 and SPEC-034 §Data contracts §7 amend it): a positive scenario raises its rule alone, and a false-positive one no alert of any rule.
+Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1); SC020–SC051 land with SPEC-030, which makes the set 26 rules: a positive scenario for each of its sixteen rules (SC020–SC035) and a false-positive one, its nearest benign case (SC036–SC051). SC052–SC067 land with SPEC-034, which makes it 34: a positive scenario for each of its eight rules (SC052–SC059) and a false-positive one (SC060–SC067). SC068–SC091 land with SPEC-035, which makes it 46: a positive scenario for each of its twelve rules (SC068–SC079) and a false-positive one (SC080–SC091). SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4, as SPEC-030 §Data contracts §9 and SPEC-034 §Data contracts §7 amend it): a positive scenario raises its rule alone, and a false-positive one no alert of any rule.
 
 ## Scenario format
 

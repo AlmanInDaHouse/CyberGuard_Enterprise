@@ -1,0 +1,62 @@
+{
+  "rule": "rule.office_or_reader_spawns_from_user_writable_folder",
+  "description": "A5: Office or a PDF reader starting a program under AppData\\Roaming or ProgramData matches, in both path forms; Office printing through splwow64, a program under AppData\\Local, the same program under explorer and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "WINWORD.EXE spawns a program under ProgramData -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\SyncHelper\\synchelper.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: AcroRd32.exe spawns a program under AppData\\Roaming -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Users\\alice\\AppData\\Roaming\\Updater\\upd.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Program Files (x86)\\Adobe\\Acrobat Reader DC\\Reader\\AcroRd32.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "EXCEL.EXE spawns a program under AppData\\Roaming -> match",
+      "event": {
+        "Image": "C:\\Users\\alice\\AppData\\Roaming\\Microsoft\\svcupd.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: WINWORD.EXE prints through splwow64.exe -> no match",
+      "event": {
+        "Image": "C:\\Windows\\splwow64.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "WINWORD.EXE spawns a program under AppData\\Local -> no match",
+      "event": {
+        "Image": "C:\\Users\\alice\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "explorer.exe spawns the program under ProgramData -> no match",
+      "event": {
+        "Image": "C:\\ProgramData\\SyncHelper\\synchelper.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\ProgramData\\SyncHelper\\synchelper.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

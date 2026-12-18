@@ -1,0 +1,23 @@
+{
+  "id": "SC087",
+  "title": "Quick Assist executed (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.remote_access_tool_execution",
+  "description": "False-positive: quickassist.exe, Windows' own remote assistance, runs. rule.remote_access_tool_execution must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "quickassist.exe",
+        "image_file_name": "C:\\Windows\\System32\\quickassist.exe",
+        "process_pid": 6970,
+        "process_parent_pid": null
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

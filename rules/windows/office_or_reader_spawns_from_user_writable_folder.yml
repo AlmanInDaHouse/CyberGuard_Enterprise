@@ -1,0 +1,60 @@
+title: Office or PDF Reader Starts a Program from a User-Writable Folder
+id: rule.office_or_reader_spawns_from_user_writable_folder
+status: test
+description: >
+  An Office application or a PDF reader started a program under
+  AppData\Roaming or ProgramData: a payload a document wrote where the user can
+  write, then ran. Temp and Downloads under a document's parent are
+  rule.staged_payload_execution's, the public profile is
+  rule.exec_from_suspicious_folder's, and AppData\Local is left out because
+  meeting and sync clients live there and open from links. Outlook is not a
+  parent here. Keys on process image lineage: how the file got there is not
+  visible. A parent started before the agent, or more than 24 h before, does
+  not resolve (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1204/002/
+  - https://attack.mitre.org/techniques/T1105/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\powerpnt.exe'
+      - '\msaccess.exe'
+      - '\onenote.exe'
+      - '\mspub.exe'
+      - '\acrord32.exe'
+      - '\acrobat.exe'
+      - '\foxitreader.exe'
+      - '\foxitpdfreader.exe'
+      - '\sumatrapdf.exe'
+    Image|contains:
+      - '\appdata\roaming\'
+      - '\programdata\'
+  condition: selection
+falsepositives:
+  - An add-in, or a reader's updater, that installs and runs under ProgramData.
+  - Zoom, under %APPDATA%\Zoom\bin, started from a zoommtg:// link in a document.
+  - Any folder named ProgramData in the path, not only C:\ProgramData.
+level: medium
+tags:
+  - attack.execution
+  - attack.command-and-control
+  - attack.t1204.002
+  - attack.t1105
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - command-and-control
+    techniques:
+      - T1204.002
+      - T1105

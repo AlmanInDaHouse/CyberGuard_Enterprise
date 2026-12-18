@@ -12,7 +12,8 @@ import { rawRule } from "./helpers/eval.js";
 // rejection happens at load and names the construct in the error's detail; the
 // repo's rules load. SPEC-030 v1det_ac_008 amends the rule-set table to the 26
 // rules of its §Data contracts §7 and adds §6's non-public list; SPEC-034
-// corr_ac_008 to the 34 of its §Data contracts §6, with the list's private prefixes.
+// corr_ac_008 to the 34 of its §Data contracts §6, with the list's private prefixes; SPEC-035
+// rules3_ac_001 to the 46 of its §Data contracts §1.
 
 const SELECTION = { selection: { "Image|endswith": ["\\a.exe"] }, condition: "selection" };
 const CG = {
@@ -517,11 +518,120 @@ const RULE_SET: Array<[string, string, string, number, number, string[], string[
     ["credential-access", "initial-access"],
     ["T1110", "T1078"],
   ],
+  // SPEC-035 §Data contracts §1 (rules3_ac_001): A1 to A12.
+  [
+    "rule.proxy_binary_spawns_shell",
+    "process_creation",
+    "medium",
+    3,
+    0.6,
+    ["defense-evasion", "execution"],
+    ["T1218.011", "T1218.010", "T1218.001", "T1218.005", "T1220"],
+  ],
+  [
+    "rule.mmc_spawns_shell",
+    "process_creation",
+    "medium",
+    3,
+    0.5,
+    ["lateral-movement", "execution"],
+    ["T1021.003", "T1218.014"],
+  ],
+  [
+    "rule.office_or_script_host_spawns_compiler",
+    "process_creation",
+    "medium",
+    3,
+    0.5,
+    ["defense-evasion"],
+    ["T1027.004"],
+  ],
+  [
+    "rule.office_or_hta_spawns_discovery_command",
+    "process_creation",
+    "medium",
+    3,
+    0.55,
+    ["discovery"],
+    ["T1033", "T1082", "T1016", "T1087"],
+  ],
+  [
+    "rule.office_or_reader_spawns_from_user_writable_folder",
+    "process_creation",
+    "medium",
+    3,
+    0.6,
+    ["execution", "command-and-control"],
+    ["T1204.002", "T1105"],
+  ],
+  [
+    "rule.browser_launches_downloaded_executable",
+    "process_creation",
+    "low",
+    2,
+    0.3,
+    ["execution", "initial-access"],
+    ["T1204.002", "T1189"],
+  ],
+  [
+    "rule.exec_from_archive_temp_folder",
+    "process_creation",
+    "low",
+    2,
+    0.4,
+    ["execution", "defense-evasion"],
+    ["T1204.002", "T1553.005"],
+  ],
+  [
+    "rule.remote_access_tool_execution",
+    "process_creation",
+    "low",
+    2,
+    0.35,
+    ["command-and-control"],
+    ["T1219"],
+  ],
+  [
+    "rule.powershell_outbound_nonweb_port_public",
+    "network_connection",
+    "medium",
+    3,
+    0.55,
+    ["execution", "command-and-control"],
+    ["T1059.001", "T1571", "T1095"],
+  ],
+  [
+    "rule.non_network_binary_outbound_public",
+    "network_connection",
+    "medium",
+    3,
+    0.6,
+    ["defense-evasion", "command-and-control"],
+    ["T1055", "T1071"],
+  ],
+  [
+    "rule.outbound_smb_to_public_ip",
+    "network_connection",
+    "medium",
+    3,
+    0.5,
+    ["credential-access", "exfiltration"],
+    ["T1187", "T1048"],
+  ],
+  [
+    "rule.failed_logon_restricted_account",
+    "authentication",
+    "medium",
+    3,
+    0.5,
+    ["initial-access", "defense-evasion"],
+    ["T1078"],
+  ],
 ];
 
-test("the thirty-four rules of the v1 rule set and wave 2 load, with the table's category, level, severity, score and ATT&CK mapping", () => {
+test("the forty-six rules of the v1 rule set, wave 2 and wave A load, with the table's category, level, severity, score and ATT&CK mapping", () => {
   const rules = loadRules(RULES_WINDOWS_DIR);
-  expect(RULE_SET).toHaveLength(34);
+  expect(RULE_SET).toHaveLength(46);
   expect(rules.map((r) => r.id).sort()).toEqual(RULE_SET.map(([id]) => id).sort());
   for (const [id, category, level, severityId, score, tactics, techniques] of RULE_SET) {
     const rule = rules.find((r) => r.id === id);
@@ -564,7 +674,7 @@ const PRIVATE = [
 ];
 const LOOPBACK = ["127.0.0.0/8", "::1/128"];
 
-test("the six rules that test a public address carry the non-public list, the two that test a private one its private prefixes, the same in each", () => {
+test("the nine rules that test a public address carry the non-public list, the two that test a private one its private prefixes, the same in each", () => {
   const publicAddressRules = [
     "inbound_remote_admin_from_public_ip",
     "rdp_logon_from_public_ip",
@@ -572,6 +682,10 @@ test("the six rules that test a public address carry the non-public list, the tw
     "lolbin_or_script_host_outbound_public",
     "office_outbound_nonweb_port_public",
     "outbound_to_c2_typical_port",
+    // SPEC-035 §Data contracts §1 (rules3_ac_001): A9 to A11.
+    "powershell_outbound_nonweb_port_public",
+    "non_network_binary_outbound_public",
+    "outbound_smb_to_public_ip",
   ];
   const privateAddressRules = ["remote_admin_port_from_unexpected_process", "internal_host_sweep"];
   const lists = new Map<string, unknown[]>();

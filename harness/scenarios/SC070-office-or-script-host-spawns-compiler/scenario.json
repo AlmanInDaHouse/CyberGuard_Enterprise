@@ -1,0 +1,33 @@
+{
+  "id": "SC070",
+  "title": "Office compiles code with csc",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.office_or_script_host_spawns_compiler",
+  "description": "Positive: WINWORD.EXE starts csc.exe, a macro compiling a payload on the host. rule.office_or_script_host_spawns_compiler matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "WINWORD.EXE",
+        "image_file_name": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+        "process_pid": 6820,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "csc.exe",
+        "image_file_name": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "process_pid": 6821,
+        "process_parent_pid": 6820
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.office_or_script_host_spawns_compiler",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

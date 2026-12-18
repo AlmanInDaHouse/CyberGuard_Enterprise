@@ -1,0 +1,54 @@
+{
+  "rule": "rule.remote_access_tool_execution",
+  "description": "A8: a remote access tool by its image name matches, in both path forms, whatever its parent; Quick Assist, which Windows ships, and the Remote Desktop client do not.",
+  "cases": [
+    {
+      "name": "AnyDesk.exe runs -> match",
+      "event": {
+        "Image": "C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe",
+        "ParentImage": null
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: TeamViewer.exe runs -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Program Files\\TeamViewer\\TeamViewer.exe",
+        "ParentImage": null
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the ScreenConnect client service runs -> match",
+      "event": {
+        "Image": "C:\\Program Files (x86)\\ScreenConnect Client (a1b2c3)\\ScreenConnect.ClientService.exe",
+        "ParentImage": "C:\\Windows\\System32\\services.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "NetSupport's client32.exe runs -> match",
+      "event": {
+        "Image": "C:\\Program Files (x86)\\NetSupport\\NetSupport Manager\\client32.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: Quick Assist runs -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\quickassist.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the Remote Desktop client runs -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\mstsc.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe"
+      },
+      "expected_match": false
+    }
+  ]
+}

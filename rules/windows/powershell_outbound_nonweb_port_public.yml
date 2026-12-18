@@ -1,0 +1,72 @@
+title: PowerShell Reaches a Public Address off the Web Ports
+id: rule.powershell_outbound_nonweb_port_public
+status: test
+description: >
+  PowerShell (powershell, pwsh, powershell_ise) opened a TCP connection to a
+  public address on a port other than 80 and 443: a reverse shell or a raw
+  channel (Invoke-PowerShellTcp, powercat). The process is the connection's,
+  joined to its Launch by pid and uid (SPEC-034 §Data contracts §1): a session
+  started before the agent, or more than a day before, has no image and is not
+  seen. Remoting to a cloud machine's public WinRM port raises it. A port of
+  rule.outbound_to_c2_typical_port's list raises that rule too. The script and
+  the bytes sent are not visible. An organisation that numbers its networks
+  from public space sees its own connections as public (SPEC-030 §Data
+  contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://attack.mitre.org/techniques/T1571/
+  - https://attack.mitre.org/techniques/T1095/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  outbound:
+    Initiated: 'true'
+    DestinationIp|exists: true
+    DestinationPort|exists: true
+  powershell:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\powershell_ise.exe'
+  web_port:
+    DestinationPort: [80, 443]
+  non_public_destination:
+    DestinationIp|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: outbound and powershell and not web_port and not non_public_destination
+falsepositives:
+  - PowerShell remoting to a cloud machine's public WinRM port.
+  - Send-MailMessage to 25, 465 or 587; SSH or SFTP on 22; REST APIs on 8080 or 8443.
+  - Test-NetConnection -Port against a public host.
+level: medium
+tags:
+  - attack.execution
+  - attack.command-and-control
+  - attack.t1059.001
+  - attack.t1571
+  - attack.t1095
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - command-and-control
+    techniques:
+      - T1059.001
+      - T1571
+      - T1095

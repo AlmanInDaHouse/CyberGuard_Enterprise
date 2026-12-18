@@ -1,0 +1,69 @@
+title: A Binary That Does Not Use the Network Reaches a Public Address
+id: rule.non_network_binary_outbound_public
+status: test
+description: >
+  A Windows binary that opens no connection of its own (cmd, conhost, calc,
+  charmap, wordpad, write, regedit, gpupdate) opened a TCP connection to a
+  public address: code injected into it, a sacrificial process an implant
+  spawned to run in, or a payload renamed after it. Notepad and Paint are left
+  out: Windows 11's versions reach Microsoft's services. The process is the
+  connection's, joined to its Launch by pid and uid (SPEC-034 §Data contracts
+  §1): a process started before the agent, or more than a day before, has no
+  image and is not seen. The injected code and its origin are not visible. An
+  organisation that numbers its networks from public space sees its own
+  connections as public (SPEC-030 §Data contracts §6).
+references:
+  - https://attack.mitre.org/techniques/T1055/
+  - https://attack.mitre.org/techniques/T1071/
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  outbound:
+    Initiated: 'true'
+    DestinationIp|exists: true
+  non_network_binary:
+    Image|endswith:
+      - '\cmd.exe'
+      - '\conhost.exe'
+      - '\calc.exe'
+      - '\charmap.exe'
+      - '\wordpad.exe'
+      - '\write.exe'
+      - '\regedit.exe'
+      - '\gpupdate.exe'
+  non_public_destination:
+    DestinationIp|cidr:
+      - '0.0.0.0/8'
+      - '10.0.0.0/8'
+      - '100.64.0.0/10'
+      - '127.0.0.0/8'
+      - '169.254.0.0/16'
+      - '172.16.0.0/12'
+      - '192.168.0.0/16'
+      - '::/128'
+      - '::1/128'
+      - 'fc00::/7'
+      - 'fe80::/10'
+  condition: outbound and non_network_binary and not non_public_destination
+falsepositives:
+  - None expected on an ordinary host.
+level: medium
+tags:
+  - attack.defense-evasion
+  - attack.command-and-control
+  - attack.t1055
+  - attack.t1071
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+      - command-and-control
+    techniques:
+      - T1055
+      - T1071

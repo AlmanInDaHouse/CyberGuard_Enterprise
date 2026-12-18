@@ -1,0 +1,39 @@
+{
+  "id": "SC077",
+  "title": "A binary that does not network reaches a public address",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.non_network_binary_outbound_public",
+  "description": "Positive: gpupdate.exe, launched with its process_uid, opens a TCP connection to 198.51.100.77:443; gpupdate asks its service and opens no connection itself. rule.non_network_binary_outbound_public matches: exactly one alert with final_score 0.6; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "gpupdate.exe",
+        "image_file_name": "C:\\Windows\\System32\\gpupdate.exe",
+        "process_pid": 6890,
+        "process_parent_pid": null,
+        "process_uid": "sc077-gpupdate-6890"
+      },
+      {
+        "class_uid": 4001,
+        "activity_id": 1,
+        "process_pid": 6890,
+        "process_uid": "sc077-gpupdate-6890",
+        "src_ip": "10.0.0.21",
+        "src_port": 50311,
+        "dst_ip": "198.51.100.77",
+        "dst_port": 443,
+        "net_protocol": "tcp",
+        "net_direction": "outbound"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.non_network_binary_outbound_public",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

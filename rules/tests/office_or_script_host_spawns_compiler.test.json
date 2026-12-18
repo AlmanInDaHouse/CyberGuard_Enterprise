@@ -1,0 +1,54 @@
+{
+  "rule": "rule.office_or_script_host_spawns_compiler",
+  "description": "A3: Office (but Outlook) or a script host starting the .NET command-line compilers matches, in both path forms; PowerShell's Add-Type, Outlook's add-ins and an unknown parent do not.",
+  "cases": [
+    {
+      "name": "WINWORD.EXE spawns csc.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: wscript.exe spawns vbc.exe -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\vbc.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\wscript.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "mshta.exe spawns jsc.exe -> match",
+      "event": {
+        "Image": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\jsc.exe",
+        "ParentImage": "C:\\Windows\\System32\\mshta.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: powershell.exe spawns csc.exe (Add-Type) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "OUTLOOK.EXE spawns csc.exe (an add-in's serializer) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "parent unresolved (ParentImage null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "ParentImage": null
+      },
+      "expected_match": false
+    }
+  ]
+}

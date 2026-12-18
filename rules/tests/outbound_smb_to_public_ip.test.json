@@ -1,0 +1,109 @@
+{
+  "rule": "rule.outbound_smb_to_public_ip",
+  "description": "A11: a TCP connection to a public address on 139 or 445, from the kernel's SMB client (no image) or any process but Word, Excel and PowerPoint (N2's). Pins the ports, the non-public list's 172.16.0.0/12 edge on both sides, an absent destination, an inbound connection, Office and the device form.",
+  "cases": [
+    {
+      "name": "the kernel's SMB client (no image) to a public IPv4 address on 445",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "198.51.100.30",
+        "DestinationPort": 445,
+        "Image": null
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the kernel's SMB client to a public IPv6 address on 445",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "fd00::21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "2001:db8::30",
+        "DestinationPort": 445
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a user-mode tool in the device form to 172.32.0.1 on 139",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "172.32.0.1",
+        "DestinationPort": 139,
+        "Image": "\\Device\\HarddiskVolume3\\Users\\alice\\AppData\\Local\\Temp\\smbtool.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the kernel's client to the same address on 443",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "198.51.100.30",
+        "DestinationPort": 443,
+        "Image": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "WINWORD.EXE on 445, which is N2's",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "198.51.100.30",
+        "DestinationPort": 445,
+        "Image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the kernel's client to 172.31.255.255 on 445",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": "172.31.255.255",
+        "DestinationPort": 445,
+        "Image": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "no destination address on 445",
+      "event": {
+        "Initiated": "true",
+        "SourceIp": "10.0.0.21",
+        "SourcePort": 50311,
+        "Protocol": "tcp",
+        "DestinationIp": null,
+        "DestinationPort": 445,
+        "Image": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "an inbound SMB connection from a public address",
+      "event": {
+        "Initiated": "false",
+        "SourceIp": "198.51.100.30",
+        "SourcePort": 50999,
+        "Protocol": "tcp",
+        "DestinationIp": "10.0.0.21",
+        "DestinationPort": 445,
+        "Image": null
+      },
+      "expected_match": false
+    }
+  ]
+}

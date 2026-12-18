@@ -1,0 +1,59 @@
+title: Logon Attempted with a Disabled, Expired or Restricted Account
+id: rule.failed_logon_restricted_account
+status: test
+description: >
+  A logon failed because its account may not log on: disabled (0xc0000072),
+  expired (0xc0000193), outside its hours (0xc000006f), at a workstation it may
+  not use (0xc0000070), with a logon type it is not granted (0xc000015b), or
+  refused by the authentication firewall (0xc0000413), in Status or SubStatus.
+  An intruder trying stale or harvested credentials meets these; a service or
+  a mapped drive still configured with a disabled account does too. An expired
+  or must-change password (0xc0000071, 0xc0000224) is left out: users meet it
+  at every rotation. The account is not read (SPEC-030 §Open questions 3), and
+  the alert names no user or address (§Data contracts §10).
+references:
+  - https://attack.mitre.org/techniques/T1078/
+logsource:
+  product: windows
+  category: authentication
+detection:
+  failed_logon:
+    EventID: 4625
+  restricted_status:
+    Status:
+      - '0xc0000072'
+      - '0xc0000193'
+      - '0xc000006f'
+      - '0xc0000070'
+      - '0xc000015b'
+      - '0xc0000413'
+  restricted_substatus:
+    SubStatus:
+      - '0xc0000072'
+      - '0xc0000193'
+      - '0xc000006f'
+      - '0xc0000070'
+      - '0xc000015b'
+      - '0xc0000413'
+  condition: failed_logon and (restricted_status or restricted_substatus)
+falsepositives:
+  - A service, a scheduled task or a mapped drive still configured with a disabled account.
+  - The disabled Guest account tried over SMB; runas with the disabled built-in Administrator.
+  - Logon-hours restrictions (0xc000006f); a user trying Remote Desktop without the right (0xc000015b).
+level: medium
+tags:
+  - attack.initial-access
+  - attack.defense-evasion
+  - attack.t1078
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - initial-access
+      - defense-evasion
+    techniques:
+      - T1078

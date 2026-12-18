@@ -1,0 +1,51 @@
+title: Office or Script Host Compiles Code
+id: rule.office_or_script_host_spawns_compiler
+status: test
+description: >
+  Word, Excel, PowerPoint, Access, OneNote, Publisher, or a script host
+  (wscript, cscript, mshta) started a .NET command-line compiler (csc, vbc,
+  jsc): code delivered as source and compiled on the host to evade static
+  scanning. Outlook is not a parent here: it hosts most VSTO add-ins, whose
+  XmlSerializer compiles at run time. PowerShell's Add-Type also runs csc.exe
+  and is not a parent here. The source compiled is in the command line, which
+  is not visible. A parent started before the agent, or more than 24 h
+  before, does not resolve (SPEC-016 §Operational §1).
+references:
+  - https://attack.mitre.org/techniques/T1027/004/
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\powerpnt.exe'
+      - '\msaccess.exe'
+      - '\onenote.exe'
+      - '\mspub.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+    Image|endswith:
+      - '\csc.exe'
+      - '\vbc.exe'
+      - '\jsc.exe'
+  condition: selection
+falsepositives:
+  - A .NET add-in in Word or Excel (Adobe PDFMaker, EndNote) whose XmlSerializer runs csc or vbc.
+level: medium
+tags:
+  - attack.defense-evasion
+  - attack.t1027.004
+# CyberGuard extension (SPEC-035 §Data contracts §1): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+    techniques:
+      - T1027.004
