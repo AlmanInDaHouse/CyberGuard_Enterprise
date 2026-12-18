@@ -1,0 +1,141 @@
+# Staff privacy notice for endpoint security monitoring: template
+
+**Status:** DRAFT template for the customer and its counsel. Not legal advice and not a decision
+of the owner. Written at commit `63cab32` (`main`, 2026-12-18); the description of what CyberGuard
+collects cites the repository at that commit, and a later release can change it: the customer
+re-reads [`docs/security/data-inventory.md`](../security/data-inventory.md) at the release it
+installs. The customer is the controller and issues this notice in its own name
+(`docs/operations/data-protection.md:3`); the vendor supplies the product facts only. Text in
+`[...]` is the customer's to fill or choose.
+
+## Decisions for the owner / counsel
+
+Also for each customer's counsel.
+
+1. The legal basis the customer relies on: legitimate interest in network and information
+   security (GDPR Art. 6(1)(f), Recital 49), a legal obligation (Art. 6(1)(c), for example NIS2
+   or sector rules), or both; consent is generally not a valid basis in employment. To confirm.
+2. Whether Art. 13 (data collected from the person) or Art. 14 (collected from their device's
+   logs) governs, and how non-staff users of the devices and remote parties are informed.
+3. Spain, to confirm: LOPDGDD Art. 87 (privacy and the use of digital devices at work: criteria
+   for use set with the participation of workers' representatives, and workers informed); Art. 88
+   (digital disconnection); Art. 89 and Art. 90 (video, sound and geolocation: the product
+   collects none of these, but counsel to confirm they are not engaged); Art. 91 (collective
+   agreements may add guarantees); and the Workers' Statute, Art. 20.3, Art. 20 bis and Art. 64
+   (information to, and report of, the works council before control systems are introduced).
+4. Whether a data-protection impact assessment (Art. 35) is required for systematic monitoring of
+   staff devices, under the Spanish supervisory authority's (AEPD) list. To confirm.
+5. The retention periods the customer sets, and whether it accepts the records the product keeps
+   without a period (§6).
+6. How the customer answers access and erasure requests, given the product's limits (§8).
+7. Whether the vendor gives the customer a Spanish-language version of this template.
+
+---
+
+## [Customer name]: information on the security monitoring of [company] devices
+
+**Controller:** [legal name, tax id, address]. **Data protection officer:** [name or role, email].
+
+### 1. What this is
+
+[Customer] uses CyberGuard Enterprise, a security monitoring system, to detect and investigate
+cyber attacks on its Windows computers and servers. A program, the CyberGuard agent, runs on
+[the devices listed in §3] and sends security events to a server that [Customer] operates on its
+own infrastructure. The supplier of the software does not receive these events
+(`docs/adr/0004-agent-server-protocol.md:98`; `docs/security/data-inventory.md:21-40`).
+
+### 2. Purposes
+
+- Detecting attacks and misuse: rules raise alerts on suspicious combinations of programs,
+  network connections and sign-ins.
+- Investigating and responding to security incidents, including preserving evidence.
+- [Complying with [legal or sector obligation].]
+
+[Customer] does not use this system to measure productivity or performance, [to monitor the
+content of communications,] or [other purposes excluded]. [Counsel: state only what the customer
+commits to.]
+
+### 3. Which devices
+
+[All Windows devices owned by [Customer] / the devices listed in [policy]]. [State whether
+personal devices are excluded; the agent is installed by an administrator on each device.]
+
+### 4. What is collected
+
+When you use a monitored device, the agent records:
+
+- **Sign-ins to the device**, successful and failed: your account's identifier (SID), user name
+  and domain, the type of sign-in, the method, and for a sign-in over the network the source
+  address and computer name. Successful sign-ins by system and service accounts are left out, and when a
+  sign-in fails for an account that does not exist, the typed name is not kept, in case it was a
+  password (`agent/cg-agent/src/logon/mod.rs:155-158`, `:194-206`). Whether sign-ins are recorded
+  at all depends on the device's Windows audit settings (`docs/security/data-inventory.md:77-79`).
+- **Programs started and stopped**: the program's name and its location on disk, which can include
+  your user name (for example a profile folder), its parent program, times and exit code. The
+  command line and the account a program runs as are not collected
+  (`docs/security/data-inventory.md:101-127`).
+- **Network connections** the device opens or accepts: the two IP addresses and ports, the
+  direction and the program that made it. Not the content, the amount of data, the websites or
+  addresses visited by name, or DNS queries (`docs/security/data-inventory.md:129-154`).
+- **The device's name**, which may include your name if the device is named after you
+  (`docs/security/data-inventory.md:205-213`).
+
+**Not collected** (`docs/security/data-inventory.md:264-287`): the content of files, documents,
+email or chat; browser history or web addresses; keystrokes, clipboard, screenshots, screen,
+camera or microphone recordings; location; file activity; installed software or settings. The
+system cannot take control of your device or run commands on it in this version
+(`docs/security/threat-model.md:269`). [Update this sentence if a later release adds response
+actions; one is planned (`docs/adr/0023-response-channel-v1-1.md:1-3`).]
+
+### 5. Who can see it
+
+- [Customer]'s security staff with an account on the system, in three roles; a viewer does not see
+  sign-in user names (`docs/security/data-inventory.md:251-262`). Each search is recorded in an
+  audit log.
+- [Customer]'s server administrators, who can read all stored data.
+- Evidence packages and reports that authorised staff export for an investigation, which may be
+  given to [legal advisers, insurers, law enforcement, courts] where needed.
+- Notifications of incidents sent by email to [recipient] and to [a messaging or ticketing
+  service]: in their supplied form these carry the incident's title, severity and device identifier, not your name,
+  addresses or program paths (`docs/security/data-inventory.md:313-314`).
+- [Service providers that operate or support the system for [Customer], under a data-processing
+  agreement.]
+
+[Transfers outside the EEA: none / describe.]
+
+### 6. How long it is kept
+
+- Sign-ins, programs and connections: [365 days] after they reach the server, then deleted
+  automatically (default 365 days, settable from 7 to 3650 by [Customer];
+  `services/ingest/src/db/clickhouse-bootstrap.ts:11-21`).
+- Alerts and investigation records that cite an event keep some of its details (for example an
+  address or a program path) after the event itself is deleted, with no automatic deletion in the
+  current version (`docs/security/data-inventory.md:238-244`). [Customer's period and how it is
+  applied.]
+- Backups: [period set by [Customer]].
+
+### 7. Automated processing
+
+Detection rules flag events automatically. An alert is reviewed by security staff before any
+action about a person is taken; no decision with legal or similarly significant effect is made
+by the system alone (GDPR Art. 22). [Counsel to confirm the wording against the customer's
+procedures.]
+
+### 8. Your rights
+
+You can ask for access to your data, its rectification or erasure, restriction of processing,
+and object to processing based on legitimate interest, by writing to [contact]. Some rights may be
+limited where data is needed to investigate an incident or defend legal claims. [Internal note
+for the customer, delete before issuing: the product cannot export or delete one person's events;
+the only lever is a shorter period for a whole class (`docs/operations/data-protection.md:251-253`).
+Decide how requests are answered before issuing this notice.]
+
+You may complain to the Agencia Española de Protección de Datos (<https://www.aepd.es>) [or the authority
+of your country].
+
+### 9. Workers' representatives
+
+[Customer] [informed / consulted] [the works council / staff delegates] on [date], as
+[LOPDGDD Art. 87 and the Workers' Statute] require. [Counsel to confirm.]
+
+[Date of this notice; version.]
