@@ -278,3 +278,15 @@ test('e3-evaluate reads a run folder and S\'s agents for the host, and writes no
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('E5 reads the agent service SCM entries alone; E6 takes -Steps as one string', () => {
+  const e5 = readFileSync(path.join(here, 'e5-crash.ps1'), 'utf8');
+  const raw = e5.match(/Get-LabEvents -LogName 'System' -ProviderName 'Service Control Manager'/g) ?? [];
+  assert.equal(raw.length, 1, 'only Get-AgentScmEvents reads the service control manager');
+  assert.equal((e5.match(/Get-AgentScmEvents -Id /g) ?? []).length, 3, 'the kills, reset and permanent-failure readings filter');
+  assert.match(e5, /Where-Object \{ \$names -contains @\(\$_\.properties\)\[0\] \}/);
+  const e6 = readFileSync(path.join(here, 'e6-ladder.ps1'), 'utf8');
+  assert.doesNotMatch(e6, /ValidateSet\('reboot'/, 'no ValidateSet that a -File comma list fails');
+  assert.match(e6, /"\$_" -split ','/);
+  assert.match(e6, /if \(\$UnknownSteps\) \{/);
+});
