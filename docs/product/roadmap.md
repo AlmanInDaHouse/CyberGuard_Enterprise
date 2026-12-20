@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-122.md](../handoff-session-122.md)).
+([handoff-session-123.md](../handoff-session-123.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -804,7 +804,10 @@ recommended option:
    Manuel's choice of the lab on H1 (S in a WSL2 distribution) and H2
    (PE), with no virtual machine; what it leaves out is debts #203 and
    #204, and E1's sizing waits for a host of SPEC-023's baseline
-   (validation-plan.md, *The lab of 2026-12-20*).
+   (validation-plan.md, *The lab of 2026-12-20*); its kit P6 and E14's
+   simulator landed (`089b24d`, `1a7dbd8`), the WSL2 distribution `cg-lab`
+   and the Windows assets 0.9.0 and 0.9.1 made ready; the campaign waits on
+   Manuel (`docs/handoff-session-123.md`).
 8. **Manuel's approval, the freeze lifted** as
    `docs/security/release-protection.md` says, the first release,
    deploy_ac_019's release half and deploy_ac_020 from the published
