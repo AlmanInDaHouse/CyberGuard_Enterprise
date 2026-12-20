@@ -399,6 +399,18 @@ The tool reads every file under `.github/workflows/` at the candidate's tree. Fo
 
 **Effect.** §Data contracts and the tool's code are unchanged. The record of #199's shards on `ubuntu-24.04` (Amendment 2026-12-05 (second)) is history and stays as written. Status stays **Accepted**.
 
+## Amendment 2026-12-20: the tool's tests back on GitHub's runners
+
+**What surfaced it.** On 2026-12-20 the owner's self-hosted runner was no longer registered in the repository, and pull requests' jobs waited with no runner; GitHub had started the account's hosted jobs again since 2026-12-18. Manuel chose GitHub's runners for the six workflows the Amendment 2026-12-17 had moved ("Volver a los runners de GitHub").
+
+**The amendment.**
+
+1. `ci-tools.yml` runs on `ubuntu-24.04` again, as *Test scenarios* and the Amendment 2026-12-05 (second) state. Its tests are unchanged.
+2. The tool reads no runner's identity (the Amendment 2026-12-17, point 2), so it changes none of the states the tool reports.
+3. CLAUDE.md's table keeps each of the six workflows at 60 minutes, Manuel's decision of 2026-12-17.
+
+**Effect.** §Data contracts and the tool's code are unchanged. The Amendment 2026-12-17 is history and stays as written; where it and this one differ, this one holds. Status stays **Accepted**.
+
 ## References
 
 - CLAUDE.md *CI monitoring*, *Integration path*, *Session protocol*.
