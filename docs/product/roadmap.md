@@ -800,7 +800,11 @@ recommended option:
    (`0c71d99`); the lab waits on Manuel's preparation checks
    (`docs/handoff-session-121.md`). S122: the per-run scripts of E2 to E14 prepared before the
    campaign under `harness/lab/` (`bca4117`), E14 the detection simulator
-   (`docs/handoff-session-122.md`).
+   (`docs/handoff-session-122.md`). S123, 2026-12-20: H3 out of reach,
+   Manuel's choice of the lab on H1 (S in a WSL2 distribution) and H2
+   (PE), with no virtual machine; what it leaves out is debts #203 and
+   #204, and E1's sizing waits for a host of SPEC-023's baseline
+   (validation-plan.md, *The lab of 2026-12-20*).
 8. **Manuel's approval, the freeze lifted** as
    `docs/security/release-protection.md` says, the first release,
    deploy_ac_019's release half and deploy_ac_020 from the published

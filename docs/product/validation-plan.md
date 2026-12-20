@@ -20,6 +20,161 @@ it changed carries a note dated 2026-12-15.
 The lab also serves steps 8 and 9: deploy_ac_020 from the published bundle and the client-simulation
 run can run in it; the penetration test needs a network of its own (*The network*).
 
+Session 123 amended it on 2026-12-20 with Manuel's choice of that day: H3 cannot be reached, so the
+lab is H1, the development host, as the server, and H2 as the one endpoint, with no virtual machine
+(*The lab of 2026-12-20*). That section supersedes, where they differ, *The lab*'s roles, hardware,
+network, licences and preparation checks, the experiments' machines and the order of the campaign.
+What it leaves out is debts #203 and #204, and E1's sizing waits for a host of SPEC-023's baseline
+(#187, #188). The text from before is kept; each section it supersedes carries a note dated
+2026-12-20.
+
+## The lab of 2026-12-20
+
+### Manuel's choice
+
+On 2026-12-20 Manuel could not reach H3. Asked whether H1 could be the server and H2 the agent, he
+took Session 123's recommendation, "Vale, pues seguimos tu recomendación": H1 as S in a WSL2
+distribution of its own, H2 as PE, no virtual machine at first, and what the lab lacks recorded as
+debts. His aim, in his words: "que esta prueba sirva para probar lo básico de CyberGuard y poder
+seguir con lo de la IA". The campaign reads the product end to end on real hardware: the server's
+installation, an endpoint's installation and enrollment, capture, detection, incidents and the
+dashboard, the agent across crashes, reboots, shutdowns, sleep and a power loss, and its cost on an
+endpoint of 8 GB.
+
+### The machines
+
+| Machine | Role | What it is |
+|---|---|---|
+| H1, the development host | S, in a WSL2 distribution of its own, `cg-lab`; the lab's web server | AMD Ryzen 5 5500 (6 cores, 12 threads), 15.8 GB, AMD Radeon RX 6600, Windows 11 Home build 26300, 349 GB free on C:, a TP-Link USB Wi-Fi adapter and an Ethernet port; WSL 2.6.3 (read by Session 123 on 2026-12-20) |
+| H2 | PE, a clean installation | 8 GB and a GPU of 4 GB; its edition, licence and logical processors from its preparation checks |
+
+M, H3, DC, V-2019, V-10 and V-11 are not in this lab.
+
+- **S.** Ubuntu 24.04 LTS as the WSL2 distribution `cg-lab`, with systemd, rootful Docker Engine
+  29.1.2 or later and Compose 2.40.3 or later from Docker's apt repository: SPEC-023's software
+  baseline (`docs/specs/SPEC-023-production-deployment.md:585`), on WSL2's kernel inside H1's
+  Windows rather than on bare metal. It is not the supported deployment, and each record of the
+  campaign says so; the bundle's installation on Ubuntu 24.04 itself stays deploy-ci's, on GitHub's
+  `ubuntu-24.04` runner. WSL2's virtual machine keeps its default memory, half of H1's; S's free
+  memory is read before each run and recorded with it, as H3's was.
+- **The marks.** `cg-lab`'s `/etc/cg-lab/lab-host.json` names the role `S` and the distribution's
+  name as `uname -n` prints it; PE's `C:\cg-lab\lab-host.json` names `PE`. H1's Windows carries no
+  mark, so every Windows script still refuses there (P1.6).
+- **H1's other loads stop during a run.** The self-hosted runner's distribution `cg-ci`, Docker
+  Desktop and any build share H1's memory and WSL2's virtual machine, and the runner would draw on
+  the phone's data. Manuel stops them before a run (`wsl --terminate cg-ci`, Docker Desktop's own
+  quit) and starts them after it; the run's record lists what ran on H1.
+- **PE.** Windows 11 if H2's hardware runs it, the version clients buy now, under H2's own licence;
+  Windows 10 otherwise, which then gives #59's Windows 10 half. A workgroup computer, its user a
+  standard local user: the workgroup case of *Licences*, so E3's trigger is a startup task that
+  runs the setup as SYSTEM, and E2 reads the local audit policy. Defender as Windows installs it,
+  and BitLocker with the TPM where the edition has it.
+
+### The network
+
+- **The phone's hotspot,** as D4 set it, with H1 and PE its only clients; the preparation on the
+  home network.
+- **From PE to S.** WSL2 puts `cg-lab` behind a NAT of H1's, so PE cannot reach S's published ports
+  as they are. There are two ways; both change H1's firewall or WSL2's configuration, which needs
+  Manuel's confirmation (*What waits on Manuel*):
+  - **A, recommended.** A port proxy on H1 (`netsh interface portproxy`) from H1's hotspot address
+    to `cg-lab`'s address, for S's four published ports and the web server's, and an inbound rule
+    of Windows Defender Firewall for those ports that admits PE's address alone; both are removed
+    after the campaign, and neither `cg-ci` nor WSL2's mode changes. Inside `cg-lab` every
+    connection then arrives from the proxy, so the `DOCKER-USER` rule of *The network* cannot tell
+    PE apart, and the rule on H1 admits PE alone in its place. `cg-lab`'s address changes when WSL2
+    restarts, and the proxy is set again then, recorded.
+  - **B.** WSL2's mirrored networking (`networkingMode=mirrored` in `.wslconfig`): every
+    distribution, `cg-ci` included, takes H1's interfaces, and inbound connections pass Hyper-V's
+    firewall for WSL. It changes the runner's environment, which debt #200 concerns.
+- **Names.** No DNS server: PE's `hosts` file maps `cyberguard.cglab.internal` (S, for
+  `CG_DASHBOARD_HOSTNAME` and `CG_AGENT_SERVER_NAMES`, `install.md:41-42`) and
+  `downloads.cglab.internal` (the lab's web server) to H1's hotspot address, set again when the
+  phone changes the subnet. The dotted name keeps the download in the Internet zone, as *The build
+  under test* asks.
+- **Time.** H1's Windows and PE take Windows' default time source, and `cg-lab` takes H1's clock.
+  E3 compares a time on PE with one on S, so each E3 run records, before and after, both machines'
+  offsets from one source (`w32tm /stripchart /computer:time.windows.com /samples:3 /dataonly` on H1
+  and on PE) and `cg-lab`'s clock against H1's.
+- **The dashboard's certificate.** `CG_TLS_MODE=provided` (`install.md:145`), with a certificate for
+  `cyberguard.cglab.internal` from a lab CA created on S with `openssl`, its key kept with the
+  evidence and its root installed in PE's local machine trust store. The dashboard is read from PE's
+  browser; no root is installed on H1.
+- **Credentials.** As *The network* gives them: the lab's accounts, PE's local ones among them, are
+  its own, and no personal account or password is used in it.
+- **The evidence.** Scripts and assets reach PE on the removable drive, and its logs come back the
+  same way. S's scripts and evidence move between H1's Windows and `cg-lab` with `wsl -d cg-lab`
+  copies made by Manuel, under the evidence root of S's parameter file.
+
+### The experiments in this lab
+
+| Experiment | In this lab | Out of it |
+|---|---|---|
+| E1 | The installation and the record, on S | The sizing: S is not SPEC-023's baseline host, so its numbers would not decide #187 or #188, which wait for one |
+| E2 | On PE: the failure paths before any enrollment, then, after E3, the service, the upgrade, the uninstallation, the purge, the repair and #167's subject | V-2019 and V-10 (#59); an audit policy applied by Group Policy (#203) |
+| E3 | On PE, its first installation, by a startup task as SYSTEM | V-11, V-10 and V-2019; a Group Policy startup script (#203); Burn's log as SYSTEM on build 17763 (#59) |
+| E4 | On PE | V-2019 (#59) |
+| E5 | On PE: the kills, the reset period, the deliberate stop and the revoked agent | The refused configuration, the unreadable identity and the other anchor, which leave an endpoint broken on purpose (#204) |
+| E6 | On PE: the reboot, the real shutdowns during delivery, enrollment and a retry wait, the power loss, the stalled final request and the rotated archive | The filled log volume (#204; #145) |
+| E7 | On PE, the logon it causes a local user's interactive logon | None |
+| E8 | None | All of it (#204) |
+| E9 | PE's encrypted reading | The clone and the offline reading (#170, #204) |
+| E10 | None | All of it: a Group Policy object on a disposable machine (#203, #204) |
+| E11 | None | All of it (#204) |
+| E12 | On PE, P and the ladder, with nothing else running on H1 | V-11's virtual reading |
+| E13 | Sleep and resume on PE; the pre-created `C:\CyberGuardSetup` in E2 | The agent on a domain controller (#203); WDAC (#204) |
+| E14 | On PE, enrolled after E3, its user the lab's standard local user: the hour, then the triggers | V-11; DC as the admin port's peer, which is H1's hotspot address here (P6) |
+
+What this lab shows: install_ac_003, install_ac_006 and install_ac_007 on PE; install_ac_008's
+restarts, reset period, deliberate stop and revoked agent; install_ac_016 on PE's platform;
+SPEC-024's Open questions 4 and 5 on PE; the wizard with a real elevation prompt; #50; #61; R18's
+control, the volume's encryption; and v1's rules on a real Windows, with an hour of ordinary use
+read for false positives (E14).
+
+What it does not: install_ac_016 and #59 on Windows 10, unless PE runs it, and on Server 2019;
+install_ac_008's permanent failures, E8 and SPEC-024's *Disposable Windows VM* line; the clone and
+the offline reading of R18; E10, E11 and WDAC (#204); the agent on a domain controller and
+Group Policy (#203); and step 6's release sizing (#187, #188).
+
+### The order of the campaign in this lab
+
+1. **On the home network.** Manuel installs PE and returns its preparation checks, before and after
+   its installation; `cg-lab` is created with Docker Engine and Compose, and returns the Linux
+   checks of *Preparation checks* but `kvm-ok` and the libvirt path.
+2. **Claude Code's preparation:** P6, then P4's build.
+3. **The hotspot.** H1 and PE join it; A or B is applied; a ping from PE to H1 and back, and PE
+   reaching S's ports.
+4. **E1's installation** on S.
+5. **On PE:** E2's failure paths before any enrollment; E3; E14; E7; E5 but the revoked agent; E6;
+   E12; E13's sleep and resume; E9's encrypted reading; the rest of E2, its purge after E5's revoked
+   agent; then E4 from a clean, unenrolled PE.
+6. **With the Authenticode certificate** (D-signing): E2's installation path and E4's SmartScreen
+   reading again.
+
+### P6: the kit for this lab
+
+A change through a branch and a pull request, under P1.5 to P1.7, before the campaign:
+
+- The server's scripts and `h3/lab-web.sh` run on S in `cg-lab` under the mark's role `S`, the web
+  server bound to `cg-lab`'s address and reached through H1's port proxy (A) or H1's interfaces (B).
+- E7's script, E5's kills, reset, stop and revoked steps, and E6's stalled request and rotation take
+  PE among their roles. What breaks an endpoint on purpose stays on a disposable machine.
+- E14 (P5) runs on PE in place of V-11: its role, its parameter file's example, the lab's local test
+  account, and `e14AdminPortPeer` H1's hotspot address. PR #249, open on P5, lands first or takes
+  this change before it lands.
+- The kit's README and its folders' READMEs name this lab, with an example parameter file for S in
+  `cg-lab` and for PE. The scripts of the roles this lab lacks stay as written, for #203 and #204.
+
+### What waits on Manuel for it
+
+- A or B, with his OK to apply it on H1 for the campaign and to remove it after;
+- `cg-lab`, a change to WSL2: created by him, or by Claude Code with his OK;
+- PE's preparation checks, its edition and licence among them, and its logical processors (E12
+  needs four or more);
+- the lab mark on PE and in `cg-lab`, once their checks are returned;
+- stopping `cg-ci` and Docker Desktop before each run;
+- the phone's data allowance, and the hotspot's check between H1 and PE.
+
 ## What step 7 must show
 
 | Item | What it needs | Source | Experiment |
@@ -58,6 +213,9 @@ Not in the lab:
 
 ### Roles
 
+**Note, 2026-12-20.** For the campaign, *The lab of 2026-12-20* gives the roles: S on H1, in
+the WSL2 distribution `cg-lab`, and PE on H2. DC, V-2019, V-10 and V-11 are not in it.
+
 | Role | Platform | Why |
 |---|---|---|
 | S, the server | Ubuntu Server 24.04 LTS on H3, bare metal, rootful Docker Engine 29.1.2 or later, Compose 2.40.3 or later | SPEC-023's supported baseline (`docs/specs/SPEC-023-production-deployment.md:585`); deploy-ci's runner is `ubuntu-24.04`. The real ingest of E3, and step 6's release sizing (#187, #188) |
@@ -87,6 +245,10 @@ the running state would resume the agent's process, and can raise the server's
 revert is recorded, not read as E9's.
 
 ### The hardware (D1, Manuel's choice)
+
+**Note, 2026-12-20.** H3 cannot be reached. Manuel's choice of that day makes H1 S, inside
+a WSL2 distribution and not with Ubuntu installed on it, and keeps H2 as PE (*The lab of
+2026-12-20*). The allocation below is the record of 2026-12-09.
 
 Manuel's machines on 2026-12-09:
 
@@ -132,6 +294,10 @@ for the endpoint a client runs, and adds the virtual machines SPEC-024's *Dispos
 asks for. Server 2019, which enterprises mostly run virtualized, is a virtual machine.
 
 ### The network (D4, Manuel's choice)
+
+**Note, 2026-12-20.** With no domain and no virtual machine, *The lab of 2026-12-20*'s
+*The network* gives the campaign's: the hotspot with H1 and PE alone, H1's port proxy or WSL2's
+mirrored networking, `hosts` names, and a lab CA on S for the dashboard's certificate.
 
 The lab has no router of its own (D4). It uses the home network while it is prepared, and the
 phone's Wi-Fi hotspot once the domain exists.
@@ -179,6 +345,9 @@ phone's Wi-Fi hotspot once the domain exists.
 
 ### Licences (D5)
 
+**Note, 2026-12-20.** With no virtual machine, no evaluation is installed: PE runs under
+H2's own licence, as *The lab of 2026-12-20* gives it.
+
 Nothing is bought (Manuel's D5).
 
 - **DC and V-2019:** Windows Server 2019's evaluation, 180 days.
@@ -199,6 +368,9 @@ Nothing is bought (Manuel's D5).
   recorded.
 
 ### Preparation checks
+
+**Note, 2026-12-20.** H1's Windows checks are the development host's, read by Session 123;
+the Linux checks run in `cg-lab`, but `kvm-ok` and the libvirt path (*The lab of 2026-12-20*).
 
 Manuel runs these on each Windows machine (H3 before Ubuntu replaces its Windows, H2 before and
 after its installation, each virtual machine after its own), in an elevated Windows PowerShell, and
@@ -296,6 +468,9 @@ with the evidence that meets its row, or takes the change its reading decided, u
 its own.
 
 ## The experiments
+
+**Note, 2026-12-20.** *The lab of 2026-12-20*'s table gives where each experiment runs
+for the campaign, and what is out of it.
 
 Each names its machines, what it runs and what it records. Where V-10 does not exist, V-11 takes
 its place (*Licences*).
@@ -540,6 +715,11 @@ for a physical host.
 
 ### E14: the detection simulator (v1's rules; added 2026-12-15)
 
+**Note, 2026-12-20.** In *The lab of 2026-12-20* E14 runs on PE, enrolled after E3, with its user
+the lab's standard local user and H1's hotspot address as the admin port's peer; for it, read PE
+where this section and P5 name V-11, and PE's clock where they name V-11's, set from Windows'
+default source rather than by DC (P6).
+
 On V-11, from the clean checkpoint E3 starts from there (a member of the domain, with no agent), the
 agent installed by the setup as E2's installation gives it and enrolled to S, with DC running and no
 other endpoint VM, with P5's simulator:
@@ -573,6 +753,9 @@ them P12, which Manuel's answer (2) holds back until a lab measurement. How that
 that rule's contract.
 
 ## The order of the campaign
+
+**Note, 2026-12-20.** *The lab of 2026-12-20* gives the campaign's order. The order below
+is the record of the lab on H3.
 
 1. **The lab, on the home network.** Manuel installs H3 and PE, downloads the ISOs, installs the
    virtual machines with their first updates, and returns the preparation checks (D1, D3, D5).
@@ -813,6 +996,10 @@ development host frees room on C: for it first.
   after the run, and the record gives the SHA-256 of each of its files.
 
 ## What waits on Manuel
+
+**Note, 2026-12-20.** Decided by Manuel that day, and what waits on him for the lab of
+2026-12-20: *The lab of 2026-12-20*. The list at the end of this section is the record of the lab on
+H3.
 
 Decided by Manuel on 2026-12-09, answering Session 120's D1 to D7 in Session 121:
 
