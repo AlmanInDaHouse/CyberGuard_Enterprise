@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # The server's part of the lab's bash library (docs/product/validation-plan.md, *The evidence*
-# :270-296): S's scripts source ../h3/lab-lib.sh, then this. Not run on its own.
+# :450-476): S's scripts source ../h3/lab-lib.sh, then this. Not run on its own. S is cg-lab,
+# a WSL2 distribution on H1, in the lab of 2026-12-20 (*The lab of 2026-12-20* :53-59), and H3
+# itself in the lab of *Roles* (:229), which debts #203 and #204 keep.
 #
-# The guard and the parameter file are lab-lib.sh's (P1.5, P1.6 :652-669): S's scripts call
-# `lab_guard S <parameter file>` right after reading their arguments, before any action, a dry
-# run's included, and take the machine's values with lab_param from H3's parameter file, whose
-# `s` object holds S's (../README.md, *The parameter files*). A refusal exits with code 2, the
+# The guard and the parameter file are lab-lib.sh's (P1.5 :843-849, P1.6 :850-869): S's scripts
+# call `lab_guard S <parameter file>` right after reading their arguments, before any action, a
+# dry run's included, and take the machine's values with lab_param from S's parameter file, whose
+# `s` object holds S's (../README.md, *The parameter files*): cg-lab's own file
+# (lab-params.example.cg-lab.json), or H3's one file on H3. A refusal exits with code 2, the
 # guard's and a precondition's alike.
 #
 # Every docker compose runs in the bundle's directory, as root, which reads its .env there
@@ -86,10 +89,11 @@ lab_ports_match() {
   done
 }
 
-# Whether DOCKER-USER sends S's published ports to ../h3/lab-network.sh's CG-LAB-ADMIT, whose
-# last rule drops what it did not admit (validation-plan.md:152): a jump that takes every
-# connection Docker's DNAT made, or one for each port given. Refuses (2) otherwise: a `docker
-# compose up` would publish them to every network H3 is on.
+# Whether DOCKER-USER sends S's published ports to CG-LAB-ADMIT, whose last rule drops what it
+# did not admit (validation-plan.md:326; in cg-lab :80-90): a jump that takes every connection
+# Docker's DNAT made, or one for each port given. lab-s-admit.sh writes the chain in cg-lab, and
+# ../h3/lab-network.sh on H3. Refuses (2) otherwise: a `docker compose up` would publish them to
+# every network S is on.
 lab_admit_check() {
   local p rules admit missing=""
   rules=$(iptables -w -S DOCKER-USER 2> /dev/null | grep -E -- '-j CG-LAB-ADMIT$' || true)
@@ -106,9 +110,33 @@ lab_admit_check() {
       lab_log "dry run: DOCKER-USER does not admit S's ports by CG-LAB-ADMIT:${missing%;}"
       return 0
     fi
-    lab_die 2 "refused: DOCKER-USER does not admit S's ports by CG-LAB-ADMIT:${missing%;}. Run ../h3/lab-network.sh apply --phase hotspot, then this again"
+    lab_die 2 "refused: DOCKER-USER does not admit S's ports by CG-LAB-ADMIT:${missing%;}." \
+      "Run lab-s-admit.sh apply in cg-lab, or ../h3/lab-network.sh apply --phase hotspot on H3," \
+      "then this again"
   fi
   lab_log "DOCKER-USER sends S's ports ($*) to CG-LAB-ADMIT, whose last rule drops"
+}
+
+# lab_cg_lab_why <kernel release> <the mark's role>: the reasons a host is not cg-lab, for the
+# scripts that are cg-lab's alone (lab-s-admit.sh, lab-s-ca.sh), on one line, or nothing. cg-lab
+# runs WSL2's kernel, whose release names microsoft (6.6.87.2-microsoft-standard-WSL2), and its
+# mark names the role S without H3 (a list reads as its items joined by commas).
+lab_cg_lab_why() {
+  local why=""
+  [[ ${1,,} == *microsoft* ]] || why+=" the kernel '$1' is not WSL2's;"
+  case ",$2," in
+    *,H3,*) why+=" the lab mark names H3 too (on H3, ../h3/lab-network.sh does this);" ;;
+  esac
+  printf '%s' "${why%;}"
+}
+
+# Refuses (2) unless this host is cg-lab: called right after lab_guard S, which has checked the
+# mark, before any action, a dry run's included.
+lab_cg_lab_only() {
+  local role why
+  role=$(lab_json_lines "$LAB_MARK" | awk -F '\t' '$1 == "role" { print $2; exit }' || true)
+  why=$(lab_cg_lab_why "$(uname -r 2> /dev/null || echo unknown)" "$role")
+  [ -z "$why" ] || lab_die 2 "refused: this script is cg-lab's alone:$why"
 }
 
 # lab_read, lab_show and lab_dump, with a failed read named by lab_reads_end.

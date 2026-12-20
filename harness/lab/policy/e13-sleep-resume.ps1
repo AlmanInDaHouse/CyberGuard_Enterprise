@@ -1,7 +1,8 @@
 <#
 E13 of step 7's validation plan, its second reading: sleep and resume, on the physical endpoint.
-docs/product/validation-plan.md:534-535 (E13, sleep and resume), :68 and :73 (PE carries it),
-:813 (Manuel's D6) and :270-296 (The evidence); the server's rule it reads is SPEC-025's
+docs/product/validation-plan.md:717-718 (E13, sleep and resume), :234 and :239 (PE carries it),
+:129 (in the lab of 2026-12-20), :1043-1045 (Manuel's D6) and :450-476 (The evidence); the
+server's rule it reads is SPEC-025's
 (docs/specs/SPEC-025-agent-certificate-renewal-revocation.md:167-169): a sleep moves the agent's
 computed process start once, and raises no copy signal.
 
@@ -26,6 +27,8 @@ dropped batches), whether the service's process is the same, and its Application
 The server's side is lab-server-reading.sh's `heartbeats`, `events`, `agents` and `ingest-log`
 readings, whose commands the summary gives: the heartbeats after the resume and their computed
 start, the events of the gap and when they arrived, and no copy signal. It changes nothing.
+It needs no domain and no DC: every reading is PE's own or S's, and PE's clock source, Windows'
+default in the lab of 2026-12-20 (validation-plan.md:99-102), is recorded as w32tm prints it.
 
 Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
@@ -42,7 +45,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
+# The lab guard (validation-plan.md:843-869, P1.5 and P1.6): nothing runs before it.
 $lab = Assert-LabHost -Roles @('PE') -ParameterFile $ParameterFile
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry -Setup
@@ -145,7 +148,7 @@ $run.Summary.agentProcess = @{ before = $state.pidBefore; after = $state.pidAfte
 $run.Summary.heartbeatsSentAfterResume = $state.heartbeatsAfter
 $run.Summary.rejectedEnvelopes = $state.rejected
 $run.Summary.droppedBatches = $state.dropped
-$common = 'sudo bash lab-server-reading.sh --params <H3''s parameter file>'
+$common = 'sudo bash lab-server-reading.sh --params <S''s parameter file>'
 $run.Summary.next = @(
   "on S: $common heartbeats --agent-id $($state.agentId) --from $fromMs --to $toMs",
   "on S: $common events --agent-id $($state.agentId) --from $fromMs --to $toMs",

@@ -1,10 +1,10 @@
 <#
 E10 of step 7's validation plan: a policy that re-applies %ProgramData%'s ACLs, on the domain
-controller. docs/product/validation-plan.md:484-496 (E10; its step 1, :488-489, a Group Policy
-object on DC), :648-650 (P1.4: what DC applies, created and removed by a script) and :270-296
+controller. docs/product/validation-plan.md:667-679 (E10; its step 1, :671-672, a Group Policy
+object on DC), :839-841 (P1.4: what DC applies, created and removed by a script) and :450-476
 (The evidence).
 
-On DC, the lab's domain controller (validation-plan.md:64), in an elevated Windows PowerShell 5.1
+On DC, the lab's domain controller (validation-plan.md:230), in an elevated Windows PowerShell 5.1
 of a domain administrator:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File e10-dc-gpo.ps1 -ParameterFile <DC's parameter
@@ -47,7 +47,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
+# The lab guard (validation-plan.md:843-869): nothing runs before it.
 $lab = Assert-LabHost -Roles @('DC') -ParameterFile $ParameterFile
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry

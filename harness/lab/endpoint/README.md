@@ -8,6 +8,11 @@ Group Policy objects DC applies, E3's trigger among them, are in [`../policy/`](
 side of the lab is in [`../h3/`](../h3/), S's in [`../server/`](../server/), and E14's simulator
 in [`../detection-sim/`](../detection-sim/) (P5). None of these scripts is part of the product.
 
+In the lab of 2026-12-20 (the plan's section of that name) PE, on H2, is the one endpoint: a
+workgroup computer whose user is a standard local user, reporting to S in `cg-lab` on H1 through
+H1's port proxy. *The lab of 2026-12-20* below says which runs it takes there; the scripts of the
+roles that lab lacks stay as they are, for debts #203 and #204.
+
 The lab mark, the guard, the parameter file's keys, the enrollment token's exception and the exit
 codes are the kit's, in [`../README.md`](../README.md).
 
@@ -34,14 +39,26 @@ Each script runs on the roles the plan gives it, and refuses on the others:
 | `e2-runbook.ps1`, `e2-access-probe.ps1`, `e3-arm.ps1`, `e3-system-run.ps1` | V-2019, V-10, V-11, PE, and DC for E13 |
 | `e2-failure.ps1` | V-2019, V-10, V-11, PE |
 | `e4-wizard.ps1` | PE, V-2019 |
-| `e5-crash.ps1`, `e6-limits.ps1` | V-10, V-11, V-2019 |
+| `e5-crash.ps1 -Step kills`, `reset`, `stop`, `revoked` | V-10, V-11, V-2019, PE |
+| `e5-crash.ps1 -Step config`, `identity`, `anchor` | V-10, V-11, V-2019 |
+| `e6-limits.ps1 -Case stall`, `rotation` | V-10, V-11, V-2019, PE |
+| `e6-limits.ps1 -Case log-fill` | V-10, V-11, V-2019, with `-Disposable` |
 | `e6-ladder.ps1` | V-2019, V-10, V-11, PE |
 | `e8-interrupt.ps1` | V-10, V-11 |
 | `e9-copy.ps1` | V-11 (and its copy), PE |
 
-The scripts that break a machine's state, E5, E6's filled log volume and E8, therefore refuse on PE
-and DC: the virtual machines' checkpoints are their way back. The unelevated steps read the mark
-too, which the kit's mark admits (its folder is readable by the machine's users).
+The runs that break a machine's state on purpose, E5's refused configuration, unreadable identity
+and other anchor, E6's filled log volume and E8, refuse on PE and DC (as E10, E11 and E13's WDAC
+do in `../policy/`; the plan's note of 2026-12-20 in P1.6): the virtual machines' checkpoints are
+their way back. `e5-crash.ps1` and `e6-limits.ps1` choose their roles per step
+before the first action (their `$StepRoles` and `$CaseRoles`), and pass what a breaking step leaves
+broken to `common.ps1`'s guard (`Enter-Lab -Breaks`), which refuses a mark naming PE or DC with
+that reason, `<experiment> <step>: refused: the lab mark names PE: this run leaves the endpoint
+broken on purpose (<what>) and runs on a disposable virtual machine alone, never on PE or DC`, as
+`../policy/`'s `-Disposable` refuses. Their other steps leave the endpoint whole, the service
+running again or, for `revoked`, a revoked agent that E2's purge removes, and take PE (the plan's
+P6). The unelevated steps read the mark too, which the kit's mark admits (its folder is readable by
+the machine's users).
 
 ## The parameter file
 
@@ -49,9 +66,19 @@ Each script takes its values from the machine's parameter file, `-ParameterFile`
 kept with the evidence (each run copies it into its folder as `parameters.json`), never
 committed. [`lab-params.example.json`](lab-params.example.json) gives every key these scripts read,
 with a value of the right form, and no other; `../README.md` says what each key is and which
-script reads it. A script reads the keys its step needs and refuses (2) before its first action
-when one is absent or of the wrong form. The machine's one file may also hold `../policy/`'s and
-`../detection-sim/`'s keys, which these scripts neither read nor check.
+script reads it. [`lab-params.example.pe.json`](lab-params.example.pe.json) is PE's, for the lab of
+2026-12-20: every key but `otherCaSource` (E5's `anchor`, which refuses on PE). What the plan fixes
+is a value: `timeServer` `time.windows.com` (the source PE and H1 share, as the lab has no DC), S's
+name and ports, the runbook's directories, the two versions, and `probeHost` and `probePort`, S's
+name and HTTPS port, which H1's port proxy forwards, for the TCP connection of `e2-runbook.ps1
+-Step check -Generate` in place of DC's LDAP port. What PE, its preparation checks or the build
+gives is an angle-bracket placeholder, as `../policy/`'s and `../detection-sim/`'s examples write
+them: as it stands the file names another machine, and the guard refuses it (2); with PE's name
+alone, a placeholder left is refused for its form, but `editionId`'s, whose form is any text that
+is not blank, and which each run records against the machine's. A script reads the keys its step
+needs and refuses (2) before its first action when one is absent or of the wrong form. The
+machine's one file may also hold `../policy/`'s and `../detection-sim/`'s keys, which these
+scripts neither read nor check.
 
 The enrollment token is the one value the file never holds. A step that writes a real token into
 a bootstrap file reads it before its first action, at the runbook's own prompt (`Enrollment
@@ -118,7 +145,7 @@ again once made. The run's folder inherits that DACL, and holds:
   criterion expects and whether it matches; `notes.txt`, the operator's readings;
 - `machine.json` (edition, build, UBR, Defender, the token's elevation and mandatory level) with
   `whoami /groups` and `w32tm /query /source` saved raw, and `clock-offset.json`, an SNTP reading
-  of the clock's offset to `timeServer` (DC);
+  of the clock's offset to `timeServer` (DC; `time.windows.com` in the lab of 2026-12-20);
 - `build.json`: `commit`, `tree` and the SHA-256 of the setup and of the installed
   `cg-agent.exe`;
 - `cmd\`, each native command's output whole with its exit code; `burn\`, Burn's and the MSI's
@@ -147,16 +174,17 @@ says.
 |---|---|---|
 | `common.ps1` | Dot-sourced by the others and by `../policy/e3-dc-gpo.ps1`, and changing nothing itself: the guard, the parameter file, the evidence, the runbook's blocks (the inputs' directory, the bootstrap file, the setup, Burn's lines, the logs read for the token, the custody verb's show and dry run, a change to `agent.toml`), the SYSTEM reading, the collector. | P1.5, P1.6; *The evidence* |
 | `lab-params.example.json` | The parameter file's keys these scripts read, with values of their form. | P1.5 |
+| `lab-params.example.pe.json` | PE's, for the lab of 2026-12-20: the same keys but `otherCaSource`, with a workgroup PE's time source and probe, and placeholders the guard refuses for what PE and the build give. | P1.5; P6 |
 | `e2-runbook.ps1` | The endpoint runbook's steps (`-Step`): `install`, `check` (with `-Generate`, one event of each capture class), `audit`, `rerun`, `upgrade`, `downgrade`, `uninstall`, `reinstall`, `purge`, `custody`, `import-probe`, `note`, `collect`. | E2 |
 | `e2-failure.ps1` | The failure paths (`-Case`): `anchor` (25), `http` (24), `bootstrap-acl` (23), `used-token` (42, the service's 3), `precreated-dir` (`-Phase create`, `check`, `cleanup`), `programdata-dacl` (#167, `-Variant inherited`, `protected`, `user-ace`). | E2; E13 |
 | `e2-access-probe.ps1` | install_ac_001's and install_ac_004's effective access of an unelevated token, the standard user's and the administrator's filtered one: each path and the service opened with one right at a time, nothing changed. | E2 |
 | `e3-arm.ps1` | Prepares E3 on a clean endpoint: the inputs, the bootstrap file, the SYSTEM run's copies, and the trigger: a startup task (`-Trigger task`, a workgroup PE) or the GPO's script (`-Trigger gpo`, made by `../policy/e3-dc-gpo.ps1`); then the restart; `-Disarm`. | E3; *Licences* |
 | `e3-system-run.ps1` | Runs once at the startup, as SYSTEM, with no one signed in: the setup, Burn's log (with `-BurnLog default`, where Burn writes it as SYSTEM), the agent's lines, the identity. | E3 |
-| `e3-evaluate.ps1` | Reads E3's evidence (or E4's `collect`), ingest's log and `lab-evaluate.sh`'s agents for the host: the commit bounded by Burn's Configure line and the agent's first line, the first accepted heartbeat on S's clock, both clocks moved to DC's; PASS, FAIL or INCONCLUSIVE. | E3; E4 |
+| `e3-evaluate.ps1` | Reads E3's evidence (or E4's `collect`), ingest's log and `lab-evaluate.sh`'s agents for the host: the commit bounded by Burn's Configure line and the agent's first line, the first accepted heartbeat on S's clock, both clocks moved to the time server's (DC's, or `time.windows.com` in the lab of 2026-12-20); PASS, FAIL or INCONCLUSIVE. | E3; E4 |
 | `e4-wizard.ps1` | `-Step motw` (the Mark of the Web), `run` (the setup started from the desktop with its window, per `-Scenario`: its exit code, its processes' lifetimes, Burn's logs), `collect` (elevated: the run's records with the agent's log and identity, for `e3-evaluate.ps1`), `note`. | E4 |
-| `e5-crash.ps1` | `-Step kills` (60, 120 and 300 s), `reset`, `stop`, and the permanent failures `config` (2), `identity` (5), `anchor` (6), `revoked`: no loop of restarts, no new enrollment. | E5 |
+| `e5-crash.ps1` | `-Step kills` (60, 120 and 300 s), `reset`, `stop`, and the permanent failures `config` (2), `identity` (5), `anchor` (6), `revoked`: no loop of restarts, no new enrollment. Roles per step: `config`, `identity` and `anchor` refuse on PE and DC. | E5 |
 | `e6-ladder.ps1` | The reboot ladder: `reboot`, `shutdown-delivery`, `shutdown-enrollment`, `shutdown-retry`, `power-loss`, driven by the startup task `CG-Lab-E6-Resume`, which resumes after each restart; `-Mode Arm`, `Continue`, `Status`, `Disarm`. | E6 |
-| `e6-limits.ps1` | `-Case stall` (ingest paused: the stop's deadline, 12 and entry 1003), `log-fill` (the log's volume full: 13), `rotation` (one active file and five archives of 10 MiB; the former `agent.toml` written back on every exit). | E6; #145 |
+| `e6-limits.ps1` | `-Case stall` (ingest paused: the stop's deadline, 12 and entry 1003), `log-fill` (the log's volume full: 13), `rotation` (one active file and five archives of 10 MiB; the former `agent.toml`, kept in the run's folder as `agent.toml.former`, written back on every exit). Roles per case: `log-fill` refuses on PE and DC. | E6; #145 |
 | `e8-interrupt.ps1` | `-Case install-poweroff`, `install-kill`, `upgrade-poweroff`, `upgrade-kill`, `low-disk`, each in `-Phase run`, `state` (what the next setup and the verb's show read) and `recover` (the runbook's way back); only the transaction's `msiexec.exe` processes are suspended or killed. | E8 |
 | `e9-copy.ps1` | `-Step read` on each copy (`-Label original`, `copy`: the identity, the MAC addresses, the heartbeats by the server's answer), `bitlocker` (the volume's encryption and the TPM protector), `note`. | E9 |
 | `endpoint.test.mjs` | The guard's and the parameter file's tests, on the development host. | P1.7 |
@@ -183,6 +211,69 @@ PE and V-2019; then E5, E6 and E8 from the virtual machines' checkpoints
    `shutdown-enrollment` needs an agent that never enrolled: run it as a ladder of its own.
 5. **E9**: `read` on V-11 before the copy, then on each copy, `bitlocker` on PE.
 
+## The lab of 2026-12-20
+
+PE is the one endpoint, marked `PE` in `C:\cg-lab\lab-host.json`, its parameter file written from
+[`lab-params.example.pe.json`](lab-params.example.pe.json) and its preparation checks. The plan's
+order for this lab (*The order of the campaign in this lab*, step 5), with this folder's runs:
+
+1. **E2's failure paths but the used token**, before any enrollment: `e2-failure.ps1 -Case
+   anchor`, `http`, `bootstrap-acl`, `precreated-dir` and `programdata-dacl`, the last without
+   `-RealToken`, so that no enrollment comes before E3's. Each runs on a PE where the agent never
+   ran, which the script checks first. PE has no checkpoint: where a case leaves the product
+   installed (its note says so), the purge is the way back, an agent that never enrolled (*Not
+   read here*).
+2. **E3**: `e3-arm.ps1 -Trigger task` (the startup task as SYSTEM, the workgroup case of
+   *Licences*; no GPO, no DC), and `e3-system-run.ps1` at the startup: PE's first enrollment, with
+   the token typed at `e3-arm.ps1`'s prompt. Its agent, A1 here, is the one agent S lists for PE's
+   host name. `timeServer` is `time.windows.com`. The endpoint's side, `-EndpointOffsetMs` when it
+   is not given, is `e3-system-run.ps1`'s SNTP reading of `timeServer` (`clock-offset.json` and
+   `clock-offset-after.json`), which needs PE to resolve that name and reach its UDP port 123
+   through the hotspot; a reading that gets no answer is recorded, and `e3-evaluate.ps1` then
+   counts `-ClockToleranceMs`. `-ServerOffsetMs` is (time server - S): in `cg-lab`, H1's SNTP
+   offset to the time server plus H1's clock minus `cg-lab`'s, read through `wsl.exe` between two
+   readings of H1's clock; the session's run script on H1 prints it before and after each E3 run.
+3. **E14** (`../detection-sim/`) and **E7** (`../policy/`), on A1.
+4. **E5 but the revoked agent**: `e5-crash.ps1 -Step kills`, `stop`, and `reset` a day (86400 s)
+   after the last failure the kills left, on A1.
+5. **E6 but the shutdown during enrollment**: `e6-ladder.ps1 -Mode Arm -Steps
+   reboot,shutdown-delivery,shutdown-retry,power-loss`, whose readings check that A1's ID and key
+   are kept; `e6-limits.ps1 -Case stall` (`-Phase run`, then `restart` once ingest runs again) and
+   `-Case rotation`, which at `debug` may take hours.
+6. **E12** and **E13's sleep and resume** (`../policy/`), then **E9**: `e9-copy.ps1 -Step
+   bitlocker` and `note` for the boot from external media, on A1.
+7. **The rest of E2** on A1 (`e2-runbook.ps1`, *Order* step 2 above, up to its purge):
+   `reinstall` reuses A1's identity (install_ac_012), and the upgrade and the downgrade keep it.
+   Then **E5's revoked agent**: A1 revoked on the dashboard, `e5-crash.ps1 -Step revoked`; then
+   **E2's purge**, `e2-runbook.ps1 -Step purge -RevokedOnDashboard`, which removes it. PE is
+   unenrolled from here on, and no later run reads A1 but S's list for PE's host name, where it
+   stays, revoked.
+8. **On the unenrolled PE, E2's used token**: `e2-failure.ps1 -Case used-token`, with E3's token,
+   spent (by this PE before its purge, in place of another endpoint's), typed at the prompt. The
+   server refuses it at the enrollment, the service stops with 3 and the setup ends 42: no agent
+   ID is written, and S lists no new agent. The product stays installed with a configuration
+   that never enrolled, and is purged.
+9. **Then E6's shutdown during enrollment**, as a ladder of its own: ingest stopped on S
+   (`docker compose stop ingest`), `e2-runbook.ps1 -Step install` with a new token while it is
+   stopped (the setup ends 44, the agent enrolling with no identity), then `e6-ladder.ps1 -Mode
+   Arm -Steps shutdown-enrollment`, whose readings after the boot find no identity. In this lab
+   the agent is purged before ingest starts again, so that it never enrolls and S never lists it;
+   its token, never spent, expires (one use, 15 minutes: install.md :380) or, issued for several
+   uses, is withdrawn on the dashboard's tokens page (:318). The ladder's own line, that one
+   enrollment follows once ingest starts, is the plan's lab's.
+10. **E4** (`e4-wizard.ps1`) from a clean, unenrolled PE, ingest running. Each of its
+    installations that enrolls gives PE a new agent ID, its own; `-Step collect` reads it, and
+    `e3-evaluate.ps1 -AgentId` names it, since S's list for PE's host name holds A1, revoked,
+    beside it.
+
+What waits for a disposable machine, debt #204: `e5-crash.ps1`'s `config`, `identity` and
+`anchor`, `e6-limits.ps1 -Case log-fill` and all of `e8-interrupt.ps1`, each of which refuses on
+PE, and on DC, with its reason; and `e9-copy.ps1 -Step read` on a clone (with #170), which the
+campaign does not run on PE, since there is no clone to read. What waits for a domain,
+debt #203: `e3-arm.ps1 -Trigger gpo` with `../policy/e3-dc-gpo.ps1`, the audit policy a Group
+Policy object applies, and E13's agent on DC. Those runs keep their roles and are unchanged, for
+the lab that has those machines.
+
 ## Not read here
 
 - The scripts run on no lab yet. Each was parsed, and each refused on the development host with
@@ -191,3 +282,7 @@ PE and V-2019; then E5, E6 and E8 from the virtual machines' checkpoints
   `shutdown.exe /r` or `/s`, which stop the services.
 - The server's half of each reading (ingest's lines, the dashboard's agents and events, pausing
   ingest, dropping the agents' ports) is S's and the operator's.
+- The purge of an agent that never enrolled: `e2-runbook.ps1 -Step purge` asks `-RevokedOnDashboard`
+  and records the note that the operator revoked the agent, but S lists no such agent and there is
+  nothing to revoke. Until the step has a form for it, the operator passes the switch and records,
+  with `e2-runbook.ps1 -Step note -Text`, that S listed no agent for the configuration purged.

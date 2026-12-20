@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The lab's network on H3 (docs/product/validation-plan.md, *The network* :134-178): the
+# The lab's network on H3 (docs/product/validation-plan.md, *The network* :304-352): the
 # virtual machines' libvirt network in a private range of H3's own, which H3 routes. In the
 # preparation, on the home network, H3 forwards it to the internet with NAT and the machines
 # take DNS from libvirt; in the campaign, on the phone's hotspot, H3 forwards it to the internet
 # with NAT, drops its forwarding to the rest of the hotspot's subnet except to PE, lets PE alone
-# reach it from that subnet (:145-149), and admits only the lab's network and PE to S's
-# published ports with a DOCKER-USER rule (:152); DHCP then gives DC as the DNS server (:167-168),
-# and S's NTP client takes the time from DC (:172-173).
+# reach it from that subnet (:319-323), and admits only the lab's network and PE to S's
+# published ports with a DOCKER-USER rule (:326); DHCP then gives DC as the DNS server (:341-342),
+# and S's NTP client takes the time from DC (:346-347).
 #
 #   sudo bash lab-network.sh define|apply|time|status|remove --params <H3's parameter file>
 #     [--experiment prep] [--dry-run]

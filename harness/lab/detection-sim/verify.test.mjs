@@ -540,6 +540,27 @@ describe("a triggers run", () => {
     const r = analyzeTriggers(g.record, expOf(g), { rules: RULE_SET.slice(0, 1) });
     assert.deepEqual(r.errors, []);
   });
+
+  test("a PE record (the lab of 2026-12-20) is read against PE's agent, and its warnings name PE", () => {
+    const g = fixture();
+    g.record.triggers = g.record.triggers.slice(0, 2);
+    g.record.role = "PE";
+    g.record.computer_name = "CGLAB-H2";
+    g.record.defender = { error: "Get-MpThreatDetection failed", unassigned: [] };
+    g.detections[0].hostname = "cglab-h2";
+    const r = analyzeTriggers(g.record, expOf(g), { rules: RULE_SET.slice(0, 2) });
+    assert.deepEqual(r.errors, []);
+    assert.equal(r.ok, true);
+    assert.equal(r.hostname, "cglab-h2");
+    const warning = "Defender's detections could not be read on CGLAB-H2: Get-MpThreatDetection failed";
+    assert.ok(r.warnings.some((w) => w === warning));
+    assert.ok(r.warnings.every((w) => !/V-11/.test(w)));
+    assert.match(formatTriggers(r), /\(cglab-h2\)/);
+    g.detections[0].hostname = "V-11";
+    const other = analyzeTriggers(g.record, expOf(g), { rules: RULE_SET.slice(0, 2) });
+    assert.ok(other.errors.some((e) => /reports host V-11, the record's is CGLAB-H2/.test(e)));
+    assert.equal(other.ok, false);
+  });
 });
 
 describe("a connection's and a logon's trigger", () => {
@@ -627,6 +648,28 @@ describe("a connection's and a logon's trigger", () => {
     let r = analyzeTriggers(f.record, expOf(f), { rules });
     assert.equal(r.triggers[0].verdict, "NOT_FIRED");
     f.events = f.events.filter((e) => e.event_id !== "c1");
+    r = analyzeTriggers(f.record, expOf(f), { rules });
+    assert.equal(r.triggers[0].verdict, "NOT_CAPTURED");
+    assert.match(r.triggers[0].reason, /no connection of pid 600's processes to port 445/);
+  });
+
+  test("on PE a connection to PE's own hotspot address is FIRED; no listener is NOT_CAPTURED", () => {
+    // The lab of 2026-12-20: e14AdminPortPeer is PE's own address, where PE's Server service
+    // answers on 445. The comparison reads the connection by pid and port, whatever its peer.
+    const { f } = netFixture();
+    f.record.role = "PE";
+    f.record.computer_name = "CGLAB-H2";
+    f.detections[0].hostname = "cglab-h2";
+    const own = "192.168.43.20";
+    f.record.triggers[0].connections = [{ protocol: "tcp", destination: own, port: 445, pid: 600 }];
+    let r = analyzeTriggers(f.record, expOf(f), { rules });
+    assert.deepEqual(r.errors, []);
+    assert.equal(r.triggers[0].verdict, "FIRED");
+    assert.deepEqual(r.triggers[0].captured.subjects.map((s) => s.event_id), ["c1"]);
+    // PE's Server service disabled: curl's connection is refused (exit code 7), no 4001 event.
+    f.record.triggers[0].launched.exit_code = 7;
+    f.events = f.events.filter((e) => e.event_id !== "c1");
+    f.detections = f.detections.filter((d) => d.alert_id !== "n1");
     r = analyzeTriggers(f.record, expOf(f), { rules });
     assert.equal(r.triggers[0].verdict, "NOT_CAPTURED");
     assert.match(r.triggers[0].reason, /no connection of pid 600's processes to port 445/);
@@ -756,7 +799,36 @@ describe("simulate.ps1, against the rule set and the plan's P5", () => {
     assert.deepEqual(urls, ["http://{AdminPortPeer}:445/"]);
     const example = JSON.parse(readFileSync(join(HERE, "lab-params.example.v11.json"), "utf8"));
     assert.ok("e14AdminPortPeer" in example);
-    assert.match(text, /\$lacks \+= 'e14AdminPortPeer/);
+    assert.match(text, /\$lacks \+= \(?'e14AdminPortPeer/);
+  });
+
+  test("e14AdminPortPeer may be one of the endpoint's own addresses: PE's own hotspot address", () => {
+    // The lab of 2026-12-20: PE's own Server service answers on 445, so the guard checks the
+    // peer is a private IPv4 address and never compares it with this machine's addresses.
+    const guard = text.slice(text.indexOf("function Assert-LabHost"), text.indexOf("# ---- Helpers."));
+    assert.match(guard, /Test-PrivateIPv4 \$script:AdminPortPeer/);
+    assert.doesNotMatch(text, /Get-NetIPAddress|GetHostAddresses|Win32_NetworkAdapterConfiguration/);
+    assert.match(guard, /PE''s own on the hotspot for PE, DC''s on the lab''s network for V-11/);
+    assert.doesNotMatch(text, /H1's on the hotspot|H1''s on the hotspot|H1's hotspot address/);
+    const readme = readFileSync(join(HERE, "README.md"), "utf8");
+    assert.match(readme, /### The connection's peer on PE/);
+    assert.doesNotMatch(readme, /The connection's peer on H1/);
+  });
+
+  test("it runs on PE (the lab of 2026-12-20) and V-11 (H3's), each with its example parameter file", () => {
+    assert.match(text, /^\$Roles = @\('PE', 'V-11'\)\r?$/m);
+    const v11 = JSON.parse(readFileSync(join(HERE, "lab-params.example.v11.json"), "utf8"));
+    const pe = JSON.parse(readFileSync(join(HERE, "lab-params.example.pe.json"), "utf8"));
+    assert.equal(v11.role, "V-11");
+    assert.equal(pe.role, "PE");
+    assert.deepEqual(Object.keys(pe), Object.keys(v11));
+    for (const key of ["evidenceRoot", "version"]) assert.equal(pe[key], v11[key], key);
+    assert.equal(pe.e14AdminPortPeer, "<PE's own IPv4 address on the hotspot>");
+    const usage = text.slice(text.indexOf("$Usage = @'"), text.indexOf("function Exit-Usage"));
+    assert.match(usage, /PE's or V-11's file/);
+    const guard = text.slice(text.indexOf("function Assert-LabHost"), text.indexOf("# ---- Helpers."));
+    assert.match(guard, /runs on PE or V-11 alone/);
+    assert.doesNotMatch(text, /DC synchronizes/);
   });
 
   test("trigger ids are unique", () => {

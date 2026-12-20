@@ -1,11 +1,11 @@
 <#
 E13 of step 7's validation plan, its third reading: App Control for Business (WDAC), first in
-audit mode, then enforced, with the unsigned setup and agent. docs/product/validation-plan.md:536-538
-(E13, WDAC), :592-593 (again with the signed setup, at the campaign's last step), :814 (Manuel's
-D6), :648-650 (P1.4: E13's App Control policies, each created and removed by a script) and
-:270-296 (The evidence).
+audit mode, then enforced, with the unsigned setup and agent. docs/product/validation-plan.md:719-721
+(E13, WDAC), :783-784 (again with the signed setup, at the campaign's last step), :1046 (Manuel's
+D6), :839-841 (P1.4: E13's App Control policies, each created and removed by a script) and
+:450-476 (The evidence).
 
-On V-11, from a checkpoint taken before the policy (validation-plan.md:80-87), in an elevated
+On V-11, from a checkpoint taken before the policy (validation-plan.md:246-253), in an elevated
 Windows PowerShell 5.1. The phases, in order (README.md gives each command):
 
   powershell -NoProfile -ExecutionPolicy Bypass -File e13-wdac.ps1 -ParameterFile <V-11's parameter
@@ -78,7 +78,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
+# The lab guard (validation-plan.md:843-869): nothing runs before it.
 $lab = Assert-LabHost -Roles @('V-11') -ParameterFile $ParameterFile -Disposable
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry -Setup

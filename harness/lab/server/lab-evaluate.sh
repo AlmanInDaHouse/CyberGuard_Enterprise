@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # The server's reading of one agent in a window, on S (docs/product/validation-plan.md):
 # its enrollment, its first heartbeat and its events per class. E3's timing and one enrollment
-# (:377-382), E4's wizard's first heartbeat (:400-401), E2's three capture classes (:330),
-# E5's and E6's gaps and refusals, E7's logon delivered or not (:450-452), E9's copy signal
-# (:471-473) and E13's resume (:534-535) read from it.
+# (:560-565), E4's wizard's first heartbeat (:583-584), E2's three capture classes (:513),
+# E5's and E6's gaps and refusals, E7's logon delivered or not (:633-635), E9's copy signal
+# (:654-657) and E13's resume (:717-718) read from it.
 #
 #   sudo bash lab-evaluate.sh --params <the machine's parameter file> --experiment <E2..E14>
 #     --agent-id <uuid> and/or --hostname <the endpoint's host name>
 #     [--from <UTC, 2026-12-19T10:00:00Z>] [--to <UTC>] [--commit-time <UTC>] [--dry-run]
 #
-# H3's parameter file gives the evidence folder (evidenceRoot) and the bundle's directory
-# (s.bundleDir).
+# S's parameter file (cg-lab's, or H3's on H3) gives the evidence folder (evidenceRoot) and the
+# bundle's directory (s.bundleDir).
 # --hostname lists the agents whose last reported host name is that one, and says whether there
-# is exactly one (E3's one enrollment, :382); it reads the agent when it is the only one. For the
+# is exactly one (E3's one enrollment, :565); it reads the agent when it is the only one. For the
 # agent it prints:
 # - its row in Postgres: enrollment, certificate end, last heartbeat, revocation (whether a
 #   reason is set, not the reason), the process starts, the copy signal, the enrolling token;

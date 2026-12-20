@@ -1,5 +1,5 @@
 # E8: interrupted installations, rollback and disk failure (docs/product/validation-plan.md
-# :432-442; SPEC-024's *Disposable Windows VM* line, :364-367, for install_ac_005 and
+# :637-647; SPEC-024's *Disposable Windows VM* line, :364-367, for install_ac_005 and
 # install_ac_011's interrupted and injected failures, :337, :343). On V-10 and V-11, each case
 # from a checkpoint, in an elevated Windows PowerShell. Each case runs in three phases:
 #

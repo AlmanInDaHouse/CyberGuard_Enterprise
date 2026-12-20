@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # E14: the detection simulator's verifier, on S (harness/lab/detection-sim/README.md;
-# docs/product/validation-plan.md, *The experiments* E14 step 3, and *What Claude Code prepares*
-# P1.5 to P1.7 and P5.3). Given the agent's id, as the dashboard lists it for V-11, and a window,
-# it reads ingest's alerts and incidents for that agent whose event time lies in the window, and
-# the agent's events of every class in the window, and writes them under S's evidence folder. It
-# changes nothing.
+# docs/product/validation-plan.md, *The experiments* E14 step 3, *What Claude Code prepares*
+# P1.5 to P1.7 and P5.3, and *The lab of 2026-12-20*, P6). S is the WSL2 distribution cg-lab on
+# H1 in the lab of 2026-12-20, and H3 in H3's lab. Given the agent's id, as the dashboard lists it
+# for the endpoint (PE in the lab of 2026-12-20, V-11 in H3's), and a window, it reads ingest's
+# alerts and incidents for that agent whose event time lies in the window, and the agent's events
+# of every class in the window, and writes them under S's evidence folder. It changes nothing.
 #
 # As root, 120 s or more after the run's end, with the line simulate.ps1 printed (its
 # export-command.txt):
 #
-#   sudo bash export-detections.sh --params <H3's parameter file> --agent-id <id> --run-id <run> \
+#   sudo bash export-detections.sh --params <S's parameter file> --agent-id <id> --run-id <run> \
 #     --from <ms> --to <ms> --not-before <ms> [--dry-run]
 #
-# --from, --to and --not-before are milliseconds since the epoch on V-11's clock, which DC
-# synchronizes, as it does S's (*The network*), and the clock of an alert's event_time and of
-# cges_events' time, the agent's capture time. --from and --to are the run's window widened by
-# 300 s each side; --not-before is its end and 120 s (E14 step 3), before which it refuses.
+# --from, --to and --not-before are milliseconds since the epoch on the endpoint's clock, the
+# clock of an alert's event_time and of cges_events' time, the agent's capture time: PE's, from
+# Windows' default time source, in the lab of 2026-12-20, where cg-lab takes H1's clock; V-11's,
+# which DC synchronizes as it does S's, in H3's (*The network*). --from and --to are the run's
+# window widened by 300 s each side; --not-before is its end and 120 s (E14 step 3), before which
+# it refuses, read on S's clock.
 #
 # It writes, under <evidenceRoot>/e14/<run>/export/, a new folder, mode 0700, each file mode 0600:
 #   detections.jsonl  one JSON object per line, by "kind" (P5.3): the agent; its alerts whose
@@ -26,7 +29,7 @@
 #   events.jsonl      the agent's rows of cges_events in the window, every class, ClickHouse's
 #                     JSONEachRow: the corpus P5.5 keeps, and the launches verify.mjs matches to
 #                     the triggers' process ids and to the alerts' source events;
-#   parameters.json   H3's parameter file, kept with the evidence (P1.5);
+#   parameters.json   S's parameter file, kept with the evidence (P1.5);
 #   export.json       the window, the time the reads began and each file's SHA-256;
 #   export.log        each step, with UTC timestamps.
 #
@@ -41,10 +44,11 @@
 #
 # The guard (P1.6): before anything else, --dry-run included, it refuses with exit code 2 and one
 # line naming the reason unless the lab mark /etc/cg-lab/lab-host.json and its folder are root's
-# and writable by root alone, and the mark names the role S (`role`, one name or a list: ["S",
-# "H3"] on H3) and this host (`computerName`, as uname -n prints it, compared without case); and
-# unless --params is H3's one parameter file (P1.5; ../README.md, *The parameter files*: a JSON
-# object), root's and writable by root alone, whose computerName is this host and which gives
+# and writable by root alone, and the mark names the role S (`role`, one name or a list: "S" in
+# cg-lab, ["S", "H3"] on H3) and this host (`computerName`, as uname -n prints it, compared without
+# case: cg-lab, which its wsl.conf sets, in the lab of 2026-12-20); and unless --params is S's one
+# parameter file (P1.5; ../README.md, *The parameter files*: a JSON object, cg-lab's or H3's),
+# root's and writable by root alone, whose computerName is this host and which gives
 # evidenceRoot and s.bundleDir. python3 reads both. The values are checked as ../h3/lab-lib.sh's
 # lab_param checks them on S: s.bundleDir an absolute path (lab_is_path), and evidenceRoot an
 # absolute path one of whose folders begins with cg-lab, cglab or cg-evidence (lab_is_lab_path,
@@ -66,7 +70,7 @@ set -eu
 umask 077
 
 LAB_MARK=/etc/cg-lab/lab-host.json
-USAGE="usage: export-detections.sh --params <H3's parameter file> --agent-id <id> --run-id <e14-run> --from <ms> --to <ms> --not-before <ms> [--dry-run]"
+USAGE="usage: export-detections.sh --params <S's parameter file> --agent-id <id> --run-id <e14-run> --from <ms> --to <ms> --not-before <ms> [--dry-run]"
 
 refuse() {
   printf 'export-detections.sh: refused: %s\n' "$*" >&2
@@ -212,7 +216,7 @@ PY
 # The guard (P1.6), before anything else, --dry-run included.
 [ -e "$LAB_MARK" ] || refuse "no lab mark $LAB_MARK: this is not a marked lab host"
 command -v python3 > /dev/null 2>&1 || refuse "no python3, which reads the lab mark $LAB_MARK"
-[ -n "$params" ] || refuse "no --params: give H3's parameter file"
+[ -n "$params" ] || refuse "no --params: give S's parameter file"
 values=$(guard) || exit 2
 bundle_dir=$(printf '%s\n' "$values" | sed -n 1p)
 evidence_root=$(printf '%s\n' "$values" | sed -n 2p)
@@ -228,10 +232,10 @@ for ms in "$from" "$to" "$not_before"; do
 done
 [ "$from" -lt "$to" ] || usage "--from is before --to"
 printf '%s' "$id" | grep -Eqx '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' ||
-  usage "--agent-id is the agent's UUID, as the dashboard lists it for V-11"
+  usage "--agent-id is the agent's UUID, as the dashboard lists it for the endpoint"
 id=$(printf '%s' "$id" | tr 'A-F' 'a-f')
 printf '%s' "$run" | grep -Eqx 'e14-[0-9]{8}T[0-9]{6}Z' ||
-  usage "--run-id is the run's id, e14-<yyyyMMdd>T<HHmmss>Z, its evidence folder's name on V-11"
+  usage "--run-id is the run's id, e14-<yyyyMMdd>T<HHmmss>Z, its evidence folder's name on the endpoint"
 
 evidence="$evidence_root/e14/$run/export"
 

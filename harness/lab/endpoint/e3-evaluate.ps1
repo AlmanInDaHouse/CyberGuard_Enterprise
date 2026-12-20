@@ -21,10 +21,16 @@
 #                `signed heartbeat sent` with response_status 200 (the endpoint's clock).
 #   capture      the agent's `ETW session opened` and `Security log subscription opened` lines,
 #                before that first acknowledged heartbeat (the endpoint's clock).
-#   clocks       both clocks are DC's: the endpoint's offset to DC is e3-system-run.ps1's SNTP
-#                reading (DC - endpoint, ms); S's (DC - S, ms) is -ServerOffsetMs, from S's own
-#                reading of its NTP client. Each time is moved to DC's clock before a difference
-#                across the two machines is taken; an offset not known counts as
+#   clocks       both clocks are the time server's, the parameter file's timeServer (DC in the
+#                plan's lab; in the lab of 2026-12-20, which has no DC, time.windows.com, the
+#                source PE and H1 share: validation-plan.md, that lab's *The network*): the
+#                endpoint's offset to it is e3-system-run.ps1's SNTP reading (time server -
+#                endpoint, ms); S's (time server - S, ms) is -ServerOffsetMs, from S's own reading
+#                of its NTP client or, for S in cg-lab, H1's SNTP offset to the time server plus
+#                H1's clock minus cg-lab's, read through wsl.exe between two readings of H1's
+#                clock (the session's run script on H1 prints it before and after each E3
+#                run). Each time is moved to the time server's clock before a
+#                difference across the two machines is taken; an offset not known counts as
 #                -ClockToleranceMs of uncertainty, one read counts as half its round trip.
 #   M1 = heartbeat(S) - Configure's start(endpoint): at least the true delay since the commit.
 #   M2 = heartbeat(S) - agent starting(endpoint): at most the true delay.
@@ -38,9 +44,9 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e3-evaluate.ps1 -Evidence <run dir>
 #     -IngestLog <docker compose logs --no-color --timestamps ingest, saved on S>
-#     [-ServerEvaluation <lab-evaluate.sh's evaluation.txt>] [-ServerOffsetMs <DC minus S>]
-#     [-EndpointOffsetMs <DC minus the endpoint>] [-ClockToleranceMs 1000] [-AgentId <id>]
-#     [-Out <file>]
+#     [-ServerEvaluation <lab-evaluate.sh's evaluation.txt>]
+#     [-ServerOffsetMs <the time server minus S>] [-EndpointOffsetMs <the time server minus the
+#     endpoint>] [-ClockToleranceMs 1000] [-AgentId <id>] [-Out <file>]
 #
 # Exit codes: 0 evaluated (the verdict is in its output), 1 an input missing or unreadable, 2 usage.
 [CmdletBinding()]
@@ -169,7 +175,7 @@ $verdict.times = [ordered]@{
     firstAcceptedSequence        = Get-LabProp $firstAccepted 'Sequence'
 }
 
-# The clocks, moved to DC's.
+# The clocks, moved to the time server's (DC's in the plan's lab; Move-ToDc keeps that name).
 $endpointUncertainty = $ClockToleranceMs
 if ($null -eq $EndpointOffsetMs) {
     $readings = @()
@@ -193,7 +199,7 @@ $theta = 0.0
 if ($null -ne $EndpointOffsetMs) { $theta = [double]$EndpointOffsetMs }
 $thetaS = 0.0
 if ($null -ne $ServerOffsetMs) { $thetaS = [double]$ServerOffsetMs }
-$verdict.clocks = [ordered]@{ endpointOffsetMs = $EndpointOffsetMs; serverOffsetMs = $ServerOffsetMs; uncertaintyMs = $endpointUncertainty + $serverUncertainty; convention = 'offset = DC minus the machine; a time plus its offset is on DC''s clock' }
+$verdict.clocks = [ordered]@{ endpointOffsetMs = $EndpointOffsetMs; serverOffsetMs = $ServerOffsetMs; uncertaintyMs = $endpointUncertainty + $serverUncertainty; convention = 'offset = the time server minus the machine; a time plus its offset is on the time server''s clock' }
 
 function Move-ToDc {
     param($Time, [double]$OffsetMs)

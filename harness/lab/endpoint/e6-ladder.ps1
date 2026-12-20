@@ -1,7 +1,7 @@
 # E6: reboot and shutdown, a ladder driven by a startup task that resumes after each restart
-# (docs/product/validation-plan.md :401-418; install_ac_006 and install_ac_007, SPEC-024 :338-339;
+# (docs/product/validation-plan.md :606-623; install_ac_006 and install_ac_007, SPEC-024 :338-339;
 # #145's real SHUTDOWN, docs/debts.md #145). On V-10, V-11 and V-2019 from a checkpoint, and the
-# same reboot and shutdown with a power loss on PE (:417-418).
+# same reboot and shutdown with a power loss on PE (:622-623).
 #
 # The steps, in the order -Steps gives them:
 #   reboot               a restart: the agent's ID and key fingerprint kept (identity.json read as

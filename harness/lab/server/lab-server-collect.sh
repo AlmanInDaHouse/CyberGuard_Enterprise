@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 # The server's evidence of an experiment, read from S (docs/product/validation-plan.md,
-# *The evidence* :270-296): the stack's state and versions, the containers' logs, the agents,
+# *The evidence* :450-476): the stack's state and versions, the containers' logs, the agents,
 # the enrollment tokens and the audit log from Postgres, and per agent and class the rows of
 # ClickHouse, each read-only and each into a file of its own. Every experiment that reads the
 # server collects with it: E1's clients' addresses (install.md:239-258), E2's agents page and
 # tokens, E3's and E4's heartbeat (with lab-evaluate.sh), E5's and E6's refusals and gaps, E7's
-# logon (:450-452), E9's copy signal (:471-473), E12 beside lab-export.sh.
+# logon (:633-635), E9's copy signal (:654-657), E12 beside lab-export.sh.
 #
 #   sudo bash lab-server-collect.sh --params <the machine's parameter file> --experiment <E1..E14>
 #     [--what stack,logs,postgres,clickhouse] [--since <UTC, 2026-12-19T10:00:00Z>] [--until <UTC>]
 #     [--dry-run]
 #
-# H3's parameter file gives the evidence folder (evidenceRoot) and the bundle's directory
-# (s.bundleDir).
+# S's parameter file (cg-lab's, or H3's on H3) gives the evidence folder (evidenceRoot) and the
+# bundle's directory (s.bundleDir).
 # --since and --until bound the logs (docker compose logs --since/--until), the audit log and the
 # ClickHouse rows (by the server's arrival time, and by the event's own time for cges_events).
 # Without them, all that the stores and the logs keep. The Postgres reads name no key,
 # certificate, token hash or revocation reason (a reason can name a person, agent-identity.md);
 # the logs are as the containers wrote them and stay in the lab's evidence, never committed
-# (:294). A dry run prints the reads, runs the small ones and dumps no log. A read that fails is
+# (:474-475). A dry run prints the reads, runs the small ones and dumps no log. A read that fails is
 # named at the end, and the script then exits 1: a missing reading is never an empty one.
 #
 # Exit codes: 0 done, 1 failed (a read included), 2 refused (the usage, the guard's mark or

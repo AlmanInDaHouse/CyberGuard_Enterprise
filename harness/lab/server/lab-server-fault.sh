@@ -1,28 +1,30 @@
 #!/usr/bin/env bash
-# E6's server-side faults on S (docs/product/validation-plan.md, E6 :423-440): ingest stopped
+# E6's server-side faults on S (docs/product/validation-plan.md, E6 :606-623): ingest stopped
 # during an enrollment, the agents' two ports dropped by a DOCKER-USER rule during a retry wait
-# (:429-431), and ingest's container paused before the service is stopped, for a stalled final
-# request (:432-433); E5's and E13's runs may use them too. Each action records its UTC time,
+# (:612-614), and ingest's container paused before the service is stopped, for a stalled final
+# request (:615-616); E5's and E13's runs may use them too. Each action records its UTC time,
 # the moment the endpoint's readings are compared with, and the state it leaves (*The evidence*,
-# :280).
+# :460).
 #
 #   sudo bash lab-server-fault.sh <action> --params <the machine's parameter file>
 #     --experiment <E5, E6...> [--dry-run]
 #   <action>: stop-ingest | start-ingest | pause-ingest | unpause-ingest | drop-agent-ports |
 #     admit-agent-ports | restore | status
 #
-# H3's parameter file gives the evidence folder (evidenceRoot), the bundle's directory
-# (s.bundleDir) and the
-# agents' two ports (s.ports.enroll, s.ports.heartbeat), which must be the ones the
-# installation's .env publishes (install.md:50-51): it refuses otherwise.
+# S's parameter file (cg-lab's, or H3's on H3) gives the evidence folder (evidenceRoot), the
+# bundle's directory (s.bundleDir) and the agents' two ports (s.ports.enroll, s.ports.heartbeat),
+# which must be the ones the installation's .env publishes (install.md:50-51): it refuses otherwise.
 #
 # stop-ingest and start-ingest run `docker compose stop ingest` and `docker compose start ingest`,
 # then wait up to 120 s for its health check; pause-ingest and unpause-ingest run `docker compose
 # pause|unpause ingest`. drop-agent-ports fills the chain CG-LAB-FAULT, jumped to first from
 # DOCKER-USER, with a DROP of every forwarded packet whose original destination port is the
 # enrollment's or the heartbeat's and that goes to a Docker network's bridge from outside one:
-# the agents' requests from the virtual machines and from PE, after Docker's DNAT; when it fails
-# midway, it removes what it wrote. admit-agent-ports removes the jump and the chain. restore
+# the agents' requests from PE (and on H3 from the virtual machines), after Docker's DNAT; when
+# it fails midway, it removes what it wrote. In cg-lab PE's requests reach S through H1's port
+# proxy (validation-plan.md:80-90), which accepts PE's connection before it connects to S: the
+# drop shows to the agent as a connection the proxy closes unanswered, not as one never accepted,
+# and E6's record names this lab's path. admit-agent-ports removes the jump and the chain. restore
 # undoes every fault: ingest unpaused, started and healthy, and the agents' ports admitted, so
 # that a run that stopped between a fault and its undoing leaves S as before. status prints the
 # stack and the rules. The rules do not survive a reboot of S, nor a restart of Docker that
@@ -140,7 +142,7 @@ start_ingest() {
   lab_log "ingest started and healthy"
 }
 
-# The state each action leaves (validation-plan.md:280): ingest's container, and the fault rule.
+# The state each action leaves (validation-plan.md:460): ingest's container, and the fault rule.
 state_left() {
   local jump=no chain=absent
   if [ "$LAB_DRY_RUN" -eq 1 ] && [ "$(id -u)" -ne 0 ]; then

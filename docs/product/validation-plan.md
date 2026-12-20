@@ -107,8 +107,8 @@ M, H3, DC, V-2019, V-10 and V-11 are not in this lab.
 - **Credentials.** As *The network* gives them: the lab's accounts, PE's local ones among them, are
   its own, and no personal account or password is used in it.
 - **The evidence.** Scripts and assets reach PE on the removable drive, and its logs come back the
-  same way. S's scripts and evidence move between H1's Windows and `cg-lab` with `wsl -d cg-lab`
-  copies made by Manuel, under the evidence root of S's parameter file.
+  same way. S's scripts and evidence move between H1's Windows and `cg-lab` as tar streams through
+  `wsl -d cg-lab` that Manuel runs (no automount, no interop), its CA's keys never leaving `cg-lab`.
 
 ### The experiments in this lab
 
@@ -127,7 +127,7 @@ M, H3, DC, V-2019, V-10 and V-11 are not in this lab.
 | E11 | None | All of it (#204) |
 | E12 | On PE, P and the ladder, with nothing else running on H1 | V-11's virtual reading |
 | E13 | Sleep and resume on PE; the pre-created `C:\CyberGuardSetup` in E2 | The agent on a domain controller (#203); WDAC (#204) |
-| E14 | On PE, enrolled after E3, its user the lab's standard local user: the hour, then the triggers | V-11; DC as the admin port's peer, which is H1's hotspot address here (P6) |
+| E14 | On PE, enrolled after E3, its user the lab's standard local user: the hour, then the triggers | V-11; DC as the admin port's peer, which is PE's own hotspot address here (P6) |
 
 What this lab shows: install_ac_003, install_ac_006 and install_ac_007 on PE; install_ac_008's
 restarts, reset period, deliberate stop and revoked agent; install_ac_016 on PE's platform;
@@ -146,12 +146,14 @@ Group Policy (#203); and step 6's release sizing (#187, #188).
    its installation; `cg-lab` is created with Docker Engine and Compose, and returns the Linux
    checks of *Preparation checks* but `kvm-ok` and the libvirt path.
 2. **Claude Code's preparation:** P6, then P4's build.
-3. **The hotspot.** H1 and PE join it; Manuel runs A's script with PE's address; a ping from PE to H1 and back, and PE
-   reaching S's ports.
+3. **The hotspot.** H1 and PE join it; Manuel runs A's script with PE's address; PE reaching S's
+   ports (`Test-NetConnection`), since H1's firewall answers no ping.
 4. **E1's installation** on S.
-5. **On PE:** E2's failure paths before any enrollment; E3; E14; E7; E5 but the revoked agent; E6;
-   E12; E13's sleep and resume; E9's encrypted reading; the rest of E2, its purge after E5's revoked
-   agent; then E4 from a clean, unenrolled PE.
+5. **On PE:** E2's failure paths before any enrollment, but the used token; E3; E14; E7; E5 but the
+   revoked agent; E6 but the shutdown during enrollment; E12; E13's sleep and resume; E9's encrypted
+   reading; the rest of E2, its purge after E5's revoked agent; then, on the unenrolled PE, E2's used
+   token (E3's, spent) and E6's shutdown during enrollment, an agent that never enrolled, purged
+   after it; then E4 from a clean, unenrolled PE.
 6. **With the Authenticode certificate** (D-signing): E2's installation path and E4's SmartScreen
    reading again.
 
@@ -163,9 +165,10 @@ A change through a branch and a pull request, under P1.5 to P1.7, before the cam
   server bound to `cg-lab`'s address and reached through H1's port proxy (A).
 - E7's script, E5's kills, reset, stop and revoked steps, and E6's stalled request and rotation take
   PE among their roles. What breaks an endpoint on purpose stays on a disposable machine.
-- E14 (P5) runs on PE in place of V-11: its role, its parameter file's example, the lab's local test
-  account, and `e14AdminPortPeer` H1's hotspot address. PR #249, open on P5, lands first or takes
-  this change before it lands.
+- E14 (P5) runs on PE in place of V-11: its role, its parameter file's example, and
+  `e14AdminPortPeer` PE's own hotspot address, where PE's own SMB server answers on 445, so that no
+  port of H1 opens to PE but A's. The hour's user is the lab's standard local user; no trigger needs
+  an account's credential. PR #249, open on P5, takes this change before it lands.
 - The kit's README and its folders' READMEs name this lab, with an example parameter file for S in
   `cg-lab` and for PE. The scripts of the roles this lab lacks stay as written, for #203 and #204.
 
@@ -721,7 +724,7 @@ for a physical host.
 ### E14: the detection simulator (v1's rules; added 2026-12-15)
 
 **Note, 2026-12-20.** In *The lab of 2026-12-20* E14 runs on PE, enrolled after E3, with its user
-the lab's standard local user and H1's hotspot address as the admin port's peer; for it, read PE
+the lab's standard local user and PE's own hotspot address as the admin port's peer; for it, read PE
 where this section and P5 name V-11, and PE's clock where they name V-11's, set from Windows'
 default source rather than by DC (P6).
 
@@ -867,6 +870,11 @@ first change adds `lab/` to `harness/README.md`'s *Layout*. `ts-ci` runs on `har
 - **P1.7 Before they land.** Claude Code checks every PowerShell script with PowerShell's parser and
   every shell script with `bash -n`, and runs each on the development host, where it must refuse with
   the mark's reason and change nothing. The handoff records the lines.
+
+**Note, 2026-12-20.** In P1.6, what breaks a machine's state and refuses on PE and DC is, since P6:
+E5's refused configuration, unreadable identity and other anchor; E6's filled log volume; E8; E10;
+E11; and E13's WDAC. E5's kills, reset period, deliberate stop and revoked agent, and E6's stalled
+final request and rotated archive, take PE (*The lab of 2026-12-20*).
 
 **Note, 2026-12-16.** The kit as written: the server's and H3's scripts are Bash, not POSIX `sh`
 (Ubuntu Server carries Bash, and the scripts use its arrays); `policy/` holds E7, E10, E11 and E13

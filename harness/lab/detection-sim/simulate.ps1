@@ -1,12 +1,14 @@
-# E14: the detection simulator, its endpoint part, on V-11 alone (harness/lab/detection-sim/
-# README.md; docs/product/validation-plan.md, *The experiments* E14, and *What Claude Code
-# prepares* P1.5 to P1.7 and P5). On V-11, from the clean checkpoint E3 starts from there, with the
+# E14: the detection simulator, its endpoint part, on PE or V-11 alone (harness/lab/detection-sim/
+# README.md; docs/product/validation-plan.md, *The experiments* E14, *What Claude Code prepares*
+# P1.5 to P1.7 and P5, and *The lab of 2026-12-20*, P6). On PE in the lab of 2026-12-20, enrolled
+# after E3; on V-11 in H3's lab, from the clean checkpoint E3 starts from there; either with the
 # agent the setup installed enrolled and reporting to S:
 #
 #   -Mode HourStart, later -Mode HourEnd   the window of E14's hour of ordinary use (P5.5). The
-#                                          lab's standard domain user spends the hour by hand;
-#                                          the script runs no activity, it records the hour's
-#                                          start and end on V-11's clock.
+#                                          lab's standard user (a local one on PE, the domain's
+#                                          on V-11) spends the hour by hand; the script runs no
+#                                          activity, it records the hour's start and end on the
+#                                          endpoint's clock.
 #   -Mode Triggers                         after 300 quiet seconds (E14 step 2), one benign
 #                                          trigger per rule of the build (P5.1), once, one at a
 #                                          time, in the rules' id order, 30 s apart (P5.2); each
@@ -20,10 +22,10 @@
 # (P5.3), and verify.mjs compares them with the record on the development host (P5.4).
 #
 # In an elevated 64-bit Windows PowerShell 5.1, from C:\cg-lab\e14-sim, the simulator's folder
-# on V-11 (P5.7):
+# on the endpoint (P5.7):
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File C:\cg-lab\e14-sim\simulate.ps1
-#     -ParameterFile <V-11's parameter file> -Mode HourStart|Triggers [-Select <ids>] [-Branches]
+#     -ParameterFile <PE's or V-11's parameter file> -Mode HourStart|Triggers [-Select <ids>] [-Branches]
 #     [-AgentId <id>] [-KeepSimulator] [-DryRun]
 #   ... -Mode HourEnd|Cleanup -RunId <e14-yyyyMMddTHHmmssZ>
 #   powershell -NoProfile -ExecutionPolicy Bypass -File simulate.ps1 -List [-RulesDir <dir>]
@@ -31,10 +33,12 @@
 # What it never does: run an offensive tool or a payload (every executable it runs is Windows'
 # own binary from System32, or a copy of hostname.exe or cmd.exe whose SHA-256 is checked against
 # System32's before it runs), touch Microsoft Defender or its settings, connect anywhere but the
-# lab's own DC (one trigger, to its SMB port, on the lab's network), use a credential (one
-# trigger's new-credentials logon names a made-up identity, which Windows does not check), install
-# a service or a scheduled task, or change the agent. A rule that no trigger can reach on V-11
-# alone, safely, is listed in $NotSimulated with its reason. Its copies sit in folders of the run's own,
+# parameter file's e14AdminPortPeer, a private address of the lab's own (one trigger, to its SMB
+# port: PE's own hotspot address for PE, DC's on the lab's network for V-11), use a credential (one
+# trigger's new-credentials logon names a made-up identity, which Windows does not check, so that
+# it needs no domain), install a service or a scheduled task, or change the agent. A rule that no
+# trigger can reach on the endpoint alone, safely, is listed in $NotSimulated with its reason. Its
+# copies sit in folders of the run's own,
 # named cg-lab-sim-<run>, made with a DACL that admits Administrators and SYSTEM alone and checked
 # after they are made; each trigger's copies are removed after it and the run's folders at its
 # end, each path listed in manifest.txt before it is made, so that -Mode Cleanup removes what an
@@ -43,11 +47,13 @@
 #
 # The guard (P1.6): before anything else but -List, -DryRun included, it refuses with exit code 2
 # and one line naming the reason unless the lab mark C:\cg-lab\lab-host.json, which no account but
-# SYSTEM, Administrators and TrustedInstaller can change, names the role V-11 (`role`) and this
-# computer (`computerName`), and -ParameterFile is V-11's parameter file (P1.5), naming the same
-# role and computer, with every value this script reads (e14AdminPortPeer among them: DC's IPv4
-# address on the lab's network). -DryRun then prints each action and
-# changes nothing: it writes no evidence and waits for nothing.
+# SYSTEM, Administrators and TrustedInstaller can change, names the role PE or V-11 (`role`) and
+# this computer (`computerName`), and -ParameterFile is this machine's parameter file (P1.5),
+# naming the same role and computer, with every value this script reads (e14AdminPortPeer among
+# them: a private IPv4 address, PE's own on the hotspot for PE, DC's on the lab's network for
+# V-11).
+# It breaks nothing of the endpoint on purpose, so P1.6 lets it run on PE. -DryRun then prints each
+# action and changes nothing: it writes no evidence and waits for nothing.
 #
 # Evidence, under <evidenceRoot>\e14\<run>\, made for Administrators and SYSTEM alone, times in
 # UTC: parameters.json (the parameter file), machine.json, whoami-groups.csv, w32tm-source.txt,
@@ -75,9 +81,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# The lab's role this script serves, the lab mark (P1.6), the lab's folder and the simulator's
-# folder on V-11 (P5.7).
-$Role = 'V-11'
+# The lab's roles this script serves, PE in the lab of 2026-12-20 and V-11 in H3's (P6), the lab
+# mark (P1.6), the lab's folder and the simulator's folder on the endpoint (P5.7). $script:Role is
+# the one of them the mark and the parameter file name, set by the guard.
+$Roles = @('PE', 'V-11')
+$script:Role = $null
+$script:HourUser = $null
 $LabMark = 'C:\cg-lab\lab-host.json'
 $LabRoot = 'C:\cg-lab'
 $SimulatorHome = 'C:\cg-lab\e14-sim'
@@ -141,9 +150,12 @@ $script:TrustedSids = @($SystemSid, $AdminsSid,
 #             right after it ran.
 #   Scenario  the harness scenario the trigger reproduces, when one does.
 # Two triggers make a connection or a logon: remote_admin_port_from_unexpected_process connects
-# System32's curl.exe to DC's SMB port, 445, on the lab's network, and sends one HTTP request
-# that the SMB server drops; new_credentials_logon makes a new-credentials logon (type 9), which
-# Windows grants without checking the identity, a made-up one, and which nothing then uses. Each
+# System32's curl.exe to e14AdminPortPeer's SMB port, 445 (PE's own address on the hotspot for PE,
+# where its own Server service listens, so that nothing of H1 opens; DC's on the lab's network for
+# V-11), and sends one HTTP request that the SMB server drops;
+# new_credentials_logon makes a new-credentials logon (type 9), which Windows grants without
+# checking the identity, a made-up one, or asking any domain controller, so that it runs on a
+# workgroup's PE as on the domain's V-11, and which nothing then uses. Each
 # trigger's process name is its own: the dedup key holds the process name.
 
 # new_credentials_logon's script: LogonUser with logon type 9 (LOGON32_LOGON_NEW_CREDENTIALS)
@@ -274,7 +286,7 @@ $Triggers = @(
 )
 
 # The rules of the build that no trigger exercises, each with its reason, one line: what the
-# rule needs that V-11 alone cannot make safely. E14 reports each NOT_SIMULATED (verify.mjs); a
+# rule needs that the endpoint alone cannot make safely. E14 reports each NOT_SIMULATED (verify.mjs); a
 # rule is in the trigger table or here, never both, and never neither (P5.1).
 $NotSimulated = @(
   @{ Rule = 'rule.inbound_remote_admin_from_public_ip'
@@ -292,25 +304,25 @@ $NotSimulated = @(
   @{ Rule = 'rule.outbound_smb_to_public_ip'
     Reason = 'needs a peer at a public address that accepts the connection; a refused attempt made no 4001 event (S34, S35), the lab network is private and P5.1 forbids the internet' }
   @{ Rule = 'rule.internal_host_sweep'
-    Reason = 'needs 25 private addresses that accept a connection within one minute; E14 runs with DC and V-11 alone on the lab network' }
+    Reason = 'needs 25 private addresses that accept a connection within one minute; E14 runs with the endpoint and its one peer alone on the lab network' }
   @{ Rule = 'rule.rdp_logon_from_public_ip'
     Reason = 'needs an RDP logon from a public address; the lab network is private and P5.1 forbids the internet' }
   @{ Rule = 'rule.network_logon_from_public_ip'
     Reason = 'needs a network logon from a public address; the lab network is private and P5.1 forbids the internet' }
   @{ Rule = 'rule.logon_attempt_on_locked_out_account'
-    Reason = 'needs a lab account locked out by the lockout policy, after wrong passwords for it; V-11 keeps no such account for E14' }
+    Reason = 'needs a lab account locked out by the lockout policy, after wrong passwords for it; the endpoint keeps no such account for E14' }
   @{ Rule = 'rule.failed_logon_restricted_account'
     Reason = 'needs the password of a disabled, expired or restricted lab account, since Windows checks the password before the restriction; the simulator holds no credential' }
   @{ Rule = 'rule.failed_logon_burst_from_source'
-    Reason = 'needs ten failed network logons from one other machine within five minutes; the simulator runs on V-11 alone' }
+    Reason = 'needs ten failed network logons from one other machine within five minutes; the simulator runs on the endpoint alone' }
   @{ Rule = 'rule.password_spray_from_source'
-    Reason = 'needs wrong passwords for five existing accounts from one other machine; the simulator runs on V-11 alone' }
+    Reason = 'needs wrong passwords for five existing accounts from one other machine; the simulator runs on the endpoint alone' }
   @{ Rule = 'rule.logon_success_after_failures'
-    Reason = 'needs a logon with a right password after five wrong ones, from one other machine; the simulator runs on V-11 alone and holds no credential' }
+    Reason = 'needs a logon with a right password after five wrong ones, from one other machine; the simulator runs on the endpoint alone and holds no credential' }
 )
 # ---- End of the trigger table.
 
-# What the lab's standard domain user does in the hour (P5.5), printed by -Mode HourStart.
+# What the lab's standard user does in the hour (P5.5), printed by -Mode HourStart.
 $HourActivities = @(
   'the browser: open and read a few pages',
   'File Explorer: browse the user''s folders, open and copy a document',
@@ -329,11 +341,12 @@ function Exit-Refused([string]$Why) {
 }
 
 $Usage = @'
-usage: simulate.ps1 -ParameterFile <file> [-Mode Triggers] [-Select <id>[,<id>...]] [-Branches]
+usage: simulate.ps1 -ParameterFile <PE's or V-11's file> [-Mode Triggers] [-Select <id>[,<id>...]] [-Branches]
          [-AgentId <id>] [-KeepSimulator] [-DryRun]
-       simulate.ps1 -ParameterFile <file> -Mode HourStart [-AgentId <id>] [-DryRun]
-       simulate.ps1 -ParameterFile <file> -Mode HourEnd -RunId <e14-...> [-DryRun]
-       simulate.ps1 -ParameterFile <file> -Mode Cleanup -RunId <e14-...> [-KeepSimulator] [-DryRun]
+       simulate.ps1 -ParameterFile <PE's or V-11's file> -Mode HourStart [-AgentId <id>] [-DryRun]
+       simulate.ps1 -ParameterFile <PE's or V-11's file> -Mode HourEnd -RunId <e14-...> [-DryRun]
+       simulate.ps1 -ParameterFile <PE's or V-11's file> -Mode Cleanup -RunId <e14-...>
+         [-KeepSimulator] [-DryRun]
        simulate.ps1 -List [-RulesDir <dir>]
 '@
 
@@ -536,9 +549,10 @@ function Get-WriterProblem([string]$Path) {
   return $null
 }
 
-# P1.6: the mark names the role V-11 and this computer, and no account but SYSTEM's and
-# Administrators' can change it or its folder; then P1.5: the parameter file is V-11's, this
-# machine's, with every value this script reads.
+# P1.6: the mark names the role PE or V-11 and this computer, and no account but SYSTEM's and
+# Administrators' can change it or its folder; then P1.5: the parameter file is this machine's,
+# naming the same role, with every value this script reads. The role is the first role the mark
+# names that is one of $Roles, as ../endpoint/common.ps1's Get-LabMarkRole takes it.
 function Assert-LabHost {
   if (-not [IO.File]::Exists($LabMark)) { Exit-Refused ('no lab mark ' + $LabMark + ': this is not a marked lab host') }
   foreach ($guarded in @($LabRoot, $LabMark)) {
@@ -547,24 +561,29 @@ function Assert-LabHost {
   }
   $mark = Read-LabJson $LabMark 'the lab mark'
   $markRoles = Get-LabRoles $mark
-  if ($markRoles -cnotcontains $Role) {
-    Exit-Refused ('the lab mark names the role ' + ($markRoles -join ' and ') + ', not ' + $Role +
-      ': E14''s endpoint part runs on V-11 alone')
+  foreach ($r in $markRoles) { if ($Roles -ccontains $r) { $script:Role = $r; break } }
+  if ($null -eq $script:Role) {
+    Exit-Refused ('the lab mark names the role ' + ($markRoles -join ' and ') + ', not ' +
+      ($Roles -join ' or ') + ': E14''s endpoint part runs on PE or V-11 alone')
   }
   $markName = Get-LabValue $mark 'computerName'
   if ($markName -ine $env:COMPUTERNAME) {
     Exit-Refused ('the lab mark names the computer ' + $markName + ', not this one, ' + $env:COMPUTERNAME)
   }
-  if (-not $ParameterFile) { Exit-Refused 'no -ParameterFile: give V-11''s parameter file' }
+  if (-not $ParameterFile) { Exit-Refused ('no -ParameterFile: give ' + $script:Role + '''s parameter file') }
   $script:ParamPath = [IO.Path]::GetFullPath($ParameterFile)
   $params = Read-LabJson $script:ParamPath 'the parameter file'
   if ($null -eq $params) { Exit-Refused ('no parameter file ' + $script:ParamPath) }
   $pRole = Get-LabValue $params 'role'
   $pName = Get-LabValue $params 'computerName'
-  if ($pRole -cne $Role -or $pName -ine $env:COMPUTERNAME) {
+  if ($pRole -cne $script:Role -or $pName -ine $env:COMPUTERNAME) {
     Exit-Refused ('the parameter file ' + $script:ParamPath + ' is another machine''s: it names ' +
-      $pName + ' (' + $pRole + '), and this machine is ' + $env:COMPUTERNAME + ' (' + $Role + ')')
+      $pName + ' (' + $pRole + '), and this machine is ' + $env:COMPUTERNAME + ' (' + $script:Role + ')')
   }
+  # P5.5: the hour's user, the lab's standard local user on PE (*The lab of 2026-12-20*), the
+  # domain's on V-11.
+  $script:HourUser = 'the lab''s standard domain user'
+  if ($script:Role -ceq 'PE') { $script:HourUser = 'the lab''s standard local user' }
   $script:EvidenceRoot = (Get-LabValue $params 'evidenceRoot').TrimEnd('\')
   $script:CommitSha = Get-LabValue $params 'commit'
   $script:ReleaseVersion = Get-LabValue $params 'version'
@@ -585,12 +604,16 @@ function Assert-LabHost {
     $lacks += 'version (the setup''s dry-run version, such as 0.9.1)'
   }
   if ($script:ServerParams -cnotmatch '^/[A-Za-z0-9._/-]+$' -or $script:ServerParams -match '/\.\.?(/|$)') {
-    $lacks += 'serverParameterFile (H3''s parameter file, S''s too, an absolute path on H3)'
+    $lacks += ('serverParameterFile (S''s parameter file, an absolute path on S: cg-lab''s in the ' +
+      'lab of 2026-12-20, H3''s on H3)')
   }
-  # remote_admin_port_from_unexpected_process connects to this address's port 445: DC's, a
-  # private IPv4 address (10/8, 172.16/12 or 192.168/16), as the rule's private_destination needs.
+  # remote_admin_port_from_unexpected_process connects to this address's port 445: PE's own on
+  # the hotspot for PE, where PE's own Server service answers, DC's on the lab's network for V-11;
+  # a private IPv4 address (10/8, 172.16/12 or 192.168/16), as the rule's private_destination
+  # needs. One of this machine's own addresses is accepted: nothing here requires a remote peer.
   if (-not (Test-PrivateIPv4 $script:AdminPortPeer)) {
-    $lacks += 'e14AdminPortPeer (DC''s IPv4 address on the lab''s network, a private one, whose SMB port 445 accepts a connection)'
+    $lacks += ('e14AdminPortPeer (a private IPv4 address whose SMB port 445 accepts a connection: ' +
+      'PE''s own on the hotspot for PE, DC''s on the lab''s network for V-11)')
   }
   if ($lacks.Count -gt 0) {
     Exit-Refused ('the parameter file ' + $script:ParamPath + ' lacks ' + ($lacks -join '; '))
@@ -956,7 +979,7 @@ function Get-SimulatorFiles {
 # The agent's id from its log, the last given: `enrollment response received`'s agent_id or
 # `agent identity ready`'s agent.id (docs/operations/install.md:683-688). Select-String opens each
 # file and closes it: a reader that holds agent.jsonl open stops its rotation (install.md:691).
-# The verifier on S takes the id the dashboard lists for V-11 (P5.3); this one fills the printed
+# The verifier on S takes the id the dashboard lists for this endpoint (P5.3); this one fills the printed
 # line, to be checked against it.
 function Get-AgentIdFromLog {
   $dir = Join-Path $env:ProgramData 'CyberGuard\agent\logs'
@@ -998,7 +1021,7 @@ function Save-Record($Record, [string]$Name) {
 # The line to run on S (export-detections.sh, P5.3): the run's window widened by 300 s each side,
 # to be read 120 s or more after the run's end (E14 step 3).
 function Get-ExportCommand($Record) {
-  $agentText = '<the agent''s id, as the dashboard lists it for V-11>'
+  $agentText = '<the agent''s id, as the dashboard lists it for ' + $env:COMPUTERNAME + '>'
   if ($Record.agent_id) { $agentText = $Record.agent_id }
   $from = [long]$Record.window.start_ms - $ExportMarginMs
   $to = [long]$Record.window.end_ms + $ExportMarginMs
@@ -1018,7 +1041,7 @@ function New-Record([string]$Kind) {
   if ($agentIdValue) { Write-Log ('agent ' + $agentIdValue + ', from the ' + $source) }
   else { Write-Log 'the agent''s id is not in its log: give -AgentId, or read it on the dashboard''s agents page' }
   return [ordered]@{
-    schema = $RecordSchema; mode = $Kind; run_id = $script:RunIdValue; role = $Role
+    schema = $RecordSchema; mode = $Kind; run_id = $script:RunIdValue; role = $script:Role
     computer_name = $env:COMPUTERNAME; agent_id = $agentIdValue; agent_id_source = $source
     commit_sha = $script:CommitSha; release_version = $script:ReleaseVersion
     params_file = $script:ParamPath; params_sha256 = $script:ParamsSha
@@ -1045,7 +1068,7 @@ function Assert-Preconditions([bool]$NeedAgent) {
   }
 }
 
-# P5.7: the simulator runs from its own folder on V-11, which its run removes after it, and which
+# P5.7: the simulator runs from its own folder on the endpoint, which its run removes after it, and which
 # no account but Administrators and SYSTEM can change: a standard user who could would choose
 # what this elevated script runs.
 function Assert-SimulatorHome {
@@ -1491,7 +1514,8 @@ function Invoke-TriggersMode {
   return [int]($failed -or $notRemoved)
 }
 
-# ---- The hour (P5.5): its window alone; the lab's standard domain user spends it by hand.
+# ---- The hour (P5.5): its window alone; the lab's standard user, a local one on PE and the
+# domain's on V-11, spends it by hand.
 
 function Invoke-HourStartMode {
   Assert-Preconditions $true
@@ -1512,7 +1536,8 @@ function Invoke-HourStartMode {
   Save-Record $record 'hour.json'
   $endAt = Format-Utc ($start.AddMinutes($HourMinutes))
   Write-Log ('the hour begins at ' + $record.window.start_utc + '; interactive user ' + $record.interactive_user_start)
-  Write-Log ('for ' + $HourMinutes + ' minutes or more, as the lab''s standard domain user, with no trigger and no script of the lab:')
+  Write-Log ('for ' + $HourMinutes + ' minutes or more, as ' + $script:HourUser +
+    ', with no trigger and no script of the lab:')
   foreach ($a in $HourActivities) { Write-Log ('  - ' + $a) }
   Write-Log ('then, at ' + $endAt + ' or later, in an elevated Windows PowerShell:')
   Write-Log ('  powershell -NoProfile -ExecutionPolicy Bypass -File ' + $SimulatorHome + '\simulate.ps1 -ParameterFile ' +

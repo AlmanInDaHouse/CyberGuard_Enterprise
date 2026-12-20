@@ -1,9 +1,9 @@
 <#
 E10 of step 7's validation plan: a policy that re-applies %ProgramData%'s ACLs, on the endpoint.
-docs/product/validation-plan.md:484-496 (E10) and :270-296 (The evidence); the host state comes
+docs/product/validation-plan.md:667-679 (E10) and :450-476 (The evidence); the host state comes
 from docs/handoff-session-85.md:50-51 and roadmap step 7 (docs/product/roadmap.md:788).
 
-On V-10 (V-11 where there is no V-10, validation-plan.md:188-189), a domain member with the agent
+On V-10 (V-11 where there is no V-10, validation-plan.md:365-366), a domain member with the agent
 installed by the setup and enrolled, from a checkpoint (the policy's permissions stay on the disk
 after the policy is removed), in an elevated Windows PowerShell 5.1:
 
@@ -12,7 +12,7 @@ after the policy is removed), in an elevated Windows PowerShell 5.1:
 
 The lab guard runs first (README.md): the mark names V-10 or V-11 and this computer, and the
 parameter file is this machine's. The script breaks the machine's state, so it also refuses on
-PE and DC (validation-plan.md:667-668). The parameter file gives commit, tree, evidenceRoot,
+PE and DC (validation-plan.md:858-859). The parameter file gives commit, tree, evidenceRoot,
 setupSource and setupSha256 (the installed version's setup), cgSetupSource and cgSetupSha256
 (the cg-setup asset and its line in SHA256SUMS), and bootstrapPath for Recover -WithBootstrap.
 
@@ -58,7 +58,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
+# The lab guard (validation-plan.md:843-869): nothing runs before it.
 $lab = Assert-LabHost -Roles @('V-10', 'V-11') -ParameterFile $ParameterFile -Disposable
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry -Setup
@@ -174,7 +174,7 @@ switch ($Phase) {
     )
   }
   'Apply' {
-    $null = Invoke-LabStep $run 'gpupdate' 'gpupdate /target:computer /force (validation-plan.md:490)' {
+    $null = Invoke-LabStep $run 'gpupdate' 'gpupdate /target:computer /force (validation-plan.md:673)' {
       & gpupdate.exe /target:computer /force /wait:600
       "gpupdate exit code: $LASTEXITCODE"
     }
@@ -192,7 +192,7 @@ switch ($Phase) {
       $run.Summary.next = @('after the restart: e10-endpoint.ps1 -ParameterFile <this machine''s parameter file> ' +
           '-Phase Readings')
       Save-LabSummary $run
-      $null = Invoke-LabStep $run 'restart' 'Restart-Computer -Force (validation-plan.md:490)' {
+      $null = Invoke-LabStep $run 'restart' 'Restart-Computer -Force (validation-plan.md:673)' {
         Restart-Computer -Force
       }
       exit 0

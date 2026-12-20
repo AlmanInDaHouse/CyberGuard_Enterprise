@@ -3,7 +3,8 @@
 // P5.4). On the development host, from simulate.ps1's record (triggers.json or hour.json, P5.2)
 // and the folder export-detections.sh wrote on S (P5.3), it reports:
 //   - for a triggers run, for each trigger: its rule's alerts in the trigger's window, one
-//     expected, from V-11's agent, citing the trigger's own process, with the rule's severity,
+//     expected, from the agent of the endpoint the record names (computer_name: PE in the lab of
+//     2026-12-20, V-11 in H3's), citing the trigger's own process, with the rule's severity,
 //     held by an incident it opened or joined; the delay from the trigger's Launch to the
 //     alert's created_at, against the detection driver's interval; the other rules' alerts in the
 //     window; Microsoft Defender's detections of the trigger. Then each rule's verdict.
@@ -40,7 +41,7 @@
 // A rule's verdict is its trigger's (the entry named by the rule's id), or, when only branches of
 // it ran, FIRED when each is FIRED and the first other verdict otherwise; NOT_SIMULATED, with its
 // reason, when none ran and the record lists it as not simulated (simulate.ps1's $NotSimulated:
-// what the rule needs that V-11 alone cannot make safely); NOT_EXERCISED when none of its
+// what the rule needs that the endpoint alone cannot make safely); NOT_EXERCISED when none of its
 // triggers ran otherwise.
 //
 // The reading is refused (an error, exit 1) when the export is another agent's or another
@@ -262,7 +263,8 @@ function findings(record, exp) {
     warnings.push(`the endpoint's process trace failed: ${record.trace_error}`);
   }
   if (record.defender?.error) {
-    warnings.push(`Defender's detections could not be read on V-11: ${record.defender.error}`);
+    const endpoint = record.computer_name ?? "the endpoint";
+    warnings.push(`Defender's detections could not be read on ${endpoint}: ${record.defender.error}`);
   }
   const unassigned = record.defender?.unassigned ?? [];
   if (unassigned.length > 0) {

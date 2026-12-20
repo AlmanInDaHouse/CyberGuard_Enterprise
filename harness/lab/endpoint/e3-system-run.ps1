@@ -6,15 +6,15 @@
 # that a later startup finds nothing to do.
 #
 # It records, in <evidenceRoot>\e3\<UTC stamp>-system-run\: the machine and its clock's offset to
-# the parameter file's timeServer (DC) by SNTP; who is signed in (no one, before and after); the
-# setup's command, start, end and exit code; Burn's log, from -log or, with -BurnLog default,
-# wherever Burn wrote it (SystemTemp, Windows\Temp or SYSTEM's TEMP, each candidate's path, owner
-# and DACL recorded: V-2019's reading, SPEC-024 :2438-2441), each log read for the bootstrap
-# file's token before it is copied; then, after waitSeconds, the agent's log since the start, the
-# Application and System entries, the service, the ETW session and the data directory read as
-# SYSTEM. Whatever happens after the armed file is renamed, it removes bootstrap.toml
-# (install.md :430-436) and the startup task. e3-evaluate.ps1 reads this folder beside ingest's
-# log from S.
+# the parameter file's timeServer (DC; on a workgroup PE, the source it shares with S's host) by
+# SNTP; who is signed in (no one, before and after); the setup's command, start, end and exit
+# code; Burn's log, from -log or, with -BurnLog default, wherever Burn wrote it (SystemTemp,
+# Windows\Temp or SYSTEM's TEMP, each candidate's path, owner and DACL recorded: V-2019's
+# reading, SPEC-024 :2438-2441), each log read for the bootstrap file's token before it is
+# copied; then, after waitSeconds, the agent's log since the start, the Application and System
+# entries, the service, the ETW session and the data directory read as SYSTEM. Whatever happens
+# after the armed file is renamed, it removes bootstrap.toml (install.md :430-436) and the
+# startup task. e3-evaluate.ps1 reads this folder beside ingest's log from S.
 #
 #   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File e3-system-run.ps1
 #     [-ParameterFile <file>] [-DryRun]

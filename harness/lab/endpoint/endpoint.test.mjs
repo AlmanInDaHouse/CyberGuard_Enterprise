@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const common = path.join(here, 'common.ps1');
 const example = path.join(here, 'lab-params.example.json');
+const examplePe = path.join(here, 'lab-params.example.pe.json');
 const windows = process.platform === 'win32';
 const markPath = 'C:' + path.win32.sep + path.win32.join('cg-lab', 'lab-host.json');
 
@@ -51,6 +52,10 @@ test('the mark: computer name, roles, form', { skip: !windows }, () => {
       noName       = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":"V-11"}') -Roles 'V-11' -MachineName 'CG-V11')
       notObject    = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '"V-11"') -Roles 'V-11' -MachineName 'CG-V11')
       linuxRole    = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":"S","computerName":"CG-V11"}') -Roles 'V-11' -MachineName 'CG-V11')
+      breaksV11    = [string](Get-LabMarkRefusal -Mark $mark -Roles 'V-11' -MachineName 'CG-V11' -Breaks 'a broken thing')
+      breaksPe     = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":"PE","computerName":"CG-PE"}') -Roles 'V-11','PE' -MachineName 'CG-PE' -Breaks 'a broken thing')
+      breaksDcList = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":["V-11","DC"],"computerName":"CG-DC"}') -Roles 'V-11' -MachineName 'CG-DC' -Breaks 'a broken thing')
+      peNoBreaks   = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":"PE","computerName":"CG-PE"}') -Roles 'V-11','PE' -MachineName 'CG-PE')
     }`);
   assert.equal(cases.ok, '');
   assert.match(cases.otherPc, /names the computer CG-V11, not this one \(OTHER\)/);
@@ -61,6 +66,82 @@ test('the mark: computer name, roles, form', { skip: !windows }, () => {
   assert.match(cases.noName, /names no computerName/);
   assert.match(cases.notObject, /is not a JSON object/);
   assert.match(cases.linuxRole, /names no Windows lab role/);
+  // -Breaks refuses PE and DC with its reason, whatever the script's Roles, and no other role.
+  assert.equal(cases.breaksV11, '');
+  assert.equal(cases.breaksPe, 'the lab mark names PE: this run leaves the endpoint broken on purpose (a broken thing) and runs on a disposable virtual machine alone, never on PE or DC');
+  assert.match(cases.breaksDcList, /^the lab mark names DC: this run leaves the endpoint broken on purpose \(a broken thing\)/);
+  assert.equal(cases.peNoBreaks, '');
+});
+
+// The roles of each step of e5-crash.ps1 and each case of e6-limits.ps1, read from the scripts
+// with PowerShell's parser (their literal tables, never run), against the plan's lab of 2026-12-20
+// (validation-plan.md, P6): PE takes what leaves the endpoint whole and is refused, with the
+// reason, what breaks it on purpose, as DC is.
+test('E5 and E6: per-step roles, PE taken or refused with the reason', { skip: !windows }, () => {
+  const tables = psJson(`
+    function Read-StepTables([string]$File, [string]$Selector, [string]$RolesName, [string]$BreaksName) {
+      $tokens = $null; $errors = $null
+      $ast = [System.Management.Automation.Language.Parser]::ParseFile($File, [ref]$tokens, [ref]$errors)
+      if (@($errors).Count -gt 0) { throw "$File does not parse" }
+      $value = {
+        param([string]$Name)
+        $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq ('$' + $Name) }, $false))
+        if ($found.Count -ne 1) { throw "$File assigns $Name $($found.Count) times" }
+        $found[0].Right.Expression.SafeGetValue()
+      }
+      $roles = & $value $RolesName
+      $breaks = & $value $BreaksName
+      $parameter = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq $Selector })[0]
+      $set = @(@($parameter.Attributes | Where-Object { $_.TypeName.Name -eq 'ValidateSet' })[0].PositionalArguments | ForEach-Object { $_.Value })
+      $steps = [ordered]@{}
+      foreach ($step in $set) {
+        $steps[$step] = [ordered]@{
+          roles = @($roles[$step])
+          pe    = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":"PE","computerName":"CG-PE"}') -Roles $roles[$step] -Breaks $breaks[$step] -MachineName 'CG-PE')
+          dc    = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":"DC","computerName":"CG-DC"}') -Roles $roles[$step] -Breaks $breaks[$step] -MachineName 'CG-DC')
+          v10   = [string](Get-LabMarkRefusal -Mark (ConvertFrom-Json '{"role":"V-10","computerName":"CG-V10"}') -Roles $roles[$step] -Breaks $breaks[$step] -MachineName 'CG-V10')
+        }
+      }
+      [ordered]@{ set = $set; keys = @($roles.Keys | Sort-Object); breakKeys = @($breaks.Keys | Sort-Object); steps = $steps }
+    }
+    [ordered]@{
+      e5 = Read-StepTables -File $env:CG_T_E5 -Selector 'Step' -RolesName 'StepRoles' -BreaksName 'StepBreaks'
+      e6 = Read-StepTables -File $env:CG_T_E6 -Selector 'Case' -RolesName 'CaseRoles' -BreaksName 'CaseBreaks'
+    }`, { CG_T_E5: path.join(here, 'e5-crash.ps1'), CG_T_E6: path.join(here, 'e6-limits.ps1') });
+  const whole = ['PE', 'V-10', 'V-11', 'V-2019'];
+  const disposable = ['V-10', 'V-11', 'V-2019'];
+  const expected = {
+    e5: { taken: ['kills', 'reset', 'stop', 'revoked'], refused: { config: 'a refused agent.toml', identity: 'identity\\ taken by the administrator', anchor: 'another CA\'s certificate in server-ca.pem' } },
+    e6: { taken: ['stall', 'rotation'], refused: { 'log-fill': 'the system volume filled' } },
+  };
+  for (const [script, want] of Object.entries(expected)) {
+    const got = tables[script];
+    // Every step of the script's ValidateSet has its roles, and only those steps.
+    assert.deepEqual([...got.set].sort(), [...got.keys].sort(), script);
+    assert.deepEqual([...got.breakKeys].sort(), Object.keys(want.refused).sort(), script);
+    for (const step of want.taken) {
+      const s = got.steps[step];
+      assert.deepEqual([...s.roles].sort(), whole, `${script} ${step}`);
+      assert.equal(s.pe, '', `${script} ${step} on PE`);
+      assert.equal(s.v10, '', `${script} ${step} on V-10`);
+      assert.match(s.dc, /names the role DC; this script runs on V-10, V-11, V-2019, PE alone$/, `${script} ${step} on DC`);
+    }
+    for (const [step, reason] of Object.entries(want.refused)) {
+      const s = got.steps[step];
+      assert.deepEqual([...s.roles].sort(), disposable, `${script} ${step}`);
+      assert.equal(s.pe, `the lab mark names PE: this run leaves the endpoint broken on purpose (${reason}) and runs on a disposable virtual machine alone, never on PE or DC`, `${script} ${step} on PE`);
+      assert.equal(s.dc, `the lab mark names DC: this run leaves the endpoint broken on purpose (${reason}) and runs on a disposable virtual machine alone, never on PE or DC`, `${script} ${step} on DC`);
+      assert.equal(s.v10, '', `${script} ${step} on V-10`);
+    }
+  }
+  // The tables are what the guard reads: each script passes them to Enter-Lab.
+  const e5 = readFileSync(path.join(here, 'e5-crash.ps1'), 'utf8');
+  assert.match(e5, /^Enter-Lab -Experiment 'e5' -Step \$Step -Roles \$StepRoles\[\$Step\] -Breaks \$StepBreaks\[\$Step\] /m);
+  const e6 = readFileSync(path.join(here, 'e6-limits.ps1'), 'utf8');
+  assert.match(e6, /^if \(\$Case\) \{ \$roles = \$CaseRoles\[\$Case\] \}$/m);
+  assert.match(e6, /^Enter-Lab -Experiment 'e6' -Step "\$Case-\$Phase" -Roles \$roles -Breaks \$CaseBreaks\[\$Case\] /m);
+  // log-fill keeps asking for -Disposable on the machines it runs on.
+  assert.match(e6, /elseif \(\$Case -eq 'log-fill' -and -not \$Disposable\)/);
 });
 
 test('the mark is refused when another account could change it', { skip: !windows }, () => {
@@ -82,12 +163,29 @@ test('the mark is refused when another account could change it', { skip: !window
 test('the parameter file: another machine, a lacking value, a wrong form', { skip: !windows }, () => {
   const cases = psJson(`
     $ex = ConvertFrom-Json ([IO.File]::ReadAllText($env:CG_T_EXAMPLE))
+    $pe = ConvertFrom-Json ([IO.File]::ReadAllText($env:CG_T_EXAMPLE_PE))
     $known = @($script:CgParameterKinds.Keys)
     $notFiles = @($known | Where-Object { $script:CgParameterKinds[$_] -ne 'file' })
+    $peKeys = @($pe.PSObject.Properties | ForEach-Object { $_.Name })
+    $pePlaceholders = @($peKeys | Where-Object { $k = $_; @(@($pe.$k) | Where-Object { $_ -is [string] -and $_ -match '^<.+>$' }).Count -gt 0 })
+    $peAccepted = @($pePlaceholders | Where-Object { $_ -ne 'computerName' -and (Test-LabParameterValue -Kind $script:CgParameterKinds[$_] -Value $pe.$_) })
+    $peTimeServer = [string]$pe.timeServer
+    $peRaw = [string](Get-LabParameterRefusal -Parameters $pe -MarkRole 'PE' -MachineName 'CG-PE')
+    $pe.computerName = 'CG-PE'
+    $peNamed = [string](Get-LabParameterRefusal -Parameters $pe -MarkRole 'PE' -MachineName 'CG-PE')
+    foreach ($k in $pePlaceholders) { if ($k -ne 'computerName') { $pe.$k = $ex.$k } }
+    $peFilled = [string](Get-LabParameterRefusal -Parameters $pe -MarkRole 'PE' -MachineName 'CG-PE' -Require @($notFiles | Where-Object { $peKeys -ccontains $_ }))
     [ordered]@{
       exampleKeys   = @($ex.PSObject.Properties | ForEach-Object { $_.Name })
       knownKeys     = $known
       exampleForms  = [string](Get-LabParameterRefusal -Parameters $ex -MarkRole 'V-11' -MachineName 'CG-V11' -Require $notFiles)
+      peKeys        = $peKeys
+      pePlaceholders = $pePlaceholders
+      peAccepted    = $peAccepted
+      peRaw         = $peRaw
+      peNamed       = $peNamed
+      peFilled      = $peFilled
+      peTimeServer  = $peTimeServer
       fileRequired  = [string](Get-LabParameterRefusal -Parameters $ex -MarkRole 'V-11' -MachineName 'CG-V11' -Require 'setupSource')
       otherRole     = [string](Get-LabParameterRefusal -Parameters $ex -MarkRole 'PE' -MachineName 'CG-V11')
       otherPc       = [string](Get-LabParameterRefusal -Parameters $ex -MarkRole 'V-11' -MachineName 'CG-V10')
@@ -97,10 +195,26 @@ test('the parameter file: another machine, a lacking value, a wrong form', { ski
       spaceDir      = [string](Get-LabParameterRefusal -Parameters (ConvertFrom-Json '{"computerName":"CG-V11","role":"V-11","inputsDir":"C:\\\\Cyber Guard"}') -MarkRole 'V-11' -MachineName 'CG-V11')
       otherFolders  = [string](Get-LabParameterRefusal -Parameters (ConvertFrom-Json '{"computerName":"CG-V11","role":"V-11","setupPath":"x"}') -MarkRole 'V-11' -MachineName 'CG-V11')
       notObject     = [string](Get-LabParameterRefusal -Parameters (ConvertFrom-Json '[1]') -MarkRole 'V-11' -MachineName 'CG-V11')
-    }`, { CG_T_EXAMPLE: example });
+    }`, { CG_T_EXAMPLE: example, CG_T_EXAMPLE_PE: examplePe });
   // The example holds every key the scripts read, and no other.
   assert.deepEqual([...cases.exampleKeys].sort(), [...cases.knownKeys].sort());
   assert.equal(cases.exampleForms, '');
+  // PE's example, for the lab of 2026-12-20: every key but otherCaSource (E5's anchor step, which
+  // refuses on PE), and a time server that is not DC's. What the plan fixes is a value; what PE,
+  // its preparation checks or the build gives is an angle-bracket placeholder, which the guard
+  // refuses: the file as it stands names another machine, and with PE's name alone a placeholder
+  // is of the wrong form. With each placeholder replaced by a value of its form, it passes.
+  assert.deepEqual([...cases.peKeys].sort(), cases.knownKeys.filter((key) => key !== 'otherCaSource').sort());
+  const fixed = ['role', 'evidenceRoot', 'timeServer', 'inputsDir', 'custodyDir', 'server', 'enrollPort', 'heartbeatPort', 'version', 'olderVersion', 'probeHost', 'probePort'];
+  assert.deepEqual([...cases.pePlaceholders].sort(), cases.peKeys.filter((key) => !fixed.includes(key)).sort());
+  assert.match(cases.peRaw, /is another machine's: it names <PE's computer name/);
+  assert.match(cases.peNamed, /is not a value of the form /);
+  assert.equal(cases.peFilled, '');
+  // editionId's form is 'text', any value that is not blank, so its placeholder passes the form
+  // check alone; the run records the edition against the machine's (Save-LabMachine), and the
+  // file's other placeholders refuse it until they are replaced.
+  assert.deepEqual([...cases.peAccepted], ['editionId']);
+  assert.equal(cases.peTimeServer, 'time.windows.com');
   assert.match(cases.fileRequired, /setupSource is not an absolute path of an existing file/);
   assert.match(cases.otherRole, /is another machine's: it names CG-V11 \(V-11\), and this machine is CG-V11 \(PE\)/);
   assert.match(cases.otherPc, /is another machine's/);

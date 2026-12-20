@@ -1,6 +1,8 @@
-# E5: crash recovery (docs/product/validation-plan.md :385-399; install_ac_008, SPEC-024 :340, and
-# its Operational section 3, :244-252), on V-10 and V-2019, each step from a checkpoint of an enrolled,
-# reporting endpoint, in an elevated Windows PowerShell:
+# E5: crash recovery (docs/product/validation-plan.md:590-604; install_ac_008, SPEC-024 :340, and
+# its Operational section 3, :244-252), on V-10 and V-2019, each step from a checkpoint of an
+# enrolled, reporting endpoint, and its kills, reset, stop and revoked steps on PE, enrolled and
+# reporting, in the lab of 2026-12-20 (validation-plan.md:121, P6 :166-167), in an elevated Windows
+# PowerShell:
 #
 #   -Step kills     the service's process killed with taskkill /F, -Kills times (3), each once the
 #                   service runs again: the restarts are expected 60, 120 and 300 s after each
@@ -13,21 +15,25 @@
 #                   the longest delay), Win32 exit code 0, no agent ETW session left, and a second
 #                   start that succeeds (install_ac_007's normal stop, :339).
 #   -Step config    a configuration the agent refuses: [heartbeat] interval_seconds = 0 written
-#                   into agent.toml as configuration.md :563-600 writes a change (code 2).
+#                   into agent.toml as configuration.md :617-658 writes a change (code 2).
 #   -Step identity  an identity it cannot read: identity\ taken by the administrator with
 #                   takeown, which install.md :749 says the service refuses (code 5).
 #   -Step anchor    a trust anchor that does not match: server-ca.pem's text replaced, in place,
 #                   by another CA's certificate, the parameter file's otherCaSource (code 6).
 #   -Step revoked   the agent revoked on the dashboard first (-RevokedOnDashboard): the agent
 #                   keeps running and logs the refusals (agent-identity.md :40), no restart, no
-#                   enrollment.
+#                   enrollment. On PE the revoked agent stays installed until E2's purge removes
+#                   it, later in the campaign's order there (validation-plan.md:152-154).
 # Each permanent failure is then watched for -ObserveSeconds: it must end without a loop of
 # restarts and without a new enrollment, its code as install.md :754-781 gives it. Each step
 # records the state before and after (common.ps1's Save-LabState), the service's transitions, the
 # Application and System entries and the agent's log over its window, and the identity read as
 # SYSTEM before and after. config, identity and anchor leave the endpoint broken on purpose (a
 # refused agent.toml, identity\ taken by the administrator, another anchor): the checkpoint's
-# revert is the way back, which is why this script refuses on PE and DC.
+# revert is the way back, which is why those three steps refuse on PE and DC (P1.6,
+# validation-plan.md:858-859), each naming what it would leave broken. kills, reset and stop leave
+# the service running again, the SCM's restarts or the step's own start, and revoked leaves a
+# revoked agent that keeps running, so PE takes those four (P6, :166-167).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e5-crash.ps1 -ParameterFile <file>
 #     -Step kills|reset|stop|config|identity|anchor|revoked [-Kills 3] [-ObserveSeconds 330]
@@ -36,8 +42,11 @@
 # The parameter file gives commit, tree and timeServer; inputsDir for config; otherCaSource for
 # anchor.
 #
-# Roles: V-10, V-11 (in V-10's place, *Licences*) and V-2019, each from a checkpoint; never PE or
-# DC (P1.6: it breaks the machine's state).
+# Roles, per step ($StepRoles below, decided before the first action, under the same guard): kills,
+# reset, stop and revoked on V-10, V-11 (in V-10's place, *Licences*), V-2019 and PE; config,
+# identity and anchor on V-10, V-11 and V-2019 alone, each from a checkpoint, and never on PE or
+# DC (P1.6: they break the machine's state; $StepBreaks names how, and common.ps1's guard refuses
+# with it). In the lab of 2026-12-20 those three wait for a disposable machine (debt #204).
 # Exit codes: 0 done (each reading is a result), 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
@@ -52,10 +61,28 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
+# The roles of each step, and what each step that breaks the endpoint on purpose leaves broken:
+# with it, the guard refuses PE and DC and names it (common.ps1's -Breaks). Literals alone, which
+# endpoint.test.mjs reads with PowerShell's parser.
+$StepRoles = @{
+    kills    = @('V-10', 'V-11', 'V-2019', 'PE')
+    reset    = @('V-10', 'V-11', 'V-2019', 'PE')
+    stop     = @('V-10', 'V-11', 'V-2019', 'PE')
+    revoked  = @('V-10', 'V-11', 'V-2019', 'PE')
+    config   = @('V-10', 'V-11', 'V-2019')
+    identity = @('V-10', 'V-11', 'V-2019')
+    anchor   = @('V-10', 'V-11', 'V-2019')
+}
+$StepBreaks = @{
+    config   = 'a refused agent.toml'
+    identity = 'identity\ taken by the administrator'
+    anchor   = 'another CA''s certificate in server-ca.pem'
+}
+
 $require = @('commit', 'tree')
 if ($Step -eq 'config') { $require += 'inputsDir' }
 if ($Step -eq 'anchor') { $require += 'otherCaSource' }
-Enter-Lab -Experiment 'e5' -Step $Step -Roles 'V-10', 'V-11', 'V-2019' -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
+Enter-Lab -Experiment 'e5' -Step $Step -Roles $StepRoles[$Step] -Breaks $StepBreaks[$Step] -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
     if ($Step -eq 'revoked' -and -not $RevokedOnDashboard) { 'revoke the agent on the dashboard first (agent-identity.md, Revoking an agent), then pass -RevokedOnDashboard' }
     elseif ($Kills -lt 1) { '-Kills is 1 or more' }
 }
@@ -103,7 +130,7 @@ function Assert-Running {
     if (Test-LabDry) { return }
     $service = Get-LabService
     Add-LabResult -Name 'service before the step' -Observed $service.State -Expected 'Running'
-    if ($service.State -ne 'Running') { Exit-Lab -Code 1 -Message 'E5 starts from an enrolled, reporting endpoint: revert its checkpoint' }
+    if ($service.State -ne 'Running') { Exit-Lab -Code 1 -Message 'E5 starts from an enrolled, reporting endpoint: revert its checkpoint (on PE, start the service)' }
 }
 
 # Kills the service's process and returns the seconds until the service runs a new one.
@@ -158,7 +185,7 @@ function Watch-PermanentFailure {
     Add-LabResult -Name "$Name identity unchanged (agent_id read as SYSTEM)" -Observed ((Read-AgentId -Label "after-$Name") -eq $KnownId) -Expected $true -Note "before $KnownId"
 }
 
-# configuration.md :563-600 (common.ps1's Set-LabAgentConfig): [heartbeat] interval_seconds = 0
+# configuration.md :617-658 (common.ps1's Set-LabAgentConfig): [heartbeat] interval_seconds = 0
 # appended. Where agent.toml already has a [heartbeat] table, the second one is itself invalid
 # TOML; either is code 2 (install.md :762).
 function Set-RefusedConfiguration {
