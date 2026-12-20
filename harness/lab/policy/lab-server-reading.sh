@@ -1,27 +1,29 @@
 #!/usr/bin/env bash
 # The server's side of E7, E10, E11 and E13 of step 7's validation plan
-# (docs/product/validation-plan.md:442-452, :484-509, :530-539; The evidence, :270-296): what S
+# (docs/product/validation-plan.md:625-635, :667-692, :713-722; The evidence, :450-476): what S
 # holds of one agent, read and changed nothing. On S, as root, which runs the bundle's Docker
-# Compose:
+# Compose: on H3, or, in the lab of 2026-12-20, in the WSL2 distribution cg-lab on H1
+# (validation-plan.md:53-62), where it runs alike, its inputs the same:
 #
-#   sudo bash lab-server-reading.sh --params <H3's parameter file> [--dry-run] <reading> <its options>
+#   sudo bash lab-server-reading.sh --params <S's parameter file> [--dry-run] <reading> <its options>
 #
-# The lab guard (validation-plan.md:652-669, P1.5 and P1.6) is ../h3/lab-lib.sh's, which
+# The lab guard (validation-plan.md:843-869, P1.5 and P1.6) is ../h3/lab-lib.sh's, which
 # harness/lab/server's scripts share: lab_guard S runs before any action, a dry run's included,
 # and exits with code 2 and one line naming each reason:
 # - the system is not Linux;
-# - the lab mark /etc/cg-lab/lab-host.json, which Manuel creates on H3 and no script creates or
+# - the lab mark /etc/cg-lab/lab-host.json, which Manuel creates on S and no script creates or
 #   changes, does not exist, is not root's alone, or is not a JSON object whose "role" names S
-#   (H3's names S and H3 together) and whose "computerName" is this machine's (uname -n,
-#   compared without case);
-# - the parameter file is not given, does not exist, is not a JSON object, or is another
-#   machine's: its computerName is not this machine's name.
+#   (H3's names S and H3 together, cg-lab's S alone) and whose "computerName" is this machine's
+#   (uname -n, compared without case; in cg-lab, the distribution's name as it prints it);
+# - the parameter file is not given, does not exist, is not root's alone, is not a JSON object,
+#   or is another machine's: its computerName is not this machine's name. It is S's file: H3's
+#   one file on H3, cg-lab's own in cg-lab (../README.md, *The parameter files*).
 # Then, before any action too, with exit code 2: the file lacks evidenceRoot, the folder the
 # readings are written to, or s.bundleDir, the bundle's directory, or either is not an absolute
 # path, evidenceRoot with a cg-lab, cglab or cg-evidence folder (../README.md, *The parameter
 # files*); a real run is not root's; the evidence root exists and is a link or not root's alone
-# (owner root, writable by root alone). The development host has no mark, so the script refuses
-# there.
+# (owner root, writable by root alone). The development host has no mark, in its Windows or in
+# any WSL2 distribution of it but cg-lab, so the script refuses there.
 #
 # The readings:
 #   agents --hostname <name>
@@ -69,7 +71,7 @@ LAB_ARGS=("$@")
 
 # A usage error: one line, exit 2, as every refusal of the kit.
 usage() {
-  echo "lab-server-reading.sh: refused: usage: sudo bash lab-server-reading.sh --params <H3's parameter file> [--dry-run] agents --hostname <name> | logons|heartbeats|events --agent-id <id> --from <ms> --to <ms> | ingest-log --agent-id <id> --since <UTC time> [--until <UTC time>]" >&2
+  echo "lab-server-reading.sh: refused: usage: sudo bash lab-server-reading.sh --params <S's parameter file> [--dry-run] agents --hostname <name> | logons|heartbeats|events --agent-id <id> --from <ms> --to <ms> | ingest-log --agent-id <id> --since <UTC time> [--until <UTC time>]" >&2
   exit 2
 }
 
@@ -256,6 +258,9 @@ set -e
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "host: $this_host"
+  # WSL2's kernel names itself here: cg-lab's S is not the supported deployment, and its record
+  # says so (validation-plan.md:56-57).
+  echo "kernel: $(uname -r 2> /dev/null || echo unknown)"
   echo "parameter file: $params"
   echo "project dir: $dir"
   printf 'command:'

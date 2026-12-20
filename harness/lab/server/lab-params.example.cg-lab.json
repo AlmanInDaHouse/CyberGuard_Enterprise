@@ -1,0 +1,16 @@
+{
+  "computerName": "cg-lab",
+  "evidenceRoot": "/var/lib/cg-evidence",
+  "s": {
+    "bundleDir": "/srv/cyberguard",
+    "dashboardHostname": "cyberguard.cglab.internal",
+    "agentServerNames": ["cyberguard.cglab.internal"],
+    "ports": { "https": 443, "http": 80, "enroll": 8444, "heartbeat": 8443 }
+  },
+  "web": {
+    "root": "/srv/cg-lab/web",
+    "address": "<cg-lab's eth0 IPv4 address, as ip -4 -br addr show eth0 prints it, without its prefix>",
+    "port": 8080,
+    "name": "downloads.cglab.internal"
+  }
+}

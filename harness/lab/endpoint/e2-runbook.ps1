@@ -1,7 +1,7 @@
 # E2: the endpoint runbook on V-2019, V-10, V-11 and PE (docs/product/validation-plan.md
-# :301-343), for install_ac_016 (SPEC-024 :348), #59's platforms (SPEC-024 :371-374), Open
+# :506-548), for install_ac_016 (SPEC-024 :348), #59's platforms (SPEC-024 :371-374), Open
 # questions 4 and 5's readings (install.md :703-740; SPEC-024 :629-668, :2661-2663) and the
-# records install_ac_001 and install_ac_004 read on the installed service (:340-343). Each step
+# records install_ac_001 and install_ac_004 read on the installed service (:545-548). Each step
 # runs the runbook's own blocks, in an elevated Windows PowerShell, on a lab endpoint:
 #
 #   install    install.md :322-441: the inputs' directory (:345-353), the setup and the anchor

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # E9, an enrolled endpoint copied (R18, #170), H3's part (docs/product/validation-plan.md, E9
-# :466-482). clone copies the enrolled V-11, shut off, as a second machine: its disk unchanged
+# :649-665). clone copies the enrolled V-11, shut off, as a second machine: its disk unchanged
 # (a full copy with qemu-img convert, which qemu-img compare then checks), its UEFI variables
 # and its TPM state, with a network adapter of its own (libvirt gives it a new MAC address), so
-# that both copies boot on the lab's network (:468-470), with 3 GB each (:113).
-# offline-read attaches a machine's disk read-only on H3 (qemu-nbd --read-only, :477-479) and
+# that both copies boot on the lab's network (:651-653), with 3 GB each (:283).
+# offline-read attaches a machine's disk read-only on H3 (qemu-nbd --read-only, :660-662) and
 # records what an offline reader finds of the agent's files and their protection, without
-# copying any file's content: on an encrypted volume, that it cannot be read (:480-482, the
+# copying any file's content: on an encrypted volume, that it cannot be read (:663-665, the
 # BitLocker case on V-11's virtual TPM when PE has none). remove deletes the copy.
 #
 #   sudo bash lab-e9-clone.sh clone|offline-read|remove --params <H3's parameter file>
@@ -123,7 +123,7 @@ set_memory() {
   fi
 }
 
-# The machines, their memory and the copy's files: the state an action leaves (:280).
+# The machines, their memory and the copy's files: the state an action leaves (:460).
 state_after() {
   lab_read state-after-machines virsh list --all --name
   lab_read state-after-source-memory bash -c "virsh dumpxml --inactive $(printf '%q' "$source_vm") | grep -E '<(memory|currentMemory) '"

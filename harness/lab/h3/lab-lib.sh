@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The lab's bash library (docs/product/validation-plan.md, *The lab* :57-178, *The evidence*
-# :270-296, P1.5 :652-658 and P1.6 :659-669). The scripts of harness/lab/h3/ and
+# The lab's bash library (docs/product/validation-plan.md, *The lab* :220-352, *The evidence*
+# :450-476, P1.5 :843-849 and P1.6 :850-869). The scripts of harness/lab/h3/ and
 # harness/lab/server/ source it; it is not run on its own. Both roles run on H3, which is S too
-# (validation-plan.md:113). The kit's index, harness/lab/README.md, gives the mark, the
+# (validation-plan.md:283). The kit's index, harness/lab/README.md, gives the mark, the
 # parameter file's keys and the exit codes for every folder.
 #
 # The guard (P1.6). lab_guard <role> <parameter file> refuses with exit code 2 and one line
@@ -395,7 +395,7 @@ lab_evidence_root() {
   fi
 }
 
-# The run's evidence folder and the machine's record (validation-plan.md:270-280): the machine,
+# The run's evidence folder and the machine's record (validation-plan.md:450-460): the machine,
 # its free memory and its clock's synchronization, the mark, and a copy of the parameter file
 # ("kept with the evidence", P1.5) with its SHA-256.
 lab_evidence_init() {
@@ -528,7 +528,7 @@ lab_is_mac() { [[ $1 =~ ^52:54:00(:[0-9a-f]{2}){3}$ ]]; }
 lab_is_dns_name() {
   [ "${#1}" -le 253 ] && [[ $1 =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$ ]]
 }
-# A name with a dot, which Windows places in the Internet zone (validation-plan.md:256-258).
+# A name with a dot, which Windows places in the Internet zone (validation-plan.md:436-438).
 lab_is_dotted_name() { lab_is_dns_name "$1" && [[ $1 == *.* ]]; }
 
 lab_is_ipv4() {

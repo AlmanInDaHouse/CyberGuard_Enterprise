@@ -1,9 +1,9 @@
 <#
 E11 of step 7's validation plan: a changed service account.
-docs/product/validation-plan.md:498-509 (E11) and :270-296 (The evidence); the host state comes
+docs/product/validation-plan.md:681-692 (E11) and :450-476 (The evidence); the host state comes
 from docs/handoff-session-85.md:50-51 and roadmap step 7 (docs/product/roadmap.md:789).
 
-On V-10 (V-11 where there is no V-10, validation-plan.md:188-189), a domain member with the agent
+On V-10 (V-11 where there is no V-10, validation-plan.md:365-366), a domain member with the agent
 installed by the setup and enrolled, from a checkpoint, in an elevated Windows PowerShell 5.1:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File e11-service-account.ps1 -ParameterFile <this
@@ -11,7 +11,7 @@ installed by the setup and enrolled, from a checkpoint, in an elevated Windows P
 
 The lab guard runs first (README.md): the mark names V-10 or V-11 and this computer, and the
 parameter file is this machine's. The script breaks the machine's state, so it also refuses on
-PE and DC (validation-plan.md:667-668). The parameter file gives commit, tree, evidenceRoot,
+PE and DC (validation-plan.md:858-859). The parameter file gives commit, tree, evidenceRoot,
 setupSource and setupSha256 (the installed version's setup) and, for Change, e11Account.
 
 - Before: the service's configuration (sc.exe qc, and Win32_Service), the agent's id and its
@@ -51,7 +51,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
+# The lab guard (validation-plan.md:843-869): nothing runs before it.
 $lab = Assert-LabHost -Roles @('V-10', 'V-11') -ParameterFile $ParameterFile -Disposable
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry -Setup
@@ -118,7 +118,7 @@ switch ($Phase) {
   }
   'Change' {
     $obj = $Account
-    $null = Invoke-LabStep $run 'config' "sc.exe config CyberGuardAgent obj= $obj (validation-plan.md:502-503)" {
+    $null = Invoke-LabStep $run 'config' "sc.exe config CyberGuardAgent obj= $obj (validation-plan.md:685-686)" {
       if ($managed) {
         # A managed service account takes no password (ChangeServiceConfig's lpPassword NULL).
         & sc.exe config CyberGuardAgent obj= $obj

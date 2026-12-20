@@ -1,7 +1,7 @@
 // Compares an endpoint's Security-log logon records with the agent's logon rows on the server,
 // for E7 (#50) and E13's domain controller in step 7's validation plan
-// (docs/product/validation-plan.md:442-452, :532-533). On the development host, where the
-// evidence comes back (:285-287):
+// (docs/product/validation-plan.md:625-635, :123, :715-716). On the development host, where the
+// evidence comes back (:465-467):
 //
 //   node compare-logons.mjs --endpoint <logon-records.jsonl> --server <logons-*.jsonl> [--split <ms>]
 //
@@ -11,11 +11,14 @@
 // lab-server-reading.sh's `logons` reading of the same window. A record and a row are the same
 // logon when the record's TimeCreated (the agent's `time`, to 100 ns), its TargetUserSid (the
 // row's user_uid) and its outcome (4624 or 4625, the row's status_id 1 or 2,
-// agent/cg-agent/src/cges/emit.rs:201) agree. It prints one JSON line: the counts, the expected
-// records with no row, the rows with no record, and the matched pairs whose logon type differs
-// from the agent's mapping (mod.rs:226-232); with --split, the Event Log service's restart in
-// milliseconds, each count before it and from it on. It reads two files and writes to standard
-// output alone; it acts on no machine, so it has no lab guard, like lab-analyze.ts.
+// agent/cg-agent/src/cges/emit.rs:201) agree. No name is compared, so a domain account and a
+// local one match alike: on PE, a workgroup computer (:123), the logon E7 causes is a local
+// user's, whose TargetDomainName is the computer's name and whose SID is the machine's
+// S-1-5-21-... one. It prints one JSON line: the counts, the expected records with no row, the
+// rows with no record, and the matched pairs whose logon type differs from the agent's mapping
+// (mod.rs:226-232); with --split, the Event Log service's restart in milliseconds, each count
+// before it and from it on. It reads two files and writes to standard output alone; it acts on
+// no machine, so it has no lab guard, like lab-analyze.ts.
 //
 // Exit codes: 0 compared, 2 usage or an unreadable input.
 import { readFileSync } from "node:fs";

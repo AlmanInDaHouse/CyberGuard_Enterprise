@@ -1,5 +1,5 @@
 # E2: an unelevated token's effective access to what the setup installed (docs/product/
-# validation-plan.md :340-343): install_ac_001's "an ordinary user cannot change its control/
+# validation-plan.md :545-548): install_ac_001's "an ordinary user cannot change its control/
 # configuration or binary" and install_ac_004's "a different standard user and the enrolling
 # administrator's filtered token cannot read/decrypt, replace, delete, take ownership through
 # owner rights, or change the ACL of identity/config/staging files ... Check effective access"

@@ -440,6 +440,36 @@ describe("a triggers run", () => {
     assert.match(formatTriggers(report), /NOT ALL FIRED/);
   });
 
+  test("a rule the record lists as not simulated is NOT_SIMULATED with its reason, and does not block ALL FIRED", () => {
+    const g = fixture();
+    g.record.triggers = g.record.triggers.slice(0, 2);
+    g.record.not_simulated = [
+      { rule_id: "rule.internal_host_sweep", reason: "needs 25 private addresses" },
+      { rule_id: "rule.not_in_the_set", reason: "ignored: not a rule of the set" },
+    ];
+    const rules = [...RULE_SET.slice(0, 2), { id: "rule.internal_host_sweep", level: "medium", severity_id: 3 }];
+    const r = analyzeTriggers(g.record, expOf(g), { rules });
+    const sweep = r.rules.find((x) => x.rule_id === "rule.internal_host_sweep");
+    assert.equal(sweep.verdict, "NOT_SIMULATED");
+    assert.equal(sweep.reason, "needs 25 private addresses");
+    assert.equal(r.rules.some((x) => x.rule_id === "rule.not_in_the_set"), false);
+    assert.equal(r.ok, true);
+    const text = formatTriggers(r);
+    assert.match(text, /rules: 2 of 3 fired, 1 not simulated/);
+    assert.match(text, /rule\.internal_host_sweep: NOT_SIMULATED: needs 25 private addresses/);
+    assert.match(text, /verdict: ALL FIRED \(1 rules not simulated, listed above\)/);
+  });
+
+  test("a rule not simulated does not hide another rule NOT_EXERCISED", () => {
+    const g = fixture();
+    g.record.triggers = g.record.triggers.slice(0, 2);
+    g.record.not_simulated = [{ rule_id: "rule.internal_host_sweep", reason: "r" }];
+    const rules = [...RULE_SET.slice(0, 3), { id: "rule.internal_host_sweep", level: "medium", severity_id: 3 }];
+    const r = analyzeTriggers(g.record, expOf(g), { rules });
+    assert.equal(r.rules.find((x) => x.rule_id === "rule.office_spawns_lolbin").verdict, "NOT_EXERCISED");
+    assert.equal(r.ok, false);
+  });
+
   test("two alerts of the rule in the window are NOT_ONE_ALERT", () => {
     const g = fixture();
     g.record.triggers = [g.record.triggers[0]];
@@ -509,6 +539,154 @@ describe("a triggers run", () => {
     g.detections[0].hostname = "v-11.cglab.internal";
     const r = analyzeTriggers(g.record, expOf(g), { rules: RULE_SET.slice(0, 1) });
     assert.deepEqual(r.errors, []);
+  });
+
+  test("a PE record (the lab of 2026-12-20) is read against PE's agent, and its warnings name PE", () => {
+    const g = fixture();
+    g.record.triggers = g.record.triggers.slice(0, 2);
+    g.record.role = "PE";
+    g.record.computer_name = "CGLAB-H2";
+    g.record.defender = { error: "Get-MpThreatDetection failed", unassigned: [] };
+    g.detections[0].hostname = "cglab-h2";
+    const r = analyzeTriggers(g.record, expOf(g), { rules: RULE_SET.slice(0, 2) });
+    assert.deepEqual(r.errors, []);
+    assert.equal(r.ok, true);
+    assert.equal(r.hostname, "cglab-h2");
+    const warning = "Defender's detections could not be read on CGLAB-H2: Get-MpThreatDetection failed";
+    assert.ok(r.warnings.some((w) => w === warning));
+    assert.ok(r.warnings.every((w) => !/V-11/.test(w)));
+    assert.match(formatTriggers(r), /\(cglab-h2\)/);
+    g.detections[0].hostname = "V-11";
+    const other = analyzeTriggers(g.record, expOf(g), { rules: RULE_SET.slice(0, 2) });
+    assert.ok(other.errors.some((e) => /reports host V-11, the record's is CGLAB-H2/.test(e)));
+    assert.equal(other.ok, false);
+  });
+});
+
+describe("a connection's and a logon's trigger", () => {
+  const CURL = path(SYS, "curl.exe");
+  const PWSH = path(SYS, "WindowsPowerShell", "v1.0", "powershell.exe");
+  const ADMIN = "rule.remote_admin_port_from_unexpected_process";
+  const NEWCRED = "rule.new_credentials_logon";
+  const rules = [
+    { id: ADMIN, level: "low", severity_id: 2 },
+    { id: NEWCRED, level: "medium", severity_id: 3 },
+  ];
+  function netFixture() {
+    const f = fixture();
+    f.record.triggers = [
+      trigger("remote_admin_port_from_unexpected_process", ADMIN, "run", 600, CURL, T0 + 1000, {
+        subject: "connection",
+        image_suffix: `${B}curl.exe`,
+        parent_image_suffix: null,
+        dst_port: 445,
+        logon_type_id: null,
+        status_id: null,
+      }),
+      trigger("new_credentials_logon", NEWCRED, "run", 700, PWSH, T0 + 31_000, {
+        subject: "logon",
+        image_suffix: `${B}powershell.exe`,
+        parent_image_suffix: null,
+        dst_port: null,
+        logon_type_id: 9,
+        status_id: 1,
+      }),
+    ];
+    f.events = [
+      launch("p1", 600, 50, CURL, T0 + 1100),
+      { event_id: "c0", class_uid: 4001, activity_id: 1, process_pid: 600, dst_port: 53, net_direction: "outbound", time: ch(T0 + 1150) },
+      { event_id: "c1", class_uid: 4001, activity_id: 1, process_pid: 600, dst_port: 445, net_direction: "outbound", time: ch(T0 + 1200) },
+      { event_id: "c2", class_uid: 4001, activity_id: 1, process_pid: 4, dst_port: 445, net_direction: "outbound", time: ch(T0 + 1300) },
+      launch("p2", 700, 50, PWSH, T0 + 31_100),
+      { event_id: "l0", class_uid: 3002, activity_id: 1, process_pid: 0, logon_type_id: 3, status_id: 1, time: ch(T0 + 31_200) },
+      { event_id: "l1", class_uid: 3002, activity_id: 1, process_pid: 0, logon_type_id: 9, status_id: 1, time: ch(T0 + 31_400) },
+    ];
+    const net = (id, eventId, ms) =>
+      alert(id, ADMIN, eventId, ms, "", {
+        severity_id: 2,
+        dedup_key: `${AGENT}::${ADMIN}::net/outbound/445/curl.exe::${Math.floor(ms / 1000 / 300)}`,
+        incident_ids: ["k1"],
+      });
+    const logon = (id, eventId, ms) =>
+      alert(id, NEWCRED, eventId, ms, "", {
+        severity_id: 3,
+        dedup_key: `${AGENT}::${NEWCRED}::logon/9/1::${Math.floor(ms / 1000 / 300)}`,
+        incident_ids: ["k2"],
+      });
+    f.detections = [
+      f.detections[0],
+      net("n1", "c1", T0 + 1200),
+      logon("g1", "l1", T0 + 31_400),
+      { kind: "incident", incident_id: "k1", severity_id: 2, alert_ids: ["n1"], created_at: pg(T0 + 9000) },
+      { kind: "incident", incident_id: "k2", severity_id: 3, alert_ids: ["g1"], created_at: pg(T0 + 39_000) },
+    ];
+    return { f, net, logon };
+  }
+
+  test("an alert citing the connection of the run's process to its port is FIRED", () => {
+    const { f } = netFixture();
+    const r = analyzeTriggers(f.record, expOf(f), { rules });
+    const t = r.triggers.find((x) => x.trigger_id === "remote_admin_port_from_unexpected_process");
+    assert.equal(t.verdict, "FIRED");
+    assert.deepEqual(t.captured.subjects.map((s) => s.event_id), ["c1"]);
+    assert.equal(t.delay_seconds, 7);
+  });
+
+  test("an alert citing a logon of its type and status in the window is FIRED", () => {
+    const { f } = netFixture();
+    const r = analyzeTriggers(f.record, expOf(f), { rules });
+    const t = r.triggers.find((x) => x.trigger_id === "new_credentials_logon");
+    assert.equal(t.verdict, "FIRED");
+    assert.deepEqual(t.captured.subjects.map((s) => s.event_id), ["l1"]);
+    assert.equal(r.ok, true);
+  });
+
+  test("an alert on another process's connection does not count; no connection is NOT_CAPTURED", () => {
+    const { f, net } = netFixture();
+    f.detections[1] = net("n1", "c2", T0 + 1300);
+    f.detections[1].dedup_key = f.detections[1].dedup_key.replace("/curl.exe::", "/::");
+    let r = analyzeTriggers(f.record, expOf(f), { rules });
+    assert.equal(r.triggers[0].verdict, "NOT_FIRED");
+    f.events = f.events.filter((e) => e.event_id !== "c1");
+    r = analyzeTriggers(f.record, expOf(f), { rules });
+    assert.equal(r.triggers[0].verdict, "NOT_CAPTURED");
+    assert.match(r.triggers[0].reason, /no connection of pid 600's processes to port 445/);
+  });
+
+  test("on PE a connection to PE's own hotspot address is FIRED; no listener is NOT_CAPTURED", () => {
+    // The lab of 2026-12-20: e14AdminPortPeer is PE's own address, where PE's Server service
+    // answers on 445. The comparison reads the connection by pid and port, whatever its peer.
+    const { f } = netFixture();
+    f.record.role = "PE";
+    f.record.computer_name = "CGLAB-H2";
+    f.detections[0].hostname = "cglab-h2";
+    const own = "192.168.43.20";
+    f.record.triggers[0].connections = [{ protocol: "tcp", destination: own, port: 445, pid: 600 }];
+    let r = analyzeTriggers(f.record, expOf(f), { rules });
+    assert.deepEqual(r.errors, []);
+    assert.equal(r.triggers[0].verdict, "FIRED");
+    assert.deepEqual(r.triggers[0].captured.subjects.map((s) => s.event_id), ["c1"]);
+    // PE's Server service disabled: curl's connection is refused (exit code 7), no 4001 event.
+    f.record.triggers[0].launched.exit_code = 7;
+    f.events = f.events.filter((e) => e.event_id !== "c1");
+    f.detections = f.detections.filter((d) => d.alert_id !== "n1");
+    r = analyzeTriggers(f.record, expOf(f), { rules });
+    assert.equal(r.triggers[0].verdict, "NOT_CAPTURED");
+    assert.match(r.triggers[0].reason, /no connection of pid 600's processes to port 445/);
+  });
+
+  test("no logon of the type in the window is NOT_CAPTURED; an earlier alert of its key is DEDUPLICATED", () => {
+    const { f, logon } = netFixture();
+    const g = netFixture().f;
+    g.events = g.events.filter((e) => e.event_id !== "l1");
+    let r = analyzeTriggers(g.record, expOf(g), { rules });
+    assert.equal(r.triggers[1].verdict, "NOT_CAPTURED");
+    assert.match(r.triggers[1].reason, /no logon of type 9/);
+    const bucketStart = Math.floor((T0 + 31_400) / 300_000) * 300_000;
+    f.detections[2] = logon("g0", "l-earlier", bucketStart + 1000);
+    r = analyzeTriggers(f.record, expOf(f), { rules });
+    assert.equal(r.triggers[1].verdict, "DEDUPLICATED");
+    assert.deepEqual(r.triggers[1].alerts.map((a) => a.alert_id), ["g0"]);
   });
 });
 
@@ -584,14 +762,73 @@ describe("simulate.ps1, against the rule set and the plan's P5", () => {
     rule: m[2],
   }));
 
-  test("every rule of rules/windows has its trigger, named by its id, and every trigger names a rule of it", () => {
+  const notSimulated = [
+    ...table.matchAll(/@\{ Rule = '(rule\.[a-z0-9_]+)'\s+Reason = '([^']*)' \}/g),
+  ].map((m) => ({ rule: m[1], reason: m[2] }));
+
+  test("every rule of rules/windows has its trigger, named by its id, or a not-simulated line, never both", () => {
     assert.ok(ruleIds.length >= 10);
-    assert.ok(entries.length >= ruleIds.length);
     for (const id of ruleIds) {
       const own = entries.filter((e) => e.rule === id && `rule.${e.id}` === id);
-      assert.equal(own.length, 1, `rule ${id} has no trigger`);
+      const not = notSimulated.filter((n) => n.rule === id);
+      assert.equal(own.length + not.length, 1, `rule ${id}: ${own.length} trigger(s), ${not.length} not-simulated line(s)`);
     }
     for (const e of entries) assert.ok(ruleIds.includes(e.rule), `${e.id} names ${e.rule}`);
+  });
+
+  test("each not-simulated line names a rule of rules/windows and gives a one-line reason", () => {
+    assert.equal(notSimulated.length, [...table.matchAll(/@\{ Rule = '/g)].length);
+    for (const n of notSimulated) {
+      assert.ok(ruleIds.includes(n.rule), `${n.rule} is not a rule of rules/windows`);
+      assert.ok(n.reason.length >= 20, `${n.rule} gives no reason`);
+    }
+    assert.equal(new Set(notSimulated.map((n) => n.rule)).size, notSimulated.length);
+  });
+
+  test("the triggers exercise more of the rules than they leave out", () => {
+    const triggered = ruleIds.filter((id) => entries.some((e) => `rule.${e.id}` === id));
+    assert.equal(triggered.length + notSimulated.length, ruleIds.length);
+    assert.ok(triggered.length > notSimulated.length);
+  });
+
+  test("a run trigger runs a System32 binary, and connects only to the lab's e14AdminPortPeer", () => {
+    const files = [...table.matchAll(/File = '([^']+)'/g)].map((m) => m[1]);
+    assert.ok(files.length >= 2);
+    for (const f of files) assert.ok(f.startsWith("{System32}\\"), f);
+    const urls = [...table.matchAll(/[a-z]+:\/\/[^\s']*/gi)].map((m) => m[0]);
+    assert.deepEqual(urls, ["http://{AdminPortPeer}:445/"]);
+    const example = JSON.parse(readFileSync(join(HERE, "lab-params.example.v11.json"), "utf8"));
+    assert.ok("e14AdminPortPeer" in example);
+    assert.match(text, /\$lacks \+= \(?'e14AdminPortPeer/);
+  });
+
+  test("e14AdminPortPeer may be one of the endpoint's own addresses: PE's own hotspot address", () => {
+    // The lab of 2026-12-20: PE's own Server service answers on 445, so the guard checks the
+    // peer is a private IPv4 address and never compares it with this machine's addresses.
+    const guard = text.slice(text.indexOf("function Assert-LabHost"), text.indexOf("# ---- Helpers."));
+    assert.match(guard, /Test-PrivateIPv4 \$script:AdminPortPeer/);
+    assert.doesNotMatch(text, /Get-NetIPAddress|GetHostAddresses|Win32_NetworkAdapterConfiguration/);
+    assert.match(guard, /PE''s own on the hotspot for PE, DC''s on the lab''s network for V-11/);
+    assert.doesNotMatch(text, /H1's on the hotspot|H1''s on the hotspot|H1's hotspot address/);
+    const readme = readFileSync(join(HERE, "README.md"), "utf8");
+    assert.match(readme, /### The connection's peer on PE/);
+    assert.doesNotMatch(readme, /The connection's peer on H1/);
+  });
+
+  test("it runs on PE (the lab of 2026-12-20) and V-11 (H3's), each with its example parameter file", () => {
+    assert.match(text, /^\$Roles = @\('PE', 'V-11'\)\r?$/m);
+    const v11 = JSON.parse(readFileSync(join(HERE, "lab-params.example.v11.json"), "utf8"));
+    const pe = JSON.parse(readFileSync(join(HERE, "lab-params.example.pe.json"), "utf8"));
+    assert.equal(v11.role, "V-11");
+    assert.equal(pe.role, "PE");
+    assert.deepEqual(Object.keys(pe), Object.keys(v11));
+    for (const key of ["evidenceRoot", "version"]) assert.equal(pe[key], v11[key], key);
+    assert.equal(pe.e14AdminPortPeer, "<PE's own IPv4 address on the hotspot>");
+    const usage = text.slice(text.indexOf("$Usage = @'"), text.indexOf("function Exit-Usage"));
+    assert.match(usage, /PE's or V-11's file/);
+    const guard = text.slice(text.indexOf("function Assert-LabHost"), text.indexOf("# ---- Helpers."));
+    assert.match(guard, /runs on PE or V-11 alone/);
+    assert.doesNotMatch(text, /DC synchronizes/);
   });
 
   test("trigger ids are unique", () => {

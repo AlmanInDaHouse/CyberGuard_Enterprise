@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The lab's virtual machines on H3 (docs/product/validation-plan.md, *Roles* :59-87, the
-# allocation :111-116): DC, V-2019, V-10 and V-11 as KVM guests of libvirt, each with a qcow2
+# The lab's virtual machines on H3 (docs/product/validation-plan.md, *Roles* :222-253, the
+# allocation :281-286): DC, V-2019, V-10 and V-11 as KVM guests of libvirt, each with a qcow2
 # disk on the emulated SATA bus and an e1000e network adapter, so that no third-party driver runs
-# in a guest (:70-72), and UEFI (OVMF) with Secure Boot and a virtual TPM 2.0 (swtpm), which
-# V-11 needs (:67) and which give every machine the UEFI variables and TPM state that the
-# checkpoints copy (:80-87, lab-checkpoint.sh). It defines the machine and starts it on its
+# in a guest (:236-238), and UEFI (OVMF) with Secure Boot and a virtual TPM 2.0 (swtpm), which
+# V-11 needs (:233) and which give every machine the UEFI variables and TPM state that the
+# checkpoints copy (:246-253, lab-checkpoint.sh). It defines the machine and starts it on its
 # installation ISO; Manuel installs Windows from its console.
 #
 #   sudo bash lab-vm-create.sh --params <H3's parameter file> --role dc|v2019|v10|v11
@@ -13,7 +13,7 @@
 # From the parameter file (../README.md, *The parameter files*): evidenceRoot, h3.poolDir,
 # h3.network.name, and h3.machines.<role>.name and .iso; optionally .memoryMib, .vcpus,
 # .diskGib and .mac. The role sets the defaults: dc 3072 MiB, v2019, v10 and v11 4096 MiB, 2
-# virtual processors each (:113), a 60 GiB disk (64 GiB for v10 and v11, Windows 11's floor),
+# virtual processors each (:283), a 60 GiB disk (64 GiB for v10 and v11, Windows 11's floor),
 # and the osinfo id win2k19, win2k19, win10 or win11. The disk is <poolDir>/<name>/disk.qcow2.
 # It refuses a name libvirt already holds, a disk that exists, or a network that is not active
 # (lab-network.sh define). Its evidence: the domain's XML and the disk's qemu-img info.

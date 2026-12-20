@@ -1,40 +1,51 @@
 <#
 E7 of step 7's validation plan: the Event Log service restarted (debt #50).
-docs/product/validation-plan.md:442-452 (E7) and :270-296 (The evidence); the risk it reads is
-SPEC-020's (docs/specs/SPEC-020-agent-logon-telemetry-windows-security-log.md:292): what EvtNext
-returns, and what the agent does, after the Event Log service restarts.
+docs/product/validation-plan.md:625-635 (E7), :123 (E7 on PE, in the lab of 2026-12-20) and
+:450-476 (The evidence); the risk it reads is SPEC-020's
+(docs/specs/SPEC-020-agent-logon-telemetry-windows-security-log.md:292): what EvtNext returns,
+and what the agent does, after the Event Log service restarts.
 
-On V-10 and V-2019 (V-11 where there is no V-10, validation-plan.md:188-189), domain members with
-the agent installed by the setup, enrolled and reporting, in an elevated Windows PowerShell 5.1:
+On V-10 and V-2019 (V-11 where there is no V-10, validation-plan.md:365-366), domain members, and
+on PE, the workgroup computer of the lab of 2026-12-20 whose user is a standard local user
+(:67-71), each with the agent installed by the setup, enrolled and reporting, in an elevated
+Windows PowerShell 5.1:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File e7-eventlog-restart.ps1 -ParameterFile <this
     machine's parameter file> [-FailedLogonProbe] [-SettleSeconds 30] [-LogonWaitSeconds 600]
     [-ObserveSeconds 120] [-DryRun]
 
-The lab guard runs first (README.md): the mark names V-10, V-11 or V-2019 and this computer, and
-the parameter file is this machine's; it refuses on PE and DC. The parameter file gives commit,
-tree, evidenceRoot, setupSource and setupSha256, and e7LogonUser, the lab domain user as
-DOMAIN\name.
+The lab guard runs first (README.md): the mark names V-10, V-11, V-2019 or PE and this computer,
+and the parameter file is this machine's; it refuses on DC. The restart leaves the endpoint
+working, so PE takes it (validation-plan.md:166-167). The parameter file gives commit, tree,
+evidenceRoot, setupSource and setupSha256, and e7LogonUser, the user whose logon the run causes:
+on a domain member the lab domain user as DOMAIN\name; on PE, which has no domain, the lab's
+standard local user as COMPUTERNAME\name, this computer's name before the backslash, as the
+user's 4624 names it (TargetDomainName).
 
 The plan's three steps, in one run:
 1. The agent runs and reports logons: its service, its id and its subscription line are read,
    and with -FailedLogonProbe a failed network logon of a random name is made first, as
    auth_ac_013 makes one, so that the server's rows show the subscription working before.
 2. Restart-Service EventLog -Force, with the Event Log service's process before and after.
-3. A domain user's interactive logon: the operator signs e7LogonUser in at the machine's console
-   while the script waits for its 4624. The script handles no password. With -FailedLogonProbe a
-   second failed logon follows the restart.
+3. An interactive logon (validation-plan.md:631), the domain user's on a member and the local
+   user's on PE (:123): the operator signs e7LogonUser in at the machine's console while the
+   script waits for its 4624. The script handles no password. With -FailedLogonProbe a second
+   failed logon follows the restart.
 The readings: the window's 4624 and 4625 records, each marked as the agent treats it
 (logon-records.jsonl); the agent's log lines of the window (agent-log.jsonl), its subscription
 lines counted; the System log's 6005 and 6006 and the Security log's 1100; the agent's service
 and Application-log entries. Whether the logon reached the server is read on S with
 lab-server-reading.sh's `logons` reading for the window this run prints, and compared with
 compare-logons.mjs, split at the restart. A logon not delivered with nothing logged is #50's
-defect (validation-plan.md:450-452).
+defect (validation-plan.md:633-635). No reading needs a domain or DC: the logons are this
+machine's Security log's, and the clock's source is recorded as w32tm prints it.
 
 It changes the machine by the restart of the Event Log service alone, which also stops the
 services that depend on it; their states before and after are recorded, and none is started
-again by the script: the machine goes back to its checkpoint after the experiment.
+again by the script. A virtual machine goes back to its checkpoint after the experiment. PE has
+none: a dependent running before the restart and not at the run's end is named in the summary
+(eventLogDependentsNotRunning), and its next lines then ask for PE's restart before the next
+experiment.
 
 Exit codes: 0 done, 1 failed, 2 refused or a usage error, before any action.
 #>
@@ -52,12 +63,19 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
-$lab = Assert-LabHost -Roles @('V-10', 'V-11', 'V-2019') -ParameterFile $ParameterFile
+# The lab guard (validation-plan.md:843-869, P1.5 and P1.6): nothing runs before it.
+$lab = Assert-LabHost -Roles @('V-10', 'V-11', 'V-2019', 'PE') -ParameterFile $ParameterFile
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry -Setup
 $LogonUser = Get-LabParam $lab 'e7LogonUser'
-if ($LogonUser -notmatch '^[A-Za-z0-9-]+\\[^\\ ]+$') {
+$onPE = ($lab.Role -ceq 'PE')
+if ($onPE) {
+  # A workgroup computer's local account: its 4624's TargetDomainName is the computer's name.
+  if ($LogonUser -notmatch '^([A-Za-z0-9-]+)\\[^\\ ]+$' -or $Matches[1] -ne $env:COMPUTERNAME) {
+    Stop-LabUsage ("e7LogonUser is, on PE, the lab's standard local user as $env:COMPUTERNAME\name, " +
+      'this computer''s name before the backslash')
+  }
+} elseif ($LogonUser -notmatch '^[A-Za-z0-9-]+\\[^\\ ]+$') {
   Stop-LabUsage 'e7LogonUser is the lab domain user as DOMAIN\name, with the NetBIOS domain name'
 }
 if ($SettleSeconds -lt 0 -or $LogonWaitSeconds -lt 30 -or $ObserveSeconds -lt 35) {
@@ -74,6 +92,13 @@ $state = @{
   agentId = '<agent id>'; agentPidBefore = $null; agentPidAfter = $null
   eventLogPidBefore = $null; eventLogPidAfter = $null; causedLogon = $null; counts = $null
   subscriptionOpened = 0; subscriptionFailed = @(); logonTargetLines = 0
+  dependentsRunningBefore = @(); dependentsNotRunning = @()
+}
+
+# The Event Log service's dependents that are running, by name.
+function Get-E7RunningDependents {
+  @(Get-Service -Name 'EventLog' -DependentServices |
+      Where-Object { "$($_.Status)" -eq 'Running' } | ForEach-Object { $_.Name })
 }
 
 # A failed network logon of a random name, as auth_ac_013 makes one (SPEC-020): net use exits 2.
@@ -104,6 +129,7 @@ $null = Invoke-LabStep $run 'eventlog-before' 'the Event Log service, its proces
   $e = Get-LabServiceReading -Name 'EventLog'
   $e | Format-List
   $state.eventLogPidBefore = $e.processId
+  $state.dependentsRunningBefore = @(Get-E7RunningDependents)
   Get-Service -Name 'EventLog' -DependentServices | Select-Object Name, Status | Format-Table -AutoSize
 }
 $null = Invoke-LabStep $run 'audit-policy' 'the Logon and Account Lockout audit policy (install.md:711-716)' {
@@ -122,7 +148,7 @@ if ($FailedLogonProbe) {
 }
 
 $restartStart = Get-LabUtcNow
-$null = Invoke-LabStep $run 'restart-eventlog' 'Restart-Service EventLog -Force (validation-plan.md:447)' {
+$null = Invoke-LabStep $run 'restart-eventlog' 'Restart-Service EventLog -Force (validation-plan.md:630)' {
   "begin: $(Format-LabUtc (Get-LabUtcNow))"
   Restart-Service -Name 'EventLog' -Force
   "end: $(Format-LabUtc (Get-LabUtcNow))"
@@ -147,10 +173,17 @@ if ($FailedLogonProbe) {
   }
 }
 
-$null = Invoke-LabStep $run 'domain-logon' "wait up to $LogonWaitSeconds s for $LogonUser's interactive logon at the console (validation-plan.md:448)" {
+# PE is a physical computer, whose keyboard gives Ctrl+Alt+Del; a virtual machine's viewer sends it.
+$secureKeys = "the VM viewer's Send key menu"
+if ($onPE) { $secureKeys = "this computer's keyboard" }
+$logonStep = 'domain-logon'
+if ($onPE) { $logonStep = 'local-logon' }
+$logonDescription = ("wait up to $LogonWaitSeconds s for $LogonUser's interactive logon at the " +
+  'console (validation-plan.md:631, :123)')
+$null = Invoke-LabStep $run $logonStep $logonDescription {
   # Write-Host shows the request at once; the step's output is shown when the step ends.
   $request = ("Sign in $LogonUser at this machine's console now (Switch user, from Ctrl+Alt+Del: " +
-    "the VM viewer's Send key menu), then sign it out and come back to this session.")
+    "$secureKeys), then sign it out and come back to this session.")
   Write-Host $request
   $request
   $deadline = (Get-LabUtcNow).AddSeconds($LogonWaitSeconds)
@@ -212,6 +245,14 @@ $null = Invoke-LabStep $run 'agent-after' 'the agent service and its Application
   Get-LabServiceReading | Format-List
   Get-LabServiceEvents -FromUtc $windowStart -ToUtc (Get-LabUtcNow)
 }
+$dependentsDescription = 'the Event Log service''s dependents running before the restart and not now'
+$null = Invoke-LabStep $run 'dependents-after' $dependentsDescription {
+  Get-Service -Name 'EventLog' -DependentServices | Select-Object Name, Status | Format-Table -AutoSize
+  $running = @(Get-E7RunningDependents)
+  $state.dependentsNotRunning = @($state.dependentsRunningBefore | Where-Object { $running -notcontains $_ })
+  "running before the restart: $($state.dependentsRunningBefore -join ', '); not running now: " +
+  "$($state.dependentsNotRunning -join ', ')"
+}
 
 $fromMs = ConvertTo-LabUnixMs $windowStart
 $toMs = ConvertTo-LabUnixMs $windowEnd
@@ -228,11 +269,18 @@ $run.Summary.logonCounts = $state.counts
 $run.Summary.agentLogonLines = $state.logonTargetLines
 $run.Summary.subscriptionOpenedLines = $state.subscriptionOpened
 $run.Summary.subscriptionFailedLines = $state.subscriptionFailed
+$run.Summary.eventLogDependentsRunningBefore = $state.dependentsRunningBefore
+$run.Summary.eventLogDependentsNotRunning = $state.dependentsNotRunning
 $run.Summary.next = @(
-  ('on S: sudo bash lab-server-reading.sh --params <H3''s parameter file> ' +
+  ('on S: sudo bash lab-server-reading.sh --params <S''s parameter file> ' +
     "logons --agent-id $($state.agentId) --from $fromMs --to $toMs"),
   ('on the development host: node harness/lab/policy/compare-logons.mjs --endpoint ' +
     "<this run>\logon-records.jsonl --server <the logons reading's .jsonl> --split $splitMs")
 )
+if ($onPE -and $state.dependentsNotRunning.Count -gt 0) {
+  # PE has no checkpoint to go back to: its restart gives its services their state at startup.
+  $run.Summary.next += ('on PE: restart it before the next experiment; not running since the ' +
+    "restart: $($state.dependentsNotRunning -join ', ')")
+}
 Save-LabSummary $run
 exit 0

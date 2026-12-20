@@ -1,0 +1,9 @@
+{
+  "computerName": "<PE's computer name, as $env:COMPUTERNAME prints it>",
+  "role": "PE",
+  "evidenceRoot": "C:\\cg-evidence",
+  "commit": "<the build under test's full commit SHA, 40 lowercase hexadecimal digits>",
+  "version": "0.9.1",
+  "serverParameterFile": "<S's parameter file, its absolute path in cg-lab, such as /root/cg-lab/lab-params.json>",
+  "e14AdminPortPeer": "<PE's own IPv4 address on the hotspot>"
+}

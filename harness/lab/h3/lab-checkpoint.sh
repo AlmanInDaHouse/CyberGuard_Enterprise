@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The powered-off checkpoints of the lab's virtual machines on H3 (docs/product/validation-plan.md,
-# *Roles* :80-87): each is a frozen qcow2 layer of the machine's disk with copies of its UEFI
+# *Roles* :246-253): each is a frozen qcow2 layer of the machine's disk with copies of its UEFI
 # variables and its TPM state. The machine runs on an overlay of that layer; a revert discards
 # the overlay, creates a new one on the layer and restores the copies, so a machine reverted
 # always boots anew and never resumes a running agent. E3, E5, E6, E8, E9, E13 and E14 start
-# from one (:369, :409, :425, :456, E9 :70-71, :533, :543).
+# from one (:552, :592, :608, :639, E9 :236-237, :716, :731).
 #
 #   sudo bash lab-checkpoint.sh take|revert|list|delete --params <H3's parameter file>
 #     --vm dc|v2019|v10|v11 [--label <label>] [--power-off] [--start] [--experiment prep]
@@ -25,7 +25,7 @@
 #       refuses a disk.qcow2 that is not an overlay, stages the copies beside the live files,
 #       then replaces the disk and swaps the copies in. --start boots the machine after it. The
 #       revert's UTC time is in run.log: a copy signal the server raises after it is recorded,
-#       not read as E9's (:86-87, ../server/lab-evaluate.sh).
+#       not read as E9's (:252-253, ../server/lab-evaluate.sh).
 # list  prints the checkpoints and the disk's backing chain.
 # delete refuses a checkpoint that any qcow2 of the pool still has as a backing file, or when a
 #       qcow2 of the pool cannot be read.

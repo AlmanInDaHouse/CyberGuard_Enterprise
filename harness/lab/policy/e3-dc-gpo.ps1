@@ -1,6 +1,6 @@
-# E3's trigger on a domain member (docs/product/validation-plan.md :350-352): the computer-
+# E3's trigger on a domain member (docs/product/validation-plan.md :555-557): the computer-
 # startup script a Group Policy object assigns, which runs e3-system-run.ps1 as SYSTEM before
-# anyone signs in. It runs on DC, the lab's domain controller (:57), elevated, with Windows'
+# anyone signs in. It runs on DC, the lab's domain controller (:230), elevated, with Windows'
 # GroupPolicy and ActiveDirectory modules, which a controller holds.
 #
 #   -Action create  a GPO named CG-Lab-E3-Startup-<Computer>: its Scripts (Startup) entry runs

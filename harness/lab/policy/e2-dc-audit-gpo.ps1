@@ -1,8 +1,8 @@
 <#
-The audit policy E2 reads, as a Group Policy object on DC. docs/product/validation-plan.md:331-334
-(E2: the endpoint's audit settings, of which DC's policy is the one Group Policy applies), :64
-(DC's role: Group Policy's audit policy, SPEC-024 :641), :648-650 (P1.4: the GPO of the audit
-policy E2 reads, as the script that creates it and the one that removes it) and :270-296 (The
+The audit policy E2 reads, as a Group Policy object on DC. docs/product/validation-plan.md:514-517
+(E2: the endpoint's audit settings, of which DC's policy is the one Group Policy applies), :230
+(DC's role: Group Policy's audit policy, SPEC-024 :641), :839-841 (P1.4: the GPO of the audit
+policy E2 reads, as the script that creates it and the one that removes it) and :450-476 (The
 evidence). E2's own reading is install.md:703-740's, in harness/lab/endpoint.
 
 On DC, the lab's domain controller, in an elevated Windows PowerShell 5.1 of a domain
@@ -50,7 +50,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
+# The lab guard (validation-plan.md:843-869): nothing runs before it.
 $lab = Assert-LabHost -Roles @('DC') -ParameterFile $ParameterFile
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry

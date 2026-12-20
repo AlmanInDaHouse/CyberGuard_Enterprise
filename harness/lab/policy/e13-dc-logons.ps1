@@ -1,10 +1,10 @@
 <#
 E13 of step 7's validation plan, its first reading: the agent on the domain controller, and its
-capture of the domain's logons. docs/product/validation-plan.md:532-533 (E13, the agent on DC),
-:64 (DC's role), :811-812 (Manuel's D6) and :270-296 (The evidence).
+capture of the domain's logons. docs/product/validation-plan.md:715-716 (E13, the agent on DC),
+:230 (DC's role), :1043-1044 (Manuel's D6) and :450-476 (The evidence).
 
 E2's installation and E3's timing on DC run from their own scripts, from a checkpoint of DC
-(validation-plan.md:532-533); this script reads what follows them, in an elevated Windows
+(validation-plan.md:715-716); this script reads what follows them, in an elevated Windows
 PowerShell 5.1 on DC with the agent installed and enrolled:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File e13-dc-logons.ps1 -ParameterFile <DC's
@@ -38,7 +38,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabPolicy.Common.ps1')
 
-# The lab guard (validation-plan.md:652-669): nothing runs before it.
+# The lab guard (validation-plan.md:843-869): nothing runs before it.
 $lab = Assert-LabHost -Roles @('DC') -ParameterFile $ParameterFile
 $dry = $DryRun.IsPresent
 $values = Get-LabRunParams $lab $dry -Setup

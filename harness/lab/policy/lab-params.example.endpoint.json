@@ -4,7 +4,7 @@
   "editionId": "<EditionID from the preparation checks, such as Enterprise>",
   "build": "<OsBuildNumber from the preparation checks, such as 19045>",
   "evidenceRoot": "C:\\cg-evidence",
-  "timeServer": "<DC's DNS name>",
+  "timeServer": "<DC's DNS name on a member; on PE, time.windows.com, Windows' default>",
   "commit": "<the build under test's full commit SHA, 40 lowercase hexadecimal digits>",
   "tree": "<that commit's tree SHA, 40 lowercase hexadecimal digits>",
   "setupSource": "<the setup's absolute path on this machine, without spaces>",
@@ -12,6 +12,6 @@
   "cgSetupSource": "<the cg-setup asset's absolute path on this machine, without spaces>",
   "cgSetupSha256": "<the cg-setup asset's SHA-256, its line in SHA256SUMS>",
   "bootstrapPath": "<the bootstrap file's absolute path, written as install.md:384-406 writes it>",
-  "e7LogonUser": "<the lab domain user as DOMAIN\\name, with the NetBIOS domain name>",
+  "e7LogonUser": "<DOMAIN\\name, the lab domain user; on PE, COMPUTERNAME\\name, the standard local user>",
   "e11Account": "NT AUTHORITY\\NetworkService"
 }

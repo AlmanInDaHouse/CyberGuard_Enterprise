@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# E1, the server (docs/product/validation-plan.md, E1 :303-321, *The build under test* :238-268),
-# on S, and S's move to a second build for E14's second run (its note of 2026-12-15, :260-268).
+# E1, the server (docs/product/validation-plan.md, E1 :486-504, *The build under test* :418-448),
+# on S, and S's move to a second build for E14's second run (its note of 2026-12-15, :440-448).
+# S is cg-lab, a WSL2 distribution on H1, in the lab of 2026-12-20 (*The lab of 2026-12-20*
+# :53-59), and H3 in the lab of *Roles* (:229).
 # It wraps docs/operations/install.md's and upgrade.md's commands; the steps they give without
 # a command (daemon.json's merge, the lab's checks) are its own, named below.
 #
@@ -14,30 +16,34 @@
 #   anchor: no value of its own
 #   token: --for <the endpoint's name> --experiment <E2, E3...>
 #
-# H3's parameter file (../README.md, *The parameter files*) gives the evidence folder
-# (evidenceRoot) and, for install, upgrade, anchor and token, the installed bundle's directory
-# (s.bundleDir); for install and upgrade S's four published ports (s.ports), and for install the
-# dashboard's hostname and the agents' server names (s.dashboardHostname, s.agentServerNames).
+# S's parameter file (../README.md, *The parameter files*; lab-params.example.cg-lab.json) gives
+# the evidence folder (evidenceRoot) and, for install, upgrade, anchor and token, the installed
+# bundle's directory (s.bundleDir); for install and upgrade S's four published ports (s.ports),
+# and for install the dashboard's hostname and the agents' server names (s.dashboardHostname,
+# s.agentServerNames).
 #
-# build, in the preparation on the home network (plan :139-141): the commit's source, from
-# --archive (the development host's `git archive --format=tar.gz --prefix=cyberguard/ <sha>`) or
-# else GitHub's public archive of the SHA (as P1.1 fetches it, plan :622-624), its SHA-256
-# recorded and its commit id checked against --sha (git get-tar-commit-id; git is required);
-# then the four images as deploy-ci's images job builds them (.github/workflows/deploy-ci.yml:
-# 104-114), with CG_VERSION the dry-run version and CG_REVISION the SHA, tagged as the bundle's
-# compose names them, ghcr.io/almanindahouse/cyberguard-<name>:unreleased (plan :248-253); then
+# build, in the preparation on the home network (plan :313-315; in cg-lab :145-148): the commit's
+# source, from --archive (the development host's `git archive --format=tar.gz
+# --prefix=cyberguard/ <sha>`) or else GitHub's public archive of the SHA (as P1.1 fetches it,
+# plan :813-815), its SHA-256 recorded and its commit id checked against --sha
+# (git get-tar-commit-id; git is required); then the four images as deploy-ci's images job
+# builds them (.github/workflows/deploy-ci.yml:104-114), with CG_VERSION the dry-run version and
+# CG_REVISION the SHA, tagged as the bundle's compose names them,
+# ghcr.io/almanindahouse/cyberguard-<name>:unreleased (plan :432-433); then
 # the stores' images the compose pins by digest, pulled, so that the installation downloads
-# nothing large (plan :159-160). It writes <work>/build.txt. The :unreleased tags then name this
+# nothing large (plan :333-334). It writes <work>/build.txt. The :unreleased tags then name this
 # build's images: a stack installed from an earlier build keeps running its own until upgrade.
 #
-# install, E1's installation on the hotspot once the domain exists (plan :319-320). It refuses
-# before any change unless DOCKER-USER already admits S's four ports by ../h3/lab-network.sh's
-# CG-LAB-ADMIT (plan :152), no container runs on S, and the certificate DC's CA issued names the
-# dashboard's hostname and matches its key (install.md:145; plan :174-176). Then:
+# install, E1's installation on the hotspot (plan :502-503; in cg-lab :149-151). It refuses before
+# any change unless DOCKER-USER already admits S's four ports by CG-LAB-ADMIT, which
+# lab-s-admit.sh writes in cg-lab and ../h3/lab-network.sh on H3 (plan :326; in cg-lab :80-90), no
+# container runs on S, and the certificate names the dashboard's hostname and matches its key
+# (install.md:145): in cg-lab lab-s-ca.sh's lab CA issues it (plan :103-106), on H3 DC's
+# enterprise CA (:348-350). Then:
 # - Docker's daemon.json merged with install.md's three settings, and Docker restarted only when
 #   a setting differs (install.md:197-217), first, since it is the host's and the bundle needs
 #   none of it: a restart that loses the admission stops the run before the bundle is unpacked,
-#   so it can run again once lab-network.sh's apply has;
+#   so it can run again once lab-s-admit.sh's apply (lab-network.sh's on H3) has;
 # - the bundle, the build's deploy/docker/ without test/, proxy/ and docker-compose.test.yml, as
 #   the release leaves them out (.github/scripts/release-bundle.mjs:23), into the bundle's
 #   directory, new; install.md from *Unpack the bundle* (:108): setup.sh's first run, the three
@@ -45,13 +51,16 @@
 #   file gives another value than .env.example; `ip route` against CG_APP_SUBNET (:162-170);
 #   setup.sh's second run (:176-188); the admission checked again; `docker compose up -d --wait`
 #   (:223);
-# - E1's record (plan :321): Docker's and Compose's versions and the forensic key's fingerprint
+# - E1's record (plan :504): Docker's and Compose's versions and the forensic key's fingerprint
 #   (install.md:260-277). With --admin-email and a terminal, it runs create-user.js attached to
 #   the terminal, its output kept out of the evidence: it prints the TOTP provisioning URI, a
-#   secret. The clients' addresses (install.md:239-258) are checked from PE and a virtual
-#   machine, then read with lab-server-collect.sh.
+#   secret. The clients' addresses (install.md:239-258) are checked from PE (and on H3 from a
+#   virtual machine), then read with lab-server-collect.sh. In cg-lab every client reaches S
+#   through H1's port proxy, so the proxy's and ingest's records show the proxy's address,
+#   cg-lab's default gateway, where install.md asks for the client's (plan :83-85): the record
+#   names it as this lab's path, not the bundle's.
 #
-# upgrade, E14's second run (plan :260-268): upgrade.md's *Upgrading to a newer release* (:5-144)
+# upgrade, E14's second run (plan :440-448): upgrade.md's *Upgrading to a newer release* (:5-144)
 # from the installed bundle (s.bundleDir) to --newer-dir, a new directory, with the
 # newer build's bundle. It refuses before any change unless the newer build's :unreleased images
 # are the ones its build.txt records, its upgrade.md lists no step a release adds (:176-182),
@@ -423,7 +432,7 @@ do_install() {
   fi
   lab_read compose-ps docker compose ps -a
 
-  # E1's record (plan :321): the versions (install.md:24-25) and the forensic key (:260-277).
+  # E1's record (plan :504): the versions (install.md:24-25) and the forensic key (:260-277).
   lab_show docker-version docker version --format '{{.Server.Version}}'
   lab_show compose-version docker compose version
   lab_try_tee forensic-key docker compose exec -T api node dist/cli/forensic-key.js
@@ -439,7 +448,9 @@ do_install() {
     fi
   fi
   lab_log "state left: the stack runs from $install_dir"
-  lab_log "next: check the clients' addresses from PE and a virtual machine (install.md:239-258); lab-server-collect.sh --what logs"
+  lab_log "next: check the clients' addresses from PE, and on H3 from a virtual machine" \
+    "(install.md:239-258); in cg-lab they show the port proxy's address, cg-lab's default" \
+    "gateway; lab-server-collect.sh --what logs"
 }
 
 # --- upgrade -------------------------------------------------------------------------------
@@ -558,7 +569,8 @@ do_upgrade() {
   fi
   upgrade_stage=""
   lab_log "state left: the newer release runs from $newer; $older is no longer used and keeps a copy of .env and the TLS key (upgrade.md:144)"
-  lab_log "next: set s.bundleDir to $newer in the parameter file; check a dashboard sign-in and V-11's agent's new heartbeat (lab-evaluate.sh)"
+  lab_log "next: set s.bundleDir to $newer in the parameter file; check a dashboard sign-in and" \
+    "E14's endpoint's new heartbeat, PE's in cg-lab, V-11's on H3 (lab-evaluate.sh)"
 }
 
 # --- anchor and token ------------------------------------------------------------------------

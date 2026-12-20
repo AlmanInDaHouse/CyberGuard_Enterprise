@@ -1,7 +1,7 @@
-# E2's failure paths (docs/product/validation-plan.md :328-338), each before any enrollment, on
+# E2's failure paths (docs/product/validation-plan.md :533-543), each before any enrollment, on
 # an endpoint where the agent never enrolled, from a clean state (a checkpoint on the virtual
 # machines): install_ac_002's refusals and the setup's table (install.md :464-497; SPEC-024
-# :334), the pre-created C:\CyberGuardSetup (install.md :338-353; E13 :517), the token another
+# :334), the pre-created C:\CyberGuardSetup (install.md :338-353; E13 :722), the token another
 # endpoint used, and #167's subject (docs/debts.md #167): a hand-made C:\ProgramData\CyberGuard
 # whose DACL is changed, read against the setup's 27.
 #

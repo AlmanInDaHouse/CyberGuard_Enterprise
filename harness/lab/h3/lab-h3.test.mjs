@@ -1,18 +1,20 @@
-// The checks of P1.7 (docs/product/validation-plan.md:670-672) for H3's scripts, on the
-// development host or any machine without the lab mark:
+// The checks of P1.7 (docs/product/validation-plan.md:870-872) for H3's scripts and lab-web.sh,
+// which runs on S, on the development host or any machine without the lab mark:
 //
 //   node --test harness/lab/h3/lab-h3.test.mjs
 //
 // It runs `bash -n` on each script; then each script and action, with --dry-run and a parameter
 // file that names no real machine, which must refuse with exit code 2 and one line naming the
 // mark's reason, before any action, and make nothing; then the library's checks of values, and,
-// where python3 runs (not on Windows), its JSON reader. No script runs past its guard: the
-// parameter file's computerName is no machine's, so the guard refuses on a marked host too.
+// where python3 runs (not on Windows), its JSON reader; lab-web.sh's role and keys; and
+// lab-memory.sh's roles, H3 on H3 and S in cg-lab, read from its text. No script
+// runs past its guard: the parameter file's computerName is no machine's, so the guard refuses on
+// a marked host too.
 // On Windows it runs Git's bash, never System32's bash.exe, which is WSL's; CG_TEST_BASH names
 // another.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -206,4 +208,30 @@ test("the JSON reader of the mark and the parameter file", { skip: noBash || !py
     assert.equal(r.status, 1, name);
     assert.match(r.stdout, why, name);
   }
+});
+
+test("lab-web.sh runs under the role S and reads its keys under web, or under h3.web", () => {
+  const text = readFileSync(join(here, "lab-web.sh"), "utf8");
+  assert.match(text, /^lab_guard S "\$params"$/m);
+  assert.match(text, /^web=h3\.web$/m);
+  assert.match(text, /case "\$k" in web\.\*\) web=web; break ;; esac/);
+  for (const k of ["root", "address", "port", "name"]) {
+    assert.match(text, new RegExp(`^lab_param \\w+ "\\$web\\.${k}" `, "m"), k);
+  }
+  assert.match(text, /lab_evidence_init "\$evidence_root" "\$experiment" S$/m);
+});
+
+test("lab-memory.sh runs under the role H3 on H3, and S in cg-lab, where no virtual machine exists", () => {
+  const text = readFileSync(join(here, "lab-memory.sh"), "utf8");
+  assert.match(text, /^role=H3$/m);
+  assert.match(text, /^ {2}\*,H3,\*\) ;;\n {2}\*,S,\*\) role=S ;;$/m, "a mark that names H3 keeps H3");
+  assert.match(text, /^lab_guard "\$role" "\$params"$/m);
+  assert.match(
+    text,
+    /^if \[ "\$role" = H3 \]; then lab_require_cmd virsh free; else lab_require_cmd free; fi$/m,
+  );
+  assert.match(text, /^lab_evidence_init "\$evidence_root" "\$experiment" "\$role"$/m);
+  assert.match(text, /^if \[ "\$role" = H3 \] \|\| command -v virsh > \/dev\/null 2>&1; then$/m);
+  assert.match(text, /lab_log "virsh is not installed: no virtual machine exists on S in cg-lab"/);
+  assert.match(text, /lab_read containers-memory docker stats --no-stream/);
 });

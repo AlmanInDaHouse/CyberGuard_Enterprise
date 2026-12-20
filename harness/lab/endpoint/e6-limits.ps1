@@ -1,7 +1,9 @@
-# E6: the service's limits (docs/product/validation-plan.md :410-415; install_ac_007 and
+# E6: the service's limits (docs/product/validation-plan.md:615-620; install_ac_007 and
 # install_ac_010, SPEC-024 :339, :342; #145's stop deadline, persistent log failure under the SCM
 # and rotated production archive, docs/debts.md #145). On V-10, V-11 and V-2019, each case from a
-# checkpoint of an enrolled, reporting endpoint, in an elevated Windows PowerShell.
+# checkpoint of an enrolled, reporting endpoint, and the stall and rotation cases on PE, enrolled
+# and reporting, in the lab of 2026-12-20 (validation-plan.md:122, P6 :166-167), in an elevated
+# Windows PowerShell.
 #
 #   -Case stall      a stalled final request: with ingest's container paused on S (docker pause;
 #                    -ServerPaused says it is), the service is stopped (sc.exe stop) and timed
@@ -16,12 +18,17 @@
 #                    entry 1002 (SPEC-024 :268-270), and is not restarted; the fillers are then
 #                    removed and the service starts again.
 #   -Case rotation   a rotated production archive: the agent's [log] level raised (-Level, debug
-#                    by default) as configuration.md :563-600 changes a key, the agent run until
+#                    by default) as configuration.md :617-658 changes a key, the agent run until
 #                    agent.5.jsonl exists and one more rotation followed, then the readings: one
 #                    active file and five archives, each at most 10 MiB, every line valid JSON
 #                    under 64 KiB, and each file's owner and DACL, read as SYSTEM, as they were
 #                    (install_ac_010; install.md :781). The former agent.toml is written back
 #                    after it, on every exit once the change was made, a failure's included.
+#                    Before the change its text is kept in the run's folder as
+#                    agent.toml.former, the way back by hand when that write fails (on PE, which
+#                    has no checkpoint): an agent.toml that still holds a token line (install.md
+#                    :752, a removal after the enrollment that failed) is refused before any
+#                    change, so that no token reaches the evidence, which leaves the machine.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e6-limits.ps1 -ParameterFile <file>
 #     -Case stall|log-fill|rotation [-Phase run|restart] [-ServerPaused] [-Disposable]
@@ -29,9 +36,15 @@
 #
 # The parameter file gives commit, tree and timeServer, and inputsDir for rotation. -Disposable
 # is the operator's word that log-fill starts from a checkpoint taken for it, beside the role.
+# stall leaves the service stopped until its restart phase starts it, and rotation writes the
+# former agent.toml back and starts the service, so neither leaves the endpoint broken: PE takes
+# them (P6, :166-167).
 #
-# Roles: V-10, V-11 and V-2019, each from a checkpoint; never PE or DC (P1.6: log-fill fills the
-# system volume).
+# Roles, per case ($CaseRoles below, decided before the first action, under the same guard): stall
+# and rotation on V-10, V-11, V-2019 and PE; log-fill on V-10, V-11 and V-2019 alone, from a
+# checkpoint, and never on PE or DC (P1.6, validation-plan.md:858-859: it fills the system volume;
+# $CaseBreaks names it, and common.ps1's guard refuses with it). In the lab of 2026-12-20 log-fill
+# waits for a disposable machine (debt #204).
 # Exit codes: 0 done (each reading is a result), 1 failed, 2 refused before the first action.
 [CmdletBinding()]
 param(
@@ -51,9 +64,24 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
+# The roles of each case, and what the case that breaks the endpoint on purpose leaves broken:
+# with it, the guard refuses PE and DC and names it (common.ps1's -Breaks). Literals alone, which
+# endpoint.test.mjs reads with PowerShell's parser. Without -Case, the roles of any case, so that
+# the usage's own line refuses the run.
+$CaseRoles = @{
+    stall      = @('V-10', 'V-11', 'V-2019', 'PE')
+    rotation   = @('V-10', 'V-11', 'V-2019', 'PE')
+    'log-fill' = @('V-10', 'V-11', 'V-2019')
+}
+$CaseBreaks = @{
+    'log-fill' = 'the system volume filled'
+}
+$roles = @('V-10', 'V-11', 'V-2019', 'PE')
+if ($Case) { $roles = $CaseRoles[$Case] }
+
 $require = @('commit', 'tree')
 if ($Case -eq 'rotation') { $require += 'inputsDir' }
-Enter-Lab -Experiment 'e6' -Step "$Case-$Phase" -Roles 'V-10', 'V-11', 'V-2019' -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
+Enter-Lab -Experiment 'e6' -Step "$Case-$Phase" -Roles $roles -Breaks $CaseBreaks[$Case] -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
     if (-not $Case) { '-Case is required' }
     elseif ($Phase -eq 'restart' -and $Case -ne 'stall') { '-Phase restart is the stall case''s' }
     elseif ($Case -eq 'stall' -and $Phase -eq 'run' -and -not $ServerPaused) { 'pause ingest''s container on S first (docker pause), then pass -ServerPaused' }
@@ -84,7 +112,7 @@ function Assert-Running {
     if (Test-LabDry) { return }
     $service = Get-LabService
     Add-LabResult -Name 'service before the case' -Observed $service.State -Expected 'Running'
-    if ($service.State -ne 'Running') { Exit-Lab -Code 1 -Message 'start from an enrolled, reporting endpoint: revert its checkpoint' }
+    if ($service.State -ne 'Running') { Exit-Lab -Code 1 -Message 'start from an enrolled, reporting endpoint: revert its checkpoint (on PE, start the service)' }
 }
 
 function Invoke-Stall {
@@ -174,8 +202,24 @@ function Test-LogFile {
 function Invoke-Rotation {
     Assert-Running
     $since = [DateTime]::UtcNow
-    if (-not (Test-LabDry) -and ([System.IO.File]::ReadAllText((Join-Path $script:CgAgentDir 'agent.toml')) -match '(?m)^\[log\]')) {
-        Exit-Lab -Code 1 -Message 'agent.toml has a [log] table already: set the level by hand, as configuration.md :563-600 says'
+    $formerCopy = $null
+    if ($script:Lab -and $script:Lab.Evidence) { $formerCopy = Join-Path $script:Lab.Evidence 'agent.toml.former' }
+    if (-not (Test-LabDry)) {
+        $current = [System.IO.File]::ReadAllText((Join-Path $script:CgAgentDir 'agent.toml'))
+        if ($current -match '(?m)^\[log\]') {
+            Exit-Lab -Code 1 -Message 'agent.toml has a [log] table already: set the level by hand, as configuration.md :617-658 says'
+        }
+        # The run's folder keeps the former text, and the evidence leaves the machine: an
+        # agent.toml that still holds a token line, whose removal after the enrollment failed
+        # (install.md :752), is refused before any change.
+        if ($current -match '(?m)(^|[{,])\s*(["'']?enrollment["'']?\s*\.\s*)?["'']?token["'']?\s*=') {
+            Exit-Lab -Code 1 -Message 'agent.toml still holds a token line (install.md :752): rotation starts from an enrolled endpoint whose agent.toml holds none, since the run keeps its text in the evidence'
+        }
+        if (-not $formerCopy) { Exit-Lab -Code 1 -Message 'the run has no evidence folder to keep the former agent.toml in' }
+        Write-LabFile -Path $formerCopy -Text $current
+        $current = $null
+    } else {
+        Write-LabLog "DRY-RUN: refuse an agent.toml with a [log] table or a token line; keep its text in the run's folder as agent.toml.former"
     }
     $before = Invoke-LabAsSystem -Name 'logs-before' -ScriptText $logReader
     # Named apart from Set-LabAgentConfig's own variables, which its -Edit block would see first.
@@ -185,21 +229,27 @@ function Invoke-Rotation {
             param($text)
             $text.TrimEnd() + "`n`n[log]`nlevel = `"$Level`"`n"
         }
+        # The text Set-LabAgentConfig wrote over is the one to write back; the copy kept follows it.
+        if ($null -ne $script:RotationFormer -and $null -ne $formerCopy) { Write-LabFile -Path $formerCopy -Text $script:RotationFormer }
         Invoke-RotationReadings -Before $before
     } finally {
         # Every exit once agent.toml changed, a failure's or a timeout's included: the former text
-        # written back as configuration.md :563-600 writes a change, and the service started.
+        # written back as configuration.md :617-658 writes a change, and the service started.
         if ($null -ne $script:RotationFormer) {
+            # The way back by hand, logged first: Set-LabAgentConfig ends the run itself (Exit-Lab)
+            # when agent.toml changed since its copy, which no catch below sees.
+            $way = "on PE, which has no checkpoint, write the text of $formerCopy back into agent.toml as configuration.md :617-658 changes a key (the copy's text written into the existing file while the service is stopped), then start the service (sc.exe start $($script:CgService)) and check that it reports; on a virtual machine, revert the checkpoint"
+            Write-LabLog "writing the former agent.toml back; should it not be written, $way"
             try {
                 $former = $script:RotationFormer
                 [void](Set-LabAgentConfig -Dir $Dir -Describe 'the former agent.toml, level info' -Edit { param($text) $former })
                 [void](Start-LabService)
                 $script:RotationFormer = $null
             } catch {
-                Write-LabLog "the former agent.toml was not written back: $($_.Exception.Message); revert the checkpoint"
+                Add-LabNote -Text "the former agent.toml was not written back, or the service did not start: $($_.Exception.Message); $way"
             }
         } elseif (Test-LabDry) {
-            Write-LabLog 'DRY-RUN: on every exit, write the former agent.toml back as configuration.md :563-600 writes a change, and start the service'
+            Write-LabLog 'DRY-RUN: on every exit, write the former agent.toml back as configuration.md :617-658 writes a change, and start the service'
         }
     }
     [void](Save-LabState -Label 'after' -SinceUtc $since)

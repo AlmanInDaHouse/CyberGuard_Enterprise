@@ -110,6 +110,39 @@ test("--split counts each side of the restart apart", () => {
   assert.deepEqual(result.rows, { all: 2, before: 1, after: 1 });
 });
 
+test("a workgroup computer's local user matches by its SID, whatever its domain name", () => {
+  // PE's local standard user (E7 in the lab of 2026-12-20): its TargetDomainName is PE's name.
+  const local = "S-1-5-21-4000000001-4000000002-4000000003-1001";
+  const records = [
+    record("2026-12-19T10:00:00.1000000Z", {
+      targetUserSid: local,
+      targetUserName: "cglab-user",
+      targetDomainName: "CGLAB-PE",
+    }),
+    record("2026-12-19T10:00:05.0000000Z", {
+      eventId: 4625,
+      logonType: 3,
+      targetUserSid: "S-1-0-0",
+      targetUserName: "cglab123456",
+      targetDomainName: "CGLAB-PE",
+    }),
+  ];
+  const rows = [
+    row("2026-12-19 10:00:00.100000000", {
+      user_uid: local,
+      user_name: "cglab-user",
+      user_domain: "CGLAB-PE",
+    }),
+    row("2026-12-19 10:00:05.000000000", { status_id: 2, logon_type_id: 3, user_uid: "S-1-0-0" }),
+  ];
+  const result = compareLogons(records, rows);
+  assert.equal(result.expected.all, 2);
+  assert.equal(result.matched.all, 2);
+  assert.equal(result.missing.all, 0);
+  assert.equal(result.unexpected.all, 0);
+  assert.equal(result.typeMismatches.length, 0);
+});
+
 test("a row the server holds twice is counted once and flagged", () => {
   const records = [record("2026-12-19T10:00:00.1000000Z")];
   const rows = [row("2026-12-19 10:00:00.100000000"), row("2026-12-19 10:00:00.100000000")];

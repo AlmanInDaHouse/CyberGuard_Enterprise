@@ -5,7 +5,8 @@
 # reason (P1.6):
 #   - the lab mark C:\cg-lab\lab-host.json is absent, is not a JSON object naming a Windows lab
 #     role and a computer name, names another computer than this one or a role the script does
-#     not run on, or an account other than SYSTEM, Administrators or TrustedInstaller could change
+#     not run on, names PE or DC for a run that leaves the endpoint broken on purpose (Enter-Lab
+#     -Breaks), or an account other than SYSTEM, Administrators or TrustedInstaller could change
 #     it or its folder;
 #   - the parameter file (-ParameterFile, P1.5) is absent or unreadable, is another machine's (its
 #     computerName or role differs from the mark's), lacks a value the run needs, or holds a value
@@ -38,6 +39,10 @@ $script:CgMark = 'C:\cg-lab\lab-host.json'
 # The lab's Windows roles (validation-plan.md, *Roles*); H3's mark, which names S and H3, is the
 # other folders'.
 $script:CgRoles = @('V-2019', 'V-10', 'V-11', 'PE', 'DC')
+# The roles with no checkpoint to revert (validation-plan.md, *Roles*; P1.6): a run that leaves
+# the endpoint broken on purpose (Enter-Lab -Breaks) refuses on them, whatever its Roles, as
+# ../policy/'s -Disposable refuses.
+$script:CgKeptRoles = @('PE', 'DC')
 # SYSTEM, Administrators and TrustedInstaller: the accounts that may change the mark, the evidence
 # root and the copies a startup task runs as SYSTEM.
 $script:CgTrustedSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
@@ -141,9 +146,11 @@ function Get-LabMarkRole {
 
 # Why the mark refuses this machine for a script that runs on Roles, or $null: a JSON object whose
 # role is the lab's Windows roles' (one, or a list) and names one of the script's, and whose
-# computerName is this machine's.
+# computerName is this machine's. With Breaks, what the run leaves broken on purpose, a mark that
+# names PE or DC among its roles also refuses, with that reason, before the script's Roles are
+# read.
 function Get-LabMarkRefusal {
-    param($Mark, [string[]]$Roles, [string]$MachineName = [Environment]::MachineName, [string]$Path = $script:CgMark)
+    param($Mark, [string[]]$Roles, [string]$MachineName = [Environment]::MachineName, [string]$Path = $script:CgMark, [string]$Breaks)
     if ($null -eq $Mark -or $Mark -isnot [System.Management.Automation.PSCustomObject]) { return "the lab mark $Path is not a JSON object" }
     $named = @(Get-LabProp $Mark 'role')
     $name = Get-LabProp $Mark 'computerName'
@@ -152,14 +159,16 @@ function Get-LabMarkRefusal {
     if (-not $valid) { return "the lab mark $Path names no Windows lab role ($($script:CgRoles -join ', ')): '$($named -join ', ')'" }
     if ($name -isnot [string] -or [string]::IsNullOrWhiteSpace($name)) { return "the lab mark $Path names no computerName" }
     if (-not [string]::Equals($name, $MachineName, [StringComparison]::OrdinalIgnoreCase)) { return "the lab mark $Path names the computer $name, not this one ($MachineName)" }
+    $kept = @($named | Where-Object { $script:CgKeptRoles -ccontains $_ })
+    if ($Breaks -and $kept.Count -gt 0) { return "the lab mark names $($kept -join ' and '): this run leaves the endpoint broken on purpose ($Breaks) and runs on a disposable virtual machine alone, never on $($script:CgKeptRoles -join ' or ')" }
     if ($null -eq (Get-LabMarkRole -Mark $Mark -Roles $Roles)) { return "the lab mark names the role $($named -join ' and '); this script runs on $(@($Roles) -join ', ') alone" }
     return $null
 }
 
 # The mark read: [Refusal; Mark; Role]. Absent, changeable by another account, unreadable or
-# refused.
+# refused (Breaks as Get-LabMarkRefusal's).
 function Test-LabMark {
-    param([string[]]$Roles, [string]$Path = $script:CgMark, [string]$MachineName = [Environment]::MachineName)
+    param([string[]]$Roles, [string]$Path = $script:CgMark, [string]$MachineName = [Environment]::MachineName, [string]$Breaks)
     $result = [pscustomobject]@{ Refusal = $null; Mark = $null; Role = $null }
     if (-not [System.IO.File]::Exists($Path)) {
         $result.Refusal = "the lab mark $Path is absent: this is not a marked lab host"
@@ -171,7 +180,7 @@ function Test-LabMark {
     }
     $mark = $null
     try { $mark = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($Path)) } catch { $mark = $null }
-    $result.Refusal = Get-LabMarkRefusal -Mark $mark -Roles $Roles -MachineName $MachineName -Path $Path
+    $result.Refusal = Get-LabMarkRefusal -Mark $mark -Roles $Roles -MachineName $MachineName -Path $Path -Breaks $Breaks
     if (-not $result.Refusal) { $result.Mark = $mark; $result.Role = Get-LabMarkRole -Mark $mark -Roles $Roles }
     return $result
 }
@@ -275,9 +284,10 @@ function Stop-LabRefused {
 
 # The mark, then the parameter file and the values the run needs (Require, beside the base keys);
 # refuses (2) on the first that fails. Changes nothing. Returns [Mark; Params; ParameterFile].
+# Breaks, what the run leaves broken on purpose, refuses PE and DC (Get-LabMarkRefusal).
 function Assert-LabHost {
-    param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string[]]$Roles, [string]$ParameterFile, [string[]]$Require = @())
-    $mark = Test-LabMark -Roles $Roles
+    param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string[]]$Roles, [string]$ParameterFile, [string[]]$Require = @(), [string]$Breaks)
+    $mark = Test-LabMark -Roles $Roles -Breaks $Breaks
     if ($mark.Refusal) { Stop-LabRefused -Name $Name -Reason $mark.Refusal }
     $file = Read-LabParameterFile -Path $ParameterFile
     if ($file.Refusal) { Stop-LabRefused -Name $Name -Reason $file.Refusal }
@@ -459,7 +469,9 @@ function Get-LabToken {
     }
 }
 
-# Before the first action: the guard (Assert-LabHost), the run's usage (-Usage, given the
+# Before the first action: the guard (Assert-LabHost; -Breaks, what a step leaves broken on
+# purpose, refuses it on PE and DC with that reason, so a script that breaks the endpoint in some
+# steps alone passes it for those, its Roles chosen per step), the run's usage (-Usage, given the
 # parameters, returns a reason or nothing; it runs inside this function, so a name of its
 # parameters, $Step among them, is this function's there, and $script:Step the script's), the
 # token's elevation, the evidence root's protection
@@ -472,6 +484,7 @@ function Enter-Lab {
         [Parameter(Mandatory = $true)][string[]]$Roles,
         [string]$ParameterFile,
         [string[]]$Require = @(),
+        [string]$Breaks,
         [scriptblock]$Usage,
         [switch]$DryRun,
         [switch]$AllowUnelevated,
@@ -481,7 +494,7 @@ function Enter-Lab {
         [System.Collections.IDictionary]$Parameters
     )
     $name = "$Experiment $Step"
-    $checked = Assert-LabHost -Name $name -Roles $Roles -ParameterFile $ParameterFile -Require $Require
+    $checked = Assert-LabHost -Name $name -Roles $Roles -ParameterFile $ParameterFile -Require $Require -Breaks $Breaks
     if ($Usage) {
         $why = & $Usage $checked.Params
         if ($why) { Stop-LabRefused -Name $name -Reason "$why" }
@@ -919,7 +932,7 @@ function Get-LabMachineRecord {
     }
 }
 
-# The plan's machine record (:259-260): edition, build and UBR, Defender, elevation (whoami
+# The plan's machine record (:456-457): edition, build and UBR, Defender, elevation (whoami
 # /groups, saved raw beside the token's own reading) and the clock's source (w32tm, saved raw),
 # with an SNTP reading of the offset to -TimeServer when one is given.
 function Save-LabMachine {
@@ -968,7 +981,7 @@ function Get-LabSha256 {
     } finally { $stream.Close() }
 }
 
-# The build under test (:233-240, :257-258): the commit and tree, and the files' SHA-256.
+# The build under test (:420-427, :454-455): the commit and tree, and the files' SHA-256.
 function Save-LabBuild {
     param([string]$Commit, [string]$Tree, [string[]]$Files)
     foreach ($pair in @(@('commit', $Commit), @('tree', $Tree))) {
@@ -1778,7 +1791,7 @@ function Start-LabService {
     return (Wait-LabCondition -Describe 'the service is running' -TimeoutSeconds $TimeoutSeconds -Condition { (Get-LabService).State -eq 'Running' })
 }
 
-# configuration.md :563-600: a change to agent.toml as the runbook makes it. The inputs'
+# configuration.md :617-658: a change to agent.toml as the runbook makes it. The inputs'
 # directory checked (created when absent), the service stopped, agent.toml copied there, the
 # copy edited by -Edit (given the text, it returns the new text), the copy's text written into
 # agent.toml while the service is stopped and agent.toml unchanged (which keeps its owner, DACL
@@ -1786,7 +1799,7 @@ function Start-LabService {
 function Set-LabAgentConfig {
     param([Parameter(Mandatory = $true)][string]$Dir, [Parameter(Mandatory = $true)][scriptblock]$Edit, [string]$Describe = 'a change')
     if (Test-LabDry) {
-        Write-LabLog "DRY-RUN: configuration.md :563-600 for $Describe`: check $Dir, stop the service, copy agent.toml to $Dir\agent.toml.edit, edit the copy, write its text into agent.toml while the service is stopped and agent.toml unchanged, delete the copy"
+        Write-LabLog "DRY-RUN: configuration.md :617-658 for $Describe`: check $Dir, stop the service, copy agent.toml to $Dir\agent.toml.edit, edit the copy, write its text into agent.toml while the service is stopped and agent.toml unchanged, delete the copy"
         return $null
     }
     if (-not [System.IO.Directory]::Exists($Dir)) { Initialize-LabInputs -Path $Dir }

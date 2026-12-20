@@ -1,10 +1,10 @@
 # Helpers of the step-7 lab scripts in harness/lab/policy: E2's audit policy, E7, E10, E11 and
-# E13 of docs/product/validation-plan.md (:331-334, :442-452, :484-509, :530-539), whose README.md
+# E13 of docs/product/validation-plan.md (:514-517, :625-635, :667-692, :713-722), whose README.md
 # lists them. Each script dot-sources this file, then calls Assert-LabHost, the lab guard of P1.5
-# and P1.6 (:652-669), before anything else. Loading this file defines functions and constants
+# and P1.6 (:843-869), before anything else. Loading this file defines functions and constants
 # and acts on nothing.
 #
-# The evidence (validation-plan.md:270-296, P1.6): each run writes one folder under the machine's
+# The evidence (validation-plan.md:450-476, P1.6): each run writes one folder under the machine's
 # evidence root, the parameter file's evidenceRoot, in the kit's Windows layout, the one
 # ../endpoint/common.ps1 writes (../README.md, *The evidence*):
 # <evidenceRoot>\<experiment>\<UTC stamp>-<phase>\. The root is a local path with a cg-lab, cglab
@@ -74,8 +74,8 @@ function ConvertTo-LabUnixMs {
 }
 
 # [CLM] The exit code 2 and one line, "<script>: refused: <reason>", before the script's first
-# action: a refusal of the lab guard (validation-plan.md:664-666), a value the parameter file
-# lacks or holds malformed (:656-657), or a usage error. 0 is done and 1 failed (the kit's exit
+# action: a refusal of the lab guard (validation-plan.md:855-857), a value the parameter file
+# lacks or holds malformed (:847-848), or a usage error. 0 is done and 1 failed (the kit's exit
 # codes, ../README.md). The line goes to standard output through Write-Host: ConstrainedLanguage
 # mode, which e13-wdac.ps1 runs under once its policy is enforced, admits no call on
 # [Console]::Error, which ../endpoint/ writes it to. The script's name is the one that
@@ -92,8 +92,8 @@ function Stop-LabRefusal {
   exit 2
 }
 
-# The lab mark (validation-plan.md:660-663), which Manuel creates on each Windows machine of the
-# lab and no script creates or changes, and the Windows roles of the plan it may name (:59-68);
+# The lab mark (validation-plan.md:851-854), which Manuel creates on each Windows machine of the
+# lab and no script creates or changes, and the Windows roles of the plan it may name (:222-234);
 # H3's mark, /etc/cg-lab/lab-host.json, is lab-server-reading.sh's (through ../h3/lab-lib.sh).
 # The same mark, with the same keys (role, computerName, the name compared without case), serves
 # harness/lab/endpoint and harness/lab/detection-sim, whose guards read it alike.
@@ -201,14 +201,14 @@ function Get-LabMarkRoles {
   $roles
 }
 
-# [CLM] The lab guard (validation-plan.md:652-669, P1.5 and P1.6), the script's first call. It
+# [CLM] The lab guard (validation-plan.md:843-869, P1.5 and P1.6), the script's first call. It
 # reads the mark and the parameter file and changes nothing. It refuses (2, one line) when the
 # mark is absent, malformed, or changeable by an account other than SYSTEM, Administrators or
 # TrustedInstaller (the mark or its folder, as harness/lab/endpoint's guard refuses it), when it
 # names none of the script's roles, or another computer than this one, when the parameter file
 # is absent or names another role or computer than the mark; with -Disposable, a script that
-# breaks a machine's state, also when the mark names PE or DC (:667-668). The development host
-# has no mark, so every script refuses there (:669). It returns the role, the computer's name
+# breaks a machine's state, also when the mark names PE or DC (:858-859). The development host
+# has no mark, so every script refuses there (:860). It returns the role, the computer's name
 # and the parameter file, whose values Get-LabParam reads.
 function Assert-LabHost {
   param([string[]]$Roles, [string]$ParameterFile, [switch]$Disposable)
@@ -257,7 +257,7 @@ function Assert-LabHost {
   New-LabObject @{ Role = $role; ComputerName = $markComputer; ParamsPath = $paramsPath; Params = $params }
 }
 
-# [CLM] The parameter file and the mark kept with the run's evidence (validation-plan.md:654-655:
+# [CLM] The parameter file and the mark kept with the run's evidence (validation-plan.md:845-846:
 # the file is kept with the evidence), as parameters.json and lab-host.json in its folder.
 function Save-LabParameterFile {
   param($Run, $Lab)
@@ -267,7 +267,7 @@ function Save-LabParameterFile {
   Copy-Item -LiteralPath $CgLabMarkPath -Destination (Join-Path $Run.Dir 'lab-host.json')
 }
 
-# [CLM] A value of the parameter file (validation-plan.md:652-658): a non-empty string, or the
+# [CLM] A value of the parameter file (validation-plan.md:843-849): a non-empty string, or the
 # stop before the script's first action that names the key the file lacks.
 function Get-LabParam {
   param($Lab, [string]$Name)
@@ -313,7 +313,7 @@ function Assert-LabSha256 {
 }
 
 # [CLM] The values every Windows script of this folder reads first: the build, the evidence
-# root and, where the script names it, the setup (validation-plan.md:274-275). The keys are the
+# root and, where the script names it, the setup (validation-plan.md:454-455). The keys are the
 # ones harness/lab/endpoint reads too (lab-params.example.json): one parameter file per machine.
 # The setup is checked against setupSha256 before any action: a script runs the build under
 # test's setup alone.
@@ -350,7 +350,7 @@ function Get-LabIntegrityLevel {
   'unknown'
 }
 
-# [CLM] The experiments run elevated (validation-plan.md:838); a dry run need not be. Called
+# [CLM] The experiments run elevated (validation-plan.md:1062); a dry run need not be. Called
 # before New-LabRun, so that a refusal leaves no folder behind.
 function Assert-LabElevated {
   param([bool]$DryRun)
@@ -523,7 +523,7 @@ function Save-LabSummary {
   }
 }
 
-# [CLM] The evidence's build and machine (validation-plan.md:274-277): the commit and tree, the
+# [CLM] The evidence's build and machine (validation-plan.md:454-457): the commit and tree, the
 # SHA-256 of the setup and of the installed cg-agent.exe; the edition, build and UBR; Defender's
 # product version and real-time protection; the elevation; the clock's source.
 function Write-LabMachineRecord {
@@ -1125,7 +1125,7 @@ function Test-LabFileSha256 {
   }
 }
 
-# The lab's Group Policy objects on DC (validation-plan.md:648-650): each is created with a
+# The lab's Group Policy objects on DC (validation-plan.md:839-841): each is created with a
 # comment that begins with this prefix, and Report and Remove act on a GPO of the lab's name
 # alone when its comment begins with it, so that no other GPO of the domain is read as the
 # lab's or removed.
