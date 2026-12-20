@@ -75,16 +75,20 @@ M, H3, DC, V-2019, V-10 and V-11 are not in this lab.
 - **The phone's hotspot,** as D4 set it, with H1 and PE its only clients; the preparation on the
   home network.
 - **From PE to S.** WSL2 puts `cg-lab` behind a NAT of H1's, so PE cannot reach S's published ports
-  as they are. There are two ways; both change H1's firewall or WSL2's configuration, which needs
-  Manuel's confirmation (*What waits on Manuel*):
-  - **A, recommended.** A port proxy on H1 (`netsh interface portproxy`) from H1's hotspot address
+  as they are. There were two ways, both a change to H1's firewall or WSL2's configuration, which
+  needs Manuel's confirmation; on 2026-12-20 he chose A, "La A, adelante":
+  - **A, Manuel's choice.** A port proxy on H1 (`netsh interface portproxy`) from H1's hotspot address
     to `cg-lab`'s address, for S's four published ports and the web server's, and an inbound rule
     of Windows Defender Firewall for those ports that admits PE's address alone; both are removed
     after the campaign, and neither `cg-ci` nor WSL2's mode changes. Inside `cg-lab` every
     connection then arrives from the proxy, so the `DOCKER-USER` rule of *The network* cannot tell
     PE apart, and the rule on H1 admits PE alone in its place. `cg-lab`'s address changes when WSL2
-    restarts, and the proxy is set again then, recorded.
-  - **B.** WSL2's mirrored networking (`networkingMode=mirrored` in `.wslconfig`): every
+    restarts, and the proxy is set again then, recorded. Both need an elevated PowerShell on H1:
+    Claude Code writes them as one script, `C:\tmp\s<N>-h1-network.ps1`, with an apply, a status
+    and a remove, PE's address and S's ports its parameters, and Manuel runs it, as he runs the
+    elevated gate. It is not part of the kit: H1's Windows carries no mark, and the script acts on
+    the port proxy's entries and the firewall rule it names alone.
+  - **B, discarded.** WSL2's mirrored networking (`networkingMode=mirrored` in `.wslconfig`): every
     distribution, `cg-ci` included, takes H1's interfaces, and inbound connections pass Hyper-V's
     firewall for WSL. It changes the runner's environment, which debt #200 concerns.
 - **Names.** No DNS server: PE's `hosts` file maps `cyberguard.cglab.internal` (S, for
@@ -142,7 +146,7 @@ Group Policy (#203); and step 6's release sizing (#187, #188).
    its installation; `cg-lab` is created with Docker Engine and Compose, and returns the Linux
    checks of *Preparation checks* but `kvm-ok` and the libvirt path.
 2. **Claude Code's preparation:** P6, then P4's build.
-3. **The hotspot.** H1 and PE join it; A or B is applied; a ping from PE to H1 and back, and PE
+3. **The hotspot.** H1 and PE join it; Manuel runs A's script with PE's address; a ping from PE to H1 and back, and PE
    reaching S's ports.
 4. **E1's installation** on S.
 5. **On PE:** E2's failure paths before any enrollment; E3; E14; E7; E5 but the revoked agent; E6;
@@ -156,7 +160,7 @@ Group Policy (#203); and step 6's release sizing (#187, #188).
 A change through a branch and a pull request, under P1.5 to P1.7, before the campaign:
 
 - The server's scripts and `h3/lab-web.sh` run on S in `cg-lab` under the mark's role `S`, the web
-  server bound to `cg-lab`'s address and reached through H1's port proxy (A) or H1's interfaces (B).
+  server bound to `cg-lab`'s address and reached through H1's port proxy (A).
 - E7's script, E5's kills, reset, stop and revoked steps, and E6's stalled request and rotation take
   PE among their roles. What breaks an endpoint on purpose stays on a disposable machine.
 - E14 (P5) runs on PE in place of V-11: its role, its parameter file's example, the lab's local test
@@ -167,7 +171,8 @@ A change through a branch and a pull request, under P1.5 to P1.7, before the cam
 
 ### What waits on Manuel for it
 
-- A or B, with his OK to apply it on H1 for the campaign and to remove it after;
+- running A's script on H1, elevated, at the hotspot step and after the campaign (he chose A on
+  2026-12-20);
 - `cg-lab`, a change to WSL2: created by him, or by Claude Code with his OK;
 - PE's preparation checks, its edition and licence among them, and its logical processors (E12
   needs four or more);
