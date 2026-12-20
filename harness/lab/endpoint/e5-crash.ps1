@@ -164,6 +164,20 @@ function Invoke-Kill {
 
 # Starts the service on a state it must refuse, and watches it: stopped with the code expected,
 # not restarted, nothing enrolled.
+# The service control manager's entries for the agent's service alone: 7031 and 7034 name the
+# service in their first insertion string, by its display name; any other service's crash on the
+# machine (PE has no checkpoint, so it runs whatever its owner installed) neither counts nor
+# delays the reset period's reading.
+function Get-AgentScmEvents {
+    param([int[]]$Id, $SinceUtc)
+    $set = Get-LabEvents -LogName 'System' -ProviderName 'Service Control Manager' -Id $Id -SinceUtc $SinceUtc
+    $names = @($script:CgService)
+    try { $names += (Get-Service -Name $script:CgService -ErrorAction Stop).DisplayName } catch { }
+    $set.events = @(@($set.events) | Where-Object { $names -contains @($_.properties)[0] })
+    $set.filter = "$($set.filter), the agent's service ($($names -join ' / ')) alone"
+    return $set
+}
+
 function Watch-PermanentFailure {
     param([int]$Code, [string]$Name, [string]$KnownId)
     $since = [DateTime]::UtcNow
@@ -177,7 +191,7 @@ function Watch-PermanentFailure {
     $events = Get-LabEvents -LogName 'Application' -ProviderName $script:CgService -Id 1002 -SinceUtc $since
     Save-LabJson -Name "events-1002-$Name" -Object $events
     Add-LabResult -Name "$Name entry 1002" -Observed (Get-LabProp (Get-LabLast @($events.events)) 'message')
-    $scm = Get-LabEvents -LogName 'System' -ProviderName 'Service Control Manager' -Id 7031, 7034 -SinceUtc $since
+    $scm = Get-AgentScmEvents -Id 7031, 7034 -SinceUtc $since
     Add-LabResult -Name "$Name SCM crash entries 7031/7034 since the start" -Observed @($scm.events).Count -Expected 0
     $lines = Read-LabAgentLog -SinceUtc $since -Label "agent-log-$Name"
     $enrolling = @($lines | Where-Object { $_.Message -eq 'enrollment starting' -or $_.Message -eq 'keypair generated' -or $_.Message -eq 'enrollment request sent' })
@@ -208,7 +222,7 @@ try {
                 Invoke-Kill -Index $i -Expected $expected
             }
             if (-not (Test-LabDry)) {
-                $scm = Get-LabEvents -LogName 'System' -ProviderName 'Service Control Manager' -Id 7031 -SinceUtc $since
+                $scm = Get-AgentScmEvents -Id 7031 -SinceUtc $since
                 Save-LabJson -Name 'events-7031' -Object $scm
                 Add-LabResult -Name 'SCM entries 7031 (terminated unexpectedly, corrective action taken)' -Observed @($scm.events).Count -Expected $Kills
             }
@@ -217,7 +231,7 @@ try {
         'reset' {
             Assert-Running
             if (-not (Test-LabDry)) {
-                $scm = Get-LabEvents -LogName 'System' -ProviderName 'Service Control Manager' -Id 7031, 7034 -SinceUtc ([DateTime]::UtcNow.AddDays(-30))
+                $scm = Get-AgentScmEvents -Id 7031, 7034 -SinceUtc ([DateTime]::UtcNow.AddDays(-30))
                 $last = Get-LabLast @($scm.events)
                 $lastTime = ConvertFrom-LabUtc (Get-LabProp $last 'timeUtc')
                 if ($lastTime -and ([DateTime]::UtcNow - $lastTime).TotalSeconds -lt 86400) {

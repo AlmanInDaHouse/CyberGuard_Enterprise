@@ -36,6 +36,8 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e6-ladder.ps1 -ParameterFile <file>
 #     -Mode Arm -Steps reboot,shutdown-delivery,shutdown-retry [-ShutdownAs restart|poweroff]
+#     (under -File, Windows PowerShell 5.1 passes the list as one string: the script splits it
+#     on commas and checks each name against the five steps itself)
 #     [-SettleSeconds 120] [-BootWaitSeconds 600] [-DryRun]
 #   ... -ParameterFile <file> -Mode Continue | Status | Disarm
 #
@@ -50,7 +52,6 @@ param(
     [string]$ParameterFile,
     [ValidateSet('Arm', 'Resume', 'Continue', 'Status', 'Disarm')]
     [string]$Mode = 'Status',
-    [ValidateSet('reboot', 'shutdown-delivery', 'shutdown-enrollment', 'shutdown-retry', 'power-loss')]
     [string[]]$Steps,
     [ValidateSet('restart', 'poweroff')]
     [string]$ShutdownAs = 'restart',
@@ -61,10 +62,16 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
+# -Steps as one comma-separated string (-File) or as a list: one name per element, each checked.
+$KnownSteps = @('reboot', 'shutdown-delivery', 'shutdown-enrollment', 'shutdown-retry', 'power-loss')
+$Steps = @(@($Steps) | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$UnknownSteps = @($Steps | Where-Object { $KnownSteps -notcontains $_ })
+
 $require = @()
 if ($Mode -eq 'Arm') { $require = @('commit', 'tree') }
 Enter-Lab -Experiment 'e6' -Step ('ladder-' + $Mode.ToLowerInvariant()) -Roles 'V-2019', 'V-10', 'V-11', 'PE' -ParameterFile $ParameterFile -Require $require -DryRun:$DryRun -RequireSystem:($Mode -eq 'Resume' -and -not $DryRun) -Parameters $PSBoundParameters -Usage {
     if ($Mode -eq 'Arm' -and -not $Steps) { '-Steps is required to arm the ladder' }
+    if ($UnknownSteps) { "-Steps names no such step: $($UnknownSteps -join ', ') (the steps: $($KnownSteps -join ', '))" }
 }
 
 $EvidenceRoot = Get-LabParam 'evidenceRoot'
