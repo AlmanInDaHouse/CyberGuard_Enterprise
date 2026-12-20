@@ -45,7 +45,7 @@ A line of work Manuel runs beside the numbered sessions (the first is the CI lin
 
 ### Environment facts
 
-Git Bash (MSYS) on Windows 11, without `gh`: CI is read with the verdict tool and PRs over REST, by full SHA, and a `<rev>:<path>` argument needs `MSYS_NO_PATHCONV=1`. Since 2026-12-17 the jobs of `ts-ci`, `markdown-lint`, `schema-validation`, `ci-tools`, `infra-ci` and `dependency-audit` run on the owner's self-hosted Linux runner in WSL; `rust-ci`, `package-ci`, `deploy-ci` and `release.yml` stay on GitHub's runners (agent-operations.md, *Environment facts*). The terminal is not elevated, so the capture marquees fail there as expected, and Manuel runs the elevated gate from a script `C:\tmp\s<N>-gate<M>.ps1` that Claude Code writes. Cargo runs with `CARGO_INCREMENTAL=0`, with `-j 2` while Docker Desktop is up and with `--no-fail-fast` in the gate. Full text, with the CI-only tests, markdownlint, the .NET SDK, WiX and `dependency-audit`: agent-operations.md, *Environment facts*.
+Git Bash (MSYS) on Windows 11, without `gh`: CI is read with the verdict tool and PRs over REST, by full SHA, and a `<rev>:<path>` argument needs `MSYS_NO_PATHCONV=1`. Every workflow runs on GitHub's runners: the owner's self-hosted runner, which carried six of them from 2026-12-17, is gone since 2026-12-20 (agent-operations.md, *Environment facts*). The terminal is not elevated, so the capture marquees fail there as expected, and Manuel runs the elevated gate from a script `C:\tmp\s<N>-gate<M>.ps1` that Claude Code writes. Cargo runs with `CARGO_INCREMENTAL=0`, with `-j 2` while Docker Desktop is up and with `--no-fail-fast` in the gate. Full text, with the CI-only tests, markdownlint, the .NET SDK, WiX and `dependency-audit`: agent-operations.md, *Environment facts*.
 
 ## CI monitoring (mandatory after every push)
 
@@ -76,7 +76,7 @@ Poll every 15 s for the first 2 minutes, then every 60 s, and report a job that 
 | rust-ci | 45 min |
 | package-ci | 90 min |
 
-The tool reads this table from `main`'s CLAUDE.md at each call; an expected workflow without a row takes the table's largest budget, and the report says so; a table the tool cannot read is a tool error. The first row's workflows run on the owner's self-hosted Linux runner, one job at a time, and a budget counts from the run's creation, so theirs hold the queue (Manuel's decision, 2026-12-17: "Todos a 60 min").
+The tool reads this table from `main`'s CLAUDE.md at each call; an expected workflow without a row takes the table's largest budget, and the report says so; a table the tool cannot read is a tool error. A budget counts from the run's creation. The first row's budgets were set for the queue of the owner's self-hosted runner, one job at a time (Manuel's decision, 2026-12-17: "Todos a 60 min"), and stay since those workflows returned to GitHub's runners on 2026-12-20.
 
 If a workflow is still pending past its budget, surface the run URL to Manuel and ask how to proceed — do not silently continue. Once the tool is on `main`, a tool error (exit 3) is a stop condition: report it, and never read the CI by hand as green in its place.
 

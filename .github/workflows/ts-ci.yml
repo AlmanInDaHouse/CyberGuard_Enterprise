@@ -56,9 +56,8 @@ on:
 permissions:
   contents: read
 
-# Runs on the owner's self-hosted runners (Session 122). A pull request's newer push cancels its
-# older run; a push to main, a schedule and a dispatch are grouped by their own SHA and event and
-# never cancelled.
+# A pull request's newer push cancels its older run; a push to main, a schedule and a dispatch
+# are grouped by their own SHA and event and never cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -66,8 +65,8 @@ concurrency:
 jobs:
   check:
     name: ingest — tsc + biome + vitest
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: services/ingest
@@ -133,8 +132,8 @@ jobs:
 
   check-api:
     name: api — tsc + biome + vitest
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: services/api
@@ -184,8 +183,8 @@ jobs:
 
   check-dashboard:
     name: dashboard — next build + tsc + biome + vitest
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: dashboard
