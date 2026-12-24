@@ -100,7 +100,7 @@ function peerCertificate(socket: TLSSocket): { cn: string | null; der: Buffer } 
  * SPEC-003 Amendment 2026-12-06, item 5 — the client certificate the connection presented,
  * when its `notAfter` has passed by `nowMs`: its `CN` and `notAfter`. Null while it is valid,
  * through its `notAfter` as X.509 reads it, and when no certificate can be read, which the
- * checks that follow refuse (§Operational §3).
+ * checks that follow refuse (§Operational §2).
  */
 export function expiredPresentedCertificate(
   socket: TLSSocket,
@@ -204,8 +204,8 @@ export async function authenticateAgentRequest(args: {
     return reply.code(status).send({ error });
   };
 
-  // Read before the first wait: a client gone since leaves a socket with no certificate to
-  // read, which is no other certificate (§6).
+  // §2: the `CN`, and the DER compared below, read before the first wait. A client gone since
+  // then leaves a socket with no certificate to read, which would pass for another one (§6).
   const peer = peerCertificate(req.raw.socket as TLSSocket);
   if (peer === null || peer.cn !== agentId) {
     await refuse(401, "unknown_agent");
