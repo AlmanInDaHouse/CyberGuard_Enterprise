@@ -12,7 +12,7 @@ import {
 import type { Config } from "./config.js";
 import { runMigrations } from "./db/migrate.js";
 import { recordRuleCatalog } from "./detect/catalog.js";
-import { loadDetectionRules, startProdDetectionDriver } from "./detect/driver.js";
+import { type DriverLog, loadDetectionRules, startProdDetectionDriver } from "./detect/driver.js";
 import { buildServices } from "./services.js";
 import { loadPlaybooks } from "./soar/loader.js";
 import type { LoadedPlaybooks } from "./soar/types.js";
@@ -91,6 +91,18 @@ function logSoarIdle(log: BootLog, loaded: LoadedPlaybooks): void {
   if (!loaded.idle) return;
   const { reason, dir, level } = loaded.idle;
   log[level]({ event: "soar_idle", reason, dir }, "SOAR is idle");
+}
+
+/**
+ * The detection driver's log on `log`: a pass that reached its drain cap is a warning, since
+ * it loses nothing and the next pass follows at once (SPEC-018 Amendment 2026-12-07); what
+ * else the driver and its cycle report, a failure or a detection cut short, is an error.
+ */
+export function detectionLog(log: Pick<BootLog, "warn" | "error">): DriverLog {
+  return (event, fields) => {
+    const level = event === "detect_driver_drain_cap_reached" ? "warn" : "error";
+    log[level](fields ?? {}, event);
+  };
 }
 
 export async function startIngest(
@@ -209,7 +221,7 @@ export async function startIngest(
     const detectionDriver = startProdDetectionDriver(
       config,
       services,
-      (event, fields) => enrollApp.log.error(fields ?? {}, event),
+      detectionLog(enrollApp.log),
       rules,
     );
     enrollApp.log.info(
