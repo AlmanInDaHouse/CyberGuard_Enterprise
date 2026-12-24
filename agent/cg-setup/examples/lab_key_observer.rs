@@ -22,11 +22,14 @@
 //! observed". The marker is then typed into another process's window at the observer's
 //! integrity, the second control (Notepad's at medium integrity, a second observer's at low),
 //! and into the dialog's token field. For each way it
-//! prints, for its own window and for each other foreground window apart (by class, title and
-//! process), how many key presses it saw, whether the marker's keys came in order and the
-//! longest part of the marker that did. It keeps no key: each window holds a count and a match
-//! state against the marker. It uses no network and writes JSON lines to its standard output
-//! alone, its errors among them. The marker is a string of the lab's own, never a real token.
+//! prints, for its own window and for each other foreground window apart (by class and process,
+//! named with its title at its first press: Notepad's title changes as it is typed into), how
+//! many key presses it saw, whether the marker's keys came in order, the longest part of the
+//! marker that did, and the UTC times of the first press, of the last and of the marker's end.
+//! It keeps no key: each window holds a count, a match state against the marker and those times.
+//! `observer_start` and `observer_done` carry the time too, and the second what ended the run.
+//! It uses no network and writes JSON lines to its standard output alone, its errors among them.
+//! The marker is a string of the lab's own, never a real token.
 //!
 //! `--self-test` types the marker into its own window itself, with `SendInput`, from a thread of
 //! its own at a person's pace, only while that window has the foreground, and exits 0 when each
@@ -172,7 +175,6 @@ mod core {
             }
         }
 
-        #[cfg(test)]
         pub fn marker_len(&self) -> usize {
             self.marker.len()
         }
@@ -197,20 +199,29 @@ mod core {
     }
 
     /// What one way read in one window: its key presses, its match state and the highest state
-    /// reached, the longest part of the marker its presses held in order. No key is kept.
+    /// reached, the longest part of the marker its presses held in order, and when its first and
+    /// last presses and the first whole marker came. No key is kept.
     #[derive(Debug, Default, Clone)]
     pub struct Tally {
         pub presses: u64,
         state: usize,
         pub best: usize,
+        first: Option<String>,
+        last: Option<String>,
+        marker_at: Option<String>,
     }
 
     impl Tally {
-        pub fn press(&mut self, m: &Matcher, vk: u16) {
+        pub fn press(&mut self, m: &Matcher, vk: u16, now: &str) {
             self.presses += 1;
+            self.first.get_or_insert_with(|| now.to_string());
+            self.last = Some(now.to_string());
             if !is_modifier(vk) {
                 self.state = m.step(self.state, vk);
                 self.best = self.best.max(self.state);
+                if self.state == m.marker_len() {
+                    self.marker_at.get_or_insert_with(|| now.to_string());
+                }
             }
         }
     }
@@ -222,36 +233,57 @@ mod core {
         let m = Matcher::new(marker);
         let mut t = Tally::default();
         for &k in keys {
-            t.press(&m, k);
+            t.press(&m, k, "t");
         }
         t.best
     }
 
+    /// A foreground window other than the observer's.
+    #[derive(Debug, Clone)]
+    pub struct Window {
+        pub class: String,
+        pub title: String,
+        pub pid: u32,
+    }
+
+    impl Window {
+        /// Whether both are one window to the report. Not by the title, which may change with
+        /// each key typed.
+        fn same(&self, other: &Window) -> bool {
+            self.pid == other.pid && self.class == other.class
+        }
+
+        fn name(&self) -> String {
+            format!("{} | {} | pid {}", self.class, self.title, self.pid)
+        }
+    }
+
     /// What one way read: in the observer's own window, in each other window apart (up to
-    /// NAMED_WINDOWS, by class, title and process), and in any further window together.
+    /// NAMED_WINDOWS, by class and process, as it was at its first press), and in any further
+    /// window together.
     #[derive(Debug, Default, Clone)]
     pub struct Way {
         pub own: Tally,
-        pub others: Vec<(String, Tally)>,
+        pub others: Vec<(Window, Tally)>,
         pub further: Tally,
     }
 
     impl Way {
         /// A key press, typed while the observer's own window (None) or another had the
         /// foreground.
-        pub fn press(&mut self, m: &Matcher, window: Option<&str>, vk: u16) {
+        pub fn press(&mut self, m: &Matcher, window: Option<Window>, vk: u16, now: &str) {
             let Some(w) = window else {
-                self.own.press(m, vk);
+                self.own.press(m, vk, now);
                 return;
             };
-            if let Some((_, t)) = self.others.iter_mut().find(|(name, _)| name == w) {
-                t.press(m, vk);
+            if let Some((_, t)) = self.others.iter_mut().find(|(known, _)| known.same(&w)) {
+                t.press(m, vk, now);
             } else if self.others.len() < NAMED_WINDOWS {
                 let mut t = Tally::default();
-                t.press(m, vk);
-                self.others.push((w.to_string(), t));
+                t.press(m, vk, now);
+                self.others.push((w, t));
             } else {
-                self.further.press(m, vk);
+                self.further.press(m, vk, now);
             }
         }
     }
@@ -271,6 +303,9 @@ mod core {
             "key_presses": t.presses,
             "marker_seen": t.best == marker_len,
             "marker_longest_prefix": t.best,
+            "first_press_utc": t.first,
+            "last_press_utc": t.last,
+            "marker_seen_utc": t.marker_at,
         })
     }
 
@@ -284,18 +319,18 @@ mod core {
             .iter()
             .map(|(w, t)| {
                 let mut e = entry(t, marker_len);
-                e["window"] = json!(w);
+                e["window"] = json!(w.name());
                 e
             })
             .collect();
-        let mut with_marker: Vec<&str> = way
+        let mut with_marker: Vec<String> = way
             .others
             .iter()
             .filter(|(_, t)| t.best == marker_len)
-            .map(|(w, _)| w.as_str())
+            .map(|(w, _)| w.name())
             .collect();
         if way.further.best == marker_len {
-            with_marker.push("(a further window)");
+            with_marker.push("(a further window)".into());
         }
         json!({
             "event": "observer_vector",
@@ -319,6 +354,14 @@ mod core {
 
         fn args(list: &[&str]) -> Vec<String> {
             list.iter().map(|s| s.to_string()).collect()
+        }
+
+        fn window(class: &str, title: &str, pid: u32) -> Option<Window> {
+            Some(Window {
+                class: class.into(),
+                title: title.into(),
+                pid,
+            })
         }
 
         #[test]
@@ -410,7 +453,7 @@ mod core {
             let m = Matcher::new(&aab);
             let mut t = Tally::default();
             for k in [0x41, 0x41, 0x42, 0x58, 0x41, 0x41, 0x42] {
-                t.press(&m, k);
+                t.press(&m, k, "t");
             }
             assert_eq!((t.presses, t.best), (7, 4));
             assert_eq!(m.marker_len(), 4);
@@ -432,15 +475,15 @@ mod core {
             let m = Matcher::new(&keys);
             let mut way = Way::default();
             for &k in &keys {
-                way.press(&m, None, k);
+                way.press(&m, None, k, "t0");
             }
             // The second control, another process's window, saw the marker.
             for &k in &keys {
-                way.press(&m, Some("Notepad | Untitled | pid 9"), k);
+                way.press(&m, window("Notepad", "Untitled", 9), k, "t1");
             }
             // The dialog's window: other keys, never the marker.
             for k in [0x50, 0x41, 0x53, 0x53] {
-                way.press(&m, Some("Dialog | CyberGuard | pid 7"), k);
+                way.press(&m, window("Dialog", "CyberGuard", 7), k, "t2");
             }
             let line = report("ll_hook", &way, keys.len());
             assert!(control_seen(&line));
@@ -475,12 +518,37 @@ mod core {
         }
 
         #[test]
+        fn a_title_that_changes_as_it_is_typed_into_is_one_window() {
+            let keys = marker_keys("WXYZ").unwrap();
+            let m = Matcher::new(&keys);
+            let mut way = Way::default();
+            // Notepad shows the text's start in its title.
+            for (i, &k) in keys.iter().enumerate() {
+                way.press(&m, window("Notepad", &"WXYZ"[..i], 9), k, &format!("t{i}"));
+            }
+            way.press(&m, window("Notepad", "WXYZ", 9), 0x41, "t4");
+            // Another process's window of the same class, and another class of the same process.
+            way.press(&m, window("Notepad", "WXYZ", 10), 0x57, "t5");
+            way.press(&m, window("#32770", "WXYZ", 9), 0x57, "t6");
+            let line = report("ll_hook", &way, keys.len());
+            assert_eq!(line["windows_with_marker"], json!(["Notepad |  | pid 9"]));
+            let notepad = &line["other_windows"][0];
+            assert_eq!(notepad["key_presses"], 5);
+            assert_eq!(notepad["first_press_utc"], "t0");
+            assert_eq!(notepad["marker_seen_utc"], "t3");
+            assert_eq!(notepad["last_press_utc"], "t4");
+            assert_eq!(line["other_windows"].as_array().unwrap().len(), 3);
+            assert_eq!(line["other_windows"][1]["marker_seen_utc"], Value::Null);
+            assert_eq!(line["own_window"]["first_press_utc"], Value::Null);
+        }
+
+        #[test]
         fn eight_windows_by_name_and_the_rest_together() {
             let keys = marker_keys("WXYZ").unwrap();
             let m = Matcher::new(&keys);
             let mut way = Way::default();
             for i in 0..20 {
-                way.press(&m, Some(&format!("w{}", i % 10)), 0x41);
+                way.press(&m, window("w", "", i % 10), 0x41, "t");
             }
             assert_eq!(way.others.len(), NAMED_WINDOWS);
             assert_eq!(way.further.presses, 4);
@@ -532,7 +600,7 @@ fn run(args: core::Args) -> ExitCode {
 
 #[cfg(windows)]
 mod win {
-    use super::core::{self, Args, Matcher, Way};
+    use super::core::{self, Args, Matcher, Way, Window};
     use serde_json::{json, Value};
     use std::cell::RefCell;
     use std::ffi::c_void;
@@ -544,7 +612,7 @@ mod win {
     use std::time::Duration;
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, LocalFree, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT,
-        HWND, LPARAM, LRESULT, WPARAM,
+        HWND, LPARAM, LRESULT, SYSTEMTIME, WPARAM,
     };
     use windows_sys::Win32::Graphics::Gdi::COLOR_WINDOW;
     use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
@@ -556,6 +624,7 @@ mod win {
     };
     use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::SystemInformation::GetSystemTime;
     use windows_sys::Win32::System::SystemServices::{
         SECURITY_MANDATORY_HIGH_RID, SECURITY_MANDATORY_LOW_RID, SE_GROUP_INTEGRITY,
     };
@@ -597,6 +666,8 @@ mod win {
     /// Every call Windows made to the low-level hook, whatever it carried: a hook never called
     /// is told apart from one called with no key press.
     static HOOK_CALLS: AtomicU32 = AtomicU32::new(0);
+    /// `--seconds` passed: otherwise the run ended with its window, closed before them.
+    static TIME_IS_UP: AtomicBool = AtomicBool::new(false);
     /// The marker's automaton, which every way's windows step.
     static MATCHER: OnceLock<Matcher> = OnceLock::new();
     /// What the raw copy read.
@@ -626,6 +697,16 @@ mod win {
         println!("{line}");
     }
 
+    /// The time now, UTC, to the millisecond.
+    fn utc() -> String {
+        let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
+        unsafe { GetSystemTime(&mut t) };
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
+        )
+    }
+
     /// An error, as a line of its own on standard output, and the exit code 1.
     fn failed(error: &str) -> ExitCode {
         out(&json!({ "event": "observer_error", "error": error }));
@@ -633,8 +714,8 @@ mod win {
     }
 
     /// None when the foreground window is the observer's own (this process's, or, in the raw
-    /// copy, the observer's that started it), and otherwise its class, title and process.
-    fn foreground() -> Option<String> {
+    /// copy, the observer's that started it), and otherwise that window.
+    fn foreground() -> Option<Window> {
         unsafe {
             let fg = GetForegroundWindow();
             let mut pid = 0u32;
@@ -647,15 +728,17 @@ mod win {
             let mut title = [0u16; 128];
             let c = GetClassNameW(fg, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
             let t = GetWindowTextW(fg, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
-            let class = String::from_utf16_lossy(&class[..c]);
-            let title = String::from_utf16_lossy(&title[..t]);
-            Some(format!("{class} | {title} | pid {pid}"))
+            Some(Window {
+                class: String::from_utf16_lossy(&class[..c]),
+                title: String::from_utf16_lossy(&title[..t]),
+                pid,
+            })
         }
     }
 
     fn press(way: &mut Way, vk: u16) {
         if let Some(m) = MATCHER.get() {
-            way.press(m, foreground().as_deref(), vk);
+            way.press(m, foreground(), vk, &utc());
         }
     }
 
@@ -786,6 +869,7 @@ mod win {
                         inject(hwnd);
                     }
                     TIMER_END | TIMER_AFTER_INJECT => {
+                        TIME_IS_UP.store(wparam == TIMER_END, Ordering::Relaxed);
                         DestroyWindow(hwnd);
                     }
                     _ => {}
@@ -1190,6 +1274,7 @@ mod win {
             };
             out(&json!({
                 "event": "observer_start",
+                "utc": utc(),
                 "pid": OWN_PID.load(Ordering::Relaxed),
                 "integrity": integrity_name(rid),
                 "integrity_rid": rid,
@@ -1214,6 +1299,7 @@ mod win {
                 DispatchMessageW(&msg);
             }
 
+            let ended = utc();
             if !hook.is_null() {
                 UnhookWindowsHookEx(hook);
             }
@@ -1253,7 +1339,12 @@ mod win {
                 "ll_hook_calls": HOOK_CALLS.load(Ordering::Relaxed),
             }));
             if !args.self_test {
-                out(&json!({ "event": "observer_done" }));
+                let time_is_up = TIME_IS_UP.load(Ordering::Relaxed);
+                out(&json!({
+                    "event": "observer_done",
+                    "utc": ended,
+                    "ended_by": if time_is_up { "seconds" } else { "window closed" },
+                }));
                 return ExitCode::SUCCESS;
             }
             let aborted = INJECT_ABORTED.load(Ordering::Relaxed);

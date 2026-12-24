@@ -947,12 +947,14 @@ integrity in the administrator's session (SPEC-024 `:2663-2664`, `:2716-2718`):
   observer started at low integrity. A way's "not observed" in the dialog counts only where
   that way observed the marker in that second window.
 - **P3.4 What it records.** For each way to read, for its own window and for each other
-  foreground window apart, by class, title and process (eight by name, any further ones
-  together): how many key presses it saw, whether it saw the marker's sequence, and the longest
-  part of the marker it saw. The marker is a string of the lab's own. It keeps no key: each
-  window holds a count and a match state against the marker. It uses no network, writes JSON
-  lines to its standard output alone, its errors among them, and stops after a bounded time, at
-  most 600 s.
+  foreground window apart, by class and process, with the title it had at its first press (eight
+  by name, any further ones together): how many key presses it saw, whether it saw the marker's
+  sequence, the longest part of the marker it saw, and the UTC times of the first press, of the
+  last and of the marker's end, which tell a pass's steps apart. The marker is a string of the
+  lab's own. It keeps no key: each window holds a count, a match state against the marker and
+  those times. It uses no network, writes JSON lines to its standard output alone, its errors
+  among them, and stops after a bounded time, at most 600 s, or when its window is closed: its
+  `observer_done` line says when, and which of the two.
 - **P3.5 A self-test** injects the marker into its own window and checks each way to read. Claude
   Code runs it on the development host, unelevated, at medium and low integrity, before it lands.
 - **P3.6 Where it lives.** An example of `cg-setup`, `agent/cg-setup/examples/lab_key_observer.rs`,
