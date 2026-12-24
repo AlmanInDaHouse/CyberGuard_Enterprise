@@ -82,40 +82,40 @@ function storedDer(pem: string | null): Buffer | null {
   }
 }
 
-/** The CN of the validated client certificate (mTLS already passed). */
-function peerCertificateCn(socket: TLSSocket): string | null {
+/**
+ * The validated client certificate the TLS socket presented (mTLS already passed): its `CN`
+ * and its DER, from one reading. Null when none can be read, as on a socket the client has
+ * closed: a request reads it once, before it waits on anything.
+ */
+function peerCertificate(socket: TLSSocket): { cn: string | null; der: Buffer } | null {
   if (typeof socket.getPeerCertificate !== "function") return null;
-  const cn = socket.getPeerCertificate()?.subject?.CN;
-  return typeof cn === "string" && cn.length > 0 ? cn : null;
-}
-
-/** The DER of the certificate the TLS socket presented. */
-function peerCertificateDer(socket: TLSSocket): Buffer | null {
-  if (typeof socket.getPeerCertificate !== "function") return null;
-  const raw = socket.getPeerCertificate()?.raw;
-  return Buffer.isBuffer(raw) && raw.length > 0 ? raw : null;
+  const cert = socket.getPeerCertificate();
+  const raw = cert?.raw;
+  if (!Buffer.isBuffer(raw) || raw.length === 0) return null;
+  const cn = cert.subject?.CN;
+  return { cn: typeof cn === "string" && cn.length > 0 ? cn : null, der: raw };
 }
 
 /**
  * SPEC-003 Amendment 2026-12-06, item 5 — the client certificate the connection presented,
  * when its `notAfter` has passed by `nowMs`: its `CN` and `notAfter`. Null while it is valid,
  * through its `notAfter` as X.509 reads it, and when no certificate can be read, which the
- * checks that follow refuse (§Operational §3).
+ * checks that follow refuse (§Operational §2).
  */
 export function expiredPresentedCertificate(
   socket: TLSSocket,
   nowMs: number,
 ): { cn: string | null; notAfter: Date } | null {
-  const der = peerCertificateDer(socket);
-  if (der === null) return null;
+  const peer = peerCertificate(socket);
+  if (peer === null) return null;
   let notAfter: Date;
   try {
-    notAfter = new Date(new X509Certificate(der).validTo);
+    notAfter = new Date(new X509Certificate(peer.der).validTo);
   } catch {
     return null;
   }
   if (Number.isNaN(notAfter.getTime()) || nowMs <= notAfter.getTime()) return null;
-  return { cn: peerCertificateCn(socket), notAfter };
+  return { cn: peer.cn, notAfter };
 }
 
 /** A certificate's serial, as Node prints it. */
@@ -204,8 +204,10 @@ export async function authenticateAgentRequest(args: {
     return reply.code(status).send({ error });
   };
 
-  const socket = req.raw.socket as TLSSocket;
-  if (peerCertificateCn(socket) !== agentId) {
+  // §2: the `CN`, and the DER compared below, read before the first wait. A client gone since
+  // then leaves a socket with no certificate to read, which would pass for another one (§6).
+  const peer = peerCertificate(req.raw.socket as TLSSocket);
+  if (peer === null || peer.cn !== agentId) {
     await refuse(401, "unknown_agent");
     return null;
   }
@@ -234,25 +236,22 @@ export async function authenticateAgentRequest(args: {
   }
 
   // §3: the presented certificate by its DER, the agent's or its pending one, else neither.
-  const der = peerCertificateDer(socket);
   let presented: Presented | null = null;
-  if (der !== null) {
-    if (storedDer(row.cert_pem)?.equals(der)) {
-      presented = {
-        kind: "current",
-        key: new Uint8Array(row.pubkey),
-        certPem: row.cert_pem,
-        notAfter: new Date(new X509Certificate(row.cert_pem).validTo),
-      };
-    } else if (row.pending_cert_pem !== null && storedDer(row.pending_cert_pem)?.equals(der)) {
-      const pending = new X509Certificate(row.pending_cert_pem);
-      presented = {
-        kind: "pending",
-        key: new Uint8Array(certificateRawKey(pending)),
-        certPem: row.pending_cert_pem,
-        notAfter: new Date(pending.validTo),
-      };
-    }
+  if (storedDer(row.cert_pem)?.equals(peer.der)) {
+    presented = {
+      kind: "current",
+      key: new Uint8Array(row.pubkey),
+      certPem: row.cert_pem,
+      notAfter: new Date(new X509Certificate(row.cert_pem).validTo),
+    };
+  } else if (row.pending_cert_pem !== null && storedDer(row.pending_cert_pem)?.equals(peer.der)) {
+    const pending = new X509Certificate(row.pending_cert_pem);
+    presented = {
+      kind: "pending",
+      key: new Uint8Array(certificateRawKey(pending)),
+      certPem: row.pending_cert_pem,
+      notAfter: new Date(pending.validTo),
+    };
   }
   if (presented === null) {
     await raiseCopySignal(pool, req.log, agentId, "superseded_certificate");

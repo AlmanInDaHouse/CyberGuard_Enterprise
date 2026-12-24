@@ -176,12 +176,16 @@ export function postHeartbeat(
     identity: AgentIdentity;
     envelope: Record<string, unknown>;
     tamperSignature?: boolean;
+    signal?: AbortSignal;
   },
 ): Promise<HeartbeatResult> {
   return postMtls(heartbeatUrl, "/v1/agents/heartbeat", args);
 }
 
-/** mTLS POST of an envelope to `path` on the mTLS listener, under the identity's pair. */
+/**
+ * mTLS POST of an envelope to `path` on the mTLS listener, under the identity's pair. Aborting
+ * `signal` closes the connection, and the call rejects.
+ */
 export function postMtls(
   heartbeatUrl: string,
   path: string,
@@ -190,6 +194,7 @@ export function postMtls(
     identity: AgentIdentity;
     envelope: Record<string, unknown>;
     tamperSignature?: boolean;
+    signal?: AbortSignal;
   },
 ): Promise<HeartbeatResult> {
   const url = new URL(`${heartbeatUrl}${path}`);
@@ -210,6 +215,7 @@ export function postMtls(
         rejectUnauthorized: true,
         // A connection of its own for each request: no TLS session of another pair is resumed.
         agent: false,
+        ...(args.signal === undefined ? {} : { signal: args.signal }),
         headers: { "content-type": "application/json", "content-length": payload.length },
       },
       (res) => {

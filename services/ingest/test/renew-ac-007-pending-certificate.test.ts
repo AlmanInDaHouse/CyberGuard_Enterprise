@@ -1,5 +1,7 @@
 import { X509Certificate } from "node:crypto";
-import { afterAll, beforeAll, expect, inject, test } from "vitest";
+import type { TLSSocket } from "node:tls";
+import pg from "pg";
+import { afterAll, beforeAll, expect, inject, test, vi } from "vitest";
 import type { Config } from "../src/config.js";
 import { issueToken } from "./helpers/db.js";
 import {
@@ -35,7 +37,9 @@ import {
 // renewal answers `403 agent_superseded` and changes neither `pubkey` nor `cert_pem`. A
 // pending certificate whose key does not verify the envelope answers `401` and changes
 // nothing. A database restored to the row before the renewal refuses the new certificate
-// (§Operational §3 and §7).
+// (§Operational §3 and §7). A heartbeat whose client closed the connection before the server
+// read the agent's row is compared by the certificate it presented: the agent's own is no copy
+// (§Operational §6).
 
 let config: Config;
 let harness: RenewHarness;
@@ -183,4 +187,66 @@ test("renew_ac_007: a database restored to before the renewal refuses the new ce
   expect(derOf((await agentRow(config, old.agentId))?.cert_pem as string)).toEqual(
     derOf(old.certPem),
   );
+});
+
+test("renew_ac_007: a client gone before its row is read raises no copy signal", async () => {
+  const identity = await enroll(harness.enrollUrl, await issueToken(config));
+  const envelope = await buildSignedEnvelope(identity, { sequenceNumber: 1 });
+  const leaving = new AbortController();
+  const serverSocketClosed = new Promise<void>((resolve) => {
+    harness.heartbeatApp.server.once("secureConnection", (socket: TLSSocket) =>
+      socket.once("close", () => resolve()),
+    );
+  });
+  const outcome = () =>
+    harness.logs.filter(
+      (l) =>
+        l.agent_id === identity.agentId &&
+        (l.msg === "heartbeat accepted" || l.msg === "heartbeat rejected"),
+    );
+
+  const locker = new pg.Client({ connectionString: config.INGEST_PG_URL });
+  await locker.connect();
+  try {
+    // The read of the agent's row waits behind this lock until the client is gone.
+    await locker.query("BEGIN");
+    await locker.query("LOCK TABLE agents IN ACCESS EXCLUSIVE MODE");
+    const abandoned = expect(
+      postHeartbeat(harness.heartbeatUrl, {
+        caCertPem: harness.caCertPem,
+        identity,
+        envelope,
+        signal: leaving.signal,
+      }),
+    ).rejects.toThrow();
+    await withPool(config, async (watcher) =>
+      vi.waitFor(
+        async () => {
+          const r = await watcher.query<{ n: string }>(
+            `SELECT count(*) AS n FROM pg_stat_activity
+              WHERE $1 = ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT pubkey, cert_pem%'`,
+            [(locker as unknown as { processID: number }).processID],
+          );
+          expect(Number(r.rows[0]?.n)).toBe(1);
+        },
+        { timeout: 10_000, interval: 25 },
+      ),
+    );
+    leaving.abort();
+    await abandoned;
+    await serverSocketClosed;
+    expect(outcome()).toHaveLength(0);
+    await locker.query("COMMIT");
+  } finally {
+    await locker.end();
+  }
+
+  await vi.waitFor(() => expect(outcome()).toHaveLength(1), { timeout: 10_000, interval: 25 });
+  expect((await agentRow(config, identity.agentId))?.duplicate_signal).toBeNull();
+  expect(
+    harness.logs.filter(
+      (l) => l.msg === "agent duplicate suspected" && l.agent_id === identity.agentId,
+    ),
+  ).toHaveLength(0);
+  expect(outcome()[0]?.msg).toBe("heartbeat accepted");
 });
