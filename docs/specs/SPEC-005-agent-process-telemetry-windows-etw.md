@@ -288,6 +288,23 @@ Each entry will record the recommended-default-and-rationale pattern established
 
 **Effect.** AC-001's five conditions and its 45-second budget are unchanged, and so are the other criteria. This amends AC-001's and NFR-005-004's "visible in the CI run output", and §Motivation's "elapsed-time logging in CI": `marquee_elapsed_seconds` is visible in the vitest output of the suite's Windows runs, all developer-local since 2026-05-27, and AC-001 passes only in the elevated gate's. It is a vitest test of `services/ingest` (`services/ingest/test/spec-005-marquee.test.ts`), not one of the Rust integration tests under `agent/cg-agent/tests/` that §Scope and §Acceptance criteria's opening map every criterion to; those two statements are amended by scope for AC-001. This amendment lands with ADR-0010's and ADR-0008's of the same day, after Manuel's ratification of theirs, on 2026-10-23. Status stays `Accepted`.
 
+## Amendment 2026-12-24: the sweep evicts an entry at the second sweep in a row that finds its process gone
+
+**What surfaced it.** The hardware lab of 2026-12-20 (Session 124). ETW hands the agent a Terminate up to about a second after the process ended. The sweep of §Operational §2 and NFR-005-006 evicts an entry as soon as its PID cannot be opened, so a process that ends within about the second before a sweep loses its entry before its own Terminate is dispatched. That row then carries `process.created_time = null` and, by §Operational §2's fallback, a `process.uid` that is not its Launch's. In the lab, 117 of the 49,409 Terminates whose Launch the same session had captured (0.24 %) were stored so, all of them for processes that ended just before a sweep. SPEC-016's termination check then does not see that such a candidate parent ended, and a search by `process.uid` finds the process's start without its end. §Operational §2 knew an entry evicted before its Terminate only as a missed Terminate followed by a reuse of the PID, and called the sweep "not load-bearing for correctness".
+
+**The amendment.** A sweep evicts an entry when its PID cannot be opened and the previous sweep had already found that same entry, the same PID and creation time, gone. A sweep that can open the PID forgets the earlier finding, and a Launch that replaces the entry starts it anew. "Cannot be opened" keeps the meaning the probe gives it: Windows answers that no such process exists; a refused access is a live process. An entry that no Terminate purges therefore outlives its process by one to two intervals, 60 to 120 s, instead of up to one. The cadence, the thread, the `OpenProcess` probe and the log line are unchanged; `entries_evicted` counts the evictions, not the entries found gone for the first time.
+
+**Effect.**
+
+- AC-004 gains a case of its cache hit: a Terminate dispatched after one sweep that found its process gone carries the `process.created_time` and the `process.uid` of its Launch. The test is synthetic, through the dispatch logic, the sweep and the row's emission, without ETW.
+- In §Operational §2 and NFR-005-006, "entries whose PID can no longer be opened are evicted" reads by this rule. §Operational §2's "not load-bearing for correctness" no longer holds: when the sweep evicts decides whether a late Terminate keeps its Launch's identity. A Terminate that arrives after the second sweep, 60 s or more after its process ended, still takes the miss path.
+- SPEC-017's capture_ac_010, "the sweep evicts entries per NFR-005-006", asserts this rule, so its tests of the sweep change.
+- An entry whose Terminate was lost stays up to 60 s longer than it did. If another process takes that PID within that time and its own Launch is lost too, its Terminate, or its connections (SPEC-019 §Operational §3), carry the earlier process's creation time; a captured Launch replaces the entry. That exposure existed before, for up to one interval.
+- The ended processes the cache can hold when Terminates are lost double, from one interval's to two's; an entry is a PID and a time, so NFR-005-006's "well under 1 MB" still holds.
+- The recipe of ADR-0011 §6 and its fallback on a miss, the wire and the server are unchanged. Rows already stored keep their values. Status stays `Accepted`.
+
+**Considered and left out:** asking about the same PID again a few seconds after the first time. It needs a constant tied to ETW's delivery delay, which grows when the agent falls behind; a second sweep gives a minute, with no constant but the cadence.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout. Places `agent/cg-agent/`, `services/ingest/`, `schemas/cges/v0.1/`, `docs/specs/`, `docs/adr/`, `docs/spikes/`.
