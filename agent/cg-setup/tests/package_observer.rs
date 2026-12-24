@@ -15,9 +15,9 @@ mod fixtures;
 use std::io::Write as _;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cg_agent::service::rotation::{
     archive_name, RotatingLog, ACTIVE, ARCHIVES, MAX_FILE_BYTES, MAX_RECORD_BYTES, ROTATING,
@@ -28,6 +28,9 @@ use cg_setup::observer::{log_names, LogPosition, LogReader, Seen, HEARTBEAT_LINE
 use fixtures::junction;
 
 const WAIT: Duration = Duration::from_secs(5);
+
+/// How long a writer waits for a poll of a reader on another thread to end.
+const POLL_LIMIT: Duration = Duration::from_secs(60);
 
 // --- Helpers -----------------------------------------------------------------------
 
@@ -506,7 +509,9 @@ fn package_observer_follows_the_agents_own_rotation() {
     // The agent's rotation itself, rotating three times, with a reader that
     // polls throughout: its reads never keep a rename from happening, and it
     // follows each file by its ID while the writer holds the active one as
-    // the service does.
+    // the service does. The writer waits for a poll to end in each file it
+    // fills, so that the reader polls between the rotations however the two
+    // threads are scheduled.
     let logs = Logs::new();
     logs.append(ACTIVE, &line("before the position"));
     let position = logs.position();
@@ -531,32 +536,44 @@ fn package_observer_follows_the_agents_own_rotation() {
     log.set_rotation_retry_limit(Duration::ZERO);
 
     let done = Arc::new(AtomicBool::new(false));
+    let polls = Arc::new(AtomicU32::new(0));
     let poller = {
         let (dir, done) = (logs.dir.clone(), Arc::clone(&done));
+        let polls = Arc::clone(&polls);
         let position = position.clone();
         std::thread::spawn(move || {
             let mut reader = LogReader::new(&dir, position);
-            let mut polls = 0u32;
             while !done.load(Ordering::SeqCst) {
                 reader.poll(WAIT);
-                polls += 1;
+                polls.fetch_add(1, Ordering::SeqCst);
             }
             // Once more after the last line, the writer still open.
             let seen = reader.poll(WAIT);
-            (polls, seen, reader.last_error().map(str::to_string))
+            (seen, reader.last_error().map(str::to_string))
         })
+    };
+    let a_poll_ends = || {
+        let (before, since) = (polls.load(Ordering::SeqCst), Instant::now());
+        while polls.load(Ordering::SeqCst) == before {
+            assert!(since.elapsed() < POLL_LIMIT, "no poll ended: {before}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     };
     log.write_all(line(IDENTITY_LINE).as_bytes())
         .expect("the identity line");
     let filler = line(&"f".repeat(1000));
     let fill = 3 * MAX_FILE_BYTES / filler.len() as u64 + 1;
-    for _ in 0..fill {
+    for written in 0..fill {
+        // Halfway through each of the three files the filler fills.
+        if written % (fill / 3) == fill / 6 {
+            a_poll_ends();
+        }
         log.write_all(filler.as_bytes()).expect("a filler line");
     }
     log.write_all(line(HEARTBEAT_LINE).as_bytes())
         .expect("the heartbeat line");
     done.store(true, Ordering::SeqCst);
-    let (polls, seen, error) = poller.join().expect("the poller");
+    let (seen, error) = poller.join().expect("the poller");
     drop(log);
     assert_eq!(
         (seen, error),
@@ -565,10 +582,6 @@ fn package_observer_follows_the_agents_own_rotation() {
     );
 
     assert!(!failed.load(Ordering::SeqCst), "the log never failed");
-    assert!(
-        polls > 1,
-        "the reader polled while the log rotated: {polls}"
-    );
     for n in 1..=3 {
         let size = std::fs::metadata(logs.dir.join(archive_name(n)))
             .unwrap_or_else(|e| panic!("archive {n}: {e}"))
