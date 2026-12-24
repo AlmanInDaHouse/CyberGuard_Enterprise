@@ -1565,7 +1565,8 @@ function Test-LabFileHoldsSecret {
 # trust anchor is there. A setup that refuses its input exits 24 and its reason goes to a
 # console no one reads when it runs as SYSTEM, so this is read before it starts. It reads one
 # line at a time, as the runbook writes the file: a list over several lines is TOML too, and
-# leaves the fingerprints unread (null) and its lines among the others.
+# leaves the fingerprints unread (null) and its lines among the others. It does not check the
+# file's syntax: a value without its quotes or a key given twice reads here as a good one does.
 function Get-LabBootstrapShape {
     param([Parameter(Mandatory = $true)][string]$Path)
     $shape = [ordered]@{ exists = [System.IO.File]::Exists($Path); length = $null; utf8 = $null; byteOrderMark = $null; keys = [ordered]@{}; otherKeys = 0; otherLines = 0; anchorAbsolute = $null; anchorExists = $null; anchorSha256 = $null; fingerprints = $null; fingerprintsWellFormed = $null }
@@ -1581,15 +1582,15 @@ function Get-LabBootstrapShape {
         if ($line -match '^\s*(#.*)?$') { continue }
         # Any table: the setup refuses one it does not know, and the keys under it are not the
         # runbook's.
-        if ($line -match '^\s*\[\s*([^\[\]]*?)\s*\]\s*(#.*)?$') {
-            $table = $Matches[1]
+        if ($line -match '^\s*\[([^\[\]]*)\]\s*(#.*)?$') {
+            $table = $Matches[1].Trim()
             if ('server', 'enrollment', 'setup' -cnotcontains $table) { $shape.otherLines++ }
             continue
         }
         # Counted, never written: a token put on the wrong line would be in it.
-        if ($line -notmatch '^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$') { $shape.otherLines++; continue }
+        if ($line -notmatch '^\s*([A-Za-z0-9_]+)\s*=(.*)$') { $shape.otherLines++; continue }
         $key = "$table.$($Matches[1])"
-        $value = $Matches[2]
+        $value = $Matches[2].Trim()
         if ($known -cnotcontains $key) { $shape.otherKeys++; continue }
         $inner = $value
         if ($value -match '^"([^"]*)"\s*(#.*)?$' -or $value -match "^'([^']*)'\s*(#.*)?$") { $inner = $Matches[1] }
@@ -1601,8 +1602,9 @@ function Get-LabBootstrapShape {
             if ($shape.anchorExists) { try { $shape.anchorSha256 = Get-LabSha256 -Path $inner } catch { $shape.anchorSha256 = 'unreadable' } }
         }
         if ($key -ceq 'setup.trust_anchor_sha256') {
-            if ($value -match '^\[[^\]]*(#.*)?$') { continue }
             $quoted = '(?:"[^"]*"|''[^'']*'')'
+            # A list that goes on in the next lines; a # inside a quoted text is of the text.
+            if (($value -replace $quoted, '') -match '^\[[^\]]*(#.*)?$') { continue }
             $isList = ($value -match "^(\[\s*$quoted(?:\s*,\s*$quoted)*\s*,?\s*\])\s*(?:#.*)?$")
             $list = @()
             if ($isList) { $list = @([regex]::Matches($Matches[1], $quoted) | ForEach-Object { $_.Value.Substring(1, $_.Value.Length - 2) }) }
@@ -1856,8 +1858,8 @@ function Start-LabService {
 }
 
 # [heartbeat] request_timeout_seconds in agent.toml's text, 10 when the key is absent, as the
-# setup leaves it (configuration.md, its table of the agent's keys). No other table of
-# agent.toml has a key of that name.
+# setup leaves it (configuration.md, its table of the agent's keys). It reads the key's plain
+# form alone and does not check its table: written under another one, the agent ignores it.
 function Get-LabRequestTimeout {
     param([string]$Text)
     $match = [regex]::Match($Text, '(?m)^[ \t]*request_timeout_seconds[ \t]*=[ \t]*(\d+)')

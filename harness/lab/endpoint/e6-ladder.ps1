@@ -250,7 +250,11 @@ function Complete-Step {
             $seconds = $null
             $asked = Get-LabLast (@($events.shutdown.events) | Where-Object { $_ -and (ConvertFrom-LabUtc $_['timeUtc']) -le $boot })
             # An entry older than the shutdown's is of another stop.
-            if ($asked) { $entry = Get-LabFirst ($stopEntries | Where-Object { (ConvertFrom-LabUtc $_['timeUtc']) -ge (ConvertFrom-LabUtc $asked['timeUtc']) }) } else { $entry = $null }
+            $entry = $null
+            if ($asked) {
+                $stopEntries = @($stopEntries | Where-Object { (ConvertFrom-LabUtc $_['timeUtc']) -ge (ConvertFrom-LabUtc $asked['timeUtc']) })
+                $entry = Get-LabFirst $stopEntries
+            }
             if ($entry) { $seconds = [math]::Round(((ConvertFrom-LabUtc $entry['timeUtc']) - (ConvertFrom-LabUtc $asked['timeUtc'])).TotalSeconds, 3) }
         }
         $lastLine = "the log's last line before the boot: $($stop.lastLineUtc) $($stop.lastLineMessage)"

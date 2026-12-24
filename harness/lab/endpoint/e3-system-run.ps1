@@ -75,7 +75,7 @@ try {
     } finally {
         Remove-LabBootstrap -Path $bootstrap
     }
-    Add-LabResult -Name 'setup exit code as SYSTEM' -Observed $run.ExitCode -Expected 0 -Note "$($run.Hex); 24 is a refused input: bootstrap-shape.json says what the file held"
+    Add-LabResult -Name 'setup exit code as SYSTEM' -Observed $run.ExitCode -Expected 0 -Note "$($run.Hex); 24 is a refused input: bootstrap-shape.json says which keys the file held, not whether its syntax is right"
 
     if ($defaultLog) {
         # Where Burn wrote its log, started as SYSTEM without -log.

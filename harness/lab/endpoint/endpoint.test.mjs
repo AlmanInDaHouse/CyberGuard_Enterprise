@@ -547,15 +547,70 @@ test('the shape of a bootstrap file calls well formed only fingerprints it read'
     unquoted: `[setup]\ntrust_anchor_sha256 = [${fingerprint}]\n`,
     noList: `[setup]\ntrust_anchor_sha256 = "${fingerprint}"\n`,
     number: `[setup]\ntrust_anchor_sha256 = ["${fingerprint}", 5]\n`,
+    hash: `[setup]\ntrust_anchor_sha256 = ["${fingerprint}", "sha256:0#1"]\n`,
     // And takes these.
     singleQuotes: `[setup]\ntrust_anchor_sha256 = ['${fingerprint}']\n`,
     comment: `[setup]\ntrust_anchor_sha256 = ["${fingerprint}", '${fingerprint}'] # "two" [of them]\n`,
     // This one it takes too, and a reading of single lines does not judge it.
     lines: `[setup]\ntrust_anchor_sha256 = [\n  "${fingerprint}",\n]\n`,
+    linesHash: `[setup]\ntrust_anchor_sha256 = ["sha256:0#1", # one\n  "${fingerprint}"]\n`,
   });
   assert.deepEqual(
     Object.fromEntries(Object.entries(shapes).map(([name, shape]) => [name, [shape.fingerprints, shape.fingerprintsWellFormed]])),
-    { empty: [0, false], unquoted: [0, false], noList: [0, false], number: [0, false], singleQuotes: [1, true], comment: [2, true], lines: [null, null] });
+    { empty: [0, false], unquoted: [0, false], noList: [0, false], number: [0, false], hash: [2, false], singleQuotes: [1, true], comment: [2, true], lines: [null, null], linesHash: [null, null] });
+});
+
+// It runs just before the setup: a line of blanks must not hold it.
+test('the shape of a bootstrap file with padded lines is read at once', { skip: !windows }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cg-lab-padded-'));
+  try {
+    const file = path.join(dir, 'bootstrap.toml');
+    const blanks = ' '.repeat(1500);
+    writeFileSync(file, `[${blanks}x\n[${blanks}server${blanks}]\nurl =${blanks}"u"${blanks}\n`);
+    const read = psJson(`
+      $watch = [System.Diagnostics.Stopwatch]::StartNew()
+      $shape = Get-LabBootstrapShape -Path $env:CG_T_FILE
+      [ordered]@{ seconds = $watch.Elapsed.TotalSeconds; url = $shape.keys['server.url']; otherLines = $shape.otherLines }`, { CG_T_FILE: file });
+    assert.deepEqual([read.url, read.otherLines], [1, 1]);
+    assert.ok(read.seconds < 5, `${read.seconds} s`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The setup's run as SYSTEM fires once: a reading beside it does not end it.
+test('an anchor another process holds is unreadable in the shape, and ends nothing', { skip: !windows }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cg-lab-held-'));
+  try {
+    const anchor = path.join(dir, 'server-ca.pem');
+    const file = path.join(dir, 'bootstrap.toml');
+    writeFileSync(anchor, 'anchor');
+    writeFileSync(file, `[server]\ntrust_anchor_path = '${anchor}'\n[enrollment]\ntoken = "t"\n`);
+    const shape = psJson(`
+      $held = New-Object System.IO.FileStream($env:CG_T_ANCHOR, 'Open', 'Read', 'None')
+      $shape = Get-LabBootstrapShape -Path $env:CG_T_FILE
+      $held.Dispose()
+      $shape`, { CG_T_ANCHOR: anchor, CG_T_FILE: file });
+    assert.deepEqual([shape.anchorExists, shape.anchorSha256, shape.keys['enrollment.token']], [true, 'unreadable', 1]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Get-StallExpectation, taken out of e6-limits.ps1 as Get-StopSequence is below.
+test('what E6 expects of a stalled final request follows from the agent\'s request timeout', { skip: !windows }, () => {
+  const expected = psJson(`
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:CG_T_LIMITS, [ref]$null, [ref]$null)
+    $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-StallExpectation' }, $true))
+    if ($found.Count -ne 1) { throw "e6-limits.ps1 defines Get-StallExpectation $($found.Count) times" }
+    . ([scriptblock]::Create($found[0].Extent.Text))
+    $byTimeout = [ordered]@{}
+    foreach ($seconds in 10, 47, 48, 57, 58, 90) { $byTimeout["$seconds"] = Get-StallExpectation -RequestTimeout $seconds }
+    $byTimeout`, { CG_T_LIMITS: path.join(here, 'e6-limits.ps1') });
+  const expired = { state: ['Stopped,1066,12'], entry: [1003], expired: [true] };
+  const ended = { state: ['Stopped,0,0'], entry: [1001], expired: [false] };
+  const either = { state: ['Stopped,1066,12', 'Stopped,0,0'], entry: [1003, 1001], expired: [true, false] };
+  assert.deepEqual(expected, { 10: ended, 47: ended, 48: either, 57: either, 58: expired, 90: expired });
 });
 
 // Get-StopSequence, taken out of e6-ladder.ps1 with PowerShell's parser (the script itself never

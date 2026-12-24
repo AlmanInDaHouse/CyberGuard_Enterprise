@@ -239,8 +239,9 @@ order for this lab (*The order of the campaign in this lab*, step 5), with this 
 5. **E6 but the shutdown during enrollment**: `e6-ladder.ps1 -Mode Arm -Steps
    reboot,shutdown-delivery,shutdown-retry,power-loss`, whose readings check that A1's ID and key
    are kept; `e6-limits.ps1 -Case stall` (`-Phase run`, then `restart` once ingest runs again),
-   with `request_timeout_seconds` set to 90 before it and taken out after it, since with the
-   default the deadline #145 asks about never expires; and `-Case rotation`, whose six files of
+   with `request_timeout_seconds` under `[heartbeat]` set to 90 before it and taken out after
+   it, since with the default the deadline #145 asks about never expires; and `-Case rotation`,
+   whose six files of
    10 MiB an idle endpoint does not fill (about 72 KiB an hour at `debug` on PE, some 35 days):
    give it work to log.
 6. **E12** and **E13's sleep and resume** (`../policy/`), then **E9**: `e9-copy.ps1 -Step

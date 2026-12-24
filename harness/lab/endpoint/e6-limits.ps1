@@ -130,6 +130,19 @@ function Assert-Running {
     if ($service.State -ne 'Running') { Exit-Lab -Code 1 -Message 'start from an enrolled, reporting endpoint: revert its checkpoint (on PE, start the service)' }
 }
 
+# What the stopped service shows, by the agent's request timeout. From 58 s on, the deadline
+# expires before the final request does; well under it, the request ends first. In between it
+# depends on the capture's teardown, which takes its part of the 58 s before the request (its
+# ETW thread alone is waited for up to 5 s, etw/session.rs): either outcome is the agent's.
+function Get-StallExpectation {
+    param([int]$RequestTimeout)
+    $expired = [ordered]@{ state = @('Stopped,1066,12'); entry = @(1003); expired = @($true) }
+    $ended = [ordered]@{ state = @('Stopped,0,0'); entry = @(1001); expired = @($false) }
+    if ($RequestTimeout -ge 58) { return $expired }
+    if ($RequestTimeout -lt 48) { return $ended }
+    return [ordered]@{ state = $expired.state + $ended.state; entry = $expired.entry + $ended.entry; expired = $expired.expired + $ended.expired }
+}
+
 function Invoke-Stall {
     if ($Phase -eq 'restart') {
         $since = [DateTime]::UtcNow
@@ -146,23 +159,23 @@ function Invoke-Stall {
     $timeout = 10
     if (-not (Test-LabDry)) {
         $timeout = Get-LabRequestTimeout -Text ([System.IO.File]::ReadAllText((Join-Path $script:CgAgentDir 'agent.toml')))
-        Add-LabResult -Name 'stall: [heartbeat] request_timeout_seconds in agent.toml' -Observed $timeout -Note 'at 58 or more the deadline expires; below it the final request ends first'
+        Add-LabResult -Name 'stall: [heartbeat] request_timeout_seconds in agent.toml' -Observed $timeout -Note 'at 58 or more the deadline expires; under 48 the final request ends first; between them either may'
     }
-    $expires = ($timeout -ge 58)
+    $expected = Get-StallExpectation -RequestTimeout $timeout
     $since = [DateTime]::UtcNow
     [void](Invoke-LabNative -Name 'sc-stop' -FilePath 'sc.exe' -Arguments "stop $($script:CgService)")
     $took = Wait-LabCondition -Describe 'the service is stopped' -TimeoutSeconds 150 -Condition { (Get-LabService).State -eq 'Stopped' }
     if (Test-LabDry) { [void](Save-LabState -Label 'after-stall'); return }
     $service = Get-LabService
     Add-LabResult -Name 'stall: seconds from the stop request to STOPPED' -Observed $took -Note 'the agent''s deadline is 60 s'
-    Add-LabResult -Name 'stall: state, Win32 exit code, service-specific code' -Observed ('{0},{1},{2}' -f $service.State, $service.ExitCode, $service.ServiceSpecificExitCode) -Expected $(if ($expires) { 'Stopped,1066,12' } else { 'Stopped,0,0' }) -Note "request timeout $timeout s"
+    Add-LabResult -Name 'stall: state, Win32 exit code, service-specific code' -Observed ('{0},{1},{2}' -f $service.State, $service.ExitCode, $service.ServiceSpecificExitCode) -Expected $expected.state -Note "request timeout $timeout s"
     $events = Get-LabEvents -LogName 'Application' -ProviderName $script:CgService -Id 1001, 1002, 1003 -SinceUtc $since
     Save-LabJson -Name 'events-stall' -Object $events
     $entry = Get-LabLast @($events.events)
-    Add-LabResult -Name 'stall: the stop''s entry' -Observed (Get-LabProp $entry 'id') -Expected $(if ($expires) { 1003 } else { 1001 }) -Note "$(Get-LabProp $entry 'message')"
+    Add-LabResult -Name 'stall: the stop''s entry' -Observed (Get-LabProp $entry 'id') -Expected $expected.entry -Note "$(Get-LabProp $entry 'message')"
     $lines = Read-LabAgentLog -SinceUtc $since -Label 'agent-log-stall'
     Save-LabText -Name 'stall-lines.txt' -Lines @($lines | ForEach-Object { '{0} {1} {2}' -f (Format-LabUtc $_.Time), $_.Level, $_.Message })
-    Add-LabResult -Name 'stall: the agent logged the expired deadline' -Observed (@(Select-LabAgentLine -Lines $lines -Message 'the stop deadline expired').Count -gt 0) -Expected $expires
+    Add-LabResult -Name 'stall: the agent logged the expired deadline' -Observed (@(Select-LabAgentLine -Lines $lines -Message 'the stop deadline expired').Count -gt 0) -Expected $expected.expired
     $etw = Test-LabEtwSession
     Add-LabResult -Name 'stall: agent ETW session after the stop (logman exit, 0 present)' -Observed $etw['logmanExit']
     [void](Save-LabState -Label 'after-stall' -SinceUtc $since)
