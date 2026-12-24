@@ -12,11 +12,12 @@
 #                    names the work pending and counts the events not delivered (:781); the
 #                    agent's stop lines. The deadline expires only when the final request may
 #                    outlast it: [heartbeat] request_timeout_seconds at 58 or more (the agent
-#                    keeps 2 of the 60 seconds, service/mod.rs). With the default, 10, that
-#                    request ends first, and the stop is a normal one, 0 and entry 1001, about
-#                    10 s long. The run reads the key in agent.toml and expects what follows
-#                    from it. For the expiry, set the key to 90 before the run, as
-#                    configuration.md :617-658 changes one, and take it out after it.
+#                    keeps 2 of the 60 seconds, service/mod.rs; the capture's teardown takes
+#                    its part of them first, so a value just under 58 may expire too). With the
+#                    default, 10, that request ends first, and the stop is a normal one, 0 and
+#                    entry 1001, about 10 s long. The run reads the key in agent.toml and
+#                    expects what follows from it. For the expiry, set the key to 90 before the
+#                    run, as configuration.md :617-658 changes one, and take it out after it.
 #                    -Phase restart, once ingest runs again (docker unpause): the service
 #                    starts and reports, as a normal stop permits (:339).
 #   -Case log-fill   a persistent log failure under the SCM: the log's volume filled with files of
@@ -37,8 +38,8 @@
 #                    :752, a removal after the enrollment that failed) is refused before any
 #                    change, so that no token reaches the evidence, which leaves the machine.
 #                    An idle endpoint does not get there in the default 240 minutes: at debug
-#                    PE wrote about 72 KiB an hour in the lab of 2026-12-20, some 142 hours
-#                    for one file. Give the endpoint work to log, or a longer -TimeoutMinutes.
+#                    PE wrote about 72 KiB an hour in the lab of 2026-12-20: some 142 hours
+#                    for one file, and the case fills six. Give the endpoint work to log.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e6-limits.ps1 -ParameterFile <file>
 #     -Case stall|log-fill|rotation [-Phase run|restart] [-ServerPaused] [-Disposable]

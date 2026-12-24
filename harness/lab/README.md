@@ -410,7 +410,9 @@ in cg-lab*).
 P1.7's checks run on the development host, from the repository's root, and change nothing there:
 
 - every PowerShell script through PowerShell's parser,
-  `[System.Management.Automation.Language.Parser]::ParseFile`, with no error;
+  `[System.Management.Automation.Language.Parser]::ParseFile`, with no error, and each of them
+  ASCII with CRLF line endings alone, since Windows PowerShell 5.1 reads a file with no byte order
+  mark in the ANSI code page;
 - every shell script with `bash -n`;
 - each folder's tests:
   - `node --test harness/lab/h3/lab-h3.test.mjs`;

@@ -155,8 +155,8 @@ again once made. The run's folder inherits that DACL, and holds:
   (`key.dat` is never read);
 - `state-<label>.json`, `service-<label>.json`, `events-<label>.json` and `agent-log-<label>.jsonl`:
   the service (CIM, the failure actions from the registry), the ETW session, the registered
-  setups, Windows Installer's interrupted work, the Application and System entries by id, and the
-  agent's log lines, read by opening and closing each file.
+  setups, Windows Installer's interrupted work, the Application and System entries by id with the
+  network's connections, and the agent's log lines, read by opening and closing each file.
 
 The unelevated runs (`e2-access-probe.ps1`, `e2-failure.ps1`'s create phase, `e4-wizard.ps1`'s
 `motw` and `run`) write under the user's `%TEMP%\cg-evidence`, which an elevated step copies in.
@@ -238,8 +238,11 @@ order for this lab (*The order of the campaign in this lab*, step 5), with this 
    after the last failure the kills left, on A1.
 5. **E6 but the shutdown during enrollment**: `e6-ladder.ps1 -Mode Arm -Steps
    reboot,shutdown-delivery,shutdown-retry,power-loss`, whose readings check that A1's ID and key
-   are kept; `e6-limits.ps1 -Case stall` (`-Phase run`, then `restart` once ingest runs again) and
-   `-Case rotation`, which at `debug` takes days on an idle endpoint (about 72 KiB an hour on PE).
+   are kept; `e6-limits.ps1 -Case stall` (`-Phase run`, then `restart` once ingest runs again),
+   with `request_timeout_seconds` set to 90 before it and taken out after it, since with the
+   default the deadline #145 asks about never expires; and `-Case rotation`, whose six files of
+   10 MiB an idle endpoint does not fill (about 72 KiB an hour at `debug` on PE, some 35 days):
+   give it work to log.
 6. **E12** and **E13's sleep and resume** (`../policy/`), then **E9**: `e9-copy.ps1 -Step
    bitlocker` and `note` for the boot from external media, on A1.
 7. **The rest of E2** on A1 (`e2-runbook.ps1`, *Order* step 2 above, up to its purge):

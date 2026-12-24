@@ -1563,7 +1563,9 @@ function Test-LabFileHoldsSecret {
 # What a bootstrap file holds, without a value of it: each key the runbook writes (install.md
 # :384-406) with its value's length, how many other keys and lines there are, and whether the
 # trust anchor is there. A setup that refuses its input exits 24 and its reason goes to a
-# console no one reads when it runs as SYSTEM, so this is read before it starts.
+# console no one reads when it runs as SYSTEM, so this is read before it starts. It reads one
+# line at a time, as the runbook writes the file: a list over several lines is TOML too, and
+# leaves the fingerprints unread (null) and its lines among the others.
 function Get-LabBootstrapShape {
     param([Parameter(Mandatory = $true)][string]$Path)
     $shape = [ordered]@{ exists = [System.IO.File]::Exists($Path); length = $null; utf8 = $null; byteOrderMark = $null; keys = [ordered]@{}; otherKeys = 0; otherLines = 0; anchorAbsolute = $null; anchorExists = $null; anchorSha256 = $null; fingerprints = $null; fingerprintsWellFormed = $null }
@@ -1577,24 +1579,35 @@ function Get-LabBootstrapShape {
     $table = ''
     foreach ($line in ($text.TrimStart([char]0xFEFF) -split "`r?`n")) {
         if ($line -match '^\s*(#.*)?$') { continue }
-        if ($line -match '^\s*\[(server|enrollment|setup)\]\s*$') { $table = $Matches[1]; continue }
+        # Any table: the setup refuses one it does not know, and the keys under it are not the
+        # runbook's.
+        if ($line -match '^\s*\[\s*([^\[\]]*?)\s*\]\s*(#.*)?$') {
+            $table = $Matches[1]
+            if ('server', 'enrollment', 'setup' -cnotcontains $table) { $shape.otherLines++ }
+            continue
+        }
         # Counted, never written: a token put on the wrong line would be in it.
         if ($line -notmatch '^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$') { $shape.otherLines++; continue }
         $key = "$table.$($Matches[1])"
         $value = $Matches[2]
         if ($known -cnotcontains $key) { $shape.otherKeys++; continue }
         $inner = $value
-        if ($value -match '^"([^"]*)"$' -or $value -match "^'([^']*)'$") { $inner = $Matches[1] }
+        if ($value -match '^"([^"]*)"\s*(#.*)?$' -or $value -match "^'([^']*)'\s*(#.*)?$") { $inner = $Matches[1] }
         $shape.keys[$key] = $inner.Length
         if ($key -ceq 'server.trust_anchor_path') {
             $shape.anchorAbsolute = ($inner -match '^[A-Za-z]:[\\/]')
             $shape.anchorExists = ($shape.anchorAbsolute -and [System.IO.File]::Exists($inner))
-            if ($shape.anchorExists) { $shape.anchorSha256 = Get-LabSha256 -Path $inner }
+            # A reading beside the run: an anchor that cannot be read must not stop the setup's.
+            if ($shape.anchorExists) { try { $shape.anchorSha256 = Get-LabSha256 -Path $inner } catch { $shape.anchorSha256 = 'unreadable' } }
         }
         if ($key -ceq 'setup.trust_anchor_sha256') {
-            $list = @([regex]::Matches($inner, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+            if ($value -match '^\[[^\]]*(#.*)?$') { continue }
+            $quoted = '(?:"[^"]*"|''[^'']*'')'
+            $isList = ($value -match "^(\[\s*$quoted(?:\s*,\s*$quoted)*\s*,?\s*\])\s*(?:#.*)?$")
+            $list = @()
+            if ($isList) { $list = @([regex]::Matches($Matches[1], $quoted) | ForEach-Object { $_.Value.Substring(1, $_.Value.Length - 2) }) }
             $shape.fingerprints = $list.Count
-            $shape.fingerprintsWellFormed = (@($list | Where-Object { $_ -cnotmatch '^sha256:[0-9a-f]{64}$' }).Count -eq 0)
+            $shape.fingerprintsWellFormed = ($isList -and @($list | Where-Object { $_ -cnotmatch '^sha256:[0-9a-f]{64}$' }).Count -eq 0)
         }
     }
     return $shape
@@ -1843,7 +1856,8 @@ function Start-LabService {
 }
 
 # [heartbeat] request_timeout_seconds in agent.toml's text, 10 when the key is absent, as the
-# setup leaves it (configuration.md, its table of the agent's keys).
+# setup leaves it (configuration.md, its table of the agent's keys). No other table of
+# agent.toml has a key of that name.
 function Get-LabRequestTimeout {
     param([string]$Text)
     $match = [regex]::Match($Text, '(?m)^[ \t]*request_timeout_seconds[ \t]*=[ \t]*(\d+)')

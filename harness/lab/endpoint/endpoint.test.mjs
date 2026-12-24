@@ -529,11 +529,14 @@ test('the shape of a bootstrap file takes each key under its own table', { skip:
     // [server] lacks its url, and a table the setup refuses holds one: the url is still missing.
     otherTable: '[server]\nheartbeat_url = "h"\n[other]\nurl = "x"\n[enrollment]\ntoken = "t"\n',
     // A header the setup reads, with a comment after it: the token is there.
-    headerComment: '[server]\nurl = "u"\n[enrollment] # one token\ntoken = "t"\n',
+    headerComment: '[server]\nurl = "u" # the enrollment\n[enrollment] # one token\ntoken = "t"\n',
   });
   assert.deepEqual(
-    { otherTable: Object.keys(shapes.otherTable.keys), headerComment: Object.keys(shapes.headerComment.keys) },
-    { otherTable: ['server.heartbeat_url', 'enrollment.token'], headerComment: ['server.url', 'enrollment.token'] });
+    { otherTable: shapes.otherTable.keys, headerComment: shapes.headerComment.keys },
+    { otherTable: { 'server.heartbeat_url': 1, 'enrollment.token': 1 }, headerComment: { 'server.url': 1, 'enrollment.token': 1 } });
+  assert.deepEqual(
+    [shapes.otherTable.otherKeys, shapes.otherTable.otherLines, shapes.headerComment.otherKeys, shapes.headerComment.otherLines],
+    [1, 1, 0, 0]);
 });
 
 test('the shape of a bootstrap file calls well formed only fingerprints it read', { skip: !windows }, () => {
@@ -543,13 +546,16 @@ test('the shape of a bootstrap file calls well formed only fingerprints it read'
     empty: '[setup]\ntrust_anchor_sha256 = []\n',
     unquoted: `[setup]\ntrust_anchor_sha256 = [${fingerprint}]\n`,
     noList: `[setup]\ntrust_anchor_sha256 = "${fingerprint}"\n`,
-    // And takes this one.
+    number: `[setup]\ntrust_anchor_sha256 = ["${fingerprint}", 5]\n`,
+    // And takes these.
     singleQuotes: `[setup]\ntrust_anchor_sha256 = ['${fingerprint}']\n`,
+    comment: `[setup]\ntrust_anchor_sha256 = ["${fingerprint}", '${fingerprint}'] # "two" [of them]\n`,
+    // This one it takes too, and a reading of single lines does not judge it.
+    lines: `[setup]\ntrust_anchor_sha256 = [\n  "${fingerprint}",\n]\n`,
   });
   assert.deepEqual(
-    Object.fromEntries(Object.entries(shapes).map(([name, shape]) => [name, shape.fingerprintsWellFormed === true])),
-    { empty: false, unquoted: false, noList: false, singleQuotes: true });
-  assert.equal(shapes.singleQuotes.fingerprints, 1);
+    Object.fromEntries(Object.entries(shapes).map(([name, shape]) => [name, [shape.fingerprints, shape.fingerprintsWellFormed]])),
+    { empty: [0, false], unquoted: [0, false], noList: [0, false], number: [0, false], singleQuotes: [1, true], comment: [2, true], lines: [null, null] });
 });
 
 // Get-StopSequence, taken out of e6-ladder.ps1 with PowerShell's parser (the script itself never
@@ -576,6 +582,8 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
       line('18:00:01.500000', 'enrollment retry', { attempt: 3, backoff_ms: 4000, error: 'connection refused' }, 'cg_agent::enrollment', 'WARN'),
       nextBoot,
     ],
+    // An idle agent, its last line older than the window, and no signal line.
+    idle: [beat('17:59:20.000000', 'Online', 39), beat('17:59:50.000000', 'Online', 40), nextBoot],
     none: [],
   };
   // The messages the reading looks for, and those of the fixtures, are the agent's.
@@ -638,6 +646,8 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
     `${at('17:59:58.000000')} enrollment request sent`,
     `${at('18:00:01.500000')} enrollment retry`,
   ]);
+  // Its last line is named although the window holds none.
+  assert.deepEqual([stops.idle.lastLineUtc, stops.idle.lastLineMessage, stops.idle.lines], [at('17:59:50.000000'), 'signed heartbeat sent', []]);
   assert.deepEqual([stops.none.durationSeconds, stops.none.lastLineUtc, stops.none.lastLineMessage, stops.none.lines], [null, null, null, []]);
 });
 

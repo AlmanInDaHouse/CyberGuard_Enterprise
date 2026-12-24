@@ -140,7 +140,8 @@ function Get-StopSequence {
     if ($signal -and $stopping) { $duration = [math]::Round(($stopping.Time - $signal.Time).TotalSeconds, 3) }
     $shown = $later
     if (-not $signal) { $shown = $window }
-    $last = Get-LabLast $shown
+    # Of every line given, not of the window's: an idle agent's last line may be older than it.
+    $last = Get-LabLast (@($Lines) | Where-Object { $_ -and $_.Time -le $Before } | Sort-Object Time)
     $ordered = $null
     if ($etwClosed -and $stopping) {
         $ordered = ($etwClosed.Time -le $stopping.Time)
@@ -248,8 +249,9 @@ function Complete-Step {
             $span = 'entry 1074 to the service''s entry'
             $seconds = $null
             $asked = Get-LabLast (@($events.shutdown.events) | Where-Object { $_ -and (ConvertFrom-LabUtc $_['timeUtc']) -le $boot })
-            $entry = Get-LabFirst $stopEntries
-            if ($asked -and $entry) { $seconds = [math]::Round(((ConvertFrom-LabUtc $entry['timeUtc']) - (ConvertFrom-LabUtc $asked['timeUtc'])).TotalSeconds, 3) }
+            # An entry older than the shutdown's is of another stop.
+            if ($asked) { $entry = Get-LabFirst ($stopEntries | Where-Object { (ConvertFrom-LabUtc $_['timeUtc']) -ge (ConvertFrom-LabUtc $asked['timeUtc']) }) } else { $entry = $null }
+            if ($entry) { $seconds = [math]::Round(((ConvertFrom-LabUtc $entry['timeUtc']) - (ConvertFrom-LabUtc $asked['timeUtc'])).TotalSeconds, 3) }
         }
         $lastLine = "the log's last line before the boot: $($stop.lastLineUtc) $($stop.lastLineMessage)"
         $within = 'no data'
@@ -264,7 +266,7 @@ function Complete-Step {
     if ($StepName -eq 'power-loss') {
         Add-LabResult -Name 'power loss: Kernel-Power 41 and EventLog 6008 after the boot' -Observed ('{0},{1}' -f @($events.power.events | Where-Object { $_ -and $_['id'] -eq 41 }).Count, @($events.eventLog.events | Where-Object { $_ -and $_['id'] -eq 6008 }).Count)
     } else {
-        Add-LabResult -Name "$StepName the service's stop entry (1001 clean, 1002 failed, 1003 deadline expired, none)" -Observed $entryIds -Expected '1001', '' -Note 'none is what most shutdowns left in the lab of 2026-12-20; the agent''s log says how the stop went'
+        Add-LabResult -Name "$StepName the service's stop entry (1001 clean, 1002 failed, 1003 deadline expired, none)" -Observed $entryIds -Expected '1001', '' -Note "none is what most shutdowns left in the lab of 2026-12-20; the agent's log says how the stop went; the reading's error: $($events.agent.error)"
     }
     if ($StepName -ne 'shutdown-enrollment') {
         $after = Get-IdentityFacts -Label "after-$StepName"
