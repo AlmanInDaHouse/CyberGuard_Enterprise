@@ -7,7 +7,9 @@
 //! NFR-005-006), at the second sweep that finds them so (its Amendment
 //! 2026-12-24); an `events_lost` increase produces its `warn`, a
 //! decrease an `error`. The overflow's `warn` counts the events of the
-//! batches dropped for their rejections apart (capture_ac_026).
+//! batches dropped for their rejections apart (capture_ac_026). SPEC-005
+//! AC-004's Terminate that arrives after a sweep is here too, with the
+//! sweep's own tests.
 
 use cg_agent::cges::emit_process_activity;
 use cg_agent::etw::{
@@ -261,7 +263,9 @@ fn capture_ac_010_sweep_keeps_an_entry_replaced_during_the_sweep() {
     });
 
     assert_eq!(evicted, 0);
-    assert_eq!(cache.consult_and_purge(5), Some(900));
+    assert_eq!(cache.created_time(5), Some(900));
+    assert_eq!(cache.sweep(|_| false), 0, "the first for the new process");
+    assert_eq!(cache.sweep(|_| false), 1);
 }
 
 #[test]
