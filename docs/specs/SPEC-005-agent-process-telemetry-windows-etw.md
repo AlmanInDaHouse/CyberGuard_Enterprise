@@ -305,6 +305,17 @@ Each entry will record the recommended-default-and-rationale pattern established
 
 **Considered and left out:** asking about the same PID again a few seconds after the first time. It needs a constant tied to ETW's delivery delay, which grows when the agent falls behind; a second sweep gives a minute, with no constant but the cadence.
 
+## Amendment 2026-12-24 (second): the cache keeps the name of a Launch's image
+
+**What surfaced it.** ADR-0011's Amendment 2026-12-24, which Manuel accepted that day: a Terminate whose name ETW cut to 14 characters carries its Launch's whole one.
+
+**The amendment.** An entry of the cache of §Operational §2 is a PID, the Launch's creation time and the base name of the Launch's image, beside the sweep's mark of the first Amendment 2026-12-24. The time and the name are both consulted, and purged with the entry, at the capture of the Terminate; SPEC-017's second Amendment 2026-12-24 says what the Terminate does with the name. A Launch that replaces an entry replaces its name too. A path is never kept.
+
+**Effect.**
+
+- **NFR-005-006, the memory.** Its "well under 1 MB worst case", which the first Amendment 2026-12-24 upheld for "a PID and a time", now reads: under 1 MB up to about 5,000 entries. An entry takes about 200 bytes with a name of 58 characters, the longest of the lab of 2026-12-20; a file's name has at most 255. The entries are the live processes, plus the ended ones of up to two intervals of the sweep whose Terminate was lost. There is no cap on their number, as before.
+- The sweep, its rule and its cadence, the recipe of `process.uid` and the miss path are unchanged. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout. Places `agent/cg-agent/`, `services/ingest/`, `schemas/cges/v0.1/`, `docs/specs/`, `docs/adr/`, `docs/spikes/`.

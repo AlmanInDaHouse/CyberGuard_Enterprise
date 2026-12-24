@@ -482,6 +482,28 @@ Inside the shape, Claude Code's:
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-24 (second): a Terminate whose name ETW cut carries the whole one
+
+**Status.** Claude Code's, by scope, under ADR-0011's Amendment 2026-12-24, which Manuel accepted that day.
+
+**What surfaced it.** The hardware lab of 2026-12-20: what the Amendment 2026-10-09 calls "ETW's base name" is that name cut to 14 characters. 6,384 of the 49,190 Terminates stored with a stored Launch's `process.uid` (13 %) carry a cut name.
+
+**The amendment.** In §Data contracts, `process.image_file_name`, a Terminate carries ETW's name unchanged, as the Amendment 2026-10-09 says, except when all of these hold:
+
+- the agent's cache holds the Launch of its PID (SPEC-005 §Operational §2 and its second Amendment 2026-12-24);
+- ETW's name, as the agent decodes it, has 14 characters (Unicode scalar values);
+- ETW's name is, compared exactly, the beginning of the base name of that Launch's image.
+
+It then carries that base name, whole, and never the Launch's path. `process.name` is the same value. The dispatch callback decides it when it consults and purges the entry (§Operational §6), with no lock and no I/O beyond those that section states: a copy of the base name at a Launch and a comparison at a Terminate are all it adds to the callback, and NFR-005-001 stands as it is.
+
+**Acceptance criteria.**
+
+- **capture_ac_027.** Through the dispatch logic and the row's emission, without ETW: a Terminate whose name is the first 14 characters of its Launch's base name carries that base name in `process.image_file_name` and in `process.name`, also when another Launch takes the PID before the batch is formed; where a Launch replaced an earlier one of its PID, the base name is the later one's. ETW's name stays when it begins the Launch's name with fewer or more than 14 characters, when it has 14 characters and does not begin it, a difference of case and a name found further inside it included, and when the cache holds no Launch of its PID. With real ETW, in the elevated gate and in `rust-ci`'s Windows job: a process whose file name is longer than 14 characters has the same `process.name` on its Launch and on its Terminate, and its Terminate's `process.image_file_name` is that name.
+
+**Effect.** No field, encoding or server code changes, and rows already stored keep their names. The code is on the elevated gate's paths (`agent/cg-agent/src/etw/`), so it lands with a green elevated run; until it lands, a Terminate carries ETW's name. Debt #29, to which the Amendment 2026-10-09 left the Launch's path, closes with the code: the name is carried, and the path is decided against.
+
+Status stays **Accepted**.
+
 ## References
 
 - [SPEC-005](SPEC-005-agent-process-telemetry-windows-etw.md) — the capture specification this SPEC realises and amends by scope.

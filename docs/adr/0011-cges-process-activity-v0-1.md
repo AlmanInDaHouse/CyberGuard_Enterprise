@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-05-23
-- Last updated: 2026-10-13
+- Last updated: 2026-12-24
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -279,6 +279,30 @@ The byte-level reproducibility argument from the 2026-05-23 amendment part (a) i
 - **§2, `raw_data`**: §2's policy (raw content inline, never `cg_raw_ref`) stands for when the agent sends `raw_data`, which it does not today; a `raw_data` it sends carries the command line only as ADR-0020 §2 leaves it, its secrets replaced.
 
 **Effect on other sections.** None on §3 (activities), §5 (the parent), §6 (`process.uid`) or the other rows of §4: they keep coming from Kernel-Process, and the creation-time cache keeps its role. §5's "no resolution flag" stays for the parent's name; for the command line and the user, ADR-0020 adds the marker `cg_kernel_record_unavailable`, for the reason its A12 gives.
+
+## Amendment 2026-12-24: a Terminate carries its image's whole name
+
+**Status.** Accepted by Manuel on 2026-12-24. It supersedes the Amendment 2026-10-09 for a Terminate whose name ETW cut and whose Launch the agent holds. ADR-0011 remains `Accepted`. The choice was what an end's row takes from its start: the image's name, its path too, or nothing; *Alternatives* also names two other sources for the name.
+
+**Context.** The Amendment 2026-10-09 leaves a Terminate with ETW's own `ImageName`, which it took for the image's base name. The hardware lab of 2026-12-20 shows that it is that name cut to 14 characters: `smartscreen.exe` ends as `smartscreen.ex`, and `RuntimeBroker.exe` as `RuntimeBroker.`. Of the 49,190 Terminates stored with the `process.uid` of a stored Launch, 6,384 (13 %) carry a cut name; in all 49,190 the Terminate's name is the beginning of the Launch's. In the event explorer (SPEC-032) the start and the end of such a process have different names, and an `image` filter with any character of the name past its 14th finds the start and not the end. Detection and incidents are not affected: the rules match Launches. Debt #29 had inferred the cut.
+
+**Amendment.** The agent keeps, beside the creation time of each Launch (§6's cache), the base name of its image. When a Terminate finds its PID there, and ETW's name has 14 characters and is, compared exactly, the beginning of the base name kept, the Terminate's `process.image_file_name` is that base name, whole. A shorter name was not cut, and stays. In any other case it stays as ETW delivers it, as the Amendment 2026-10-09 says. `process.name` is the same value in both.
+
+**Effect on other sections.**
+
+- No field, encoding or activity changes, and no code of the server. A Terminate still carries no path, so a search by a folder finds starts and no ends.
+- **Data about people.** None is added: the name is the one the Launch already sends, and the path, which can hold a user's name, stays on the start's row alone.
+- The condition limits a wrong name to one case. Where a Terminate and the next Launch of its PID are both lost, the next Terminate takes the earlier process's creation time, as today; its own name stays, unless the two names begin with the same 14 characters.
+- A name ETW delivers in other characters than the Launch's, which the lab did not look for in names outside ASCII, does not meet the condition and stays cut.
+- The cache holds one name more per entry, in memory only (ADR-0009): a file's name, at most 255 characters, and 58 in the lab's longest. SPEC-005's "an entry is a PID and a time" (its Amendment 2026-12-24) changes with it, and its amendment restates NFR-005-006's memory bound.
+- SPEC-005 and SPEC-017 are amended by scope where they state what the cache holds or what a Terminate's name is, as §6's "(PID → creation_time)" is here. SPEC-019 names the cache's contents only in its record of the code it started from, which stays, and its connections still read the creation time alone. The row for `process.image_file_name` of `docs/security/data-inventory.md` changes with the code, and #29 closes when the code lands: its cut name fixed, its path decided against (the first of *Alternatives*). Rows already stored keep their names.
+
+**Alternatives.**
+
+- The Launch's whole path on the Terminate. A search by a folder would find the ends too, but every end's row would store a second copy of a path that can hold a user's name, and the cache would keep paths, which can be 32,767 characters long. The start's row, which shares the `process.uid`, already answers that search.
+- Leave it as it is, and say in the explorer that an end's name may be cut. No code of the agent changes, and the search keeps missing those ends.
+- Take the name from the kernel's own end event, which ADR-0020's session would carry. It would also serve an end whose Launch the agent never saw. The names of the kernel's start events came whole (ADR-0020 §Context 5); those of its end events were not measured. The agent does not read that session yet, and it would have to join a second record to each end.
+- Resolve an end's image on the server, from its Launch, when the explorer reads it. Each search pays a join, and an end whose Launch is past its retention stays cut.
 
 ## References
 
