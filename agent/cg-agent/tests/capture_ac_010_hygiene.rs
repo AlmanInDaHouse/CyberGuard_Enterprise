@@ -4,10 +4,12 @@
 //! `event_id` is a UUIDv7 generated at dispatch; a ring overflow produces
 //! one `warn` with the dropped total, at most once per 60 s; the cache
 //! sweep evicts the entries of processes that are gone (SPEC-005
-//! NFR-005-006); an `events_lost` increase produces its `warn`, a
+//! NFR-005-006), at the second sweep that finds them so (its Amendment
+//! 2026-12-24); an `events_lost` increase produces its `warn`, a
 //! decrease an `error`. The overflow's `warn` counts the events of the
 //! batches dropped for their rejections apart (capture_ac_026).
 
+use cg_agent::cges::emit_process_activity;
 use cg_agent::etw::{
     dispatch_record, ActivityId, CreatedTimeCache, EventRing, EventsLostMonitor, LostObservation,
     OverflowWarning, RawProcessRecord, RingEvent, HYGIENE_INTERVAL,
@@ -173,26 +175,86 @@ fn capture_ac_010_hygiene_runs_every_60_s() {
 }
 
 #[test]
-fn capture_ac_010_sweep_evicts_entries_of_processes_that_are_gone() {
+fn capture_ac_010_the_second_sweep_evicts_an_entry_whose_process_is_gone() {
     let cache = CreatedTimeCache::new();
     cache.insert(1, 100);
     cache.insert(2, 200);
     cache.insert(3, 300);
 
-    let evicted = cache.sweep(|pid| pid != 2);
+    assert_eq!(cache.sweep(|pid| pid != 2), 0, "the first only finds it");
+    assert_eq!(cache.len(), 3);
+    assert_eq!(cache.sweep(|pid| pid != 2), 1);
 
-    assert_eq!(evicted, 1);
     assert_eq!(cache.len(), 2);
     assert_eq!(cache.consult_and_purge(2), None, "pid 2 was evicted");
     assert_eq!(cache.consult_and_purge(1), Some(100));
+}
+
+/// SPEC-005 AC-004, as its Amendment 2026-12-24 extends it: ETW delivers the
+/// Terminate after a sweep that already found the process gone.
+#[test]
+fn ac_004_a_terminate_dispatched_after_a_sweep_keeps_its_launchs_identity() {
+    let ring = EventRing::new(16);
+    let cache = CreatedTimeCache::new();
+    let started = launch(4242);
+    let ended = RawProcessRecord {
+        activity_id: ActivityId::Terminate,
+        filetime_100ns: started.filetime_100ns + 10_000_000,
+        exit_status: Some(0),
+        ..started.clone()
+    };
+
+    dispatch_record(started, &cache, &ring);
+    cache.sweep(|_| false);
+    dispatch_record(ended, &cache, &ring);
+
+    let rendered: Vec<_> = ring
+        .drain_events()
+        .into_iter()
+        .filter_map(RingEvent::into_process)
+        .map(|event| emit_process_activity(&event, "agent"))
+        .collect();
+    assert_eq!(rendered.len(), 2);
+    assert!(rendered[0].process.created_time.is_some());
+    assert_eq!(
+        rendered[1].process.created_time,
+        rendered[0].process.created_time
+    );
+    assert_eq!(rendered[1].process.uid, rendered[0].process.uid);
+    assert!(cache.is_empty(), "the Terminate purged the entry");
+}
+
+#[test]
+fn capture_ac_010_a_sweep_that_finds_the_process_again_starts_over() {
+    let cache = CreatedTimeCache::new();
+    cache.insert(7, 700);
+
+    assert_eq!(cache.sweep(|_| false), 0);
+    assert_eq!(cache.sweep(|_| true), 0);
+    assert_eq!(cache.sweep(|_| false), 0, "gone once since it was found");
+    assert_eq!(cache.sweep(|_| false), 1);
+}
+
+#[test]
+fn capture_ac_010_a_new_launch_between_two_sweeps_starts_over() {
+    let cache = CreatedTimeCache::new();
+    cache.insert(8, 800);
+    assert_eq!(cache.sweep(|_| false), 0);
+
+    cache.insert(8, 900);
+
+    assert_eq!(cache.sweep(|_| false), 0, "the first for the new process");
+    assert_eq!(cache.created_time(8), Some(900));
+    assert_eq!(cache.sweep(|_| false), 1);
 }
 
 #[test]
 fn capture_ac_010_sweep_keeps_an_entry_replaced_during_the_sweep() {
     let cache = CreatedTimeCache::new();
     cache.insert(5, 500);
+    assert_eq!(cache.sweep(|_| false), 0);
 
-    // The process is gone, but a new Launch reuses its PID meanwhile.
+    // The process is still gone, but a new Launch reuses its PID meanwhile.
     let evicted = cache.sweep(|pid| {
         cache.insert(pid, 900);
         false
