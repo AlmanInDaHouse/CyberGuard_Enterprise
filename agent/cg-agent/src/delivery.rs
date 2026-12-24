@@ -26,7 +26,8 @@
 //!
 //! On shutdown the caller stops the capture, then `finish` makes one
 //! attempt at a final `going_offline` POST carrying the batch in flight,
-//! or else the next batch, or no events.
+//! or else the next batch, or no events. The log says what it is about to
+//! send, and why it was not delivered (SPEC-017 Amendment 2026-12-24).
 //!
 //! The certificate renewal (SPEC-025 §Operational §8 to §11) runs here: at
 //! the start and before each POST, with none in flight, the agent asks for a
@@ -473,6 +474,10 @@ impl<'a> Delivery<'a> {
     /// §Operational §4): the batch in flight, or else the next batch, or
     /// no events. Events left undelivered are counted at `warn`.
     ///
+    /// One line before the attempt says what it carries and leaves, so that
+    /// a process ended meanwhile (a shutdown of Windows) still has it; one
+    /// after a failed attempt says why (SPEC-017 Amendment 2026-12-24).
+    ///
     /// With a `deadline` (the service's stop, SPEC-024 §Operational §3)
     /// the attempt's timeout is the request timeout or the time left,
     /// whichever is shorter; an attempt cut short by the deadline is
@@ -494,11 +499,19 @@ impl<'a> Delivery<'a> {
             }
             None => (request_timeout, false),
         };
-        let delivered = matches!(
-            self.attempt_within(&batch, HeartbeatStatus::GoingOffline, timeout)
-                .await,
-            Ok(Attempt::Delivered)
+        tracing::info!(
+            sequence_number = batch.sequence,
+            events_count = batch.events.len(),
+            events_left = self.ring.as_ref().map_or(0, |ring| ring.len()),
+            timeout_ms = timeout.as_millis() as u64,
+            "final request"
         );
+        let started = Instant::now();
+        let attempt = self
+            .attempt_within(&batch, HeartbeatStatus::GoingOffline, timeout)
+            .await;
+        let delivered = matches!(attempt, Ok(Attempt::Delivered));
+        log_final_failure(batch.sequence, started.elapsed(), attempt);
         // SPEC-003 Amendment 2026-12-06, item 3: after the final POST.
         self.pairs.active.sender.close_kept();
         let expired = !delivered
@@ -820,6 +833,43 @@ impl<'a> Delivery<'a> {
             "batch dropped after repeated rejections"
         );
     }
+}
+
+/// Why the final request was not delivered, at `warn`: the server's answer,
+/// with the reason its body names, or the failure. Nothing for a delivered
+/// one, which has its own line.
+fn log_final_failure(sequence: u64, elapsed: Duration, attempt: Result<Attempt, AgentError>) {
+    let elapsed_ms = elapsed.as_millis() as u64;
+    let error = match attempt {
+        Ok(Attempt::Delivered) => return,
+        Ok(Attempt::Rejected(status, Some(reason))) => {
+            tracing::warn!(
+                sequence_number = sequence,
+                elapsed_ms,
+                response_status = status,
+                reason = %reason,
+                "final request not delivered"
+            );
+            return;
+        }
+        Ok(Attempt::Rejected(status, None)) => {
+            tracing::warn!(
+                sequence_number = sequence,
+                elapsed_ms,
+                response_status = status,
+                "final request not delivered"
+            );
+            return;
+        }
+        Ok(Attempt::Transient(error)) => error,
+        Err(error) => error.to_string(),
+    };
+    tracing::warn!(
+        sequence_number = sequence,
+        elapsed_ms,
+        error = %error,
+        "final request not delivered"
+    );
 }
 
 /// SPEC-001 FR-007 backoff: × `backoff_factor`, capped at

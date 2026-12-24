@@ -14,9 +14,12 @@
 //! ([`super::read_is_exhausted`]); the read of the wakeup with no signal
 //! is how a subscription that stopped working is found within a second,
 //! unless it answers `ERROR_INVALID_OPERATION` (SPEC-020 §Risks).
-//! A failed read is logged at most once per 60 s, and the subscription is
-//! reopened 5 s later. `stop` sets the stop event, waits for the thread,
-//! then closes the subscription the thread hands back (§Operational §6).
+//! After a failed read the subscription is reopened 5 s later; the failure
+//! is logged when that wait ends, at most once per 60 s, and at `debug` if
+//! a stop ended it, since the Event Log service ends before the agent at a
+//! shutdown of Windows (Amendment 2026-12-24). `stop` sets the stop event,
+//! waits for the thread, then closes the subscription the thread hands back
+//! (§Operational §6).
 //!
 //! [`RenderContext`] renders one record already obtained; the agent reads
 //! no record but those its subscription delivers (ADR-0019 §8, live
@@ -472,9 +475,8 @@ fn run(
             dispatch_logon_record(&raw, ring, counters);
             true
         }) {
-            log_failure(&mut last_failure_log, "read", code);
             subscription = None;
-            if wait_or_stop(stop, REOPEN_DELAY) {
+            if failed(stop, &mut last_failure_log, "read", code) {
                 break;
             }
             subscription = reopen(&signal, stop, &mut last_failure_log);
@@ -494,11 +496,28 @@ fn reopen(signal: &Event, stop: &Event, last_log: &mut Option<Instant>) -> Optio
     match subscribe(signal) {
         Ok(subscription) => Some(subscription),
         Err(code) => {
-            log_failure(last_log, "reopen", code);
-            let _ = wait_or_stop(stop, REOPEN_DELAY);
+            let _ = failed(stop, last_log, "reopen", code);
             None
         }
     }
+}
+
+/// A read or a reopening failed: wait before the next reopening, and log the
+/// failure then. Returns whether the agent is stopping, which ends the wait
+/// and leaves the line at `debug`, outside the limit of one per 60 s.
+fn failed(stop: &Event, last_log: &mut Option<Instant>, what: &str, code: u32) -> bool {
+    let stopping = wait_or_stop(stop, REOPEN_DELAY);
+    if stopping {
+        tracing::debug!(
+            target: "cg_agent::logon",
+            operation = what,
+            win32_code = code,
+            "Security log subscription failed; reopening it from new events"
+        );
+    } else {
+        log_failure(last_log, what, code);
+    }
+    stopping
 }
 
 fn log_failure(last_log: &mut Option<Instant>, what: &str, code: u32) {
@@ -558,5 +577,112 @@ mod tests {
             );
         }
         assert_eq!(counters.unusable(), 0);
+    }
+
+    /// Run the logon thread's loop on this thread over a subscription whose
+    /// first read fails, stopping it `stop_after` later; what it logged and
+    /// how long it ran.
+    fn run_over_a_failing_read(stop_after: Duration) -> (Vec<serde_json::Value>, Duration) {
+        let context = RenderContext::new().expect("the values context");
+        let signal = Event::new(true, true).expect("the signal");
+        let stop = Arc::new(Event::new(true, false).expect("the stop"));
+        let stopper = {
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                std::thread::sleep(stop_after);
+                // SAFETY: the event is alive while `stop` is.
+                unsafe { SetEvent(stop.0) };
+            })
+        };
+        let (ring, counters) = (EventRing::new(1), LogonCounters::new());
+        let started = Instant::now();
+        // A null subscription: EvtNext refuses it with a Win32 code.
+        let (_, lines) =
+            crate::test_log::capture(|| run(context, signal, Evt(0), &stop, &ring, &counters));
+        let took = started.elapsed();
+        stopper.join().expect("the stopper");
+        (lines, took)
+    }
+
+    /// The failure lines among `lines`: level, operation and Win32 code.
+    fn failures(lines: &[serde_json::Value]) -> Vec<(&str, &str, u64)> {
+        lines
+            .iter()
+            .filter(|line| {
+                line["fields"]["message"]
+                    == "Security log subscription failed; reopening it from new events"
+            })
+            .map(|line| {
+                (
+                    line["level"].as_str().expect("a level"),
+                    line["fields"]["operation"].as_str().expect("an operation"),
+                    line["fields"]["win32_code"].as_u64().expect("a code"),
+                )
+            })
+            .collect()
+    }
+
+    /// SPEC-020 auth_ac_015 (Amendment 2026-12-24): a read that fails while
+    /// the agent runs leaves the `warn` once the wait before the reopening
+    /// ends.
+    #[test]
+    fn auth_ac_015_a_failed_read_while_the_agent_runs_leaves_the_warning() {
+        let began = chrono::Utc::now();
+        let (lines, took) = run_over_a_failing_read(REOPEN_DELAY + Duration::from_secs(1));
+        assert!(took >= REOPEN_DELAY, "the wait went by: {took:?}");
+        let warnings: Vec<_> = failures(&lines)
+            .into_iter()
+            .filter(|(level, ..)| *level == "WARN")
+            .collect();
+        assert!(
+            matches!(warnings[..], [("WARN", "read", code)] if code != 0),
+            "one warning, with the read's code: {lines:#?}"
+        );
+        let warned = lines
+            .iter()
+            .find(|line| line["level"] == "WARN")
+            .and_then(|line| line["timestamp"].as_str())
+            .and_then(|at| at.parse::<chrono::DateTime<chrono::Utc>>().ok())
+            .expect("the warning's time");
+        // A second of slack for a wall clock that steps.
+        assert!(
+            (warned - began).num_seconds() >= REOPEN_DELAY.as_secs() as i64 - 1,
+            "after the wait: {began} {lines:#?}"
+        );
+    }
+
+    /// The same read followed by a stop inside the wait leaves no `warn`,
+    /// and the loop ends without waiting out the 5 seconds.
+    #[test]
+    fn auth_ac_015_a_stop_inside_the_wait_leaves_no_warning() {
+        let (lines, took) = run_over_a_failing_read(Duration::from_secs(1));
+        assert!(took < Duration::from_secs(4), "the stop ends it: {took:?}");
+        let failures = failures(&lines);
+        assert!(
+            matches!(failures[..], [("DEBUG", "read", code)] if code != 0),
+            "one debug line, no warning: {lines:#?}"
+        );
+    }
+
+    /// A read, or a reopening, that fails with the stop already given: no
+    /// `warn`, no wait, and nothing counted toward the limit of one line per
+    /// 60 seconds.
+    #[test]
+    fn auth_ac_015_a_failure_after_the_stop_leaves_no_warning() {
+        let stop = Event::new(true, true).expect("the stop, given");
+        for operation in ["read", "reopen"] {
+            let mut last_log = None;
+            let started = Instant::now();
+            let (stopped, lines) =
+                crate::test_log::capture(|| failed(&stop, &mut last_log, operation, 1818));
+            assert!(stopped, "{operation}: the stop is seen");
+            assert!(started.elapsed() < Duration::from_secs(1), "{operation}");
+            assert_eq!(
+                failures(&lines),
+                [("DEBUG", operation, 1818)],
+                "{operation}: {lines:#?}"
+            );
+            assert!(last_log.is_none(), "{operation}: not counted");
+        }
     }
 }
