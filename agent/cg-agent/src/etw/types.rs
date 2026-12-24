@@ -53,7 +53,8 @@ impl TryFrom<u64> for ActivityId {
 ///   NT-style device path (`\Device\HarddiskVolumeN\...`), translated to
 ///   Win32 form when the event is rendered (`paths.rs`, SPEC-017
 ///   §Operational §5); on Terminate only the image's base name, which
-///   has nothing to translate and is emitted as is.
+///   has nothing to translate and is emitted as is: the Launch's whole one
+///   when ETW cut its own and the cache held it, else ETW's.
 /// - `parent_pid`: kernel `ParentProcessID`; emitted with `name` absent
 ///   when the parent is unresolvable per ADR-0011 §5 + AC-007.
 /// - `command_line`: ETW `CommandLine` field (empty for Terminate).

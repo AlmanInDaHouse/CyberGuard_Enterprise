@@ -41,7 +41,7 @@ pub use session_stub::EtwSession;
 /// ferrisetw's `named(...)` and the side-channel helpers both use it.
 pub const SESSION_NAME: &str = "CGAgent-KernelProcess";
 
-pub use cache::CreatedTimeCache;
+pub use cache::{CachedLaunch, CreatedTimeCache};
 pub use dispatch::{
     dispatch_network_record, dispatch_record, filetime_to_unix_nanos, DiscardSample,
     NetworkDiscards, RawNetworkRecord, RawProcessRecord,

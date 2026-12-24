@@ -179,9 +179,9 @@ fn capture_ac_010_hygiene_runs_every_60_s() {
 #[test]
 fn capture_ac_010_the_second_sweep_evicts_an_entry_whose_process_is_gone() {
     let cache = CreatedTimeCache::new();
-    cache.insert(1, 100);
-    cache.insert(2, 200);
-    cache.insert(3, 300);
+    cache.insert(1, 100, "a.exe");
+    cache.insert(2, 200, "a.exe");
+    cache.insert(3, 300, "a.exe");
 
     assert_eq!(cache.sweep(|pid| pid != 2), 0, "the first only finds it");
     assert_eq!(cache.len(), 3);
@@ -189,7 +189,9 @@ fn capture_ac_010_the_second_sweep_evicts_an_entry_whose_process_is_gone() {
 
     assert_eq!(cache.len(), 2);
     assert_eq!(cache.consult_and_purge(2), None, "pid 2 was evicted");
-    assert_eq!(cache.consult_and_purge(1), Some(100));
+    let launch = cache.consult_and_purge(1).expect("pid 1 is still held");
+    assert_eq!(launch.created_time_nanos, 100);
+    assert_eq!(launch.image_name, "a.exe");
 }
 
 /// SPEC-005 AC-004, as its Amendment 2026-12-24 extends it: ETW delivers the
@@ -229,7 +231,7 @@ fn ac_004_a_terminate_dispatched_after_a_sweep_keeps_its_launchs_identity() {
 #[test]
 fn capture_ac_010_a_sweep_that_finds_the_process_again_starts_over() {
     let cache = CreatedTimeCache::new();
-    cache.insert(7, 700);
+    cache.insert(7, 700, "a.exe");
 
     assert_eq!(cache.sweep(|_| false), 0);
     assert_eq!(cache.sweep(|_| true), 0);
@@ -240,10 +242,10 @@ fn capture_ac_010_a_sweep_that_finds_the_process_again_starts_over() {
 #[test]
 fn capture_ac_010_a_new_launch_between_two_sweeps_starts_over() {
     let cache = CreatedTimeCache::new();
-    cache.insert(8, 800);
+    cache.insert(8, 800, "a.exe");
     assert_eq!(cache.sweep(|_| false), 0);
 
-    cache.insert(8, 900);
+    cache.insert(8, 900, "a.exe");
 
     assert_eq!(cache.sweep(|_| false), 0, "the first for the new process");
     assert_eq!(cache.created_time(8), Some(900));
@@ -253,12 +255,12 @@ fn capture_ac_010_a_new_launch_between_two_sweeps_starts_over() {
 #[test]
 fn capture_ac_010_sweep_keeps_an_entry_replaced_during_the_sweep() {
     let cache = CreatedTimeCache::new();
-    cache.insert(5, 500);
+    cache.insert(5, 500, "a.exe");
     assert_eq!(cache.sweep(|_| false), 0);
 
     // The process is still gone, but a new Launch reuses its PID meanwhile.
     let evicted = cache.sweep(|pid| {
-        cache.insert(pid, 900);
+        cache.insert(pid, 900, "a.exe");
         false
     });
 

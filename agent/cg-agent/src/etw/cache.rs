@@ -1,9 +1,10 @@
 //! `process.created_time` cache for Terminate event retention.
 //!
 //! Per SPEC-005 §Operational §2 + ADR-0011 §4 amendment (a):
-//! - Populated at Launch dispatch (PID → etw_timestamp_nanos).
-//! - Consulted-and-purged at Terminate dispatch (returns Option<u64>;
-//!   removes entry on hit; None on miss).
+//! - Populated at Launch dispatch (PID → etw_timestamp_nanos and the
+//!   image's base name, SPEC-005's second Amendment 2026-12-24).
+//! - Consulted-and-purged at Terminate dispatch (returns
+//!   Option<CachedLaunch>; removes entry on hit; None on miss).
 //! - Looked up, without purging, at network-record dispatch (SPEC-019
 //!   §Operational §3).
 //! - The miss path is the AC-004 cache-miss defensive contract — the
@@ -19,10 +20,18 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// One process's creation time, and whether the previous sweep found the
-/// process gone.
+/// What a Launch leaves for its Terminate: the process's creation time and
+/// the base name of its image, never the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedLaunch {
+    pub created_time_nanos: u64,
+    pub image_name: String,
+}
+
+/// One process's Launch, and whether the previous sweep found the process
+/// gone.
 struct Entry {
-    created_time_nanos: u64,
+    launch: CachedLaunch,
     found_gone: bool,
 }
 
@@ -39,25 +48,25 @@ impl CreatedTimeCache {
         }
     }
 
-    /// Insert a (pid, created_time_nanos) pair. Called at Launch
-    /// dispatch (`dispatch_record`).
-    pub fn insert(&self, pid: u32, created_time_nanos: u64) {
-        let mut entries = self.entries.lock().expect("cache mutex poisoned");
-        entries.insert(
-            pid,
-            Entry {
+    /// Insert the Launch of `pid`: its creation time and its image's base
+    /// name. Called at Launch dispatch (`dispatch_record`).
+    pub fn insert(&self, pid: u32, created_time_nanos: u64, image_name: &str) {
+        let entry = Entry {
+            launch: CachedLaunch {
                 created_time_nanos,
-                found_gone: false,
+                image_name: image_name.to_string(),
             },
-        );
+            found_gone: false,
+        };
+        let mut entries = self.entries.lock().expect("cache mutex poisoned");
+        entries.insert(pid, entry);
     }
 
     /// Consult-and-purge for a Terminate event, at dispatch. Returns the
-    /// cached `created_time_nanos` and removes the entry on hit; returns
-    /// None on miss.
-    pub fn consult_and_purge(&self, pid: u32) -> Option<u64> {
+    /// cached Launch and removes the entry on hit; returns None on miss.
+    pub fn consult_and_purge(&self, pid: u32) -> Option<CachedLaunch> {
         let mut entries = self.entries.lock().expect("cache mutex poisoned");
-        entries.remove(&pid).map(|entry| entry.created_time_nanos)
+        entries.remove(&pid).map(|entry| entry.launch)
     }
 
     /// The creation time held for `pid`, leaving the entry in place: the
@@ -66,7 +75,9 @@ impl CreatedTimeCache {
     /// Terminate of that PID still finds it.
     pub fn created_time(&self, pid: u32) -> Option<u64> {
         let entries = self.entries.lock().expect("cache mutex poisoned");
-        entries.get(&pid).map(|entry| entry.created_time_nanos)
+        entries
+            .get(&pid)
+            .map(|entry| entry.launch.created_time_nanos)
     }
 
     /// Evict the entries whose process was gone at the previous sweep too
@@ -81,7 +92,7 @@ impl CreatedTimeCache {
             let entries = self.entries.lock().expect("cache mutex poisoned");
             entries
                 .iter()
-                .map(|(&pid, entry)| (pid, entry.created_time_nanos))
+                .map(|(&pid, entry)| (pid, entry.launch.created_time_nanos))
                 .collect()
         };
         let found: Vec<(u32, u64, bool)> = snapshot
@@ -94,7 +105,7 @@ impl CreatedTimeCache {
             let Some(entry) = entries.get_mut(&pid) else {
                 continue;
             };
-            if entry.created_time_nanos != time {
+            if entry.launch.created_time_nanos != time {
                 continue;
             }
             if gone && entry.found_gone {

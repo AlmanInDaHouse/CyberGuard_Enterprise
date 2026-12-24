@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::etw::{ActivityId, CapturedEvent, Direction, NetworkEvent};
 use crate::logon::{hex_code, LogonEvent, LogonStatus};
-use crate::paths::DevicePathMap;
+use crate::paths::{base_name, DevicePathMap};
 
 /// One element of the envelope's `body.events`: Process Activity (1007),
 /// Network Activity (4001) or Authentication (3002), told apart on the
@@ -299,7 +299,9 @@ fn build(
         Some(event.parent_pid)
     };
 
-    let process_name = derive_process_name(&image_file_name);
+    // Never empty: the ring drops an event with no image name before this
+    // (AC-006).
+    let process_name = base_name(&image_file_name).to_string();
     // Cache-hit: use the Launch creation_time (stable across Launch +
     // Terminate per ADR-0011 §6 amendment 2026-05-28). Cache-miss:
     // fallback to this event's own ETW timestamp (best-effort; the
@@ -326,20 +328,4 @@ fn build(
             image_file_name,
         },
     }
-}
-
-/// Extract the basename from an image path in either form (e.g.,
-/// `\Device\HarddiskVolume2\Windows\System32\cmd.exe` or
-/// `C:\Windows\System32\cmd.exe` → `cmd.exe`).
-///
-/// Per AC-006 the process_name must be non-empty; `EventRing::
-/// enqueue_or_drop` filters events with an empty image_file_name BEFORE
-/// they reach the ring, so this function may assume image_file_name is
-/// non-empty.
-fn derive_process_name(image_file_name: &str) -> String {
-    image_file_name
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or("")
-        .to_string()
 }

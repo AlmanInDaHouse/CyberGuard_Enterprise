@@ -3,10 +3,10 @@
 //!
 //! ETW's ProcessStart (Launch) reports a process image as a kernel device
 //! path (`\Device\HarddiskVolume3\Windows\System32\cmd.exe`); ProcessStop
-//! (Terminate) carries only the base name (`cmd.exe`), which no rule
-//! below matches and which is returned as is. The agent builds a
-//! device-prefix → drive-letter map once at startup with
-//! `QueryDosDeviceW` (Windows only) and applies it when an event is
+//! (Terminate) carries only the base name (`cmd.exe`), cut to 14
+//! characters, which no rule below matches and which is returned as is.
+//! The agent builds a device-prefix → drive-letter map once at startup
+//! with `QueryDosDeviceW` (Windows only) and applies it when an event is
 //! rendered, never in the dispatch callback:
 //!
 //! - UNC first: `\Device\Mup\server\share\x` and `\??\UNC\server\share\x`
@@ -119,6 +119,13 @@ impl DevicePathMap {
         }
         Self::from_pairs(pairs)
     }
+}
+
+/// The last segment of an image path in either form (e.g.,
+/// `\Device\HarddiskVolume2\Windows\System32\cmd.exe` or
+/// `C:\Windows\System32\cmd.exe` → `cmd.exe`); a base name is itself.
+pub(crate) fn base_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or("")
 }
 
 /// `path` without `prefix`, matching the prefix ASCII case-insensitively.

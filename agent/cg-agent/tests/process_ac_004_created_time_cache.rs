@@ -110,7 +110,9 @@ fn ac_004_cache_miss_terminate_emits_null_created_time() {
         exit_status: Some(0),
     };
 
-    let cached_created_time = cache.consult_and_purge(terminate.pid);
+    let cached_created_time = cache
+        .consult_and_purge(terminate.pid)
+        .map(|launch| launch.created_time_nanos);
     assert!(
         cached_created_time.is_none(),
         "AC-004: cache-miss MUST return None for unknown PID"
