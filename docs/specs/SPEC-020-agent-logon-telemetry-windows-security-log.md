@@ -302,6 +302,22 @@ Decisions of basic architecture, taken by Claude Code under ADR-0019 (CLAUDE.md 
   - The gate's successful logon follows the ADR-0019 amendment that Manuel ratified on 2026-10-11.
 - **Status** stays **Accepted**.
 
+## Amendment 2026-12-24: a failed read at a stop
+
+**Status.** Claude Code's, inside the accepted ADRs.
+
+**What surfaced it.** The hardware lab of 2026-12-20. When Windows shuts down, the Event Log service ends the subscription's read (`RPC_S_CALL_CANCELLED`, 1818) a few milliseconds before or after the agent is told to stop. Five of the lab's shutdowns left the `warn` of a failed subscription so, though nothing had failed and no reopening followed. The same code came when the lab restarted the Event Log service under a running agent, and there the warning is right: the code alone does not tell the two apart.
+
+**The amendment.** §Operational §1: a failed read, and a reopening that fails, are logged when the wait of 5 seconds that follows them ends, not before; a stop ends that wait. If by then the agent has been told to stop, before the failure or after it, the line is `debug` and does not count toward the limit of one per 60 s; otherwise it is the `warn` of today, with the same text, fields and limit. The subscription still closes at once and opens again after the 5 seconds.
+
+**Acceptance criterion.**
+
+- **auth_ac_015** (CI's Windows job, unelevated). A read that fails while the agent runs leaves the `warn` with its Win32 code, after the wait; one that fails with the stop already given, and one followed by a stop inside the wait, leave no `warn`, and the thread ends without waiting out the 5 seconds.
+
+**Effect.** The warning comes 5 seconds later than today, and an agent killed inside them does not write it. No event, field or wire format changes. The code is on the elevated gate's paths (`agent/cg-agent/src/logon/`), so it lands with a green elevated run. This amendment is a document change: until the code that implements it lands, the agent logs as before.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0019](../adr/0019-cges-authentication-v0-1.md) — the decisions.

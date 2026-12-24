@@ -459,6 +459,29 @@ Inside the shape, Claude Code's:
 - Debt #32 narrows, when the code lands, to the POSTs *What it does not do* names.
 - Status stays **Accepted**.
 
+## Amendment 2026-12-24: the final request's outcome, and the rejected events counted apart
+
+**Status.** Claude Code's, inside the accepted ADRs.
+
+**What surfaced it.** The hardware lab of 2026-12-20:
+
+- **The final request leaves no trace of its own.** A stop whose final POST fails logs at most the count of the events lost. In one shutdown of Windows with the server unreachable, the log has no line after the one that closes the ETW session: it does not show whether the request started. In another, the request failed in about 27 ms, and the log does not say why.
+- **One total for two causes.** "captured events dropped" counts the events the ring dropped for want of room and those of the batches the server rejected (§Operational §3) as one number, so a load test cannot read the first alone.
+
+**The amendment.**
+
+1. **§Operational §4.** Before it sends the final POST, the agent logs one `info` line, `final request`, with `sequence_number`, `events_count` (the events it carries), `events_left` (those still in the ring) and `timeout_ms` (the time the attempt has). When the POST is not delivered, one `warn` line, `final request not delivered`, follows, with `sequence_number`, `elapsed_ms` and the cause: `error` for a failure of the connection, a timeout, a TLS or signing failure, or an answer taken as a transient failure (a 5xx, by §Operational §3, and the `403` that SPEC-025's Amendment 2026-12-09, point 1, takes back to the older pair), whose text then names the status; `response_status`, and `reason` when the server's answer names one, for any other answer outside 2xx. A delivered one keeps its `signed heartbeat sent` line. The line that counts the lost events, its text, its level and its order (after these, before `agent stopping`) do not change.
+2. **§Operational §6, ring overflow** (and the line's fields in SPEC-005 §Observability). The line gains `events_rejected_total`: the part of `events_dropped_total` that comes from batches dropped after repeated rejections (§Operational §3). `events_dropped_total` stays the sum of both causes, so a reader of the line today reads the same number.
+
+**Acceptance criteria.** CI-able: capture_ac_025 against a mock server over mTLS, capture_ac_026 on the ring and its warning, whose clock the test sets.
+
+- **capture_ac_025.** A stop whose final POST gets no answer within its timeout logs `final request` with the events of the batch and of the ring, then `final request not delivered` with an `error` and an `elapsed_ms` of at least that timeout, then the count of the lost events. One answered `401` with a reason logs the status and the reason. One delivered logs `final request` and no `final request not delivered`.
+- **capture_ac_026.** After a batch is dropped for its rejections and the ring then drops events for want of room, the overflow line's `events_rejected_total` is the batch's count and its `events_dropped_total` the sum of both.
+
+**Effect.** Two log lines and a field, the field also of SPEC-005 §Observability's line. No wire format, exit code, setting or data about people changes; the lines hold counts, times, the server's status and the error's text, as the retry's lines do. The code is on the elevated gate's paths (`agent/cg-agent/src/delivery.rs`, `agent/cg-agent/src/etw/`), so it lands with a green elevated run. This amendment is a document change: until the code that implements it lands, the agent logs as before.
+
+Status stays **Accepted**.
+
 ## References
 
 - [SPEC-005](SPEC-005-agent-process-telemetry-windows-etw.md) — the capture specification this SPEC realises and amends by scope.

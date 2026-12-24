@@ -5721,6 +5721,58 @@ control §1).
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-24: which control stopped the service, and an entry Windows did not take
+
+**Status.** Claude Code's, inside the accepted ADRs. The service accepts the same controls, depends on
+the same services and writes the same entries.
+
+**What surfaced it.** The hardware lab of 2026-12-20, whose experiment E6 reached a real `SHUTDOWN`, one of
+the service paths of debt #145, and found the two defects below. CLAUDE.md *Delivery priorities
+(2026-12-15)* holds this SPEC's amendments except for a defect the lab finds in it.
+
+- The agent's file log says `shutdown signal received` for a `STOP` and for a `SHUTDOWN` alike, so it
+  does not tell an operator who stopped the service from a Windows that was shutting down.
+- E6 shut Windows down five times, and one of the stops left its entry 1001 in the Application log. Of
+  the other four, one left no end in the file log either. The agent does not check whether Windows took
+  an entry, so its own log says nothing about the others. The second Amendment 2026-11-01, item 4,
+  lists 1001 without that limit.
+
+**The amendment.**
+
+1. **The control.** When the service begins its stop, the file log has one `info` line,
+   `service stop requested`, whose `control` is `stop` or `shutdown`: the first of the two
+   that the SCM sent. The control handler still only signals; the line is written by the task that ends
+   the work, before the stop's other lines. A stop the service begins itself because its file log keeps
+   failing to write (code 13) has no such line.
+2. **An entry not written.** For each entry it could not write, because the source did not open or
+   Windows refused the entry, the file log has one `warn` line, `Application log entry not written`,
+   with the entry's `event_id` and the `win32_code`. While the file log is not open, before `RUNNING`
+   or after code 13, nothing says it. The stop's outcome, its code and its time do not depend on it.
+3. **The entries at a shutdown of Windows.** Windows can end the Event Log service before the agent's
+   stop ends. Entries 1001 to 1003 are then best effort, and their absence is not evidence of a failed
+   stop: the stop is read from the file log. Windows can end the agent too before its stop does, and
+   that log then has no end of it. This reads the second Amendment 2026-11-01, item 4.
+
+**Acceptance criteria.**
+
+- **install_ac_018.** The line of point 1 names `stop` after a `STOP` and `shutdown` after a
+  `SHUTDOWN`, comes once, before `shutdown signal received` where the stop logs that line (a stop
+  during the enrollment logs none), and stays the first control's when a second one follows;
+  a stop the file log's failure began writes none. The real `STOP` is asserted in rust-ci's Windows
+  job, with install_ac_007's service test; no job shuts Windows down, so the rest is asserted on the
+  code between the handler and the work.
+- **install_ac_019.** With a source that did not open, writing an entry leaves the `warn` of point 2
+  with the entry's id and the code that opening it gave, and writing it does not fail the caller.
+
+**Considered and left out.** A dependency of the service on `EventLog`, and accepting
+`PRESHUTDOWN`, would each give the entries more time at a shutdown. Both change what the package
+installs or what the service accepts, and are Manuel's.
+
+**Effect.** Two log lines. No exit code, entry, control, setting, privilege or dependency changes. This
+amendment is a document change: until the code that implements it lands, the agent logs as before.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
