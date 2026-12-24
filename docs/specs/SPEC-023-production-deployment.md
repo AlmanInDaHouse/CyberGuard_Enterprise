@@ -750,6 +750,14 @@ deploy_ac_019 gains SPEC-029's notices_ac_005 to notices_ac_007, and its "names 
   - deleting the package from the standalone tree after the build: a step outside Next's tracing, which the notices' generation would have to follow by hand;
   - keeping it: a compiler the process never runs, in the internet-facing image (#133).
 
+## Amendment 2026-12-24: the host's memory overcommit
+
+**What surfaced it.** In the lab of 2026-12-20 Valkey warned at each start that the host's kernel did not allow memory overcommit, without which a save in the background may fail while memory is short. No document of the operator's named the setting.
+
+**The amendment.** Item 3 of the third Amendment 2026-10-26, *Prerequisites*, gains one: `vm.overcommit_memory` at 1 on the server's host, set so that it survives a restart. `install.md` states it and how to set it, and `configuration.md` lists it with the host's other requirements. The bundle neither sets nor checks it: it is the kernel's, for every program of the host, and Valkey runs without it, with the warning.
+
+**Effect.** Additive: no file of the bundle and no test changes, and an installation without the setting runs as before. Decided by Manuel (2026-12-24: "La primera decisión, sí"). Discarded: `setup.sh` setting it, which would change the operator's host unasked.
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.
