@@ -1,10 +1,12 @@
-//! SPEC-017 capture_ac_010 — capture hygiene.
+//! SPEC-017 capture_ac_010 — capture hygiene — and capture_ac_026 (its
+//! Amendment 2026-12-24).
 //!
 //! `event_id` is a UUIDv7 generated at dispatch; a ring overflow produces
 //! one `warn` with the dropped total, at most once per 60 s; the cache
 //! sweep evicts the entries of processes that are gone (SPEC-005
 //! NFR-005-006); an `events_lost` increase produces its `warn`, a
-//! decrease an `error`.
+//! decrease an `error`. The overflow's `warn` counts the events of the
+//! batches dropped for their rejections apart (capture_ac_026).
 
 use cg_agent::etw::{
     dispatch_record, ActivityId, CreatedTimeCache, EventRing, EventsLostMonitor, LostObservation,
@@ -140,6 +142,29 @@ fn capture_ac_010_ring_overflow_warns_with_a_60_s_throttle() {
         lines[1]
     );
     assert!(lines.iter().all(|l| l.contains("\"level\":\"WARN\"")));
+}
+
+/// A batch dropped for its rejections, then two events for want of room: the
+/// `warn` has the batch's events apart, and the sum of both as its total.
+#[test]
+fn capture_ac_026_the_overflow_line_counts_the_rejected_events_apart() {
+    let ring = EventRing::new_for_test(2);
+    let cache = CreatedTimeCache::new();
+    let mut warning = OverflowWarning::new();
+    let t0 = Instant::now();
+
+    let lines = capture_warn_logs(|| {
+        ring.add_dropped(3);
+        for pid in 0..4 {
+            dispatch_record(launch(100 + pid), &cache, &ring);
+        }
+        assert!(warning.check(&ring, t0));
+    });
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line: serde_json::Value = serde_json::from_str(&lines[0]).expect("a JSON line");
+    assert_eq!(line["fields"]["events_dropped_total"], 5, "{line}");
+    assert_eq!(line["fields"]["events_rejected_total"], 3, "{line}");
 }
 
 #[test]

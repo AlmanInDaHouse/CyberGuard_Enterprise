@@ -42,9 +42,10 @@ use super::migration::{self, Environment, Injected, Point, Prepared, Start, Stop
 use super::purge;
 use super::{
     check_config_path, check_installed_config, config_error_line, identity_rounds_until_stopped,
-    log_file, running_entry, stderr_service_log, Entry, InstalledPaths, ServiceExit,
-    ENROLLMENT_ROUND_WAIT, EVENT_SOURCE, EXIT_NOT_STARTED_BY_SCM, EXIT_SERVICE_LOG,
-    PENDING_UNKNOWN, STDERR_NOT_STARTED_BY_SCM, STDERR_RELATIVE_CONFIG, STOP_BUDGET, STOP_DEADLINE,
+    log_file, running_entry, stderr_service_log, stop_requested, Entry, InstalledPaths,
+    ServiceExit, StopCause, ENROLLMENT_ROUND_WAIT, EVENT_SOURCE, EXIT_NOT_STARTED_BY_SCM,
+    EXIT_SERVICE_LOG, PENDING_UNKNOWN, STDERR_NOT_STARTED_BY_SCM, STDERR_RELATIVE_CONFIG,
+    STOP_BUDGET, STOP_DEADLINE,
 };
 use crate::config::AgentConfig;
 use crate::custody::{self, Kind, Policy};
@@ -76,15 +77,15 @@ static LOG_FAILURE: OnceLock<String> = OnceLock::new();
 
 struct Shared {
     status: Status,
-    stop: watch::Sender<bool>,
+    stop: watch::Sender<Option<StopCause>>,
 }
 
 impl Shared {
     /// Record a stop: the status thread reports `STOP_PENDING`, the run
     /// sees the watch channel. Takes no lock of the service's.
-    fn request_stop(&self) {
+    fn request_stop(&self, cause: StopCause) {
         self.status.request_stop();
-        self.stop.send_replace(true);
+        super::request_stop(&self.stop, cause);
     }
 }
 
@@ -136,7 +137,7 @@ unsafe extern "system" fn service_main(argc: u32, argv: *mut PWSTR) {
         vec![0]
     };
     let events = Arc::new(EventLog::open());
-    let (stop_tx, stop_rx) = watch::channel(false);
+    let (stop_tx, stop_rx) = watch::channel(None);
     let handle =
         RegisterServiceCtrlHandlerExW(name.as_ptr(), Some(control_handler), std::ptr::null());
     if handle.is_null() {
@@ -221,15 +222,24 @@ unsafe extern "system" fn control_handler(
     _event_data: *mut core::ffi::c_void,
     _context: *mut core::ffi::c_void,
 ) -> u32 {
-    match control {
-        SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
-            if let Some(shared) = SHARED.get() {
-                shared.request_stop();
-            }
-            NO_ERROR
+    if let Some(cause) = stop_cause(control) {
+        if let Some(shared) = SHARED.get() {
+            shared.request_stop(cause);
         }
+        return NO_ERROR;
+    }
+    match control {
         SERVICE_CONTROL_INTERROGATE => NO_ERROR,
         _ => ERROR_CALL_NOT_IMPLEMENTED,
+    }
+}
+
+/// The stop a control asks for, if it asks for one.
+fn stop_cause(control: u32) -> Option<StopCause> {
+    match control {
+        SERVICE_CONTROL_STOP => Some(StopCause::Stop),
+        SERVICE_CONTROL_SHUTDOWN => Some(StopCause::Shutdown),
+        _ => None,
     }
 }
 
@@ -241,7 +251,7 @@ unsafe extern "system" fn control_handler(
 async fn supervise(
     config_path: PathBuf,
     arguments: Vec<String>,
-    stop: watch::Receiver<bool>,
+    stop: watch::Receiver<Option<StopCause>>,
     events: Arc<EventLog>,
 ) -> ServiceExit {
     let mut run = tokio::spawn(serve(config_path, arguments, stop.clone(), events));
@@ -273,7 +283,7 @@ async fn supervise(
 async fn serve(
     config_path: PathBuf,
     arguments: Vec<String>,
-    stop: watch::Receiver<bool>,
+    stop: watch::Receiver<Option<StopCause>>,
     events: Arc<EventLog>,
 ) -> ServiceExit {
     let status = &SHARED.get().expect("set before the run").status;
@@ -392,7 +402,7 @@ async fn serve(
     log.on_failure(Box::new(|reason| {
         let _ = LOG_FAILURE.set(reason);
         if let Some(shared) = SHARED.get() {
-            shared.request_stop();
+            shared.request_stop(StopCause::LogFailure);
         }
     }));
     if let Err(e) = crate::init_logger_with_writer(&config.log.level, log) {
@@ -417,7 +427,7 @@ async fn serve(
         return failed(e.exit_code(), e.stderr_line());
     }
     let identity = {
-        let stop_signal = pin!(stopped(stop.clone()));
+        let stop_signal = pin!(stop_requested(stop.clone()));
         match identity_rounds_until_stopped(
             || installed_identity::ensure_identity(&config, &config_path, &identity_custody),
             ENROLLMENT_ROUND_WAIT,
@@ -430,8 +440,9 @@ async fn serve(
             Some(Ok(identity)) => identity,
         }
     };
-    if *stop.borrow() {
+    if stop.borrow().is_some() {
         // The stop arrived as the identity step ended: no capture starts.
+        stop_requested(stop).await;
         return ServiceExit::Clean { undelivered: 0 };
     }
     crate::log_identity_ready(&identity.agent_id);
@@ -443,7 +454,7 @@ async fn serve(
         config,
         identity,
         Capture::Platform { holds_lock },
-        stopped(stop),
+        stop_requested(stop),
         Some(STOP_BUDGET),
         sets,
     )
@@ -529,9 +540,9 @@ fn failed(code: u8, line: String) -> ServiceExit {
     ServiceExit::Failed { code, line }
 }
 
-/// Resolves once STOP or SHUTDOWN has been received.
-async fn stopped(mut stop: watch::Receiver<bool>) {
-    let _ = stop.wait_for(|stopping| *stopping).await;
+/// Resolves once the service is to stop, for the watchdog.
+async fn stopped(mut stop: watch::Receiver<Option<StopCause>>) {
+    let _ = stop.wait_for(Option::is_some).await;
 }
 
 /// A migration's and an adoption's steps keep `START_PENDING` advancing.
@@ -703,7 +714,11 @@ impl Status {
 /// The Application log under the source `CyberGuardAgent` (item 4). If
 /// the source cannot be opened the entries are skipped: the SCM status
 /// still carries the outcome.
-struct EventLog(HANDLE);
+struct EventLog {
+    source: HANDLE,
+    /// Why the source did not open; 0 when it did.
+    open_error: u32,
+}
 
 // SAFETY: an event source handle may be used from any thread; ReportEventW
 // is thread-safe.
@@ -713,16 +728,24 @@ unsafe impl Sync for EventLog {}
 
 impl EventLog {
     fn open() -> Self {
-        let source: Vec<u16> = EVENT_SOURCE
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        Self::open_source(EVENT_SOURCE)
+    }
+
+    fn open_source(name: &str) -> Self {
+        let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         // SAFETY: the local computer and a NUL-terminated source name.
-        EventLog(unsafe { RegisterEventSourceW(std::ptr::null(), source.as_ptr()) })
+        let source = unsafe { RegisterEventSourceW(std::ptr::null(), name.as_ptr()) };
+        let open_error = if source.is_null() {
+            // SAFETY: reads the calling thread's last-error value.
+            unsafe { GetLastError() }
+        } else {
+            NO_ERROR
+        };
+        EventLog { source, open_error }
     }
 
     fn write(&self, entry: &Entry) {
-        if self.0.is_null() {
+        if self.source.is_null() {
             return;
         }
         let text: Vec<u16> = entry
@@ -740,7 +763,7 @@ impl EventLog {
         // no binary data.
         unsafe {
             ReportEventW(
-                self.0,
+                self.source,
                 kind,
                 0,
                 entry.id,
@@ -756,9 +779,44 @@ impl EventLog {
 
 impl Drop for EventLog {
     fn drop(&mut self) {
-        if !self.0.is_null() {
+        if !self.source.is_null() {
             // SAFETY: the handle RegisterEventSourceW returned, closed once.
-            unsafe { DeregisterEventSource(self.0) };
+            unsafe { DeregisterEventSource(self.source) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SPEC-024 install_ac_018 (Amendment 2026-12-24): the control handler
+    /// tells the two stops apart, and no other control stops the service.
+    #[test]
+    fn install_ac_018_each_control_has_its_own_cause() {
+        assert_eq!(stop_cause(SERVICE_CONTROL_STOP), Some(StopCause::Stop));
+        assert_eq!(
+            stop_cause(SERVICE_CONTROL_SHUTDOWN),
+            Some(StopCause::Shutdown)
+        );
+        assert_eq!(stop_cause(SERVICE_CONTROL_INTERROGATE), None);
+    }
+
+    /// SPEC-024 install_ac_019 (Amendment 2026-12-24): an entry whose source
+    /// did not open leaves one `warn` line with its id and the code that
+    /// opening the source gave, and its caller goes on.
+    #[test]
+    fn install_ac_019_an_entry_not_written_leaves_a_warning() {
+        // Windows keeps this source's name for itself.
+        let events = EventLog::open_source("Security");
+        assert!(events.source.is_null(), "the source does not open");
+        assert_ne!(events.open_error, NO_ERROR, "and says why");
+        let ((), lines) = crate::test_log::capture(|| events.write(&running_entry()));
+        assert_eq!(lines.len(), 1, "one line: {lines:#?}");
+        assert_eq!(lines[0]["level"], "WARN");
+        let fields = &lines[0]["fields"];
+        assert_eq!(fields["message"], "Application log entry not written");
+        assert_eq!(fields["event_id"], running_entry().id);
+        assert_eq!(fields["win32_code"], events.open_error);
     }
 }

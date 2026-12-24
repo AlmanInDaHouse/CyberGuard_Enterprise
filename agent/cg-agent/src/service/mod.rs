@@ -27,6 +27,8 @@ use std::pin::Pin;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use tokio::sync::watch;
+
 use crate::config::AgentConfig;
 use crate::errors::{ConfigError, EnrollmentError};
 use crate::identity::Identity;
@@ -452,6 +454,27 @@ where
             other => return Some(other),
         }
     }
+}
+
+/// What stops the service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopCause {
+    /// The SCM's `STOP`.
+    Stop,
+    /// The SCM's `SHUTDOWN`.
+    Shutdown,
+    /// The service's file log keeps failing to write (code 13).
+    LogFailure,
+}
+
+/// Stop the service for `cause`; the first cause given stands.
+pub fn request_stop(stop: &watch::Sender<Option<StopCause>>, cause: StopCause) {
+    stop.send_replace(Some(cause));
+}
+
+/// Resolves once the service is to stop, for the task that ends its work.
+pub async fn stop_requested(mut stop: watch::Receiver<Option<StopCause>>) {
+    let _ = stop.wait_for(Option::is_some).await;
 }
 
 /// Run as the Windows service: hand the process to the SCM's dispatcher.
