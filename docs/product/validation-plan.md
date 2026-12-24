@@ -613,11 +613,14 @@ On V-10, V-11 and V-2019, each from a checkpoint:
   a retry wait (the agents' two ports dropped by a `DOCKER-USER` rule on S). Each is read from the service's log and the
   System log: the stop within the 60 s deadline, and the capture teardown and final send in order.
 - **A stalled final request.** Ingest's container is paused on S (`docker pause`), then the service
-  is stopped. This reads the deadline's expiry and its diagnostics.
+  is stopped. This reads the deadline's expiry and its diagnostics, with `request_timeout_seconds`
+  under `[heartbeat]` set to 90 before the case and taken out after it: with the default, 10, the
+  request gives up first and the stop ends clean. The deadline expires for certain at 58 s or more.
 - **A persistent log failure under the SCM.** The log's volume is filled on a disposable
   checkpoint.
 - **A rotated production archive.** The agent runs until its log rotates: one active file and five
-  archives of 10 MiB (install_ac_010).
+  archives of 10 MiB (install_ac_010). PE's log grew about 72 KiB an hour in the lab of 2026-12-20:
+  at that rate the first rotation takes about six days and the six files about five weeks.
 
 On PE the same reboot and shutdown, and a power loss: its power cut (the battery removed too, on a
 laptop), then the identity and the buffered events' outcome read.
