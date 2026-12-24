@@ -954,7 +954,8 @@ integrity in the administrator's session (SPEC-024 `:2663-2664`, `:2716-2718`):
   lab's own. It keeps no key: each window holds a count, a match state against the marker and
   those times. It uses no network, writes JSON lines to its standard output alone, its errors
   among them, and stops after a bounded time, at most 600 s, or when its window is closed: its
-  `observer_done` line says when, and which of the two.
+  `observer_start` line says when it started, and `observer_done` when it ended and which of
+  the two ended it.
 - **P3.5 A self-test** injects the marker into its own window and checks each way to read. Claude
   Code runs it on the development host, unelevated, at medium and low integrity, before it lands.
 - **P3.6 Where it lives.** An example of `cg-setup`, `agent/cg-setup/examples/lab_key_observer.rs`,

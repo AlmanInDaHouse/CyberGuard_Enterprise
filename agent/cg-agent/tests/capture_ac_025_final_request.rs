@@ -1,8 +1,9 @@
 //! SPEC-017 capture_ac_025 (its Amendment 2026-12-24): the agent's log says
-//! what became of the final request of a stop. Three stops of the secure run
+//! what became of the final request of a stop. Five stops of the secure run
 //! against the TLS mock: a final POST that gets no answer, one answered `401`
-//! with a reason, and one delivered. The log takes a global subscriber, so
-//! this binary holds this one test, which reads each stop's lines apart.
+//! with a reason, one `400` without one, one `503`, and one delivered. The log
+//! takes a global subscriber, so this binary holds this one test, which reads
+//! each stop's lines apart.
 
 mod agent_log;
 mod common;
@@ -172,6 +173,30 @@ async fn capture_ac_025_the_log_says_what_became_of_the_final_request() {
     assert_eq!(failure["fields"]["reason"], "unknown_agent");
     assert!(number(failure, "elapsed_ms").is_some());
     assert!(failure["fields"].get("error").is_none());
+
+    // A 400 that names none, and a 503, which the agent takes as a failure
+    // to try again.
+    for (status, error) in [(400, None), (503, Some("server status 503"))] {
+        let responder: common::Responder = Arc::new(move |envelope| {
+            (common::envelope_status(envelope) == "going_offline").then_some(status)
+        });
+        let mock = common::TlsMockServer::start_with_responder(&pki, responder).await;
+        let run = Run::start(&log, &pki, &mock).await;
+        common::enqueue_launches(&run.ring, 1..=4);
+        let (outcome, lines) = run.stopped().await;
+        assert_eq!(outcome, StopOutcome::Completed { undelivered: 4 });
+
+        let (_, failure) = the_line(&lines, NOT_DELIVERED);
+        assert_eq!(failure["level"], "WARN");
+        assert!(number(failure, "elapsed_ms").is_some());
+        assert_eq!(
+            failure["fields"].get("error").and_then(Value::as_str),
+            error
+        );
+        let answered = error.is_none().then_some(u64::from(status));
+        assert_eq!(number(failure, "response_status"), answered);
+        assert!(failure["fields"].get("reason").is_none(), "{failure}");
+    }
 
     // Delivered.
     let mock = common::TlsMockServer::start(&pki, common::TlsMockMode::Normal).await;
