@@ -160,7 +160,7 @@ function Invoke-Check {
     $reading = Read-LabIdentity -Label $Name
     Add-LabCustodyResults -Reading $reading -Label $Name
     if ($reading) {
-        Add-LabResult -Name "$Name identity.json agent_id equals the log's" -Observed ((Get-LabProp (Get-LabProp $reading 'identity') 'agent_id') -eq (Get-LabField $ready 'agent.id')) -Expected $true
+        Add-LabResult -Name "$Name identity.json agent_id equals the log's" -Observed (Test-LabSame (Get-LabProp (Get-LabProp $reading 'identity') 'agent_id') (Get-LabField $ready 'agent.id')) -Expected $true
     }
     if (-not (Test-LabDry)) {
         $etw = Test-LabEtwSession
@@ -312,7 +312,7 @@ function Invoke-Rerun {
     Add-LabResult -Name "$Name enrollment response lines since the run" -Observed @(Select-LabAgentLine -Lines $lines -Message 'enrollment response received').Count -Expected 0
     if (-not $WithBootstrap) {
         $ready = Get-LabLast (Select-LabAgentLine -Lines $lines -Message 'agent identity ready')
-        Add-LabResult -Name "$Name identity ready agent.id equals the identity before" -Observed ((Get-LabField $ready 'agent.id') -eq $known) -Expected $true -Note "before $known"
+        Add-LabResult -Name "$Name identity ready agent.id equals the identity before" -Observed (Test-LabSame (Get-LabField $ready 'agent.id') $known) -Expected $true -Note "before $known"
     }
     Invoke-Check -SinceUtc $since -Name "after-$Name"
 }
@@ -343,7 +343,7 @@ function Invoke-Upgrade {
     Add-LabResult -Name 'entry 1001 or 1003 of the older version''s stop since the upgrade began' -Observed (@(@($events.events) | Where-Object { $_ -and ($_['id'] -eq 1001 -or $_['id'] -eq 1003) }).Count -gt 0) -Expected $true
     $lines = Read-LabAgentLog -SinceUtc $since -Label 'agent-log-upgrade-since'
     $ready = Get-LabLast (Select-LabAgentLine -Lines $lines -Message 'agent identity ready')
-    Add-LabResult -Name 'identity ready since the upgrade, same agent' -Observed ((Get-LabField $ready 'agent.id') -eq $known) -Expected $true -Note "before $known"
+    Add-LabResult -Name 'identity ready since the upgrade, same agent' -Observed (Test-LabSame (Get-LabField $ready 'agent.id') $known) -Expected $true -Note "before $known"
     Add-LabResult -Name 'enrollment response lines since the upgrade' -Observed @(Select-LabAgentLine -Lines $lines -Message 'enrollment response received').Count -Expected 0
     $after = @(Get-VisibleProducts)
     Save-LabJson -Name 'products-after-upgrade' -Object $after

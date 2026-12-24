@@ -410,13 +410,16 @@ in cg-lab*).
 P1.7's checks run on the development host, from the repository's root, and change nothing there:
 
 - every PowerShell script through PowerShell's parser,
-  `[System.Management.Automation.Language.Parser]::ParseFile`, with no error;
+  `[System.Management.Automation.Language.Parser]::ParseFile`, with no error, and each of them
+  ASCII with CRLF line endings alone, since Windows PowerShell 5.1 reads a file with no byte order
+  mark in the ANSI code page;
 - every shell script with `bash -n`;
 - each folder's tests:
   - `node --test harness/lab/h3/lab-h3.test.mjs`;
   - `node --test harness/lab/server/lab-server.test.mjs`;
   - `node --test harness/lab/endpoint/endpoint.test.mjs`;
   - `node --test harness/lab/policy/compare-logons.test.mjs`;
+  - `node --test harness/lab/policy/labpolicy-common.test.mjs`;
   - `node --test harness/lab/detection-sim/verify.test.mjs`;
 - each guarded script run with `-DryRun` or `--dry-run` and a parameter file that names no real
   machine, which must refuse with code 2 and the mark's reason, on one line, and make nothing;

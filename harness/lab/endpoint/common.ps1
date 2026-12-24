@@ -236,6 +236,8 @@ function Test-LabParameterValue {
 function Get-LabParameterRefusal {
     param($Parameters, [string]$MarkRole, [string]$MachineName = [Environment]::MachineName, [string[]]$Require = @(), [string]$Path = 'the parameter file')
     if ($null -eq $Parameters -or $Parameters -isnot [System.Management.Automation.PSCustomObject]) { return "$Path is not a JSON object" }
+    # An empty name is no key: a script whose switch gives an empty list passes $null here.
+    $Require = @($Require | Where-Object { $_ })
     $names = @($Parameters.PSObject.Properties | ForEach-Object { $_.Name })
     $name = Get-LabProp $Parameters 'computerName'
     $role = Get-LabProp $Parameters 'role'
@@ -1193,11 +1195,12 @@ function Get-LabEvents {
 }
 
 # The events every experiment reads: the agent's 1000 to 1003; Windows Installer's; the service
-# control manager's crashes, restarts and changes; the shutdowns, starts and power losses.
+# control manager's crashes, restarts and changes; the shutdowns, starts, resumes and power
+# losses; the network's connections and disconnections, whose WLAN entries name the network.
 function Save-LabEvents {
     param([string]$Label, $SinceUtc)
     if (Test-LabDry) {
-        Write-LabLog "DRY-RUN: save the Application and System entries since $(Format-LabUtc $SinceUtc)"
+        Write-LabLog "DRY-RUN: save the Application, System and network entries since $(Format-LabUtc $SinceUtc)"
         return
     }
     $sets = [ordered]@{
@@ -1206,7 +1209,9 @@ function Save-LabEvents {
         scm       = Get-LabEvents -LogName 'System' -ProviderName 'Service Control Manager' -Id 7000, 7009, 7022, 7023, 7024, 7031, 7034, 7036, 7040, 7045 -SinceUtc $SinceUtc
         shutdown  = Get-LabEvents -LogName 'System' -ProviderName 'User32' -Id 1074 -SinceUtc $SinceUtc
         eventLog  = Get-LabEvents -LogName 'System' -ProviderName 'EventLog' -Id 6005, 6006, 6008 -SinceUtc $SinceUtc
-        power     = Get-LabEvents -LogName 'System' -ProviderName 'Microsoft-Windows-Kernel-Power' -Id 41, 42, 107 -SinceUtc $SinceUtc
+        power     = Get-LabEvents -LogName 'System' -ProviderName 'Microsoft-Windows-Kernel-Power' -Id 41, 42, 107, 109 -SinceUtc $SinceUtc
+        network   = Get-LabEvents -LogName 'Microsoft-Windows-NetworkProfile/Operational' -ProviderName 'Microsoft-Windows-NetworkProfile' -Id 10000, 10001 -SinceUtc $SinceUtc
+        wlan      = Get-LabEvents -LogName 'Microsoft-Windows-WLAN-AutoConfig/Operational' -ProviderName 'Microsoft-Windows-WLAN-AutoConfig' -Id 8001, 8003 -SinceUtc $SinceUtc
     }
     Save-LabJson -Name "events-$Label" -Object $sets
     return $sets
@@ -1307,6 +1312,12 @@ function Get-LabLast {
     $all = @($Items | Where-Object { $null -ne $_ })
     if ($all.Count -gt 0) { return $all[$all.Count - 1] }
     return $null
+}
+
+# Whether two readings are there and equal: two readings that both failed are not "kept".
+function Test-LabSame {
+    param($Left, $Right)
+    return ("$Left" -ne '' -and "$Left" -ceq "$Right")
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -1549,6 +1560,61 @@ function Test-LabFileHoldsSecret {
     }
 }
 
+# What a bootstrap file holds, without a value of it: each key the runbook writes (install.md
+# :384-406) with its value's length, how many other keys and lines there are, and whether the
+# trust anchor is there. A setup that refuses its input exits 24 and its reason goes to a
+# console no one reads when it runs as SYSTEM, so this is read before it starts. It reads one
+# line at a time, as the runbook writes the file: a list over several lines is TOML too, and
+# leaves the fingerprints unread (null) and its lines among the others. It does not check the
+# file's syntax: a value without its quotes or a key given twice reads here as a good one does.
+function Get-LabBootstrapShape {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $shape = [ordered]@{ exists = [System.IO.File]::Exists($Path); length = $null; utf8 = $null; byteOrderMark = $null; keys = [ordered]@{}; otherKeys = 0; otherLines = 0; anchorAbsolute = $null; anchorExists = $null; anchorSha256 = $null; fingerprints = $null; fingerprintsWellFormed = $null }
+    if (-not $shape.exists) { return $shape }
+    $bytes = Read-LabSharedBytes -Path $Path
+    $shape.length = $bytes.Length
+    $shape.byteOrderMark = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+    $text = $null
+    try { $text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($bytes); $shape.utf8 = $true } catch { $shape.utf8 = $false; return $shape }
+    $known = 'server.url', 'server.heartbeat_url', 'server.trust_anchor_path', 'enrollment.token', 'setup.trust_anchor_sha256'
+    $table = ''
+    foreach ($line in ($text.TrimStart([char]0xFEFF) -split "`r?`n")) {
+        if ($line -match '^\s*(#.*)?$') { continue }
+        # Any table: the setup refuses one it does not know, and the keys under it are not the
+        # runbook's.
+        if ($line -match '^\s*\[([^\[\]]*)\]\s*(#.*)?$') {
+            $table = $Matches[1].Trim()
+            if ('server', 'enrollment', 'setup' -cnotcontains $table) { $shape.otherLines++ }
+            continue
+        }
+        # Counted, never written: a token put on the wrong line would be in it.
+        if ($line -notmatch '^\s*([A-Za-z0-9_]+)\s*=(.*)$') { $shape.otherLines++; continue }
+        $key = "$table.$($Matches[1])"
+        $value = $Matches[2].Trim()
+        if ($known -cnotcontains $key) { $shape.otherKeys++; continue }
+        $inner = $value
+        if ($value -match '^"([^"]*)"\s*(#.*)?$' -or $value -match "^'([^']*)'\s*(#.*)?$") { $inner = $Matches[1] }
+        $shape.keys[$key] = $inner.Length
+        if ($key -ceq 'server.trust_anchor_path') {
+            $shape.anchorAbsolute = ($inner -match '^[A-Za-z]:[\\/]')
+            $shape.anchorExists = ($shape.anchorAbsolute -and [System.IO.File]::Exists($inner))
+            # A reading beside the run: an anchor that cannot be read must not stop the setup's.
+            if ($shape.anchorExists) { try { $shape.anchorSha256 = Get-LabSha256 -Path $inner } catch { $shape.anchorSha256 = 'unreadable' } }
+        }
+        if ($key -ceq 'setup.trust_anchor_sha256') {
+            $quoted = '(?:"[^"]*"|''[^'']*'')'
+            # A list that goes on in the next lines; a # inside a quoted text is of the text.
+            if (($value -replace $quoted, '') -match '^\[[^\]]*(#.*)?$') { continue }
+            $isList = ($value -match "^(\[\s*$quoted(?:\s*,\s*$quoted)*\s*,?\s*\])\s*(?:#.*)?$")
+            $list = @()
+            if ($isList) { $list = @([regex]::Matches($Matches[1], $quoted) | ForEach-Object { $_.Value.Substring(1, $_.Value.Length - 2) }) }
+            $shape.fingerprints = $list.Count
+            $shape.fingerprintsWellFormed = ($isList -and @($list | Where-Object { $_ -cnotmatch '^sha256:[0-9a-f]{64}$' }).Count -eq 0)
+        }
+    }
+    return $shape
+}
+
 function New-LabDummyToken {
     $secure = New-Object System.Security.SecureString
     foreach ($c in $script:CgDummyToken.ToCharArray()) { $secure.AppendChar($c) }
@@ -1709,7 +1775,7 @@ function Copy-LabSetupLogs {
 
 function Get-LabBurnLines {
     param([string]$Path)
-    $patterns = 'Applying execute package', 'Applied execute package', 'Applied rollback package', 'Applied non-vital package', 'Apply complete', 'Exit code'
+    $patterns = 'Applying execute package', 'Applied execute package', 'Applied rollback package', 'Applied non-vital package', 'Apply complete', 'Exit code', 'Bootstrapper application aborted', 'Skipping rollback', 'Process returned error'
     return @(Select-String -LiteralPath $Path -SimpleMatch -Pattern $patterns | ForEach-Object { $_.Line })
 }
 
@@ -1789,6 +1855,16 @@ function Start-LabService {
     param([int]$TimeoutSeconds = 120)
     [void](Invoke-LabNative -Name 'sc-start' -FilePath 'sc.exe' -Arguments "start $($script:CgService)")
     return (Wait-LabCondition -Describe 'the service is running' -TimeoutSeconds $TimeoutSeconds -Condition { (Get-LabService).State -eq 'Running' })
+}
+
+# [heartbeat] request_timeout_seconds in agent.toml's text, 10 when the key is absent, as the
+# setup leaves it (configuration.md, its table of the agent's keys). It reads the key's plain
+# form alone and does not check its table: written under another one, the agent ignores it.
+function Get-LabRequestTimeout {
+    param([string]$Text)
+    $match = [regex]::Match($Text, '(?m)^[ \t]*request_timeout_seconds[ \t]*=[ \t]*(\d+)')
+    if ($match.Success) { return [int]$match.Groups[1].Value }
+    return 10
 }
 
 # configuration.md :617-658: a change to agent.toml as the runbook makes it. The inputs'

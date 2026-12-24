@@ -66,13 +66,16 @@ try {
     $defaultLog = ((Get-LabProp $config 'burnLog') -eq 'default')
     # The token, to read Burn's and the MSI's logs for it before they are copied.
     $secret = Read-LabBootstrapToken -Path $bootstrap
+    # Before the setup, since the file is removed after it: a setup that refuses it exits 24 and
+    # says why on a console no one reads here.
+    Save-LabJson -Name 'bootstrap-shape' -Object (Get-LabBootstrapShape -Path $bootstrap)
     $since = [DateTime]::UtcNow
     try {
         $run = Start-LabSetup -Setup $setup -Bootstrap $bootstrap -Secret $secret -LogDir $PSScriptRoot -Label 'e3' -DefaultLog:$defaultLog
     } finally {
         Remove-LabBootstrap -Path $bootstrap
     }
-    Add-LabResult -Name 'setup exit code as SYSTEM' -Observed $run.ExitCode -Expected 0 -Note $run.Hex
+    Add-LabResult -Name 'setup exit code as SYSTEM' -Observed $run.ExitCode -Expected 0 -Note "$($run.Hex); 24 is a refused input: bootstrap-shape.json says which keys the file held, not whether its syntax is right"
 
     if ($defaultLog) {
         # Where Burn wrote its log, started as SYSTEM without -log.

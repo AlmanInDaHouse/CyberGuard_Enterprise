@@ -693,7 +693,8 @@ function Get-LabAgentId {
 function Get-LabEvents {
   param([string]$LogName, [int[]]$Id, [string]$ProviderName, [datetime]$FromUtc,
     [datetime]$ToUtc)
-  $filter = @{ LogName = $LogName; StartTime = $FromUtc; EndTime = $ToUtc }
+  # Local times: Get-WinEvent in Windows PowerShell 5.1 takes a UTC DateTime's hour as a local one.
+  $filter = @{ LogName = $LogName; StartTime = $FromUtc.ToLocalTime(); EndTime = $ToUtc.ToLocalTime() }
   if ($null -ne $Id -and $Id.Count -gt 0) { $filter.Id = $Id }
   if (-not [string]::IsNullOrEmpty($ProviderName)) { $filter.ProviderName = $ProviderName }
   $events = @()
@@ -753,7 +754,7 @@ function Get-LabLogonRecords {
   $events = @()
   try {
     $events = @(Get-WinEvent -FilterHashtable @{
-        LogName = 'Security'; Id = 4624, 4625; StartTime = $FromUtc; EndTime = $ToUtc
+        LogName = 'Security'; Id = 4624, 4625; StartTime = $FromUtc.ToLocalTime(); EndTime = $ToUtc.ToLocalTime()
       } -ErrorAction Stop)
   } catch {
     if ("$($_.FullyQualifiedErrorId)" -like 'NoMatchingEventsFound*') { return }

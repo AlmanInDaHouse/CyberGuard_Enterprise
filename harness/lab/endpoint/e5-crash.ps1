@@ -196,7 +196,7 @@ function Watch-PermanentFailure {
     $lines = Read-LabAgentLog -SinceUtc $since -Label "agent-log-$Name"
     $enrolling = @($lines | Where-Object { $_.Message -eq 'enrollment starting' -or $_.Message -eq 'keypair generated' -or $_.Message -eq 'enrollment request sent' })
     Add-LabResult -Name "$Name enrollment lines since the start" -Observed $enrolling.Count -Expected 0
-    Add-LabResult -Name "$Name identity unchanged (agent_id read as SYSTEM)" -Observed ((Read-AgentId -Label "after-$Name") -eq $KnownId) -Expected $true -Note "before $KnownId"
+    Add-LabResult -Name "$Name identity unchanged (agent_id read as SYSTEM)" -Observed (Test-LabSame (Read-AgentId -Label "after-$Name") $KnownId) -Expected $true -Note "before $KnownId"
 }
 
 # configuration.md :617-658 (common.ps1's Set-LabAgentConfig): [heartbeat] interval_seconds = 0
@@ -312,7 +312,7 @@ try {
                 Add-LabResult -Name 'revoked: refusals logged with 403' -Observed ($refused.Count -gt 0) -Expected $true -Note "$($refused.Count) lines"
                 $enrolling = @($lines | Where-Object { $_.Message -eq 'enrollment starting' -or $_.Message -eq 'keypair generated' })
                 Add-LabResult -Name 'revoked: enrollment lines' -Observed $enrolling.Count -Expected 0
-                Add-LabResult -Name 'revoked: identity unchanged' -Observed ((Read-AgentId -Label 'after') -eq $known) -Expected $true
+                Add-LabResult -Name 'revoked: identity unchanged' -Observed (Test-LabSame (Read-AgentId -Label 'after-revoked') $known) -Expected $true
             }
             [void](Save-LabState -Label 'after' -SinceUtc $since)
         }
