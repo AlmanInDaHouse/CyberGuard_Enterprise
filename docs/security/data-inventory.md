@@ -107,7 +107,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.pid` | `process_pid` | `ProcessID` | |
 | `process.uid` | `process_uid` | Built by the agent | `<agent_id>:<pid>:<creation time>` (`agent/cg-agent/src/etw/uid.rs:13-15`) |
 | `process.name` | `process_name` | The last segment of the image path | (`agent/cg-agent/src/paths.rs:127-129`) |
-| `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone, whole when the agent saw the start and else cut by Windows to 14 characters (`agent/cg-agent/src/etw/types.rs:52-57`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
+| `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone, which Windows cuts to 14 characters and the agent restores whole when it saw the start and the cut name begins that start's (`agent/cg-agent/src/etw/types.rs:52-57`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
 | `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty |
 | `process.parent_pid` | `process_parent_pid` | `ParentProcessID` | Empty when Windows gives 0 |
 | `process.exit_code` | `process_exit_code` | `ExitCode` | On an end only |

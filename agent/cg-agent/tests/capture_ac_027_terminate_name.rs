@@ -92,6 +92,18 @@ fn capture_ac_027_a_pid_reused_before_the_batch_does_not_change_the_name() {
 }
 
 #[test]
+fn capture_ac_027_a_replaced_launch_leaves_the_later_name() {
+    let rows = rows(vec![
+        launch(4242, &format!("{FOLDER}abcdefghijklmn_first.exe")),
+        launch(4242, &format!("{FOLDER}abcdefghijklmn_second.exe")),
+        terminate(4242, "abcdefghijklmn"),
+    ]);
+
+    assert_eq!(rows.len(), 3);
+    assert_eq!(names(&rows[2]).1, "abcdefghijklmn_second.exe");
+}
+
+#[test]
 fn capture_ac_027_any_other_name_stays_as_etw_gives_it() {
     for (image, etw_name, why) in [
         ("cmd.exe", "cmd.exe", "a short name, whole"),
@@ -103,6 +115,16 @@ fn capture_ac_027_any_other_name_stays_as_etw_gives_it() {
             "another process's name",
         ),
         ("SmartScreen.exe", "smartscreen.ex", "another case"),
+        (
+            "xxRuntimeBroker.exe",
+            "RuntimeBroker.",
+            "inside the Launch's name, not at its beginning",
+        ),
+        (
+            "RuntimeBroker.exe",
+            "RuntimeBroker.e",
+            "longer than 14: not cut",
+        ),
     ] {
         let rows = rows(vec![
             launch(7, &format!("{FOLDER}{image}")),
