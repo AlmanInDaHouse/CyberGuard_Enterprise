@@ -41,6 +41,7 @@ export interface RenewHarness {
   ca: ServerCa;
   services: Services;
   enrollApp: FastifyInstance;
+  heartbeatApp: FastifyInstance;
   /** Every line both apps logged, at info and above. */
   logs: LogLine[];
   close(): Promise<void>;
@@ -92,6 +93,7 @@ export async function startRenewHarness(config: Config): Promise<RenewHarness> {
     ca: services.ca,
     services,
     enrollApp,
+    heartbeatApp,
     logs,
     async close() {
       await Promise.allSettled([enrollApp.close(), heartbeatApp.close()]);
