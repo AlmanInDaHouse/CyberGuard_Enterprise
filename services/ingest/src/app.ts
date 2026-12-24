@@ -10,6 +10,21 @@ import type { Services } from "./services.js";
 type LoggerOpt = FastifyServerOptions["logger"];
 
 /**
+ * NFR-003: once `app` closes, each answer also ends its connection. Fastify says so only to
+ * the requests that arrive from then on; the connection of one already in flight would hold the
+ * close for the keep-alive time, 72 s, and Docker kills a container 10 s after its stop.
+ */
+function endConnectionsOnClose(app: FastifyInstance): void {
+  let closing = false;
+  app.addHook("preClose", async () => {
+    closing = true;
+  });
+  app.addHook("onSend", async (_req, reply) => {
+    if (closing) reply.header("connection", "close");
+  });
+}
+
+/**
  * The enrollment listener's app (FR-002): `/health` + `POST /v1/agents/enroll`. It asks
  * for no client certificate (enrollment chicken-and-egg). Over HTTPS with `https`, the
  * server certificate's options (SPEC-023 §Operational §6); plain HTTP without.
@@ -20,6 +35,7 @@ export function buildEnrollApp(
   https?: HttpsServerOptions,
 ): FastifyInstance {
   const app = https ? Fastify({ logger, https }) : Fastify({ logger });
+  endConnectionsOnClose(app as unknown as FastifyInstance);
   registerEnrollRoutes(app as unknown as FastifyInstance, services);
   return app as unknown as FastifyInstance;
 }
@@ -55,6 +71,7 @@ export function buildHeartbeatApp(
     bodyLimit: HEARTBEAT_BODY_LIMIT_BYTES,
     keepAliveTimeout: HEARTBEAT_KEEP_ALIVE_MS,
   });
+  endConnectionsOnClose(app);
   // SPEC-003 Amendment 2026-12-06, item 5: before any other check, a request whose
   // connection presented a certificate past its notAfter ends the connection without an
   // answer, so that the agent's next connection meets the handshake's refusal.

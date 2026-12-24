@@ -240,6 +240,8 @@ test("upgrade: both migration commands finish before writers restart, and a fail
       const rows = states();
       for (const service of writers) {
         assert.equal(rows.get(service)?.State, "exited", service);
+        // Each ends by itself on the stop, never killed when Docker's grace period runs out (137).
+        assert.equal(rows.get(service)?.ExitCode, 0, service);
         assert.equal(startTime(service), stoppedAt.get(service), `${service} did not restart`);
       }
     };

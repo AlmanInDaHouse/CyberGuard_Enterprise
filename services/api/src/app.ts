@@ -64,6 +64,21 @@ function loggable(err: unknown): Record<string, unknown> {
 }
 
 /**
+ * Once `app` closes, each answer also ends its connection. Fastify says so only to the requests
+ * that arrive from then on; the connection of one already in flight would hold the close for the
+ * keep-alive time, 72 s, and Docker kills a container 10 s after its stop.
+ */
+function endConnectionsOnClose(app: FastifyInstance): void {
+  let closing = false;
+  app.addHook("preClose", async () => {
+    closing = true;
+  });
+  app.addHook("onSend", async (_req, reply) => {
+    if (closing) reply.header("connection", "close");
+  });
+}
+
+/**
  * Build the human-facing API (SPEC-008). User-facing only — NO agent mTLS (that
  * is services/ingest's boundary, ADR-0014 §3). `@fastify/cookie` backs the opaque
  * session cookie. The error handler maps the error taxonomy to status codes:
@@ -88,6 +103,7 @@ export function buildApp(
     requestIdHeader: false,
   });
   app.register(cookie);
+  endConnectionsOnClose(app);
 
   // SPEC-026 §Data contracts §3: every route of its tables answers `Cache-Control: no-store`,
   // its refusals included; a route declares it with `config: { noStore: true }`.
