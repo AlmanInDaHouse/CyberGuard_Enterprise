@@ -181,13 +181,13 @@ says.
 | `e3-arm.ps1` | Prepares E3 on a clean endpoint: the inputs, the bootstrap file, the SYSTEM run's copies, and the trigger: a startup task (`-Trigger task`, a workgroup PE) or the GPO's script (`-Trigger gpo`, made by `../policy/e3-dc-gpo.ps1`); then the restart; `-Disarm`. | E3; *Licences* |
 | `e3-system-run.ps1` | Runs once at the startup, as SYSTEM, with no one signed in: the setup, Burn's log (with `-BurnLog default`, where Burn writes it as SYSTEM), the agent's lines, the identity. | E3 |
 | `e3-evaluate.ps1` | Reads E3's evidence (or E4's `collect`), ingest's log and `lab-evaluate.sh`'s agents for the host: the commit bounded by Burn's Configure line and the agent's first line, the first accepted heartbeat on S's clock, both clocks moved to the time server's (DC's, or `time.windows.com` in the lab of 2026-12-20); PASS, FAIL or INCONCLUSIVE. | E3; E4 |
-| `e4-wizard.ps1` | `-Step motw` (the Mark of the Web), `run` (the setup started from the desktop with its window, per `-Scenario`: its exit code, its processes' lifetimes, Burn's logs), `collect` (elevated: the run's records with the agent's log and identity, for `e3-evaluate.ps1`), `note`. | E4 |
+| `e4-wizard.ps1` | `-Step motw` (the Mark of the Web and the file's other streams), `run` (the setup started from the desktop with its window, per `-Scenario`: its exit code, its processes' lifetimes and whether `cg-setup.exe` was among them, Burn's logs), `collect` (elevated: the run's records with the agent's log and identity, for `e3-evaluate.ps1`), `note`. | E4 |
 | `e5-crash.ps1` | `-Step kills` (60, 120 and 300 s), `reset`, `stop`, and the permanent failures `config` (2), `identity` (5), `anchor` (6), `revoked`: no loop of restarts, no new enrollment. Roles per step: `config`, `identity` and `anchor` refuse on PE and DC. | E5 |
 | `e6-ladder.ps1` | The reboot ladder: `reboot`, `shutdown-delivery`, `shutdown-enrollment`, `shutdown-retry`, `power-loss`, driven by the startup task `CG-Lab-E6-Resume`, which resumes after each restart; `-Mode Arm`, `Continue`, `Status`, `Disarm`. | E6 |
-| `e6-limits.ps1` | `-Case stall` (ingest paused: the stop's deadline, 12 and entry 1003), `log-fill` (the log's volume full: 13), `rotation` (one active file and five archives of 10 MiB; the former `agent.toml`, kept in the run's folder as `agent.toml.former`, written back on every exit). Roles per case: `log-fill` refuses on PE and DC. | E6; #145 |
+| `e6-limits.ps1` | `-Case stall` (ingest paused: the stop's deadline, 12 and entry 1003, when `request_timeout_seconds` is 58 or more; a normal stop with the default, 10), `log-fill` (the log's volume full: 13), `rotation` (one active file and five archives of 10 MiB; the former `agent.toml`, kept in the run's folder as `agent.toml.former`, written back on every exit). Roles per case: `log-fill` refuses on PE and DC. | E6; #145 |
 | `e8-interrupt.ps1` | `-Case install-poweroff`, `install-kill`, `upgrade-poweroff`, `upgrade-kill`, `low-disk`, each in `-Phase run`, `state` (what the next setup and the verb's show read) and `recover` (the runbook's way back); only the transaction's `msiexec.exe` processes are suspended or killed. | E8 |
 | `e9-copy.ps1` | `-Step read` on each copy (`-Label original`, `copy`: the identity, the MAC addresses, the heartbeats by the server's answer), `bitlocker` (the volume's encryption and the TPM protector), `note`. | E9 |
-| `endpoint.test.mjs` | The guard's and the parameter file's tests, on the development host. | P1.7 |
+| `endpoint.test.mjs` | The guard's and the parameter file's tests, and those of the readings that need no lab, on the development host. | P1.7 |
 
 ## Order
 
@@ -239,7 +239,7 @@ order for this lab (*The order of the campaign in this lab*, step 5), with this 
 5. **E6 but the shutdown during enrollment**: `e6-ladder.ps1 -Mode Arm -Steps
    reboot,shutdown-delivery,shutdown-retry,power-loss`, whose readings check that A1's ID and key
    are kept; `e6-limits.ps1 -Case stall` (`-Phase run`, then `restart` once ingest runs again) and
-   `-Case rotation`, which at `debug` may take hours.
+   `-Case rotation`, which at `debug` takes days on an idle endpoint (about 72 KiB an hour on PE).
 6. **E12** and **E13's sleep and resume** (`../policy/`), then **E9**: `e9-copy.ps1 -Step
    bitlocker` and `note` for the boot from external media, on A1.
 7. **The rest of E2** on A1 (`e2-runbook.ps1`, *Order* step 2 above, up to its purge):

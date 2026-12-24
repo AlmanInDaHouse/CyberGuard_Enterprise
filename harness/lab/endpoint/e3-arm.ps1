@@ -168,8 +168,9 @@ try {
         Invoke-Disarm -Why 'the trigger is not confirmed'
         Exit-Lab -Code 1 -Message 'the trigger is not confirmed: disarmed, the token removed with the bootstrap file'
     }
-    Write-LabLog 'armed: the endpoint restarts in 30 s; sign in to nothing until the run''s evidence folder (<evidenceRoot>\e3\<stamp>-system-run) holds end.json'
-    [void](Invoke-LabNative -Name 'shutdown-restart' -FilePath 'shutdown.exe' -Arguments '/r /t 30 /d p:4:1 /c "cg-lab E3: the setup runs as SYSTEM at the next startup"')
+    Write-LabLog 'armed: the endpoint restarts in 30 s (by hand, if it has not after two minutes); sign in to nothing until the run''s evidence folder (<evidenceRoot>\e3\<stamp>-system-run) holds end.json'
+    $restart = Invoke-LabNative -Name 'shutdown-restart' -FilePath 'shutdown.exe' -Arguments '/r /t 30 /d p:4:1 /c "cg-lab E3: the setup runs as SYSTEM at the next startup"'
+    if ($restart) { Add-LabResult -Name 'shutdown.exe exit code' -Observed $restart.ExitCode -Expected 0 }
     Exit-Lab -Code 0
 } catch {
     Write-LabLog "failed: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"

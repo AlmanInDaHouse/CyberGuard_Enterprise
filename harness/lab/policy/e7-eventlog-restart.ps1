@@ -187,11 +187,19 @@ $null = Invoke-LabStep $run $logonStep $logonDescription {
   Write-Host $request
   $request
   $deadline = (Get-LabUtcNow).AddSeconds($LogonWaitSeconds)
+  # A reading of the Security log can outlast the wait's end (one run of the lab of 2026-12-20 took
+  # twice its limit), so the readings are timed.
+  $readings = 0
+  $longest = 0.0
   while ((Get-LabUtcNow) -lt $deadline) {
+    $readFrom = Get-LabUtcNow
     $found = @(Get-LabLogonRecords -FromUtc $restartEnd -ToUtc (Get-LabUtcNow) | Where-Object {
         $_.eventId -eq 4624 -and -not $_.excluded -and
         ('{0}\{1}' -f $_.targetDomainName, $_.targetUserName) -eq $LogonUser
       })
+    $took = ((Get-LabUtcNow) - $readFrom).TotalSeconds
+    $readings++
+    if ($took -gt $longest) { $longest = $took }
     if ($found.Count -gt 0) {
       # Its logon type is recorded with it: 2 at the console, 11 with cached credentials.
       $state.causedLogon = $found[0]
@@ -200,6 +208,7 @@ $null = Invoke-LabStep $run $logonStep $logonDescription {
     }
     Start-Sleep -Seconds 5
   }
+  'readings of the Security log: {0}; the longest took {1:n1} s' -f $readings, $longest
   if ($null -eq $state.causedLogon) { "no 4624 of $LogonUser within $LogonWaitSeconds s" }
 }
 

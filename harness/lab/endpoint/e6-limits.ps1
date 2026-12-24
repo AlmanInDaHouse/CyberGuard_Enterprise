@@ -10,8 +10,15 @@
 #                    from CIM: the stop's 60-second deadline expiring and its diagnostics, the
 #                    service's code (12 when it expires, install.md :772) and entry 1003, which
 #                    names the work pending and counts the events not delivered (:781); the
-#                    agent's stop lines. -Phase restart, once ingest runs again (docker unpause):
-#                    the service starts and reports, as a normal stop permits (:339).
+#                    agent's stop lines. The deadline expires only when the final request may
+#                    outlast it: [heartbeat] request_timeout_seconds at 58 or more (the agent
+#                    keeps 2 of the 60 seconds, service/mod.rs). With the default, 10, that
+#                    request ends first, and the stop is a normal one, 0 and entry 1001, about
+#                    10 s long. The run reads the key in agent.toml and expects what follows
+#                    from it. For the expiry, set the key to 90 before the run, as
+#                    configuration.md :617-658 changes one, and take it out after it.
+#                    -Phase restart, once ingest runs again (docker unpause): the service
+#                    starts and reports, as a normal stop permits (:339).
 #   -Case log-fill   a persistent log failure under the SCM: the log's volume filled with files of
 #                    its own (fsutil file createnew, under C:\cg-lab-fill) on a disposable
 #                    checkpoint (-Disposable): the service stops with 13 (:773) and a bounded
@@ -29,6 +36,9 @@
 #                    has no checkpoint): an agent.toml that still holds a token line (install.md
 #                    :752, a removal after the enrollment that failed) is refused before any
 #                    change, so that no token reaches the evidence, which leaves the machine.
+#                    An idle endpoint does not get there in the default 240 minutes: at debug
+#                    PE wrote about 72 KiB an hour in the lab of 2026-12-20, some 142 hours
+#                    for one file. Give the endpoint work to log, or a longer -TimeoutMinutes.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e6-limits.ps1 -ParameterFile <file>
 #     -Case stall|log-fill|rotation [-Phase run|restart] [-ServerPaused] [-Disposable]
@@ -101,7 +111,11 @@ $result = [ordered]@{ readAtUtc = [DateTime]::UtcNow.ToString('o'); files = @();
 try {
     $logs = Join-Path $env:ProgramData 'CyberGuard\agent\logs'
     foreach ($file in @(Get-ChildItem -Force -LiteralPath $logs)) {
-        $result.files += , [ordered]@{ name = $file.Name; length = $file.Length; lastWriteUtc = $file.LastWriteTimeUtc.ToString('o'); sddl = $file.GetAccessControl('Owner, Access').GetSecurityDescriptorSddlForm('Owner, Access') }
+        # From a handle, closed at once: the folder's entry of a file still open for writing
+        # keeps an older length.
+        $stream = [IO.FileStream]::new($file.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+        try { $length = $stream.Length } finally { $stream.Close() }
+        $result.files += , [ordered]@{ name = $file.Name; length = $length; lastWriteUtc = $file.LastWriteTimeUtc.ToString('o'); sddl = $file.GetAccessControl('Owner, Access').GetSecurityDescriptorSddlForm('Owner, Access') }
     }
 } catch { $result.error = $_.Exception.GetType().FullName + ': ' + $_.Exception.Message }
 [IO.File]::WriteAllText($Out, (ConvertTo-Json -InputObject $result -Depth 4), (New-Object Text.UTF8Encoding($false)))
@@ -128,20 +142,26 @@ function Invoke-Stall {
     }
     Assert-Running
     Add-LabNote -Text 'the operator paused ingest''s container on S before the stop'
+    $timeout = 10
+    if (-not (Test-LabDry)) {
+        $timeout = Get-LabRequestTimeout -Text ([System.IO.File]::ReadAllText((Join-Path $script:CgAgentDir 'agent.toml')))
+        Add-LabResult -Name 'stall: [heartbeat] request_timeout_seconds in agent.toml' -Observed $timeout -Note 'at 58 or more the deadline expires; below it the final request ends first'
+    }
+    $expires = ($timeout -ge 58)
     $since = [DateTime]::UtcNow
     [void](Invoke-LabNative -Name 'sc-stop' -FilePath 'sc.exe' -Arguments "stop $($script:CgService)")
     $took = Wait-LabCondition -Describe 'the service is stopped' -TimeoutSeconds 150 -Condition { (Get-LabService).State -eq 'Stopped' }
     if (Test-LabDry) { [void](Save-LabState -Label 'after-stall'); return }
     $service = Get-LabService
     Add-LabResult -Name 'stall: seconds from the stop request to STOPPED' -Observed $took -Note 'the agent''s deadline is 60 s'
-    Add-LabResult -Name 'stall: state, Win32 exit code, service-specific code' -Observed ('{0},{1},{2}' -f $service.State, $service.ExitCode, $service.ServiceSpecificExitCode) -Expected 'Stopped,1066,12' -Note 'a final request that the deadline bounds may also end it otherwise: the entry says which'
+    Add-LabResult -Name 'stall: state, Win32 exit code, service-specific code' -Observed ('{0},{1},{2}' -f $service.State, $service.ExitCode, $service.ServiceSpecificExitCode) -Expected $(if ($expires) { 'Stopped,1066,12' } else { 'Stopped,0,0' }) -Note "request timeout $timeout s"
     $events = Get-LabEvents -LogName 'Application' -ProviderName $script:CgService -Id 1001, 1002, 1003 -SinceUtc $since
     Save-LabJson -Name 'events-stall' -Object $events
     $entry = Get-LabLast @($events.events)
-    Add-LabResult -Name 'stall: the stop''s entry' -Observed (Get-LabProp $entry 'id') -Expected 1003 -Note "$(Get-LabProp $entry 'message')"
+    Add-LabResult -Name 'stall: the stop''s entry' -Observed (Get-LabProp $entry 'id') -Expected $(if ($expires) { 1003 } else { 1001 }) -Note "$(Get-LabProp $entry 'message')"
     $lines = Read-LabAgentLog -SinceUtc $since -Label 'agent-log-stall'
     Save-LabText -Name 'stall-lines.txt' -Lines @($lines | ForEach-Object { '{0} {1} {2}' -f (Format-LabUtc $_.Time), $_.Level, $_.Message })
-    Add-LabResult -Name 'stall: the agent logged the expired deadline' -Observed (@(Select-LabAgentLine -Lines $lines -Message 'the stop deadline expired').Count -gt 0) -Expected $true
+    Add-LabResult -Name 'stall: the agent logged the expired deadline' -Observed (@(Select-LabAgentLine -Lines $lines -Message 'the stop deadline expired').Count -gt 0) -Expected $expires
     $etw = Test-LabEtwSession
     Add-LabResult -Name 'stall: agent ETW session after the stop (logman exit, 0 present)' -Observed $etw['logmanExit']
     [void](Save-LabState -Label 'after-stall' -SinceUtc $since)

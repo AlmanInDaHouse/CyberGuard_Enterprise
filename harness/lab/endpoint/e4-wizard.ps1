@@ -76,8 +76,18 @@ function Invoke-Motw {
     if (Test-LabDry) { Write-LabLog "DRY-RUN: read $Downloaded's SHA-256 and its Zone.Identifier stream"; return }
     $actual = Get-LabSha256 -Path $Downloaded
     Add-LabResult -Name 'the downloaded setup''s SHA-256 matches SHA256SUMS' -Observed ($actual -eq $SetupSha256.ToUpperInvariant()) -Expected $true -Note $actual
-    $zone = $null
-    try { $zone = @(Get-Content -LiteralPath $Downloaded -Stream 'Zone.Identifier' -ErrorAction Stop) } catch { $zone = @() }
+    # Every stream of the file, the short ones with their text: Edge wrote no Zone.Identifier in the
+    # lab of 2026-12-20, only a stream named SmartScreen.
+    $streams = @(Get-Item -LiteralPath $Downloaded -Stream * | ForEach-Object { [ordered]@{ name = $_.Stream; length = $_.Length } })
+    Save-LabJson -Name 'streams' -Object $streams
+    $names = @($streams | ForEach-Object { $_['name'] } | Where-Object { $_ -ne ':$DATA' })
+    Add-LabResult -Name 'the downloaded setup''s streams beside its data' -Observed ($names -join ',')
+    $zone = @()
+    foreach ($stream in $streams) {
+        if ('Zone.Identifier', 'SmartScreen' -notcontains $stream['name'] -or $stream['length'] -gt 65536) { continue }
+        try { $text = @(Get-Content -LiteralPath $Downloaded -Stream $stream['name'] -ErrorAction Stop) } catch { Add-LabNote -Text "the stream $($stream['name']) could not be read: $($_.Exception.Message)"; continue }
+        if ($stream['name'] -eq 'Zone.Identifier') { $zone = $text } else { Save-LabText -Name 'smartscreen-stream.txt' -Lines $text }
+    }
     Save-LabText -Name 'zone-identifier.txt' -Lines $zone
     $id = Get-LabFirst (@($zone | Where-Object { $_ -match '^ZoneId=(\d+)' } | ForEach-Object { [int]($_ -replace '^ZoneId=', '') }))
     Add-LabResult -Name 'Mark of the Web: ZoneId' -Observed $id -Expected 3 -Note 'the Zone.Identifier stream, saved as zone-identifier.txt'
@@ -165,6 +175,13 @@ function Invoke-Run {
         Add-LabResult -Name "$Scenario exit code" -Observed $code -Note (ConvertTo-LabHex -Code $code)
     }
     $elevated = @($timeline | Where-Object { $_['name'] -eq 'cg-setup.exe' })
+    # 1602 is also what a setup closed before its elevation gives: whether cg-setup.exe, which asks
+    # for the data, was seen tells one from the other. The preflight may end between two polls.
+    switch ($Scenario) {
+        'decline-elevation' { Add-LabResult -Name "$Scenario cg-setup.exe seen" -Observed ($elevated.Count -gt 0) -Expected $false }
+        { $_ -eq 'cancel-dialog' -or $_ -eq 'close-window' } { Add-LabResult -Name "$Scenario cg-setup.exe seen" -Observed ($elevated.Count -gt 0) -Expected $true -Note 'the dialog was not reached without it: the run is not this scenario' }
+        default { Add-LabResult -Name "$Scenario cg-setup.exe seen" -Observed ($elevated.Count -gt 0) }
+    }
     foreach ($entry in $elevated) {
         $first = ConvertFrom-LabUtc $entry['firstSeenUtc']
         $last = ConvertFrom-LabUtc $entry['lastSeenUtc']

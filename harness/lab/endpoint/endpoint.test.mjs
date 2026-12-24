@@ -8,12 +8,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const repository = path.join(here, '..', '..', '..');
 const common = path.join(here, 'common.ps1');
 const example = path.join(here, 'lab-params.example.json');
 const examplePe = path.join(here, 'lab-params.example.pe.json');
@@ -289,4 +291,379 @@ test('E5 reads the agent service SCM entries alone; E6 takes -Steps as one strin
   assert.doesNotMatch(e6, /ValidateSet\('reboot'/, 'no ValidateSet that a -File comma list fails');
   assert.match(e6, /"\$_" -split ','/);
   assert.match(e6, /if \(\$UnknownSteps\) \{/);
+});
+
+// The readings below need no lab: pure functions of common.ps1 and one of e6-ladder.ps1, given
+// fixtures through the environment, and checks of the scripts' text.
+test('a required name that is null or empty is no key; one the file lacks still refuses', { skip: !windows }, () => {
+  const cases = psJson(`
+    $p = ConvertFrom-Json $env:CG_T_PARAMETERS
+    [ordered]@{
+      none  = [string](Get-LabParameterRefusal -Parameters $p -MarkRole 'PE' -MachineName 'CG-PE' -Require $null)
+      empty = [string](Get-LabParameterRefusal -Parameters $p -MarkRole 'PE' -MachineName 'CG-PE' -Require @(''))
+      mixed = [string](Get-LabParameterRefusal -Parameters $p -MarkRole 'PE' -MachineName 'CG-PE' -Require (@('computerName') + @($null)))
+      named = [string](Get-LabParameterRefusal -Parameters $p -MarkRole 'PE' -MachineName 'CG-PE' -Require @('', 'commit'))
+    }`, { CG_T_PARAMETERS: JSON.stringify({ computerName: 'CG-PE', role: 'PE' }) });
+  assert.equal(cases.none, '');
+  assert.equal(cases.empty, '');
+  assert.equal(cases.mixed, '');
+  assert.match(cases.named, /lacks commit, which this run needs/);
+});
+
+test('two readings are the same only when both are there and equal, letter case included', { skip: !windows }, () => {
+  const cases = psJson(`
+    $id = $env:CG_T_ID
+    [ordered]@{
+      equal       = Test-LabSame $id "$id"
+      bothNull    = Test-LabSame $null $null
+      bothEmpty   = Test-LabSame '' ''
+      nullEmpty   = Test-LabSame $null ''
+      leftAbsent  = Test-LabSame $null $id
+      rightAbsent = Test-LabSame $id $null
+      letterCase  = Test-LabSame $id $id.ToUpperInvariant()
+      other       = Test-LabSame $id ($id + '0')
+    }`, { CG_T_ID: '01a296b5-1111-7222-8333-abcdefabcdef' });
+  assert.deepEqual(cases, {
+    equal: true,
+    bothNull: false,
+    bothEmpty: false,
+    nullEmpty: false,
+    leftAbsent: false,
+    rightAbsent: false,
+    letterCase: false,
+    other: false,
+  });
+});
+
+// Each comparison of an agent's identity, fingerprint or certificate, where two failed readings
+// must not pass as "kept", goes through Test-LabSame: no -eq or -ne has one as an operand.
+test('E2, E5 and E6 compare the agent\'s identity with Test-LabSame alone', () => {
+  const name = String.raw`(?:agent[._]?id|\w*fingerprint|certSha256)`;
+  const bare = new RegExp(
+    String.raw`(?:Read-AgentId\b[^()]*\)|${name}'?\)*|\$known(?:Id)?\)*)\s+-[ci]?(?:eq|ne)\b` +
+      String.raw`|-[ci]?(?:eq|ne)\s+\(*(?:Read-AgentId\b|Get-Lab(?:Prop|Field) [^()]*'${name}'|\$[\w.]*\.${name}\b|\$known(?:Id)?\b)`,
+    'gi');
+  // What the three scripts held before, so that the expression is seen to match it, and the same
+  // with -ceq or its sides exchanged; a process ID's comparison is not one of them.
+  for (const before of [
+    `((Get-LabProp (Get-LabProp $reading 'identity') 'agent_id') -eq (Get-LabField $ready 'agent.id'))`,
+    `((Get-LabField $ready 'agent.id') -eq $known)`,
+    `((Read-AgentId -Label "after-$Name") -eq $KnownId)`,
+    `($after.agentId -eq (Get-LabProp $before 'agentId'))`,
+    `($after.fingerprint -eq (Get-LabProp $before 'fingerprint'))`,
+    `$($after.certSha256 -eq (Get-LabProp $before 'certSha256'))`,
+    `($known -ceq (Read-AgentId -Label 'after'))`,
+    `($id -ceq (Get-LabField $ready 'agent.id'))`,
+    `($id -ne $after.agentId)`,
+  ]) assert.notEqual(before.match(bare), null, before);
+  assert.equal(`$now.ProcessId -ne $KnownPid -and $service.State -eq 'Running'`.match(bare), null);
+  // The comparisons are still there: three in E2, two in E5, three in E6.
+  for (const [script, compared] of [['e2-runbook.ps1', 3], ['e5-crash.ps1', 2], ['e6-ladder.ps1', 3]]) {
+    const text = readFileSync(path.join(here, script), 'utf8');
+    assert.deepEqual(text.match(bare) ?? [], [], script);
+    assert.equal((text.match(/\(Test-LabSame /g) ?? []).length, compared, script);
+  }
+});
+
+test('the agent\'s request timeout from its configuration\'s text', { skip: !windows }, () => {
+  const texts = {
+    absent: '[heartbeat]\ninterval_seconds = 30\n',
+    empty: '',
+    ninety: '[heartbeat]\r\ninterval_seconds = 30\r\nrequest_timeout_seconds = 90\r\n',
+    indented: '[heartbeat]\n  request_timeout_seconds=58 # the stop\'s deadline\n',
+    commented: '[heartbeat]\n# request_timeout_seconds = 90\n#request_timeout_seconds = 90\ninterval_seconds = 30\n',
+    both: '[heartbeat]\n# request_timeout_seconds = 90\nrequest_timeout_seconds = 20\n',
+  };
+  const seconds = psJson(`
+    $texts = ConvertFrom-Json $env:CG_T_TEXTS
+    $seconds = [ordered]@{}
+    foreach ($text in $texts.PSObject.Properties) { $seconds[$text.Name] = Get-LabRequestTimeout -Text $text.Value }
+    $seconds`, { CG_T_TEXTS: JSON.stringify(texts) });
+  assert.deepEqual(seconds, { absent: 10, empty: 10, ninety: 90, indented: 58, commented: 10, both: 20 });
+});
+
+test('Burn\'s log lines of an aborted wizard and a killed package are kept', { skip: !windows }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cg-lab-burn-'));
+  try {
+    const kept = [
+      '[1234:5678][2026-12-23T10:00:00]e000: Error 0x80070642: Bootstrapper application aborted during package process progress.',
+      '[1234:5678][2026-12-23T10:00:01]i365: Skipping rollback of package: Preflight due to abandoning its process. Continuing...',
+      '[1234:5678][2026-12-23T10:00:02]e000: Error 0x80070016: Process returned error: 0x16',
+    ];
+    const dropped = '[1234:5678][2026-12-23T09:59:59]i000: Setting string variable \'WixBundleName\' to value \'CyberGuard\'';
+    const log = path.join(dir, 'CyberGuard_e4.log');
+    writeFileSync(log, [dropped, ...kept, dropped].join('\r\n') + '\r\n');
+    const result = psJson(`[ordered]@{ lines = @(Get-LabBurnLines -Path $env:CG_T_LOG) }`, { CG_T_LOG: log });
+    assert.deepEqual(result.lines, kept);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The bootstrap file as New-LabBootstrap and install.md write it, with the five keys that
+// agent/cg-setup/src/inputs.rs admits and requires; its token is made up.
+test('the shape of a bootstrap file says what is wrong with it and holds none of its values', { skip: !windows }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cg-lab-boot-'));
+  try {
+    const token = 'xQ7wR2vL9pZ4mK8yNtJ5hUgS3k';
+    const host = 's-lab-server.example.test';
+    const anchor = path.join(dir, 'server-ca.pem');
+    writeFileSync(anchor, '-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n');
+    const fingerprint = `sha256:${'0123456789abcdef'.repeat(4)}`;
+    const good = [
+      '[server]',
+      `url = "https://${host}:8444"`,
+      `heartbeat_url = "https://${host}:8443"`,
+      `trust_anchor_path = '${anchor}'`,
+      '',
+      '[enrollment]',
+      `token = "${token}"`,
+      '',
+      '[setup]',
+      `trust_anchor_sha256 = ["${fingerprint}"]`,
+      '',
+    ].join('\n');
+    const files = {
+      good,
+      crlf: good.replaceAll('\n', '\r\n'),
+      byteOrderMark: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(good)]),
+      lacksKey: good.replace(/^heartbeat_url = .*\n/m, ''),
+      // A misspelt key, whose value is the token; the token on a line of its own, and as a key.
+      unknownKey: good.replace(/^token = /m, 'tokne = '),
+      tokenAlone: good.replace(/^token = .*$/m, () => token),
+      tokenAsKey: good.replace(/^token = .*$/m, () => `${token} = "x"`),
+      upperCase: good.replace(fingerprint, () => `sha256:${'0123456789ABCDEF'.repeat(4)}`),
+      noPrefix: good.replace(fingerprint, () => fingerprint.slice('sha256:'.length)),
+      oneOfTwo: good.replace(`"${fingerprint}"`, () => `"${fingerprint}", "sha256:0123"`),
+      noAnchor: good.replace(anchor, () => path.join(dir, 'gone.pem')),
+      relativeAnchor: good.replace(anchor, () => 'server-ca.pem'),
+      utf16: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(good, 'utf16le')]),
+    };
+    for (const [name, content] of Object.entries(files)) writeFileSync(path.join(dir, `${name}.toml`), content);
+    const run = ps(`
+      $shapes = [ordered]@{}
+      foreach ($name in ($env:CG_T_NAMES -split ',')) { $shapes[$name] = Get-LabBootstrapShape -Path (Join-Path $env:CG_T_DIR "$name.toml") }
+      $shapes | ConvertTo-Json -Depth 6 -Compress`, { CG_T_DIR: dir, CG_T_NAMES: [...Object.keys(files), 'absent'].join(',') });
+    assert.equal(run.status, 0, run.stderr);
+
+    // No value: no 6-character piece of the token, no label of the host, no folder or file name of
+    // the anchor's path, no fingerprint.
+    const values = [
+      ...Array.from({ length: token.length - 5 }, (_, i) => token.slice(i, i + 6)),
+      ...host.split('.'),
+      '8444',
+      ...dir.split(path.sep).slice(1),
+      'server-ca',
+      'gone.pem',
+      fingerprint.slice('sha256:'.length, 'sha256:'.length + 12),
+    ];
+    for (const value of values) assert.ok(!run.stdout.toLowerCase().includes(value.toLowerCase()), value);
+
+    const shapes = JSON.parse(run.stdout);
+    const inputs = readFileSync(path.join(repository, 'agent', 'cg-setup', 'src', 'inputs.rs'), 'utf8');
+    const admitted = [...inputs.match(/ADMITTED: \[&str; 5\] = \[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(Object.keys(shapes.good.keys).sort(), admitted.sort());
+    assert.deepEqual(shapes.good, {
+      exists: true,
+      length: Buffer.byteLength(good),
+      utf8: true,
+      byteOrderMark: false,
+      keys: {
+        'server.url': `https://${host}:8444`.length,
+        'server.heartbeat_url': `https://${host}:8443`.length,
+        'server.trust_anchor_path': anchor.length,
+        'enrollment.token': token.length,
+        'setup.trust_anchor_sha256': fingerprint.length + '[""]'.length,
+      },
+      otherKeys: 0,
+      otherLines: 0,
+      anchorAbsolute: true,
+      anchorExists: true,
+      anchorSha256: createHash('sha256').update(readFileSync(anchor)).digest('hex').toUpperCase(),
+      fingerprints: 1,
+      fingerprintsWellFormed: true,
+    });
+    assert.deepEqual(shapes.crlf, { ...shapes.good, length: files.crlf.length });
+    assert.deepEqual(shapes.byteOrderMark, { ...shapes.good, length: shapes.good.length + 3, byteOrderMark: true });
+
+    assert.deepEqual(Object.keys(shapes.lacksKey.keys).sort(), admitted.filter((key) => key !== 'server.heartbeat_url'));
+    assert.equal(shapes.lacksKey.otherKeys, 0);
+    const noToken = admitted.filter((key) => key !== 'enrollment.token');
+    for (const [name, otherKeys, otherLines] of [['unknownKey', 1, 0], ['tokenAlone', 0, 1], ['tokenAsKey', 1, 0]]) {
+      assert.deepEqual(Object.keys(shapes[name].keys).sort(), noToken, name);
+      assert.deepEqual([shapes[name].otherKeys, shapes[name].otherLines], [otherKeys, otherLines], name);
+    }
+
+    for (const name of ['upperCase', 'noPrefix']) {
+      assert.deepEqual([shapes[name].fingerprints, shapes[name].fingerprintsWellFormed], [1, false], name);
+    }
+    assert.deepEqual([shapes.oneOfTwo.fingerprints, shapes.oneOfTwo.fingerprintsWellFormed], [2, false]);
+    assert.deepEqual([shapes.noAnchor.anchorAbsolute, shapes.noAnchor.anchorExists, shapes.noAnchor.anchorSha256], [true, false, null]);
+    assert.deepEqual([shapes.relativeAnchor.anchorAbsolute, shapes.relativeAnchor.anchorExists], [false, false]);
+
+    assert.deepEqual([shapes.utf16.exists, shapes.utf16.utf8, shapes.utf16.length], [true, false, files.utf16.length]);
+    assert.deepEqual(shapes.utf16.keys, {});
+    assert.deepEqual([shapes.absent.exists, shapes.absent.length, shapes.absent.utf8], [false, null, null]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Bootstrap files whose shape must agree with what agent/cg-setup/src/inputs.rs does with them:
+// it refuses a table it does not know, and reads TOML's comments and both kinds of string.
+function shapesOf(texts) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cg-lab-boot-'));
+  try {
+    for (const [name, text] of Object.entries(texts)) writeFileSync(path.join(dir, `${name}.toml`), text);
+    return psJson(`
+      $shapes = [ordered]@{}
+      foreach ($name in ($env:CG_T_NAMES -split ',')) { $shapes[$name] = Get-LabBootstrapShape -Path (Join-Path $env:CG_T_DIR "$name.toml") }
+      $shapes`, { CG_T_DIR: dir, CG_T_NAMES: Object.keys(texts).join(',') });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('the shape of a bootstrap file takes each key under its own table', { skip: !windows }, () => {
+  const shapes = shapesOf({
+    // [server] lacks its url, and a table the setup refuses holds one: the url is still missing.
+    otherTable: '[server]\nheartbeat_url = "h"\n[other]\nurl = "x"\n[enrollment]\ntoken = "t"\n',
+    // A header the setup reads, with a comment after it: the token is there.
+    headerComment: '[server]\nurl = "u"\n[enrollment] # one token\ntoken = "t"\n',
+  });
+  assert.deepEqual(
+    { otherTable: Object.keys(shapes.otherTable.keys), headerComment: Object.keys(shapes.headerComment.keys) },
+    { otherTable: ['server.heartbeat_url', 'enrollment.token'], headerComment: ['server.url', 'enrollment.token'] });
+});
+
+test('the shape of a bootstrap file calls well formed only fingerprints it read', { skip: !windows }, () => {
+  const fingerprint = `sha256:${'0123456789abcdef'.repeat(4)}`;
+  const shapes = shapesOf({
+    // The setup refuses these three: an empty list, a value with no quotes, no list.
+    empty: '[setup]\ntrust_anchor_sha256 = []\n',
+    unquoted: `[setup]\ntrust_anchor_sha256 = [${fingerprint}]\n`,
+    noList: `[setup]\ntrust_anchor_sha256 = "${fingerprint}"\n`,
+    // And takes this one.
+    singleQuotes: `[setup]\ntrust_anchor_sha256 = ['${fingerprint}']\n`,
+  });
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(shapes).map(([name, shape]) => [name, shape.fingerprintsWellFormed === true])),
+    { empty: false, unquoted: false, noList: false, singleQuotes: true });
+  assert.equal(shapes.singleQuotes.fingerprints, 1);
+});
+
+// Get-StopSequence, taken out of e6-ladder.ps1 with PowerShell's parser (the script itself never
+// runs), over lines in the agent's own form (tracing's JSON) and with its own messages.
+test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a signal line', { skip: !windows }, () => {
+  const line = (time, message, fields = {}, target = 'cg_agent', level = 'INFO') => JSON.stringify({ timestamp: `2026-12-20T${time}Z`, level, fields: { message, ...fields }, target });
+  const beat = (time, status, sequence) => line(time, 'signed heartbeat sent', { sequence_number: sequence, status, sent_at: `2026-12-20T${time}Z`, events_count: 12, body_size_bytes: 4096, response_status: 200, connection: 'kept' }, 'cg_agent::delivery');
+  const earlier = beat('17:59:40.000000', 'Online', 40);
+  const signal = line('18:00:03.000000', 'shutdown signal received', { signal: 'shutdown' });
+  const closed = line('18:00:03.412500', 'ETW session closed', { session_name: 'CGAgent-KernelProcess' }, 'cg_agent::etw');
+  const final = beat('18:00:03.700000', 'GoingOffline', 41);
+  const stopping = line('18:00:03.751000', 'agent stopping', { uptime_seconds: 3600 });
+  const nextBoot = line('18:01:30.000000', 'agent starting', { component: 'main' });
+  const sequences = {
+    whole: [earlier, signal, closed, final, stopping, nextBoot],
+    // The final send before the capture's teardown: not the order SPEC-024 asks.
+    disordered: [signal, beat('18:00:03.200000', 'GoingOffline', 41), closed, stopping],
+    // The event log and the disk gone before the agent's last line.
+    cut: [earlier, signal, closed, nextBoot],
+    // Stopped while it enrolled: no signal line.
+    enrolling: [
+      line('17:59:40.000000', 'enrollment starting', {}, 'cg_agent::enrollment'),
+      line('17:59:58.000000', 'enrollment request sent', { attempt: 3, 'server.url': 'https://s.example.test:8444/v1/agents/enroll' }, 'cg_agent::enrollment'),
+      line('18:00:01.500000', 'enrollment retry', { attempt: 3, backoff_ms: 4000, error: 'connection refused' }, 'cg_agent::enrollment', 'WARN'),
+      nextBoot,
+    ],
+    none: [],
+  };
+  // The messages the reading looks for, and those of the fixtures, are the agent's.
+  const agentSource = path.join(repository, 'agent', 'cg-agent', 'src');
+  const agent = ['lib.rs', 'delivery.rs', 'enrollment.rs', path.join('etw', 'session.rs')].map((file) => readFileSync(path.join(agentSource, file), 'utf8')).join('\n');
+  for (const text of new Set(Object.values(sequences).flat())) assert.ok(agent.includes(`"${JSON.parse(text).fields.message}"`), text);
+  assert.match(readFileSync(path.join(agentSource, 'envelope.rs'), 'utf8'), /^\s+GoingOffline,$/m);
+
+  const stops = psJson(`
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:CG_T_E6, [ref]$tokens, [ref]$errors)
+    $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-StopSequence' }, $true))
+    if ($found.Count -ne 1) { throw "e6-ladder.ps1 defines Get-StopSequence $($found.Count) times" }
+    . ([scriptblock]::Create($found[0].Extent.Text))
+    $sequences = ConvertFrom-Json $env:CG_T_LINES
+    $stops = [ordered]@{}
+    foreach ($sequence in $sequences.PSObject.Properties) {
+      $lines = @($sequence.Value | ForEach-Object { ConvertFrom-LabAgentLine -Line $_ -File 'agent.jsonl' })
+      $stops[$sequence.Name] = Get-StopSequence -Lines $lines -After (ConvertFrom-LabUtc '2026-12-20T18:00:00Z') -Before (ConvertFrom-LabUtc '2026-12-20T18:01:10Z')
+    }
+    $stops`, { CG_T_E6: path.join(here, 'e6-ladder.ps1'), CG_T_LINES: JSON.stringify(sequences) });
+
+  const at = (time) => `2026-12-20T${time}0Z`;
+  assert.deepEqual(stops.whole, {
+    signalUtc: at('18:00:03.000000'),
+    etwClosedUtc: at('18:00:03.412500'),
+    finalSendUtc: at('18:00:03.700000'),
+    finalSendStatus: 200,
+    undelivered: null,
+    deadlineExpired: false,
+    stoppingUtc: at('18:00:03.751000'),
+    durationSeconds: 0.751,
+    ordered: true,
+    lastLineUtc: at('18:00:03.751000'),
+    lastLineMessage: 'agent stopping',
+    lines: [
+      `${at('18:00:03.000000')} shutdown signal received`,
+      `${at('18:00:03.412500')} ETW session closed`,
+      `${at('18:00:03.700000')} signed heartbeat sent`,
+      `${at('18:00:03.751000')} agent stopping`,
+    ],
+  });
+  assert.equal(stops.disordered.ordered, false);
+  assert.equal(stops.disordered.durationSeconds, 0.751);
+
+  // Without "agent stopping" there is no duration, whatever the last line's time.
+  assert.equal(stops.cut.signalUtc, at('18:00:03.000000'));
+  assert.equal(stops.cut.stoppingUtc, null);
+  assert.equal(stops.cut.durationSeconds, null);
+  assert.equal(stops.cut.ordered, null);
+  assert.equal(stops.cut.lastLineUtc, at('18:00:03.412500'));
+  assert.equal(stops.cut.lastLineMessage, 'ETW session closed');
+  assert.equal(stops.cut.lines.length, 2);
+
+  // Without the signal's line, the lines between the action (5 s before it) and the boot.
+  assert.equal(stops.enrolling.signalUtc, null);
+  assert.equal(stops.enrolling.durationSeconds, null);
+  assert.equal(stops.enrolling.lastLineMessage, 'enrollment retry');
+  assert.deepEqual(stops.enrolling.lines, [
+    `${at('17:59:58.000000')} enrollment request sent`,
+    `${at('18:00:01.500000')} enrollment retry`,
+  ]);
+  assert.deepEqual([stops.none.durationSeconds, stops.none.lastLineUtc, stops.none.lastLineMessage, stops.none.lines], [null, null, null, []]);
+});
+
+// Every PowerShell script of the kit, the other folders' included (../README.md, *Checks before
+// they land*): Windows PowerShell 5.1 reads a file without a BOM in the machine's code page, so
+// one that is not ASCII reads differently from one machine to another.
+const labRoot = path.join(here, '..');
+const labScripts = readdirSync(labRoot, { recursive: true }).filter((name) => name.endsWith('.ps1')).sort();
+
+test('every PowerShell script of the kit is ASCII with CRLF line endings alone', () => {
+  assert.ok(labScripts.length >= 24, labScripts.join(','));
+  for (const name of labScripts) {
+    const bytes = readFileSync(path.join(labRoot, name));
+    assert.equal(bytes.findIndex((byte) => byte > 0x7f), -1, `${name} is not ASCII`);
+    assert.doesNotMatch(bytes.toString('latin1'), /(?<!\r)\n|\r(?!\n)/, `${name} has a line ending other than CRLF`);
+  }
+});
+
+test('every PowerShell script of the kit parses with Windows PowerShell\'s parser', { skip: !windows }, () => {
+  const parsed = psJson(`
+    $files = [ordered]@{}
+    foreach ($name in ($env:CG_T_SCRIPTS -split ',')) {
+      $tokens = $null; $errors = $null
+      [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $env:CG_T_ROOT $name), [ref]$tokens, [ref]$errors)
+      $files[$name] = @($errors | ForEach-Object { "$($_.Extent.StartLineNumber): $($_.ErrorId)" })
+    }
+    $files`, { CG_T_ROOT: labRoot, CG_T_SCRIPTS: labScripts.join(',') });
+  assert.deepEqual(parsed, Object.fromEntries(labScripts.map((name) => [name, []])));
 });

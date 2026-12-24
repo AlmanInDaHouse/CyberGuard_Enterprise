@@ -20,9 +20,13 @@
 # Each shutdown is shutdown.exe /r (a restart, -ShutdownAs restart) or /s (a full shutdown, not
 # the hybrid one of the Start menu, which on Windows 10 and 11 keeps the services' session; the
 # operator starts the machine again: virsh start on H3). After each, the startup task reads the
-# previous boot's stop from the agent's log, the Application entries 1001 and 1003 and the System
+# previous boot's stop from the agent's log, the Application entries 1001 to 1003 and the System
 # entries 1074, 6006, 6008 and 41: the stop within the 60 s deadline, the capture teardown
 # (`ETW session closed`) before the final send, and `agent stopping` last (SPEC-024 :234-242).
+# A line the log does not hold is recorded as 'no data', which fails, with the log's last line
+# before the boot. An agent stopped while it enrolls logs no signal line: that step is timed from
+# entry 1074 to the service's own. The service's entry itself is not always there: in the lab of
+# 2026-12-20 four of five shutdowns left none, the event log being gone first.
 #
 # The ladder lives in <evidenceRoot>\e6\ladder\, which SYSTEM and Administrators alone can change
 # (the guard refuses an evidence root that another account can change, and Arm checks the folder
@@ -131,10 +135,12 @@ function Get-StopSequence {
     $lost = Get-LabFirst ($later | Where-Object { $_.Message -eq 'events not delivered before shutdown are lost' })
     $expired = Get-LabFirst ($later | Where-Object { $_.Message -eq 'the stop deadline expired' })
     $stopping = Get-LabFirst ($later | Where-Object { $_.Message -eq 'agent stopping' })
-    $end = $stopping
-    if (-not $end) { $end = Get-LabLast $later }
+    # "agent stopping" alone ends the stop: a log that ends before it does not say how long it took.
     $duration = $null
-    if ($signal -and $end) { $duration = [math]::Round(($end.Time - $signal.Time).TotalSeconds, 3) }
+    if ($signal -and $stopping) { $duration = [math]::Round(($stopping.Time - $signal.Time).TotalSeconds, 3) }
+    $shown = $later
+    if (-not $signal) { $shown = $window }
+    $last = Get-LabLast $shown
     $ordered = $null
     if ($etwClosed -and $stopping) {
         $ordered = ($etwClosed.Time -le $stopping.Time)
@@ -150,7 +156,9 @@ function Get-StopSequence {
         stoppingUtc     = Format-LabUtc (Get-LabProp $stopping 'Time')
         durationSeconds = $duration
         ordered         = $ordered
-        lines           = @($later | ForEach-Object { '{0} {1}' -f (Format-LabUtc $_.Time), $_.Message })
+        lastLineUtc     = Format-LabUtc (Get-LabProp $last 'Time')
+        lastLineMessage = Get-LabProp $last 'Message'
+        lines           = @($shown | ForEach-Object { '{0} {1}' -f (Format-LabUtc $_.Time), $_.Message })
     }
 }
 
@@ -228,26 +236,40 @@ function Complete-Step {
     $lines = Read-LabAgentLog -SinceUtc $acted.AddMinutes(-2) -Label "agent-log-$StepName"
     $stop = Get-StopSequence -Lines $lines -After $acted -Before $boot
     Save-LabJson -Name "stop-$StepName" -Object $stop
+    $events = Save-LabEvents -Label $StepName -SinceUtc $acted.AddMinutes(-1)
+    $stopEntries = @(@($events.agent.events) | Where-Object { $_ -and @(1001, 1002, 1003) -contains $_['id'] -and (ConvertFrom-LabUtc $_['timeUtc']) -le $boot })
     if ($StepName -eq 'power-loss') {
         Add-LabResult -Name 'power loss: a stop sequence in the agent''s log (none expected)' -Observed ($null -ne $stop.signalUtc) -Expected $false
         Add-LabResult -Name 'power loss: the agent''s last line before the cut' -Observed (Get-LabLast (@($lines | Where-Object { $_.Time -le $boot }) | ForEach-Object { '{0} {1}' -f (Format-LabUtc $_.Time), $_.Message }))
     } else {
-        Add-LabResult -Name "$StepName stop seconds (signal to agent stopping)" -Observed $stop.durationSeconds -Note 'the deadline is 60 s'
-        Add-LabResult -Name "$StepName stop within 60 s" -Observed ($null -ne $stop.durationSeconds -and $stop.durationSeconds -le 60) -Expected $true
-        Add-LabResult -Name "$StepName capture teardown, final send, agent stopping in order" -Observed $stop.ordered -Expected $true -Note "final send status $($stop.finalSendStatus); undelivered $($stop.undelivered); deadline expired $($stop.deadlineExpired)"
+        $span = 'signal to agent stopping'
+        $seconds = $stop.durationSeconds
+        if ($StepName -eq 'shutdown-enrollment') {
+            $span = 'entry 1074 to the service''s entry'
+            $seconds = $null
+            $asked = Get-LabLast (@($events.shutdown.events) | Where-Object { $_ -and (ConvertFrom-LabUtc $_['timeUtc']) -le $boot })
+            $entry = Get-LabFirst $stopEntries
+            if ($asked -and $entry) { $seconds = [math]::Round(((ConvertFrom-LabUtc $entry['timeUtc']) - (ConvertFrom-LabUtc $asked['timeUtc'])).TotalSeconds, 3) }
+        }
+        $lastLine = "the log's last line before the boot: $($stop.lastLineUtc) $($stop.lastLineMessage)"
+        $within = 'no data'
+        if ($null -ne $seconds) { $within = ($seconds -le 60) }
+        Add-LabResult -Name "$StepName stop seconds ($span)" -Observed $(if ($null -ne $seconds) { $seconds } else { 'no data' }) -Note "the deadline is 60 s; $lastLine"
+        Add-LabResult -Name "$StepName stop within 60 s" -Observed $within -Expected $true -Note $lastLine
+        if ($StepName -ne 'shutdown-enrollment') {
+            Add-LabResult -Name "$StepName capture teardown, final send, agent stopping in order" -Observed $(if ($null -ne $stop.ordered) { $stop.ordered } else { 'no data' }) -Expected $true -Note "final send status $($stop.finalSendStatus); undelivered $($stop.undelivered); deadline expired $($stop.deadlineExpired); $lastLine"
+        }
     }
-    $events = Save-LabEvents -Label $StepName -SinceUtc $acted.AddMinutes(-1)
-    $stopEntries = @(@($events.agent.events) | Where-Object { $_ -and ($_['id'] -eq 1001 -or $_['id'] -eq 1003) -and (ConvertFrom-LabUtc $_['timeUtc']) -le $boot })
     $entryIds = (@($stopEntries | ForEach-Object { $_['id'] }) -join ',')
     if ($StepName -eq 'power-loss') {
         Add-LabResult -Name 'power loss: Kernel-Power 41 and EventLog 6008 after the boot' -Observed ('{0},{1}' -f @($events.power.events | Where-Object { $_ -and $_['id'] -eq 41 }).Count, @($events.eventLog.events | Where-Object { $_ -and $_['id'] -eq 6008 }).Count)
     } else {
-        Add-LabResult -Name "$StepName the service's stop entry (1001 clean, 1003 deadline expired)" -Observed $entryIds -Expected '1001'
+        Add-LabResult -Name "$StepName the service's stop entry (1001 clean, 1002 failed, 1003 deadline expired, none)" -Observed $entryIds -Expected '1001', '' -Note 'none is what most shutdowns left in the lab of 2026-12-20; the agent''s log says how the stop went'
     }
     if ($StepName -ne 'shutdown-enrollment') {
         $after = Get-IdentityFacts -Label "after-$StepName"
         $before = $State.identityBefore
-        Add-LabResult -Name "$StepName agent ID and key fingerprint kept" -Observed ('{0},{1}' -f ($after.agentId -eq (Get-LabProp $before 'agentId')), ($after.fingerprint -eq (Get-LabProp $before 'fingerprint'))) -Expected 'True,True' -Note "agent $($after.agentId); certificate SHA-256 equal $($after.certSha256 -eq (Get-LabProp $before 'certSha256'))"
+        Add-LabResult -Name "$StepName agent ID and key fingerprint kept" -Observed ('{0},{1}' -f (Test-LabSame $after.agentId (Get-LabProp $before 'agentId')), (Test-LabSame $after.fingerprint (Get-LabProp $before 'fingerprint'))) -Expected 'True,True' -Note "agent $($after.agentId); certificate SHA-256 equal $(Test-LabSame $after.certSha256 (Get-LabProp $before 'certSha256'))"
     } else {
         $after = Get-IdentityFacts -Label "after-$StepName"
         Add-LabResult -Name 'shutdown-enrollment identity after the boot (none while ingest is stopped)' -Observed $after.agentId
