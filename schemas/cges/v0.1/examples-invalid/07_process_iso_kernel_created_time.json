@@ -1,0 +1,32 @@
+{
+  "schema_version": "0.1.0",
+  "ocsf_version": "1.3.0",
+  "event_id": "01934abc-def0-7100-89ab-000000000001",
+  "time": "1779186190901000000",
+  "cg_ingested_at": "2026-05-19T10:23:11.482Z",
+  "category_uid": 1,
+  "class_uid": 1007,
+  "activity_id": 1,
+  "severity_id": 5,
+  "cg_agent": {
+    "agent_id": "01934abc-def0-7000-89ab-000000000001",
+    "agent_version": "0.4.2",
+    "agent_platform": "windows",
+    "agent_hostname": "FIN-PC-014"
+  },
+  "cg_org": {
+    "org_id": "acme",
+    "tenant": "default"
+  },
+  "process": {
+    "pid": 7144,
+    "uid": "01934abc-def0-7000-89ab-000000000001:7144:1779186190901000000",
+    "name": "powershell.exe",
+    "created_time": "1779186190901000000",
+    "cg_kernel_created_time": "2026-05-19T10:23:10.900Z",
+    "parent_pid": 4012,
+    "command_line": "",
+    "subject_user_sid": "",
+    "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  }
+}

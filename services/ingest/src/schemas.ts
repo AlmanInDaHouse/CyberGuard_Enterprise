@@ -58,6 +58,8 @@ const CgesProcessSchema = z.object({
   name: z.string().min(1),
   /** Always present; null on AC-004 cache-miss; string-encoded nanos otherwise. */
   created_time: NanosSchema.nullable(),
+  /** SPEC-037 §Data contracts §5: a Launch's, when its payload has one; absent otherwise. */
+  cg_kernel_created_time: NanosSchema.optional(),
   /** Absent on AC-005 Launch path; integer on Terminate. */
   exit_code: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
   /** Null on AC-007 PPID unresolvable; integer otherwise. */

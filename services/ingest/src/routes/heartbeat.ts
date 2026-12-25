@@ -144,6 +144,10 @@ function cgesEventRow(
       cgesEvent.process.created_time === null
         ? null
         : stringNanosToChDateTime(cgesEvent.process.created_time),
+    process_kernel_created_time:
+      cgesEvent.process.cg_kernel_created_time === undefined
+        ? null
+        : stringNanosToChDateTime(cgesEvent.process.cg_kernel_created_time),
     process_exit_code: cgesEvent.process.exit_code ?? null,
     process_parent_pid: cgesEvent.process.parent_pid,
     process_command_line: cgesEvent.process.command_line,

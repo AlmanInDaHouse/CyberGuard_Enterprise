@@ -26,6 +26,11 @@
       "pattern": "^[1-9][0-9]*$",
       "description": "Process creation time as string-encoded nanoseconds since Unix epoch, UTC strict. String encoding avoids IEEE 754 double-precision loss in JSON parsers (u64 nanos > 2^53). Same value used inside process.uid per ADR-0011 §6. For activity_id=1 (Launch): the ETW event timestamp. For activity_id=2 (Terminate): the original Launch timestamp if available to the agent at Terminate time; otherwise null. See ADR-0011 §4 amendment 2026-05-28."
     },
+    "cg_kernel_created_time": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "Process creation time as the kernel records it (the CreateTime of the ETW payload), as string-encoded nanoseconds since Unix epoch, UTC. Only on activity_id=1 (Launch); absent when the payload has none. It is not created_time, which for a Launch is the event's own timestamp. See ADR-0011 Amendment 2026-12-25 and SPEC-037."
+    },
     "exit_code": {
       "type": "integer",
       "minimum": -2147483648,
