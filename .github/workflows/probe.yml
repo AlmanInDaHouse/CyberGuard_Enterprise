@@ -57,14 +57,18 @@ jobs:
             pktmon stop | Out-Null
             pktmon etl2txt $etl --out $txt | Out-Null
             $lines = if (Test-Path $txt) { Get-Content $txt } else { @() }
-            $by = $lines | Select-String -Pattern "Component (\d+), .*?(Tx|Rx|Direction \w+)" | ForEach-Object { $_.Matches[0].Groups[1].Value + " " + $_.Matches[0].Groups[2].Value } | Group-Object | ForEach-Object { "$($_.Name)=$($_.Count)" }
-            $drops = @($lines | Select-String -Pattern "(?i)drop")
-            "[evidence] $name : $($lines.Count) lines; by component: $($by -join '; '); drops $($drops.Count)"
-            $lines | Select-Object -First 6
-            $drops | Select-Object -First 6 | ForEach-Object { "drop: $($_.Line)" }
+            $names = @{}
+            $lines | Select-String -Pattern "\] Component (\d+), Type ([^,]+), Name ([^,]+), (.*)$" | ForEach-Object { $g = $_.Matches[0].Groups; $names[$g[1].Value] = "$($g[2].Value.Trim()) / $($g[3].Value.Trim()) / $($g[4].Value.Trim())" }
+            $lines | Select-String -Pattern "Component added: Id (\d+), Type ([^,]+), Name ([^,]+), (.*)$" | ForEach-Object { $g = $_.Matches[0].Groups; $names[$g[1].Value] = "$($g[2].Value.Trim()) / $($g[3].Value.Trim()) / $($g[4].Value.Trim())" }
+            "[evidence] $name : the guest's frames, by component and direction"
+            $lines | Select-String -Pattern "(?<!Drop: )PktGroupId \d+, PktNumber \d+, Appearance \d+, Direction (\w+) , Type Ethernet , Component (\d+), Edge (\d+)" |
+              ForEach-Object { $g = $_.Matches[0].Groups; [pscustomobject]@{ Id = [int]$g[2].Value; Key = "$($g[1].Value) edge $($g[3].Value)" } } | Group-Object Id, Key | Sort-Object { [int]($_.Name -split ',')[0] } |
+              ForEach-Object { $id = ($_.Name -split ',')[0]; "[evidence]   $($_.Name) : $($_.Count)   $($names[$id])" }
+            "[evidence]   dropped in the Ethernet part:"
+            $lines | Select-String -Pattern "Drop: PktGroupId .*Type Ethernet , Component (\d+),.*DropReason ([^,]+)" | ForEach-Object { "$($_.Matches[0].Groups[1].Value) $($_.Matches[0].Groups[2].Value)" } | Group-Object | ForEach-Object { "[evidence]   $($_.Count) x component $($_.Name)" }
           }
           $vb = "C:\Program Files\Oracle\VirtualBox\VBoxManage.exe"
-          $if = (Get-NetAdapter -Physical | Where-Object Status -eq Up | Select-Object -First 1).InterfaceDescription
+          $if = ((& $vb list bridgedifs) | Select-String "^Name:\s+(Microsoft Hyper-V Network Adapter.*)$" | Select-Object -First 1).Matches[0].Groups[1].Value.Trim()
           & $vb createvm --name p --ostype Other_64 --register
           & $vb modifyvm p --memory 64 --nic1 bridged --bridgeadapter1 $if --nictype1 82540EM --macaddress1 080027AABBCC --boot1 net --boot2 none --boot3 none --boot4 none
           & $vb startvm p --type headless
@@ -72,11 +76,12 @@ jobs:
           & $vb showvminfo p --machinereadable | Select-String "VMState|bridge|macaddress1"
           pktmon comp list
           foreach ($variant in "none", "remote", "remote-and-local", "own", "none") {
-            $held = Start-Hold $variant 45
-            Read-Frames "vbox-$variant" "08-00-27-AA-BB-CC" { & $vb controlvm p reset } 30
+            $held = Start-Hold $variant 75
+            Read-Frames "vbox-$variant" "08-00-27-AA-BB-CC" { foreach ($n in 1..4) { & $vb controlvm p reset; Start-Sleep 12 } } 2
             $held[0].WaitForExit(); Get-Content $held[1] | Select-String "evidence|panicked|FAILED"
           }
-          Get-Content "$env:USERPROFILE\VirtualBox VMs\p\Logs\VBox.log" -Tail 40
+          Get-Content "$env:USERPROFILE\VirtualBox VMs\p\Logs\VBox.log" | Select-String "NEM|HM:|E1000|PXE|error|Error" | Select-Object -Last 25
+          exit 0
 
   hyperv:
     name: evidence, a Hyper-V machine bridged to the host's adapter
@@ -116,16 +121,20 @@ jobs:
             pktmon stop | Out-Null
             pktmon etl2txt $etl --out $txt | Out-Null
             $lines = if (Test-Path $txt) { Get-Content $txt } else { @() }
-            $by = $lines | Select-String -Pattern "Component (\d+), .*?(Tx|Rx|Direction \w+)" | ForEach-Object { $_.Matches[0].Groups[1].Value + " " + $_.Matches[0].Groups[2].Value } | Group-Object | ForEach-Object { "$($_.Name)=$($_.Count)" }
-            $drops = @($lines | Select-String -Pattern "(?i)drop")
-            "[evidence] $name : $($lines.Count) lines; by component: $($by -join '; '); drops $($drops.Count)"
-            $lines | Select-Object -First 6
-            $drops | Select-Object -First 6 | ForEach-Object { "drop: $($_.Line)" }
+            $names = @{}
+            $lines | Select-String -Pattern "\] Component (\d+), Type ([^,]+), Name ([^,]+), (.*)$" | ForEach-Object { $g = $_.Matches[0].Groups; $names[$g[1].Value] = "$($g[2].Value.Trim()) / $($g[3].Value.Trim()) / $($g[4].Value.Trim())" }
+            $lines | Select-String -Pattern "Component added: Id (\d+), Type ([^,]+), Name ([^,]+), (.*)$" | ForEach-Object { $g = $_.Matches[0].Groups; $names[$g[1].Value] = "$($g[2].Value.Trim()) / $($g[3].Value.Trim()) / $($g[4].Value.Trim())" }
+            "[evidence] $name : the guest's frames, by component and direction"
+            $lines | Select-String -Pattern "(?<!Drop: )PktGroupId \d+, PktNumber \d+, Appearance \d+, Direction (\w+) , Type Ethernet , Component (\d+), Edge (\d+)" |
+              ForEach-Object { $g = $_.Matches[0].Groups; [pscustomobject]@{ Id = [int]$g[2].Value; Key = "$($g[1].Value) edge $($g[3].Value)" } } | Group-Object Id, Key | Sort-Object { [int]($_.Name -split ',')[0] } |
+              ForEach-Object { $id = ($_.Name -split ',')[0]; "[evidence]   $($_.Name) : $($_.Count)   $($names[$id])" }
+            "[evidence]   dropped in the Ethernet part:"
+            $lines | Select-String -Pattern "Drop: PktGroupId .*Type Ethernet , Component (\d+),.*DropReason ([^,]+)" | ForEach-Object { "$($_.Matches[0].Groups[1].Value) $($_.Matches[0].Groups[2].Value)" } | Group-Object | ForEach-Object { "[evidence]   $($_.Count) x component $($_.Name)" }
           }
           $nic = Get-NetAdapter -Physical | Where-Object Status -eq Up | Select-Object -First 1
           "[evidence] the adapter: $($nic.InterfaceDescription) $($nic.MacAddress)"
           # Whatever happens, the switch goes after six minutes and the host has its adapter back.
-          $rescue = Start-Process powershell -ArgumentList "-Command", "Start-Sleep 420; Stop-VM p -TurnOff -Force; Remove-VMSwitch ext -Force" -PassThru
+          $rescue = Start-Process powershell -ArgumentList "-Command", "Start-Sleep 780; Stop-VM p -TurnOff -Force; Remove-VMSwitch ext -Force" -PassThru
           New-VMSwitch -Name ext -NetAdapterName $nic.Name -AllowManagementOS $true | Out-String
           Start-Sleep 10
           Get-NetAdapter -IncludeHidden | Where-Object Status -eq Up | Format-Table Name, InterfaceDescription, MacAddress -AutoSize | Out-String -Width 200
@@ -136,69 +145,8 @@ jobs:
           Get-VM p | Format-List Name, State, Status | Out-String
           pktmon comp list
           foreach ($variant in "none", "remote", "remote-and-local", "own", "none") {
-            $held = Start-Hold $variant 45
-            Read-Frames "hyperv-$variant" "02-11-22-33-44-55" { Restart-VM p -Force } 30
+            $held = Start-Hold $variant 75
+            Read-Frames "hyperv-$variant" "02-11-22-33-44-55" { foreach ($n in 1..4) { Restart-VM p -Force; Start-Sleep 12 } } 2
             $held[0].WaitForExit(); Get-Content $held[1] | Select-String "evidence|panicked|FAILED"
           }
           Stop-VM p -TurnOff -Force; Remove-VMSwitch ext -Force; Stop-Process $rescue.Id -ErrorAction SilentlyContinue
-
-  behind:
-    name: evidence, a machine behind the host with a hardware address of its own
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: Install Rust toolchain (reads rust-toolchain.toml)
-        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
-        with:
-          rustflags: ""
-          cache-on-failure: "false"
-          cache-save-if: "false"
-      - name: Build the holder of the filters
-        run: cargo test -p cg-agent --no-run --test probe_hold
-      - name: A container in a Hyper-V machine, inside and outside the range
-        run: |
-          $ErrorActionPreference = "Continue"
-          $exe = (Get-ChildItem target\debug\deps\probe_hold-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-          function Get-Own { (Get-NetAdapter -IncludeHidden | Where-Object MacAddress | ForEach-Object MacAddress | Sort-Object -Unique) -join "," }
-          function Start-Hold([string]$variant, [int]$seconds) {
-            $env:CG_VARIANT = $variant; $env:CG_SECONDS = "$seconds"; $env:CG_OWN = Get-Own
-            $out = Join-Path $env:RUNNER_TEMP "hold-$variant.txt"
-            $p = Start-Process $exe -ArgumentList "--nocapture","--test-threads=1" -NoNewWindow -PassThru -RedirectStandardOutput $out
-            Start-Sleep 5
-            return @($p, $out)
-          }
-          # The frames of one hardware address, as pktmon sees them at each component of the stack.
-          function Read-Frames([string]$name, [string]$mac, [scriptblock]$act, [int]$seconds) {
-            $etl = Join-Path $env:RUNNER_TEMP "$name.etl"; $txt = Join-Path $env:RUNNER_TEMP "$name.txt"
-            pktmon filter remove | Out-Null
-            pktmon filter add guest -m $mac | Out-Null
-            pktmon start --capture --pkt-size 64 --file-name $etl | Out-Null
-            & $act | Out-Null
-            Start-Sleep $seconds
-            pktmon stop | Out-Null
-            pktmon etl2txt $etl --out $txt | Out-Null
-            $lines = if (Test-Path $txt) { Get-Content $txt } else { @() }
-            $by = $lines | Select-String -Pattern "Component (\d+), .*?(Tx|Rx|Direction \w+)" | ForEach-Object { $_.Matches[0].Groups[1].Value + " " + $_.Matches[0].Groups[2].Value } | Group-Object | ForEach-Object { "$($_.Name)=$($_.Count)" }
-            $drops = @($lines | Select-String -Pattern "(?i)drop")
-            "[evidence] $name : $($lines.Count) lines; by component: $($by -join '; '); drops $($drops.Count)"
-            $lines | Select-Object -First 6
-            $drops | Select-Object -First 6 | ForEach-Object { "drop: $($_.Line)" }
-          }
-          Start-Service docker
-          $image = "mcr.microsoft.com/windows/nanoserver:ltsc2025"
-          docker run -d --isolation=hyperv --name inside $image ping.exe -t 127.0.0.1
-          docker run -d --isolation=hyperv --mac-address 02-11-22-33-44-55 --name outside $image ping.exe -t 127.0.0.1
-          docker exec inside ipconfig /all | Select-String "Physical|IPv4|Gateway"
-          docker exec outside ipconfig /all | Select-String "Physical|IPv4|Gateway"
-          Get-NetAdapter -IncludeHidden | Where-Object Status -eq Up | Format-Table Name, InterfaceDescription, MacAddress -AutoSize | Out-String -Width 200
-          foreach ($variant in "none", "remote", "remote-and-local", "own", "none") {
-            $held = Start-Hold $variant 30
-            foreach ($guest in "inside", "outside") {
-              docker exec $guest curl.exe -m 4 -s -o NUL http://1.1.1.1/
-              "[evidence] $variant : $guest curl exit $LASTEXITCODE"
-            }
-            $held[0].WaitForExit(); Get-Content $held[1] | Select-String "evidence|panicked|FAILED"
-          }
-          exit 0
