@@ -54,7 +54,7 @@ function New-LabObject {
   New-Object -TypeName PSObject -Property $Property
 }
 
-# [CLM] The agent's data directory and executable, as install.md:794-799 gives them.
+# [CLM] The agent's data directory and executable, as install.md:795-800 gives them.
 function Get-LabAgentDir { Join-Path $env:ProgramData 'CyberGuard\agent' }
 function Get-LabAgentExe { Join-Path $env:ProgramFiles 'CyberGuard\Agent\cg-agent.exe' }
 
@@ -579,7 +579,7 @@ function Get-LabBootUtc {
 }
 
 # [CLM] The service, as Win32_Service gives it: state, account, command line, process, and the
-# Win32 and service-specific exit codes (install.md:858: 1066 and the agent's code).
+# Win32 and service-specific exit codes (install.md:859: 1066 and the agent's code).
 function Get-LabServiceReading {
   param([string]$Name = 'CyberGuardAgent')
   $s = Get-CimInstance -ClassName Win32_Service -Filter "Name='$Name'"
@@ -629,7 +629,7 @@ function Wait-LabServiceSettled {
 }
 
 # [CLM] The agent's log files, oldest first: agent.5.jsonl to agent.1.jsonl, then agent.jsonl
-# (install.md:858).
+# (install.md:859).
 function Get-LabAgentLogFiles {
   $logs = Join-Path (Get-LabAgentDir) 'logs'
   foreach ($n in @('agent.5.jsonl', 'agent.4.jsonl', 'agent.3.jsonl', 'agent.2.jsonl',
@@ -641,7 +641,7 @@ function Get-LabAgentLogFiles {
 
 # [CLM] The agent's log lines whose timestamp falls in the window, all of them with -All. Each
 # file is read whole and closed at once: a reader that keeps agent.jsonl open stops its
-# rotation (install.md:739).
+# rotation (install.md:740).
 function Get-LabAgentLogLines {
   param([datetime]$FromUtc, [datetime]$ToUtc, [switch]$All)
   $from = $FromUtc.ToUniversalTime()
@@ -718,7 +718,7 @@ function Get-LabEvents {
   }
 }
 
-# [CLM] The agent's Application-log entries (1000 to 1003, install.md:722, :858) and the
+# [CLM] The agent's Application-log entries (1000 to 1003, install.md:722, :859) and the
 # service control manager's System-log entries that name the service, in a window.
 function Get-LabServiceEvents {
   param([datetime]$FromUtc, [datetime]$ToUtc)
@@ -841,7 +841,7 @@ function Get-LabOtherTrustees {
 }
 
 # [CLM] The paths of the agent's custody whose owner and DACL the experiments read
-# (install.md:794-799, :530), from %ProgramData% down.
+# (install.md:795-800, :530), from %ProgramData% down.
 function Get-LabCustodyPaths {
   $agent = Get-LabAgentDir
   @(

@@ -978,7 +978,7 @@ function Get-SimulatorFiles {
 
 # The agent's id from its log, the last given: `enrollment response received`'s agent_id or
 # `agent identity ready`'s agent.id (docs/operations/install.md:730-735). Select-String opens each
-# file and closes it: a reader that holds agent.jsonl open stops its rotation (install.md:739).
+# file and closes it: a reader that holds agent.jsonl open stops its rotation (install.md:740).
 # The verifier on S takes the id the dashboard lists for this endpoint (P5.3); this one fills the printed
 # line, to be checked against it.
 function Get-AgentIdFromLog {

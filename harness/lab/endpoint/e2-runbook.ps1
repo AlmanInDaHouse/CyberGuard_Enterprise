@@ -1,6 +1,6 @@
 # E2: the endpoint runbook on V-2019, V-10, V-11 and PE (docs/product/validation-plan.md
 # :506-548), for install_ac_016 (SPEC-024 :348), #59's platforms (SPEC-024 :371-374), Open
-# questions 4 and 5's readings (install.md :751-788; SPEC-024 :629-668, :2661-2663) and the
+# questions 4 and 5's readings (install.md :752-789; SPEC-024 :629-668, :2661-2663) and the
 # records install_ac_001 and install_ac_004 read on the installed service (:545-548). Each step
 # runs the runbook's own blocks, in an elevated Windows PowerShell, on a lab endpoint:
 #
@@ -8,7 +8,7 @@
 #              copied and checked (:381-394), bootstrap.toml with the token read without echo
 #              (:420-443), the setup (:458-462), the bootstrap file removed (:480-482), Burn's
 #              lines (:680-688), then `check`.
-#   check      install.md :690-749 and :790-801: the executable's SHA-256, sc.exe's five
+#   check      install.md :690-750 and :791-802: the executable's SHA-256, sc.exe's five
 #              readings (saved raw; their values read from CIM, the registry and the SDDL), the
 #              Application entries, the agent's identity and heartbeat lines, the data directory
 #              read as SYSTEM (identity\ SYSTEM's alone; agent.toml and server-ca.pem SYSTEM's,
@@ -17,7 +17,7 @@
 #              failed network logon of an account that does not exist) and writes what to look
 #              for on the dashboard's pages, which the operator reads (*Check that the agent
 #              reports*, :668).
-#   audit      install.md :751-788: auditpol by the two GUIDs, each subcategory's success and
+#   audit      install.md :752-789: auditpol by the two GUIDs, each subcategory's success and
 #              failure read apart from auditpol /backup's numeric setting (coverage absent, or
 #              unknown on a nonzero exit), the per-user policies counted, the dump, page-file,
 #              hibernation and Windows Error Reporting keys, LocalDumps for cg-agent.exe and
@@ -27,9 +27,9 @@
 #   upgrade    upgrade.md :225-340, from -OlderVersion to -Version.
 #   downgrade  upgrade.md :366-368: -OlderVersion's setup after the upgrade (1638, the agent
 #              not stopped).
-#   uninstall  install.md :860-902: the default uninstallation, the data kept.
+#   uninstall  install.md :861-903: the default uninstallation, the data kept.
 #   reinstall  install_ac_012: the setup without CG_BOOTSTRAP after it, the same agent.
-#   purge      install.md :904-925, the agent revoked on the dashboard first (-RevokedOnDashboard).
+#   purge      install.md :905-926, the agent revoked on the dashboard first (-RevokedOnDashboard).
 #   custody    install.md :549-651, on a healthy endpoint: the verb's directory and executable,
 #              the service stopped, show, the dry run of the mode show names, the service
 #              started again. Never the act.
@@ -368,7 +368,7 @@ function Invoke-Downgrade {
 
 function Invoke-Uninstall {
     Save-LabMachine -TimeServer $TimeServer
-    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :871)" }
+    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :872)" }
     $setup = Get-SetupPath $Version
     Copy-LabInput -Source $SetupSource -Destination $setup -Sha256 $SetupSha256
     Remove-LabBootstrap -Path (Join-Path $Dir 'bootstrap.toml')
@@ -389,7 +389,7 @@ function Invoke-Uninstall {
 
 function Invoke-Purge {
     Save-LabMachine -TimeServer $TimeServer
-    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :871)" }
+    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :872)" }
     $setup = Get-SetupPath $Version
     Copy-LabInput -Source $SetupSource -Destination $setup -Sha256 $SetupSha256
     Remove-LabBootstrap -Path (Join-Path $Dir 'bootstrap.toml')

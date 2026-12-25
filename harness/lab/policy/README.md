@@ -196,13 +196,13 @@ installed `cg-agent.exe`) and the machine (edition, build and UBR, Defender's pr
 real-time protection, `whoami /groups` and the integrity level, `w32tm /query /source`). The logs
 come back to the development host on a removable drive (`:465-467`). The agent's log lines are
 read by opening each file and closing it at once: a reader that keeps `agent.jsonl` open stops its
-rotation (`docs/operations/install.md:739`).
+rotation (`docs/operations/install.md:740`).
 
 ## E2's audit policy
 
 On DC, before E2's installations: `e2-dc-audit-gpo.ps1 -Action Create`, a GPO named "CG-Lab E2
 Audit Policy" whose only setting is the advanced audit policy of Logon and Account Lockout,
-success and failure, the subcategories `install.md:759-764` reads, linked to
+success and failure, the subcategories `install.md:760-765` reads, linked to
 `e2AuditLinkTarget`; then `gpupdate /target:computer /force` on each member, and E2's audit
 reading (`../endpoint/e2-runbook.ps1`), which records what each machine applies. `-Action Report`
 saves the GPO's report; `-Action Remove` removes the lab's GPO alone, and what each member keeps

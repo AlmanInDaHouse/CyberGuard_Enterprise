@@ -1218,7 +1218,7 @@ function Save-LabEvents {
 }
 
 # Reads a file whole with every sharing mode and closes it at once: a reader that holds
-# agent.jsonl open stops its rotation (install.md :739).
+# agent.jsonl open stops its rotation (install.md :740).
 function Read-LabSharedBytes {
     param([string]$Path)
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
@@ -1668,7 +1668,7 @@ function Remove-LabBootstrap {
     }
 }
 
-# The setup's command as the runbook writes it (install.md :458-462, :886-889, :908-911;
+# The setup's command as the runbook writes it (install.md :458-462, :887-890, :909-912;
 # upgrade.md :260-263, :348-351), started with Start-Process -Wait -PassThru, which keeps a
 # windowed program's exit code. -NoWait returns the process for E8's interruptions;
 # -DefaultLog gives no -log, so that Burn writes its log where it does by itself (E3). -Secret is

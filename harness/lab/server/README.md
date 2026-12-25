@@ -147,7 +147,7 @@ records only `issue-token.js`'s identifier line), the TLS key in every run's fol
 Postgres every key, certificate, token hash and revocation reason. The containers' logs are kept
 as they are, unfiltered: Postgres logs no statement's parameters
 (`deploy/docker/postgres/30-logging.sql`), an invitation's token travels in the URL's fragment
-(`install.md:1027-1028`), which no server receives, and what a command run by `docker compose exec`
+(`install.md:1028-1029`), which no server receives, and what a command run by `docker compose exec`
 prints reaches the terminal, not the container's log.
 
 ## How the stores are read

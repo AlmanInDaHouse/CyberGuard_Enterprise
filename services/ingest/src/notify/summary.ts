@@ -58,10 +58,17 @@ const REPLACEMENT = String.fromCodePoint(0xfffd);
  */
 const UNPRINTABLE = /[\p{C}\p{Default_Ignorable_Code_Point}]|(?! )\p{Z}/gu;
 
-/** The name an agent gave its computer, cut, and with one mark for each character not printable. */
+/** What makes a mail program show a name as a web or a mail address, which no computer's name has. */
+const ADDRESS = /[/\\:@]/g;
+
+/**
+ * The name an agent gave its computer, cut, with one mark for each character not printable, and
+ * with nothing that reads as a link: whoever controls an endpoint writes it, and an analyst reads it.
+ */
 function printable(name: string | null): string {
   const shown = [...(name ?? "")].slice(0, NAME_MAX).join("").replace(UNPRINTABLE, REPLACEMENT);
-  return shown.trim() === "" ? "(no name)" : shown;
+  if (shown.trim() === "") return "(no name)";
+  return shown.replace(ADDRESS, REPLACEMENT).replaceAll(".", "[.]");
 }
 
 function lineText(line: SummaryLine): string {

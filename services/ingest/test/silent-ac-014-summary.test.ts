@@ -302,6 +302,14 @@ describe("silent_ac_014 — the names", () => {
     ["other alphabets", "Contabilité-東京 1", "Contabilité-東京 1"],
     ["a pair of surrogates at the cut", `${"N".repeat(63)}${EMOJI}x`, `${"N".repeat(63)}${EMOJI}`],
     ["nothing but spaces", "   ", "(no name)"],
+    // What a mail program would show as a link is written so that it does not.
+    ["a full name", "srv1.corp.example", "srv1[.]corp[.]example"],
+    [
+      "a web address",
+      "https://sign-in.example/a",
+      `https${REPLACED}${REPLACED}${REPLACED}sign-in[.]example${REPLACED}a`,
+    ],
+    ["a mail address", "help@corp.example", `help${REPLACED}corp[.]example`],
   ])("%s", async (_, hostname, shown) => {
     const agentId = await insertAgent(owner, laptop(2 * HOUR, { hostname }));
     const [summary] = summariesOf(await scan());

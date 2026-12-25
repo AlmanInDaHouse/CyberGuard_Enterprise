@@ -190,7 +190,7 @@ A change through a branch and a pull request, under P1.5 to P1.7, before the cam
 | install_ac_003 | A fresh installation against a real ingest: one enrollment, the identity under SYSTEM, the first secure heartbeat with capture active within 60 s of the configuration's commit, with no interactive session | `docs/specs/SPEC-024-agent-installer-service.md:335`, `:608-613` | E3 |
 | install_ac_016 | The endpoint runbook's commands against the packaged artifact, its failure and recovery paths and its read-only audit and dump readings included, on Windows 11, Windows 10 and Server 2019 apart | SPEC-024 `:348`, `:371-374` | E2 |
 | #59 | Execution evidence on Windows 10 and Windows Server 2019, editions and builds recorded | `docs/debts.md` #59; SPEC-024 `:371-374` | E2 to E8 on those platforms |
-| SPEC-024 Open questions 4 and 5 | The readings of `install.md`'s *Record the endpoint's audit and dump settings*, `LocalDumps` for `cg-setup.exe` too | SPEC-024 `:629-668`, `:2661-2663`; `docs/operations/install.md:751` | E2 |
+| SPEC-024 Open questions 4 and 5 | The readings of `install.md`'s *Record the endpoint's audit and dump settings*, `LocalDumps` for `cg-setup.exe` too | SPEC-024 `:629-668`, `:2661-2663`; `docs/operations/install.md:752` | E2 |
 | #167 | install_ac_016's run of the setup on an endpoint: its 27 "when the agent never enrolled there" | `docs/debts.md` #167 | E2 |
 | install_ac_006, install_ac_007 | A real reboot and a real OS shutdown: the identity kept, `SHUTDOWN` within the 60 s deadline during delivery, enrollment and retry waits | SPEC-024 `:338-339`, `:359-363`, `:608-613` | E6 |
 | install_ac_008 | Crash recovery at 60, 120 and 300 s and the reset policy; a deliberate stop not restarted; permanent failures neither loop nor enroll again | SPEC-024 `:340` | E5 |
@@ -511,7 +511,7 @@ On V-2019, V-10, V-11 and PE, each from a clean state.
 
 - with a bootstrap file (`install.md:414`), then its result (`:510`) and Burn's log (`:674`);
 - *Check that the agent reports* (`:690`): each of the three capture classes seen on the dashboard;
-- *Record the endpoint's audit and dump settings* (`:751`), with `LocalDumps` for `cg-setup.exe`
+- *Record the endpoint's audit and dump settings* (`:752`), with `LocalDumps` for `cg-setup.exe`
   too (SPEC-024 `:2661-2663`). It records each subcategory's success and failure apart, and
   coverage absent or unknown. DC's policy is the one Group Policy applies; on a workgroup PE, the
   local policy.
@@ -524,9 +524,9 @@ On V-2019, V-10, V-11 and PE, each from a clean state.
 
 **Uninstallation and purge:**
 
-- *The default uninstallation* (`install.md:882`), then a reinstallation that reuses the identity
+- *The default uninstallation* (`install.md:883`), then a reinstallation that reuses the identity
   (install_ac_012);
-- *The purge* (`:904`) with the agent revoked first, and an installation with a new token.
+- *The purge* (`:905`) with the agent revoked first, and an installation with a new token.
 
 **Repair:** the custody verb's `show` and dry run on a healthy endpoint (`:502`).
 
@@ -602,7 +602,7 @@ On V-10 and V-2019, each from a checkpoint:
   - the agent revoked on the dashboard.
 
   Each must end without a loop of restarts and without a new enrollment, its code as *The agent's
-  exit codes* (`install.md:830`) gives it.
+  exit codes* (`install.md:831`) gives it.
 
 ### E6: reboot, shutdown and the service's limits (install_ac_006, install_ac_007, #145)
 
@@ -909,7 +909,7 @@ load and the same arithmetic:
   - It reads `logman query CGAgent-KernelProcess -ets` before and after each step.
   - It copies the lines of the agent's log (`install.md:724`) and its archives that fall in its
     window, after the run, opening each file and closing it: a reader that holds `agent.jsonl` open
-    stops its rotation (`install.md:739`).
+    stops its rotation (`install.md:740`).
   - It changes nothing of the agent.
 - **P2.4 The server's part** reads S's `cges_events` for that agent and window alone, every class,
   as the bundle's ClickHouse administrator `cg_admin`, which reads every row (`:33`), in a read-only session (`readonly = 1`).

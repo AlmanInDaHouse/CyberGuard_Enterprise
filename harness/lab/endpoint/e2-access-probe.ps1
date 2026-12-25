@@ -55,8 +55,8 @@ $identity = Join-Path $agent 'identity'
 $targets = @(
     @($script:CgData, $directoryForbidden, 'install_ac_004: the data directory, SYSTEM and Administrators alone (install.md :63)'),
     @($agent, $directoryForbidden, 'install_ac_004'),
-    @($identity, $directoryForbidden, 'install_ac_004: identity, SYSTEM alone (install.md :797)'),
-    @((Join-Path $agent 'logs'), $directoryForbidden, 'install.md :799: SYSTEM writes, elevated Administrators read')
+    @($identity, $directoryForbidden, 'install_ac_004: identity, SYSTEM alone (install.md :798)'),
+    @((Join-Path $agent 'logs'), $directoryForbidden, 'install.md :800: SYSTEM writes, elevated Administrators read')
 )
 foreach ($name in 'agent.toml', 'server-ca.pem', 'agent.toml.setup', 'server-ca.pem.setup', 'setup-attempt.json', 'agent.toml.hygiene-tmp') {
     $targets += , @((Join-Path $agent $name), $fileForbidden, 'install_ac_004: configuration and staging')
@@ -64,7 +64,7 @@ foreach ($name in 'agent.toml', 'server-ca.pem', 'agent.toml.setup', 'server-ca.
 foreach ($name in 'cert.pem', 'key.dat', 'identity.json', 'cert.pem.next', 'key.dat.next', 'identity.json.next') {
     $targets += , @((Join-Path $identity $name), $fileForbidden, 'install_ac_004: identity')
 }
-$targets += , @((Join-Path $agent 'logs\agent.jsonl'), $fileForbidden, 'install.md :799')
+$targets += , @((Join-Path $agent 'logs\agent.jsonl'), $fileForbidden, 'install.md :800')
 $targets += , @($script:CgAgentExe, $binaryForbidden, 'install_ac_001: the binary')
 $targets += , @((Split-Path -Parent $script:CgAgentExe), $programDirForbidden, 'install_ac_001: the binary''s directory')
 $targets += , @((Split-Path -Parent (Split-Path -Parent $script:CgAgentExe)), $programDirForbidden, 'install_ac_001')
