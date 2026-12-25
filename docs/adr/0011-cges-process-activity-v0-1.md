@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-05-23
-- Last updated: 2026-12-24
+- Last updated: 2026-12-25
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -303,6 +303,28 @@ The byte-level reproducibility argument from the 2026-05-23 amendment part (a) i
 - Leave it as it is, and say in the explorer that an end's name may be cut. No code of the agent changes, and the search keeps missing those ends.
 - Take the name from the kernel's own end event, which ADR-0020's session would carry. It would also serve an end whose Launch the agent never saw. The names of the kernel's start events came whole (ADR-0020 §Context 5); those of its end events were not measured. The agent does not read that session yet, and it would have to join a second record to each end.
 - Resolve an end's image on the server, from its Launch, when the explorer reads it. Each search pays a join, and an end whose Launch is past its retention stays cut.
+
+## Amendment 2026-12-25 (ADR-0023): the kernel's creation time of a process
+
+**Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás"). ADR-0011 remains `Accepted`.
+
+**Context.** ADR-0023 §3 ends a process only after checking that its creation time is the Launch's. §4 above fixes a Launch's `process.created_time` as the event's own timestamp, which is not that time. On 2026-12-25, on a hosted Windows runner (build 26100), the event's timestamp was 60 to 204 µs after the creation time Windows reports for the process in 61 starts of 61, and the `CreateTime` of the same event's payload was exactly that time in all 61 (probe pull request #259, run 51717940503). With `created_time` alone, no order would ever find its process.
+
+**Amendment.** §4's table gains a row, for activity 1 alone:
+
+| CGES path | ETW field | Notes |
+|---|---|---|
+| `process.cg_kernel_created_time` | `CreateTime` | The process's creation time as the kernel records it, in Unix nanoseconds as a decimal string, as `created_time`. Absent when the payload has none. |
+
+`process.created_time`, `process.uid` and every other row stay as they are.
+
+**Effect on other sections.** The member is an extension, `cg_`-prefixed as ADR-0006 asks, optional and additive: no producer or consumer of v0.1 breaks, and events already stored have none. SPEC-037 §Data contracts §5 gives its column. **Data about people.** None is added: it is a time, a fraction of a millisecond from one already sent.
+
+**Alternatives.**
+
+- `created_time` taken from `CreateTime`. It is the better meaning for the name, and it would change every `process.uid` between an agent's versions and the end's join to its start. Left for a v1.0 of the class.
+- A tolerance around `created_time`. It would admit a process that took the pid later, the case ADR-0023 excludes, and the two clocks can drift apart in a long session.
+- The value kept in the agent's memory. A restart of the agent would lose it, and with it every process that was running.
 
 ## References
 

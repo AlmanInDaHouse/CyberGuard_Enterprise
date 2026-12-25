@@ -1267,6 +1267,140 @@ for v1. R9 is unchanged; a search by `time` misses an event whose agent stamped 
 searched, which R9's destination, a bound ahead of arrival, would narrow. R7 is unchanged: the api
 changes no alert's suppression or matched attributes (SPEC-031). R18 is unchanged.
 
+## Amendment 2026-12-25 (SPEC-037): the server orders the agent
+
+**Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás").
+Proposed by Claude Code on 2026-12-25 with SPEC-037 and the Amendments
+2026-12-25 of ADR-0004, ADR-0011, ADR-0022, ADR-0023, SPEC-024 and SPEC-028. ADR-0023, ratified on
+2026-12-16, asks for it before any code. It adds to §1, §2, §3, §5, §8 and §9 and to the accepted
+threats, replaces the accepted *Containment is not performed*, reads R3, R13, R18 and R19, and adds
+R20 and R21. What it states as built is what SPEC-037's code brings: until it lands, the agent takes
+no order and the lines it changes stand. The threat model remains `Accepted`.
+
+**Context.** Until now nothing on the server could change an endpoint: the agent sent, and read
+nothing back. From v1.1 a person can order it, through the server, to cut the host from the network,
+to restore it, or to end a process. The agent runs as LocalSystem. So the question this amendment
+answers is who can give such an order, and what someone gains by taking a part of the path.
+
+| Who takes | What they can do to an endpoint | What stops them from more |
+|---|---|---|
+| The network path | Delay or withhold an order; undo a new isolation by blocking the agent for its first 5 minutes | TLS, and the order's signature |
+| The CA's key, on that path | The same, posing as the server, and swallow the agent's reports | The order's signature |
+| Ingest | The same; lie about an order's outcome and a host's state; store an event that never happened | The command key, which it cannot read |
+| A viewer's session | Nothing | The role |
+| An admin's or an analyst's session alone | No order. An admin's can revoke the agent, as before, and an isolated host then needs a local release | A fresh code for each submission, and for each act that makes a user, changes a role or enables an account; five wrong ones in 15 minutes |
+| That session, and the user's authenticator | Isolate, release, end processes, in their org | The record of each order; revoking the session |
+| The api, or its passphrase with the database | The same, on every host | Nothing on the endpoint (accepted below) |
+| An elevated administrator of the host | Lift the isolation | Nothing (accepted below) |
+
+**The amendment.**
+
+- **§1 Agent, trust boundary**: "Communicates outbound only with `cg-ingest`" stands: the agent opens
+  every connection and nothing listens. It now acts on what an answer carries, when an order of a
+  closed list of three passes its checks.
+- **§1, assets at risk**, add: the pinned command key, whose replacement would hand the host to
+  another commander, and the agent's `response.json`, which holds it with the last sequence.
+- **§1, Spoofing**, add: *a forged order.* An order is signed by the api's command key and checked
+  against the key the endpoint's administrator gave the setup, not against TLS. Neither ingest, nor
+  who holds the CA's key, nor who poses as the server can make one. The pin never changes by a
+  message: only the setup, run by an administrator, changes it. An agent with no pin obeys nothing.
+- **§1, Tampering**, add: *an order repeated, reordered, delayed or meant for another host.* Each
+  names one agent, carries a sequence that only grows, and lasts 15 minutes; the agent records it
+  before it acts, so it acts once. Not mitigated: an order withheld, which the analyst sees as sent
+  or expired; and, if the agent's file is lost, an order repeated within its 15 minutes.
+- **§1, Repudiation**, add: an order's row, with who gave it, when and why, is written before the
+  order can leave and holds the signed command itself. No runtime role can delete it, or change what
+  was ordered or its first report.
+- **§1, Denial of Service**, add:
+  - *The response as the attack.* Whoever can order can isolate every host of an org. Mitigated by
+    the fresh code, by 100 hosts per submission, by the record, and by the release on the host.
+  - *An isolation that cuts its own lifeline.* Undone by the agent when no answer comes in its first
+    5 minutes (SPEC-037 §Operational §6).
+  - *A defect in the filters.* They are added in one transaction, belong to a provider of the
+    product's own, are removed on the host by one command that needs neither the service nor the
+    server, and are no longer enforced from the first start of Windows after the service is gone.
+- **§1, Elevation of Privilege**: "no remote code execution capability in MVP" stands, read as: the
+  agent runs nothing it receives; an order holds typed values, never a command line, a path to run or
+  code. What is new is that the server's orders end processes as LocalSystem,
+  which holds the debug privilege, so a process's own access list does not protect it. The agent
+  refuses to end itself, the two processes with fixed ids, one that Windows marks critical, and
+  `lsass.exe`;
+  Windows refuses a protected process, an antivirus among them.
+- **§2 cg-ingest, Tampering**, add: *a compromised ingest lies.* An order's outcome and a host's state
+  are signed by the agent in its envelope, but ingest is who checks that signature and writes them.
+  Whoever controls it can show a host as isolated that is not, or an order as done that it withheld.
+  Not mitigated (R20).
+- **§2, Denial of Service**, add: an answer carries at most 8 orders and 48 KiB, and an agent has at
+  most 16 pending. A failure of the store of events does not stop an order.
+- **§3 cg-api, assets at risk**, add: the command key.
+- **§3, Spoofing**, add: *a stolen session orders.* Each submission, a release included, needs a code
+  from the user's authenticator, which that submission uses up. So does each act that creates or
+  invites a user, resets one, changes a role or enables an account: without it, a stolen admin's
+  session would make an analyst with an authenticator of its own (SPEC-037 §Operational §2).
+- **§3, Elevation of Privilege**, add: only an admin and an analyst order, checked by the api on every
+  request and tested by a criterion that blocks CI (responseapi_ac_001). A kill names an event the
+  product recorded, never a pid or a path.
+- **§3, Information Disclosure**, add: the command private key is sealed in the api's process
+  (SPEC-028), never exportable once loaded, and served by no route.
+- **§5 cg-soar**: unchanged. The loader still refuses a live `agent.isolate`; a playbook's proposal,
+  which a person confirms, comes with its own SPEC and amendment. "What a forged trigger yields in the
+  MVP is an email and a dry-run record, never an action on a host" stands.
+- **§8 Storage layer, assets at risk**, add, in Postgres: `command_key`, sealed; and the orders, with
+  their reasons, who gave them and, for a kill, an image path (R19).
+- **§9 Dashboard**, add: the order forms follow the other mutations (same origin, CSRF token), and
+  state what the act does before it is confirmed. The code is typed in the form and kept nowhere.
+- **The Amendment 2026-12-15, two sentences read.** "v1 having no response action, so no action
+  follows on its own" (§4, *an agent names a person in a forged logon*) and the accepted *A forged
+  logon names a person* stay true: a person orders every act. That person can be misled by a forged
+  event into isolating the host that sent it, or into ending a process on it. An agent's forged event
+  reaches no other host, since an order from an event goes to the agent the event belongs to; an
+  event that a compromised ingest stores can name any host (R20).
+- **R3**, read: the api also inserts orders and reads them with their reports, and changes none;
+  ingest reads orders and writes their reports, and inserts none (ADR-0022's Amendment 2026-12-25).
+  R3 stays closed.
+- **R13**, read: the leg between the dashboard and the api also carries an order's code.
+- **R18**, read: a copy of an agent's identity that reports to the server receives the orders meant
+  for the host, and can answer for it: the order then reads as done while the host was never reached.
+  The copy signal is what tells (SPEC-025). It cannot make an order.
+- **R19**, read: the orders' reasons, their authors and a kill's image path join the data about people
+  kept in Postgres without a period, with the same destination.
+- **New risks.**
+  - **R20 — What the dashboard says of a response passes through ingest.** A compromised ingest can
+    report an isolation that did not happen, hide the warning of a forged order, or store a process
+    start that leads a person to end the wrong process or isolate the wrong host. The agent's own
+    log says what it obeyed and refused, and an analyst with a reason to doubt checks the host
+    itself. Destination: with R6's, the separation of the agents' keys from ingest (debt #99), since
+    the api could check the agent's own signature only against a key ingest does not hold.
+  - **R21 — An isolation is not a physical disconnection.** While isolated, a program can still put
+    data in the names it asks the host's resolvers; a virtual machine bridged to the network card, one
+    behind the host's own address translation if E15 shows that the forwarding filters miss it, a
+    kernel driver, and another product's filters evaluated first can still reach it; and what the
+    start of Windows lets through before its filtering is read on a real machine (E15), not proved.
+    Destination: E15's readings, and SPEC-037's Open questions.
+- **Threats explicitly accepted in MVP**:
+  - *Containment is not performed* reads: **Containment is a person's act.** A playbook records the
+    isolation it would do, and an admin or an analyst orders it.
+  - **A compromised api commands every agent that has its key.** It signs what it wants, and the fresh
+    code is its own check. The record keeps every order that reaches an agent, unless the
+    same attacker also controls ingest, or poses as it with the CA's key. Accepted until the
+    key leaves the api (ADR-0023 A6).
+  - **An administrator of the host lifts its isolation**, with the product's own verb or without it.
+    An attacker who is already administrator there does the same. It contains what the attacker has
+    not yet reached, not the host's owner.
+  - **An isolation can stay without a remote release.** Once confirmed, it holds while the server is
+    silent, by Manuel's answer of 2026-12-16; an agent revoked, or a server that moved with its
+    resolvers, needs someone at the host.
+  - **An order can harm the business.** The product does not know which host others depend on, nor
+    which process holds unsaved work. The form says so; the person decides.
+  - **The first 5 minutes of an isolation can be undone from the network path**, by someone who could
+    also have withheld the order.
+  - Manuel's ratification of this amendment is their acceptance.
+- **References**, add: ADR-0023, SPEC-037.
+
+**Effect on other sections.** *Root-level local compromise* stands, and covers the agent's file and its
+pin. R6, R7, R9 and R11 are unchanged: the CA's key orders nothing, and the api still writes no event
+and no alert.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

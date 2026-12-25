@@ -344,6 +344,27 @@ They land verbatim in `docs/security/threat-model.md`, with the implementation, 
 - **R3:** "ingest cannot read `users`, `forensic_key` or `audit_log`, nor replace `ca`; the api writes `audit_log` and `forensic_key` and changes neither;" reads "ingest cannot read `users`, `forensic_key` or `audit_log`, nor replace `ca`, but converts the CA's private key once, from the format pgcrypto wrote to a sealed value; the api writes `audit_log` and `forensic_key` and changes neither, but converts the forensic key once in the same way; an owner's trigger allows those conversions and no other change (SPEC-028);".
 - **What an attacker on Postgres's side keeps:** replacing a sealed value with one that does not open, which stops a service's start or refuses a user's logins; deleting the CA's or the forensic key's row, after which the next start makes a new key that no agent and no recorded fingerprint trusts, as before SPEC-028; and writing the rows of authorization, as before SPEC-028.
 
+## Amendment 2026-12-25 (SPEC-037): the command key
+
+**Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás"). The cryptography is his. ADR-0023 §2, which he ratified on 2026-12-16, asks for this row: the command key sealed "by SPEC-028's construction under one of its existing passphrases with a context of its own". It lands with SPEC-037.
+
+**The amendment.**
+
+- **§Data contracts §1** gains a row:
+
+  | Secret | Service | Variable | Context `C` |
+  |---|---|---|---|
+  | The command private key | api | `API_FORENSIC_PASSPHRASE` | `cyberguard/sealed/v1/api-command-key` |
+
+- **§Data contracts §1**, "derives one key from each passphrase it reads", reads: one key for each context, so the api derives two from `API_FORENSIC_PASSPHRASE`.
+- **§Data contracts §2**: its plaintext is its PKCS#8 DER in base64, as the forensic key's, and its additional authenticated data its context.
+- **§Data contracts §3** gains a row: `command_key.private_key`, sealed by the api when it makes the command key and opened by the api at its start.
+- **§Operational §2, item 2, and §3**: the api makes, opens and checks it as it does the forensic key, with a fixed text of its own for the check, and does not start when it does not open or does not match its public half. No legacy value exists, so nothing is converted and `cg_api` gets no `UPDATE` on it.
+
+**Why that passphrase.** It protects the api's other signing key, and the context gives each its own sealing key. The passphrase of the TOTP secrets was discarded, so that what orders the agents does not open with what protects the users' second factor. A new variable was excluded by ADR-0023 §2.
+
+**Effect.** sealed_ac_001 covers the api's three contexts, with the new one's known answer set by the code. The runbooks' texts that name what `API_FORENSIC_PASSPHRASE` protects gain the command key. Losing that passphrase now also loses the command key: the api does not start, and a new key has to be given to each endpoint by its setup (SPEC-024's second Amendment 2026-12-25). The rest is unchanged. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0022](../adr/0022-single-node-production-deployment.md) — §5, the secrets; its Amendment 2026-12-05 (SPEC-028).

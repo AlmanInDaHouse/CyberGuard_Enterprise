@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-19
-- Last updated: 2026-12-15
+- Last updated: 2026-12-25
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -293,6 +293,25 @@ creation, and cannot change an alert's suppression or matched attributes.
   and no foreign key crosses the schemas (SPEC-031 Decision record 1).
 - The 90 days and the record held by the api alone: rejected; a compromised api would skip them
   (SPEC-031 Decision records 8 and 10).
+
+## Amendment 2026-12-25 (SPEC-037): the rights for the response orders
+
+**Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás").
+
+**What surfaced it.** The Amendments 2026-11-20 and 2026-12-15 list the api's rights on ingest's tables, a closed list, and a right with which the api changes what ingest does is Manuel's to give. ADR-0023 §2 decides the shape: ingest reads the orders and writes their outcomes and never makes one, "by grants the SPEC states".
+
+**The amendment.** The list gains an item 6, granted through ingest's migrations (SPEC-037 §Data contracts §4) and asserted by deploy_ac_004:
+
+- **On `response_orders`**, the api has `SELECT`, and `INSERT` of an order's columns: never of its report, nor an `UPDATE`. Ingest's runtime role has `SELECT`, and `UPDATE` of the report and of the time it was first sent: never an `INSERT`. Neither has `DELETE`.
+- **On `agents`**, the api's `SELECT` gains the six columns of the agent's response state, which ingest's `UPDATE` writes.
+- Triggers held by ingest's owner role set the times and the role of an insert, let a report be written once, and refuse any other change, a deletion and a truncation. They also refuse a row whose id, agent, org, sequence, action or times are not those of the signed command it holds, and one that expires more than 15 minutes after its issue.
+- In the api's own schema, `cg_api` has `SELECT` and `INSERT` on `command_key`; no role of ingest's has any right on it.
+
+**What a compromised api can now do**, besides what those amendments list, which Manuel accepts by ratifying this one and accepted in substance with ADR-0023 (§Consequences): isolate any host whose agent has the channel, release it, and end any process that Windows does not protect there. Each order is a row that no runtime role can change or remove, with its time, and the agent obeys nothing that is not in such a row, unless the same attacker also controls ingest, or poses as it with the CA's key. The person an order names is the api's to write.
+
+**What a compromised ingest can now do:** withhold an order, write a report or a state the agent did not send, and, as before, store an event that did not happen, from which a person can order the wrong thing. It cannot make an order the agent obeys.
+
+**Effect on other sections.** §4's other rights stand, and no grant reaches `ca`. R3 stays closed (the threat model's Amendment 2026-12-25). Status stays `Accepted`.
 
 ## References
 

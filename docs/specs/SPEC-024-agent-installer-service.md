@@ -5773,6 +5773,149 @@ amendment is a document change: until the code that implements it lands, the age
 
 Status stays **Accepted**.
 
+## Amendment 2026-12-25: the service is told of a shutdown before the others
+
+**Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás").
+What the service accepts is his (Amendment 2026-12-24, *Considered
+and left out*); he deferred it to this batch on 2026-12-24 (debt #207).
+
+**What surfaced it.** The lab's experiment E6. At a shutdown Windows gives every service together
+`WaitToKillServiceTimeout`, 5 seconds on both PCs of the lab, while this service's stop may take 60:
+what it had not sent or recorded by then is lost, and one shutdown left no end in the log at all.
+A service that accepts `PRESHUTDOWN` is told first, and the shutdown waits for it up to a time of its
+own: 10 seconds since Windows 10 version 1703 unless the service sets another (Microsoft,
+*SERVICE_PRESHUTDOWN_INFO*).
+
+**The amendment.**
+
+1. **The controls.** Once `RUNNING`, the service accepts `STOP`, `SHUTDOWN` and `PRESHUTDOWN`
+   (§Operational §3). A `PRESHUTDOWN` begins the same stop, in the same order. Windows sends no
+   `SHUTDOWN` to a service that stopped at its `PRESHUTDOWN`; one that comes because the stop did not
+   end changes nothing.
+2. **Its time.** From a `PRESHUTDOWN` the stop has 9 seconds in all, 8 of them for the run, in place
+   of 60 and 58, so that the service reports its outcome before Windows goes on. The final request
+   gets what is left of the 8. A stop that does not end is code 12 and entry 1003, whose text names
+   the 9 seconds. A `STOP` keeps its 60.
+3. **Windows' default stands.** The setup sets no time-out, so the package installs what it installed
+   and no repair or upgrade has a setting to keep. A shutdown or a restart of the computer can take up
+   to 10 seconds more than today, when the server does not answer; with a server that answers, the
+   time of one request.
+4. **The control's name.** The line `service stop requested` (Amendment 2026-12-24, point 1) has a
+   third value of `control`, `preshutdown`.
+
+A shutdown with Windows' fast startup hibernates the services instead of stopping them, so none of
+this applies to it and the agent goes on when the computer starts.
+
+**Acceptance criteria.**
+
+- **install_ac_018**, amended: the line names `preshutdown` after a `PRESHUTDOWN`, and stays the first
+  control's when a `SHUTDOWN` follows.
+- **install_ac_020.** `RUNNING` accepts the three controls, read from the SCM in rust-ci's Windows job.
+  A stop begun by `PRESHUTDOWN` ends within 9 seconds with a server that never answers, and reports
+  code 12 under the default request timeout, 10 seconds. Only Windows can send that control, so the stop is asserted on the code behind the
+  handler, and on a real machine: E6's restart, `shutdown /s` and Start menu shutdown, each repeated
+  with the server up and with it unreachable, with the time each took.
+
+**Discarded.** A longer time of the service's own, such as 60 seconds: it would make every shutdown
+without a server a minute longer, and the setup would have to set it. A dependency on `EventLog`, as
+the Amendment 2026-12-24 says.
+
+**Effect.** §Operational §3's "accepts STOP and SHUTDOWN" and the second Amendment 2026-11-01, item 3's
+"`STOP` and `SHUTDOWN` and no other control" and its deadline read as points 1 and 2; the tests that
+assert that pair change with the code. The entries at a shutdown stay best effort. Debt #207 closes with the
+code and the readings on the machine.
+
+## Amendment 2026-12-25 (second): the command key, the local release and the isolation at an uninstallation
+
+**Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás").
+The command key's input is a deployment contract, his; he chose its
+route on 2026-12-16 ("La da el instalador (Recomendado)", ADR-0023 Open question 1). It lands with
+SPEC-037.
+
+**What surfaced it.** ADR-0023 asks three things of this SPEC: a setup input for the server's command
+key, which an agent that v1 installed receives with its upgrade; a verb that lifts an isolation on the
+host; and an uninstallation that leaves none. No route of the setup gives an enrolled endpoint an
+input today: a bootstrap file is refused there (30), the dialog does not show, and the adoption
+refuses a host with an identity.
+
+**The amendment.**
+
+1. **The input.** The setup takes the bundle variable `CG_COMMAND_KEY`, not persisted, on every route:
+   an installation, an upgrade and the installed setup's rerun. Its value is empty, which leaves the
+   endpoint as it is; the server's public key as `command-key.js` prints it, 43 characters of
+   base64url that decode to a valid Ed25519 public key (SPEC-037 §Data contracts §6); or `none`, which
+   removes the pin. Any other is 24 before anything changes. The key is public, so the command line
+   may carry it. The bootstrap file keeps its five keys.
+2. **The wizard** gains one field, *Command key (optional)*, on the routes that show it, with the same
+   check. The dialog says that without it the endpoint takes no order from the server.
+3. **Its way to the agent.** Preflight writes the value in `setup-attempt.json`, whose record gains
+   the member `command_key`. Configure passes it to the service as the start argument
+   `--command-key=<value>`, after the adoption's when there are any, and alone on an enrolled or a
+   pending endpoint. During `START_PENDING`, with the instance lock held and after any adoption, the
+   service writes it as SYSTEM to `response.json` (SPEC-037 §Operational §7), and then starts as any
+   other start does:
+   - the key it already has changes nothing;
+   - another key replaces it, and the last sequence and the accepted orders, which were the older
+     key's, go with it;
+   - `none` removes the pin and keeps the rest with the id of the key it belongs to, so that the same
+     key given again takes no order twice;
+   - a change is a `warn` line with the two ids, once the file log is open;
+   - an isolation in force stays, whatever the key.
+
+   With a purge's argument, given twice, or of another form, it is code 2. A write that fails is code
+   5. Only the holders of the service's start right, SYSTEM and Administrators, can pass it. No
+   message from the server ever changes the pin.
+4. **The file.** `response.json` and its temporary `response.json.rewrite-tmp` join the data root's
+   names. The purge removes them, after `agent.toml` and before the identity; the custody verb counts
+   them as the product's; a default uninstallation keeps them with the rest. The service refuses, with
+   code 2, an `agent.toml` with a `[response]` table, which only a console run reads (SPEC-037
+   §Operational §7).
+5. **The local release.** `cg-agent.exe` gains `--release-isolation`, alone on its command line
+   (SPEC-037 §Operational §9): 0 when nothing of the product's filters is left, 9 without elevation,
+   and the new code 16 when Windows refuses, with its Win32 code on the error stream.
+6. **The uninstallation.** The purge step removes the isolation's filters, whatever `CG_PURGE` is, when
+   both hold: its `--action=` is 4, Burn's uninstallation; and the agent's executable in place has
+   this setup's own version. `cg-setup` calls the filtering platform itself. So an isolated host stays
+   isolated in every other run of the step: its installation, which has no `--action=`; Burn's
+   rollback of it when an upgrade's configure fails, whose action is 6; an administrator's own
+   `cg-setup purge` without an action; and the uninstallation of a setup that an upgrade replaced,
+   which finds the newer executable. A removal that fails is the new code 50, before
+   anything else changes: it stops the uninstallation with the product installed, so that no host is
+   left cut and without an agent. The runbook then gives point 5's verb.
+7. **What runs none of our code.** A removal of the MSI by `msiexec`, an uninstallation with
+   `-unsafeuninstall`, whose action is not 4, or one that fails after the service is gone, leaves the filters until the next start of Windows, which no longer enforces the
+   filters of a provider whose service does not exist (SPEC-037 §Operational §5). The runbook says to
+   release first, or to restart.
+
+**Acceptance criteria.**
+
+- **install_ac_021 (the key's routes).** In rust-ci's SCM tests: a start with `--command-key=` pins
+  the key on a fresh, a pending and an enrolled endpoint, with the identity and `agent.toml`
+  unchanged; the same key again writes nothing; another replaces it and clears the sequence; `none`
+  removes it, and the first key given again after `none` finds the last sequence it had; each
+  malformed form is code 2 and changes nothing. In `package-ci`'s bundle job: a setup
+  with `CG_COMMAND_KEY` leaves the agent sending that key's id, on an installation and on an upgrade;
+  without it an upgrade keeps the pin; a malformed value is 24 with nothing changed.
+- **install_ac_022 (the verb).** Its codes 0 and 9, and its refusal of any other option beside it,
+  on every host; its removal and 16 with SPEC-037's response_ac_009.
+- **install_ac_023 (the uninstallation).** In `package-ci`'s bundle job, on filters of the product's
+  provider that a test adds with a condition no traffic meets, so that the runner keeps its network:
+  an uninstallation leaves none; an upgrade leaves them all, and so does one whose configure fails;
+  one whose removal is made to fail exits 50 with the product installed and running.
+
+**Discarded.** The key in the bootstrap file: an enrolled endpoint takes none, so an upgrade would
+need a second route. A staged file, as the anchor's: the adoption refuses an enrolled endpoint, and a
+public key needs no custody on its way. Removing the filters on every run of the purge step: an
+upgrade would release an isolated host.
+
+**Effect.** §Data contracts §2's layout and §3's operator inputs gain the file and the variable. The
+Amendment 2026-11-09, item 2's variables and item 6's start arguments, the Amendment 2026-11-10's
+record, the Amendment 2026-11-15, point 3's "Not given, it reads nothing under `<P>`" (still true: the
+filters are not under `<P>`) and point 5's names, and the Amendment 2026-11-16, point 1's exit 0 read
+with points 1 to 6. A second build of the same version, which only a developer installs, releases the
+host. §Context's "it adds no sensor or remote command channel" is a record of F2: the channel is
+SPEC-037's. No account, privilege, dependency or service setting changes.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.

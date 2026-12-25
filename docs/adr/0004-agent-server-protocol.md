@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-05-20
-- Last updated: 2026-12-09
+- Last updated: 2026-12-25
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -222,6 +222,19 @@ Cross-reference convention applied: each rewritten bullet cites SPEC-003 §Drift
 **The amendment.** Item 4 gains a rule for the agent. During a swap, a request under the new certificate that the server refuses with `403 agent_superseded` makes the agent withdraw the new pair and present the older one again, as a TLS alert that refuses the new certificate does (SPEC-025 §Operational §10). From the older pair it renews when its schedule says. The server's checks are unchanged: it accepts the older certificate only while the agent's row holds it as the agent's, and the refusal of the new one raises the copy signal first (item 8). Withdrawing the new pair gives up nothing the server would accept again, since the server makes the agent's no certificate it does not hold as the agent's or as the pending one. Outside a swap, item 6 is unchanged: an agent refused as superseded, with no older pair to go back to, logs the refusal, retries, drops, and does not exit. A revocation refuses either pair (item 5), so a request under the new certificate refused with `agent_revoked` is item 6's, and the agent does not go back. Only the server the agent authenticates against its trust anchor can send the refusal, inside the TLS session the agent opened. What a server so trusted gains is to make the agent discard its new pair and present its older one, which the real server accepts only while the agent's row holds it, and the agent renews again from it; a server so trusted could already refuse every request, so the rule gives it no power over the agent's identity it did not have.
 
 **Effect on other sections.** Item 4's restore sentence holds for an agent whose swap completed after the backup: it is refused as superseded until the operator revokes it and enrolls the endpoint anew. An agent still in its swap when it first meets the restored database, such as one that renewed just before the server failed and was answered nothing since, goes back to its older pair. When the backup was taken after that older certificate became the agent's, the restored row holds it, and the agent's requests are accepted again without the operator; a backup that predates it leaves the agent refused under both pairs, as before. The copy flag that the refusal of its new certificate raised stays, and the operator reads it and decides (item 8). Item 4's copy sentence holds once a copy's certificate is the agent's: the original is then refused as superseded, and cannot renew. A copy's renewal that replaced the pending certificate during the original's swap leaves the original on its older pair, accepted until a request under the copy's pending certificate makes that one the agent's, and refused as superseded from then on. Item 8 is unchanged: the agent is flagged at the first refusal of its new certificate, before it goes back, and the operator decides. SPEC-025 follows by its Amendment 2026-12-09: §Operational §7 and §10, its §Risks, and renew_ac_103 and renew_ac_104. So do the runbooks `docs/operations/agent-identity.md` and `docs/operations/backup-and-restore.md`, which change with the agent's code. Proposed by Claude Code on 2026-12-09, on Manuel's choice of that day; ratified by Manuel on 2026-12-09 ("ratifico"). Status stays `Accepted`.
+
+## Amendment 2026-12-25 (ADR-0023): commands in the answer, reports in the body
+
+**Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás"). ADR-0023 §Compliance says that this ADR is amended in place with it, and the text was never written; it is this one.
+
+**The amendment.**
+
+- **§Message integrity per batch.** The signed body also carries the state of the agent's response channel (the pinned command key's id, the last sequence it accepted and the host's isolation) and the reports of the orders it obeyed or refused. Being inside the signed body, they are the agent's.
+- **§Server validation order.** The checks and their order do not change. An answer given after all of them may carry commands for that agent, whatever the answer's status. A refusal by one of them never does.
+- **§Out of scope, "Agents are sink-only in MVP"**, reads: agents do not talk to each other, and besides its enrollment, its certificate's renewal and the refusals it already heeds, an agent takes from the server only the orders of the closed list of ADR-0023 §3, each signed by the api's command key and checked against the key its administrator gave it. TLS authenticates the server and orders nothing.
+- **What does not change.** The agent opens every connection, to the server alone, and nothing listens on the endpoint. Delivery stays at least once, the reports included; an order is obeyed at most once.
+
+**Effect on other sections.** The wire's members are SPEC-037 §Data contracts §1 to §3. An older agent ignores the answer's new member, and an older server the body's, whose signature it still verifies. Status stays `Accepted`.
 
 ## References
 
