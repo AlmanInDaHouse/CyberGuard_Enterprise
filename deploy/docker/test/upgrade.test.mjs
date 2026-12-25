@@ -3,10 +3,10 @@
 // images in two directories; this is not evidence for a future version pair.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { cpSync, readFileSync, readdirSync, renameSync } from "node:fs";
+import { cpSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { IS_ROOT, REPO, copyBundle, freePort, makeDashboardTls, ok, readEnv, run, setEnv } from "./lib.mjs";
+import { API_EXCLUDED_COLUMNS, IS_ROOT, REPO, copyBundle, freePort, makeDashboardTls, ok, readEnv, run, setEnv } from "./lib.mjs";
 
 const document = readFileSync(join(REPO, "docs/operations/upgrade.md"), "utf8");
 function command(id) {
@@ -14,6 +14,11 @@ function command(id) {
   assert.ok(match, `upgrade block ${id}`);
   return match[1].replaceAll("\r", "");
 }
+
+/** The bundle's grant to the api's ClickHouse user, whole, and the columns it names. */
+const API_GRANT = /GRANT SELECT\(([^)]*)\) ON cyberguard\.cges_events TO cg_api;/;
+const users = readFileSync(join(REPO, "deploy/docker/clickhouse/initdb/10-users.sh"), "utf8").replaceAll("\r", "");
+const columnsOf = (list) => list.split(",").map((column) => column.trim());
 
 const install = readFileSync(join(REPO, "docs/operations/install.md"), "utf8").replaceAll("\r", "");
 const configuration = readFileSync(join(REPO, "docs/operations/configuration.md"), "utf8").replaceAll("\r", "");
@@ -216,6 +221,21 @@ test("upgrade: every PowerShell block of upgrade.md is classified, including new
   assert.throws(() => powershell(`${document}\n\x60\x60\x60powershell\nWrite-Output unhandled\n\x60\x60\x60\n`, "upgrade"), /an unmarked PowerShell block/);
 });
 
+test("cmdline_ac_013: the upgrade's step takes the old grant away and gives the one a new installation has", () => {
+  const granted = API_GRANT.exec(users);
+  assert.ok(granted, "10-users.sh names the columns of cg_api's grant");
+  const columns = columnsOf(granted[1]);
+  assert.equal(new Set(columns).size, columns.length, "each column once");
+  for (const column of API_EXCLUDED_COLUMNS) assert.ok(!columns.includes(column), column);
+  // cg_api's other grants: none, in either place.
+  assert.equal(users.match(/^GRANT [^;]* TO cg_api;$/gm).length, 1);
+  const statements = /<<'SQL'\n([\s\S]*)SQL\n$/.exec(command("clickhouse-api-columns"));
+  assert.ok(statements, "the step's statements");
+  assert.equal(statements[1], `REVOKE SELECT ON cyberguard.cges_events FROM cg_api;\n${granted[0]}\n`);
+  // What the check prints: ClickHouse sorts the columns.
+  assert.ok(document.replaceAll("\r", "").includes(`\nGRANT SELECT(${[...columns].sort().join(", ")}) ON cyberguard.cges_events TO cg_api\n`));
+});
+
 test("upgrade: both migration commands finish before writers restart, and a failure stops the block (#127)", {
   skip: !(IS_ROOT && process.env.CG_TEST_STACK === "1") && "set CG_TEST_STACK=1 as POSIX root",
   timeout: 5 * 60_000,
@@ -226,6 +246,11 @@ test("upgrade: both migration commands finish before writers restart, and a fail
   for (const dir of [older, newer]) {
     renameSync(join(dir, "docker-compose.test.yml"), join(dir, "docker-compose.override.yml"));
   }
+  // The older bundle's grant to cg_api: the whole table, as every bundle before SPEC-021's.
+  const usersFile = join(older, "clickhouse/initdb/10-users.sh");
+  const wholeTable = users.replace(API_GRANT, "GRANT SELECT ON cyberguard.cges_events TO cg_api;");
+  assert.notEqual(wholeTable, users);
+  writeFileSync(usersFile, wholeTable);
   assert.equal(run("sh", ["setup.sh"], { cwd: older }).status, 1);
   setEnv(older, {
     COMPOSE_PROJECT_NAME: project, CG_DASHBOARD_HOSTNAME: "upgrade.example.test",
@@ -296,6 +321,28 @@ test("upgrade: both migration commands finish before writers restart, and a fail
       assert.equal(migrated.get(service)?.ExitCode, 0);
     }
     assert.notEqual(startTime("api-migrate"), apiBefore);
+
+    // cmdline_ac_013: the installed stack's cg_api reads every column until the step has run.
+    const asApi = (query) => run("docker", ["compose", "exec", "-T", "clickhouse", "clickhouse-client", "--user", "cg_api",
+      "--password", readEnv(newer).get("CG_CH_API_PASSWORD"), "--database", "cyberguard", "-q", query], { cwd: newer });
+    for (const column of API_EXCLUDED_COLUMNS) {
+      const before = asApi(`SELECT ${column} FROM cges_events`);
+      assert.equal(before.status, 0, `${column}: ${before.stderr}`);
+    }
+    // Twice: a step changes nothing when it runs again.
+    for (let i = 0; i < 2; i++) {
+      assert.equal(ok("sh", ["-eu", "-c", command("clickhouse-api-columns")], { cwd: newer }), "");
+      const rights = ok("sh", ["-eu", "-c", command("clickhouse-api-columns-check")], { cwd: newer });
+      assert.ok(document.replaceAll("\r", "").includes(`\n${rights}\n`), rights);
+      for (const column of API_EXCLUDED_COLUMNS) {
+        const after = asApi(`SELECT ${column} FROM cges_events`);
+        assert.notEqual(after.status, 0, column);
+        assert.match(after.stderr, /ACCESS_DENIED/, after.stderr);
+      }
+      const read = asApi(`SELECT ${API_GRANT.exec(users)[1]} FROM cges_events FINAL`);
+      assert.equal(read.status, 0, read.stderr);
+    }
+    assertStopped();
     ok("sh", ["-c", command("start")], { cwd: newer });
     for (const service of ["ingest", "api", "dashboard", "proxy"]) {
       assert.equal(states().get(service)?.Health, "healthy", service);

@@ -177,7 +177,9 @@ function Invoke-Stall {
     Save-LabText -Name 'stall-lines.txt' -Lines @($lines | ForEach-Object { '{0} {1} {2}' -f (Format-LabUtc $_.Time), $_.Level, $_.Message })
     Add-LabResult -Name 'stall: the agent logged the expired deadline' -Observed (@(Select-LabAgentLine -Lines $lines -Message 'the stop deadline expired').Count -gt 0) -Expected $expected.expired
     $etw = Test-LabEtwSession
-    Add-LabResult -Name 'stall: agent ETW session after the stop (logman exit, 0 present)' -Observed $etw['logmanExit']
+    foreach ($session in $script:CgSession) {
+        Add-LabResult -Name "stall: agent ETW session $session after the stop (logman exit, 0 present)" -Observed $etw[$session]['logmanExit']
+    }
     [void](Save-LabState -Label 'after-stall' -SinceUtc $since)
     Write-LabLog 'now unpause ingest on S (docker unpause), then run this case with -Phase restart'
 }

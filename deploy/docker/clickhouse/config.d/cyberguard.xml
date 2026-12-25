@@ -8,8 +8,27 @@
         <count>5</count>
     </logger>
 
-    <!-- The system log tables keep seven days: a failed insert's row, a logon or a connection
-         among them, stays no longer there (the data-protection document names it). -->
+    <!-- The text of a row ClickHouse refuses, a process's command line and user among it, stays
+         out of what the server keeps of the error (SPEC-021 §Operational §5). Two messages quote
+         it: a constraint's, and a value's that does not parse. ClickHouse applies these rules as
+         it builds a message, so they hold for its own log, for system.errors and for the answer;
+         the error keeps its code and its name. -->
+    <query_masking_rules>
+        <rule>
+            <name>the row a constraint refused</name>
+            <regexp>(?s)Column values: .*</regexp>
+            <replace>Column values [hidden]</replace>
+        </rule>
+        <rule>
+            <name>the row that did not parse</name>
+            <regexp>(?s) before: '.*'</regexp>
+            <replace> before [hidden]</replace>
+        </rule>
+    </query_masking_rules>
+
+    <!-- The system log tables keep seven days (the data-protection document names them). The
+         text log keeps the arguments of a message apart, in columns no rule above reaches, so it
+         takes fatal lines alone: the errors, hidden as above, are in the server's own log. -->
     <query_log>
         <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
     </query_log>
@@ -21,7 +40,7 @@
     </part_log>
     <text_log>
         <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
-        <level>warning</level>
+        <level>fatal</level>
     </text_log>
 
     <!-- A user reads the system database and information_schema only by a grant, which no

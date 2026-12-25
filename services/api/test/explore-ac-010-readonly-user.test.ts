@@ -1,8 +1,13 @@
+import { readFileSync, readdirSync } from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import pg from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { createClickHouseReader } from "../src/services.js";
+import { ensureCatalogRule, insertDetectionAlert } from "./helpers/detection.js";
 import {
   type ExplorerApp,
   HOUR,
@@ -18,6 +23,17 @@ import {
   queryLogOf,
   session,
 } from "./helpers/explorer.js";
+import { fullRow, seedMixedIncident } from "./helpers/mixed-classes.js";
+import { ensureAgent } from "./helpers/read-schema.js";
+import {
+  KERNEL_TIME,
+  type OrderObject,
+  ordersOf,
+  seedAgent,
+  seedLaunch,
+  signedIn,
+  submit,
+} from "./helpers/response.js";
 
 // explore_ac_010 — SPEC-032 §Data contracts §7, as the suite creates it: a ClickHouse user with
 // `readonly = 2`, `SELECT` on `cges_events` alone, a row policy that admits classes 1007, 4001 and
@@ -25,6 +41,11 @@ import {
 // user both routes answer 200 with the settings they send; a row of a fourth class is never
 // returned; a query that sends `max_execution_time` above 300 is refused by ClickHouse. The
 // user's names carry the run's suffix, and are dropped after.
+//
+// cmdline_ac_013 — SPEC-021 §Data contracts §7: the `SELECT` is the bundle's own, taken from its
+// `10-users.sh`, on the columns the api's queries read, named one by one. As that user every query
+// of the api succeeds, and a `SELECT` of a process's command line, of its user or of a marker is
+// refused.
 
 const SUFFIX = globalThis.crypto.randomUUID().slice(0, 8);
 const ORG = `explore-010-${SUFFIX}`;
@@ -33,6 +54,36 @@ const PASSWORD = `pw-${globalThis.crypto.randomUUID()}`;
 const PROFILE = `t_cg_api_limits_${SUFFIX}`;
 const POLICY = `t_cg_api_event_classes_${SUFFIX}`;
 const EVERY_ROW = `t_every_row_${SUFFIX}`;
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+/** What the bundle's grant to the api's user names after `SELECT`: its columns, in brackets. */
+function bundleGrant(): string {
+  const file = path.join(HERE, "../../../deploy/docker/clickhouse/initdb/10-users.sh");
+  const grant = /^GRANT SELECT([^;]*) ON cyberguard\.cges_events TO cg_api;$/m.exec(
+    readFileSync(file, "utf8"),
+  );
+  if (grant === null) throw new Error("no grant to cg_api in the bundle's 10-users.sh");
+  return String(grant[1]);
+}
+
+/** SPEC-021 §Data contracts §7: the columns the api's user does not read. */
+const EXCLUDED = [
+  "process_command_line",
+  "process_user_uid",
+  "subject_user_sid",
+  "process_cmd_line_redacted",
+  "process_cmd_line_possibly_truncated",
+  "process_kernel_record_unavailable",
+];
+
+/** The api's sources that read `cges_events`; the tests below run each one's queries. */
+const READERS = [
+  "detection/service.ts",
+  "explore/query.ts",
+  "read/queries.ts",
+  "response/launch.ts",
+];
 const FROM = "2026-11-03T10:00:00.000Z";
 const TO = isoAt(FROM, HOUR);
 const AGENT = globalThis.crypto.randomUUID();
@@ -54,7 +105,7 @@ beforeAll(async () => {
     `CREATE SETTINGS PROFILE ${PROFILE} SETTINGS max_execution_time = 300 MAX 300`,
     `CREATE USER ${USER} IDENTIFIED WITH plaintext_password BY '${PASSWORD}'
        DEFAULT DATABASE ${config.API_CH_DB} SETTINGS readonly = 2, PROFILE '${PROFILE}'`,
-    `GRANT SELECT ON ${config.API_CH_DB}.cges_events TO ${USER}`,
+    `GRANT SELECT${bundleGrant()} ON ${config.API_CH_DB}.cges_events TO ${USER}`,
     `CREATE ROW POLICY ${POLICY} ON ${config.API_CH_DB}.cges_events FOR SELECT
        USING class_uid IN (1007, 4001, 3002) TO ${USER}`,
     // The suite's own user keeps every row while the policy exists, as the bundle's do.
@@ -158,4 +209,181 @@ test("the user's row policy admits the three classes alone, and its profile caps
   } finally {
     await user.close();
   }
+});
+
+test("cmdline_ac_013: a SELECT of each excluded column is refused, in the answer or in a filter", async () => {
+  const user = createClient({
+    url: config.API_CH_URL,
+    username: USER,
+    password: PASSWORD,
+    database: config.API_CH_DB,
+  });
+  try {
+    for (const column of EXCLUDED) {
+      for (const query of [
+        `SELECT ${column} FROM cges_events`,
+        `SELECT event_id FROM cges_events FINAL WHERE toString(${column}) != ''`,
+      ]) {
+        const refused = await user.query({ query, format: "JSONEachRow" }).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        // ACCESS_DENIED, and not UNKNOWN_IDENTIFIER: the column exists.
+        expect(refused, query).toMatchObject({ code: "497" });
+      }
+    }
+  } finally {
+    await user.close();
+  }
+});
+
+test("cmdline_ac_013: the explorer's query under each filter, in both orders, with a logon's user and without", async () => {
+  const parent = globalThis.crypto.randomUUID();
+  const child = globalThis.crypto.randomUUID();
+  const org = `${ORG}-filters`;
+  const at = (minutes: number) => chTime(isoAt(FROM, minutes * MINUTE));
+  await insertEvents(config, [
+    {
+      eventId: parent,
+      agentId: AGENT,
+      orgId: org,
+      time: at(1),
+      classUid: 1007,
+      processPid: 700,
+      processUid: "uid-parent",
+      imageFileName: "C:\\Probe\\parent.exe",
+    },
+    {
+      eventId: child,
+      agentId: AGENT,
+      orgId: org,
+      time: at(2),
+      classUid: 1007,
+      processPid: 701,
+      processUid: "uid-child",
+      imageFileName: "C:\\Probe\\child.exe",
+      processParentPid: 700,
+    },
+    {
+      eventId: globalThis.crypto.randomUUID(),
+      agentId: AGENT,
+      orgId: org,
+      time: at(3),
+      classUid: 4001,
+      processPid: 700,
+      processUid: "uid-parent",
+      srcIp: "192.0.2.10",
+      srcPort: 50000,
+      dstIp: "198.51.100.7",
+      dstPort: 443,
+    },
+    {
+      eventId: globalThis.crypto.randomUUID(),
+      agentId: AGENT,
+      orgId: org,
+      time: at(4),
+      classUid: 3002,
+      userUid: "S-1-5-21-9-9-9-1002",
+      userName: "p.robe",
+      userDomain: "LAB",
+      logonTypeId: 3,
+    },
+  ]);
+  const range = { from: FROM, to: TO };
+  const { token: admin } = await session(config, "admin", org);
+  const { token: viewer } = await session(config, "viewer", org);
+  const filters: [filter: Record<string, string>, rows: number, admins: boolean][] = [
+    [{ agent_id: AGENT }, 4, false],
+    [{ class_uid: "1007" }, 2, false],
+    [{ image: "child.exe" }, 1, false],
+    [{ parent_image: "parent.exe" }, 1, false],
+    [{ ip: "192.0.2.0/24" }, 1, false],
+    [{ port: "443" }, 1, false],
+    [{ process_uid: "uid-parent" }, 2, false],
+    [{ logon_type_id: "3" }, 1, false],
+    [{ user_uid: "s-1-5-21-9-9-9-1002" }, 1, false],
+    // A viewer may not search by them (SPEC-032).
+    [{ user_name: "P.ROBE" }, 1, true],
+    [{ user_domain: "lab" }, 1, true],
+  ];
+  for (const [filter, rows, admins] of filters) {
+    for (const token of admins ? [admin] : [admin, viewer]) {
+      const res = await get(asUser.app, token, "/v1/events", { ...range, ...filter });
+      expect(res.statusCode, `${JSON.stringify(filter)}: ${res.body}`).toBe(200);
+      expect(idsOf(res.json()), JSON.stringify(filter)).toHaveLength(rows);
+    }
+  }
+  // The timeline's order is the other one; its second page carries the cursor's filter.
+  for (const token of [admin, viewer]) {
+    const timeline = { ...range, agent_id: AGENT, limit: "2" };
+    const first = await get(asUser.app, token, "/v1/events/timeline", timeline);
+    expect(first.statusCode, first.body).toBe(200);
+    expect(idsOf(first.json())).toEqual([parent, child]);
+    const cursor = String((first.json() as { next_cursor: unknown }).next_cursor);
+    const second = await get(asUser.app, token, "/v1/events/timeline", { ...timeline, cursor });
+    expect(second.statusCode, second.body).toBe(200);
+    expect(idsOf(second.json())).toHaveLength(2);
+  }
+});
+
+test("cmdline_ac_013: the drill, an alert's logon name and a kill's read of the kernel's creation time", async () => {
+  const org = `${ORG}-reads`;
+  const incident = await seedMixedIncident(config, org);
+  for (const role of ["admin", "viewer"] as const) {
+    const { token } = await session(config, role, org);
+    const drill = await asUser.app.inject({
+      method: "GET",
+      url: `/v1/incidents/${incident.incidentId}/events`,
+      cookies: { cgsess: token },
+    });
+    expect(drill.statusCode, drill.body).toBe(200);
+    const names = role === "viewer" ? { user_name: null, user_domain: null } : {};
+    expect((drill.json() as { events: unknown[] }).events).toEqual(
+      incident.expected.map((row) => fullRow(row.class_uid === 3002 ? { ...row, ...names } : row)),
+    );
+  }
+
+  const agentId = globalThis.crypto.randomUUID();
+  await ensureAgent(config, agentId, org);
+  const ruleId = `rule.cmdline_013_${SUFFIX}`;
+  await ensureCatalogRule(config, { ruleId, classUid: 3002 });
+  const alertId = await insertDetectionAlert(config, {
+    agentId,
+    orgId: org,
+    ruleId,
+    sourceEvents: [incident.logonEventId],
+  });
+  const { token: analyst } = await session(config, "analyst", org);
+  const alert = await asUser.app.inject({
+    method: "GET",
+    url: `/v1/alerts/${alertId}`,
+    cookies: { cgsess: analyst },
+  });
+  expect(alert.statusCode, alert.body).toBe(200);
+  expect(alert.json()).toMatchObject({ user_name: incident.userName });
+
+  const pool = new pg.Pool({ connectionString: config.API_PG_URL });
+  try {
+    const target = await seedAgent(pool, { orgId: org, keyId: asUser.services.commandKey.id });
+    const eventId = await seedLaunch(config, { orgId: org, agentId: target });
+    const orderer = await signedIn(config, org);
+    const kill = await submit(config, asUser.app, orderer, "kill", { event_id: eventId });
+    expect(kill.statusCode, kill.body).toBe(201);
+    expect((kill.json() as OrderObject).target).toMatchObject({ event_id: eventId });
+    const [order] = await ordersOf(pool, target);
+    expect(order?.command.params).toMatchObject({ created_time: KERNEL_TIME });
+  } finally {
+    await pool.end();
+  }
+});
+
+// A reader the tests above do not run would fail in an installation alone, where the api's user
+// has the bundle's grant: the dev stack's user reads every column.
+test("cmdline_ac_013: the api's sources that read cges_events are those whose queries run here", () => {
+  const src = path.join(HERE, "../src");
+  const readers = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".ts"))
+    .filter((file) => /\bFROM\s+cges_events\b/.test(readFileSync(path.join(src, file), "utf8")))
+    .map((file) => file.replaceAll("\\", "/"));
+  expect(readers.sort()).toEqual(READERS);
 });

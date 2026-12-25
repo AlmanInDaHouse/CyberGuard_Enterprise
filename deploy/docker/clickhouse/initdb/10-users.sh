@@ -7,13 +7,16 @@
 #
 #   cg_ingest  SELECT and INSERT on the database cyberguard; reads every row, as the
 #              administrator does.
-#   cg_api     readonly = 2, SELECT on cyberguard.cges_events alone, rows of classes 1007,
-#              4001 and 3002 alone (the classes the drill, the export, the report and the
-#              event explorer return: SPEC-010, SPEC-012, SPEC-013, SPEC-032 §Data contracts
-#              §7), under the settings profile cg_api_limits: a query's time is 300 s unless
-#              the query sends less, and no query sends more (ADR-0015 Amendment 2026-12-15,
-#              item 2). An installed stack gets the policy and the profile by the upgrade
-#              step SPEC-032 §Operational §7 names.
+#   cg_api     readonly = 2, SELECT on cyberguard.cges_events alone, and there on the columns
+#              the api's queries read alone, named one by one: not a process's command line or
+#              user, nor the markers beside them (SPEC-021 §Data contracts §7). A column the api
+#              starts to read joins the grant here and, for an installed stack, in a step of
+#              docs/operations/upgrade.md. Rows of classes 1007, 4001 and 3002 alone (the
+#              classes the drill, the export, the report and the event explorer return:
+#              SPEC-010, SPEC-012, SPEC-013, SPEC-032 §Data contracts §7), under the settings
+#              profile cg_api_limits: a query's time is 300 s unless the query sends less, and
+#              no query sends more (ADR-0015 Amendment 2026-12-15, item 2). An installed stack
+#              gets the grant, the policy and the profile by that document's steps.
 #
 # A subshell: the image may source this file, and nothing here may leak into its shell.
 (
@@ -27,7 +30,14 @@
 CREATE USER IF NOT EXISTS cg_ingest IDENTIFIED WITH sha256_hash BY '$ingest_hash' DEFAULT DATABASE cyberguard;
 GRANT SELECT, INSERT ON cyberguard.* TO cg_ingest;
 CREATE USER IF NOT EXISTS cg_api IDENTIFIED WITH sha256_hash BY '$api_hash' DEFAULT DATABASE cyberguard SETTINGS readonly = 2;
-GRANT SELECT ON cyberguard.cges_events TO cg_api;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+) ON cyberguard.cges_events TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_every_row ON cyberguard.cges_events FOR SELECT USING 1 TO cg_ingest, cg_admin;

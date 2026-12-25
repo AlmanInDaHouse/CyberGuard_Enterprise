@@ -154,7 +154,7 @@ again once made. The run's folder inherits that DACL, and holds:
   entries, `cert.pem`'s and `identity.json`'s SHA-256 and `identity.json`'s public fields
   (`key.dat` is never read);
 - `state-<label>.json`, `service-<label>.json`, `events-<label>.json` and `agent-log-<label>.jsonl`:
-  the service (CIM, the failure actions from the registry), the ETW session, the registered
+  the service (CIM, the failure actions from the registry), the two ETW sessions, the registered
   setups, Windows Installer's interrupted work, the Application and System entries by id with the
   network's connections, and the agent's log lines, read by opening and closing each file.
 

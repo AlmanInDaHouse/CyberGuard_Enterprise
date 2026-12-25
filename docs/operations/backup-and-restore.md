@@ -1,6 +1,6 @@
 # Backup and restore
 
-`backup.sh` writes an encrypted backup of the two stores that hold the installation's data, Postgres and ClickHouse. `restore.sh` restores one into a stack whose stores are empty (SPEC-023 §Operational §10). Both scripts are in the bundle's directory. Run them there, as root: `.env` is root's, mode `0600`, and the scripts refuse to run when they cannot read it. Besides Docker Engine and its Compose plugin, they need on the host `gpg` 2.2.7 or later ([install.md](install.md)), and a POSIX `sh` with `sed`, `date`, `mktemp`, `cat`, `mkdir`, `chmod` and `rm`.
+`backup.sh` writes an encrypted backup of the two stores that hold the installation's data, Postgres and ClickHouse. `restore.sh` restores one into a stack whose stores are empty (SPEC-023 §Operational §10). Both scripts are in the bundle's directory. Run them there, as root: `.env` is root's, mode `0600`, and the scripts refuse to run when they cannot read it. Besides Docker Engine and its Compose plugin, they need on the host `gpg` 2.2.7 or later ([install.md](install.md)), and a POSIX `sh` with `sed`, `date`, `mktemp`, `cat`, `mkdir`, `chmod`, `rm` and `sleep`.
 
 Both scripts read `.env` and run a plain `docker compose` in the directory they are run in, with no `-p` and no `-f`; that directory must be the bundle's. They then act on the project that every other command in the bundle's directory acts on, including one named by `COMPOSE_PROJECT_NAME` in `.env` ([configuration.md](configuration.md#the-project-name)). Like any `docker compose` command, theirs reads `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` when they are set.
 
@@ -83,7 +83,10 @@ Each of these lines ends the run with exit status 1. A `gpg` failure while it wr
 - Set a backup schedule and recovery objectives for the installation, and rehearse a restore on isolated infrastructure. Record the backup timestamp, release/digests, outcome, off-host copy and restore checks. The scripts provide no scheduler, off-host transfer, retention job, RPO or RTO guarantee.
 - Copy both files of each backup off the host. Keep the copy of `.env` in another place, so that no one place holds a backup together with its passphrase.
 - Keep copies of the installation's files that no backup holds and that a restore needs: an operator-provided ingest pair, `server.pem` with its key `server-key.pem`; in `provided` mode, `tls/dashboard.crt` with `tls/dashboard.key`; the file `CG_SMTP_CA_FILE` names, in `relay/`; and `docker-compose.override.yml`, with any host directory it mounts. The two keys are secrets: keep them as you keep the copy of `.env`.
-- A backup holds personal data and has no period of its own. Keep each one no longer than the longest retention period `.env` sets (the four `CG_RETENTION_*` variables, 365 days by default), as [data-protection.md](data-protection.md) says. A restored backup brings back rows past their period, until ClickHouse's next time-to-live merge deletes them.
+- A backup holds personal data and has no period of its own: nothing in the bundle deletes one, so its keeping is yours. A backup is kept at most 365 days, whatever retention `.env` sets for the events. Where every period of `.env` (the four `CG_RETENTION_*` variables, 365 days by default) is shorter, the longest of them is the limit, as [data-protection.md](data-protection.md) says.
+- The 365 days are those of a process's command line and user, which ClickHouse keeps 365 days from their arrival. A backup holds, on the day it is taken, lines of every age up to that. A line can so stay in an encrypted archive up to about 730 days after its arrival, and whoever holds the archive and its passphrase can read it.
+- A restore applies the events' retention, those 365 days among it, to what it brings back, before any service reads the stores ([Restoring](#restoring)). The agents' heartbeats alone come back past their period, until ClickHouse's next time-to-live merge deletes them.
+- An archive in clear that a script could not delete from ClickHouse's backup disk is a copy that no period reaches. The script names it: remove it ([Taking a backup](#taking-a-backup)).
 
 ## Restoring
 
@@ -102,7 +105,9 @@ In order, `restore.sh`:
 3. Stops the dashboard, the api and ingest, so that neither service generates a CA, a forensic key or a command key before the restore.
 4. Restores the Postgres dump as the superuser (`pg_restore --clean --if-exists`), over the roles and schemas that the stack's initialisation created from `.env`.
 5. Decrypts the ClickHouse archive onto the backup disk, as `restore-<time>.zip`, where `<time>` is the UTC time `restore.sh` started, written as `<stamp>` is; restores it once `gpg` has found it whole; and deletes it.
-6. Starts the stack (`docker compose up -d --wait`). The migration one-shots find every migration applied.
+6. Runs the migration one-shots, `ingest-migrate` and then `api-migrate`, with the services still stopped. They find every migration of the dump applied, and `ingest-migrate` gives the restored ClickHouse tables this release's time-to-live, with the periods of `.env`, whatever the archive's was.
+7. Has ClickHouse apply that time-to-live to the events (`cges_events`) and to the events kept apart (`cges_quarantine`), and waits until it has. A row past its class's period is gone then, and on a longer period a process's command line and user are empty 365 days after their arrival.
+8. Starts the stack (`docker compose up -d --wait`).
 
 Its own lines, besides those of `docker compose`, are:
 
@@ -112,9 +117,16 @@ restore.sh: starting the stores
 restore.sh: stopping the dashboard, the api and ingest
 restore.sh: the Postgres dump
 restore.sh: the ClickHouse archive
+restore.sh: the migrations
+restore.sh: the retention
+restore.sh: the retention: parts left to rewrite: <n>
 restore.sh: starting the stack
 restore.sh: restored <pg file> and <ch file>; users sign in again
 ```
+
+The line with the parts left comes when the wait begins and then about once a minute. ClickHouse rewrites every part of the two tables, so on a large store the wait is long, and nothing bounds it. It needs free disk of about the size of the two tables besides, since ClickHouse removes the parts it rewrote only some minutes later. When the number stays the same for long, look at the host's free disk first.
+
+**Do not start what `restore.sh` restored unless its output reached `restore.sh: starting the stack`,** or ended with the line of the table below that says how to start it. That holds whatever ended the run: another line of that table, an interruption, or a stop of the host. Until then the stores can hold command lines and users past their 365 days, which a service would read. Discard them and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)).
 
 Do not start the stack on the empty stores before `restore.sh`. A `docker compose up` runs the one-shots, which create the tables, and starts ingest and the api, which generate a new CA, a new forensic key and a new command key. `restore.sh` then refuses the stores as not empty ([Starting again from empty stores](#starting-again-from-empty-stores)).
 
@@ -179,7 +191,7 @@ A `COMPOSE_PROJECT_NAME` line in `.env` moves with it, so the restored installat
 
 ### What `restore.sh` refuses
 
-Each of these lines ends the run with exit status 1.
+Each of these lines ends the run with exit status 1, but the first of the two on an archive left on the backup disk.
 
 | Line | Cause and remedy |
 |---|---|
@@ -198,8 +210,19 @@ Each of these lines ends the run with exit status 1.
 | `restore.sh: writing the archive to the backup disk failed` | As the row above. |
 | `restore.sh: decrypting <ch file> failed` | As the row above. |
 | `restore.sh: RESTORE DATABASE failed` | As the row above. |
-| `restore.sh: the archive could not be deleted from the backup disk: remove /backups/<archive> in the clickhouse container` | Both stores are restored, and the stack is not started. Remove the archive with `docker compose exec -T clickhouse rm -f /backups/<archive>`, then start the stack with `docker compose up -d --wait`. |
-| `restore.sh: the stack did not start` | Both stores are restored. A service did not start: find its line in `docker compose logs --no-color --tail 60`, remove the cause, then run `docker compose up -d --wait`. For instance, without the relay's CA file in `relay/`, ingest stops with `cg-ingest: fatal: invalid configuration: INGEST_SMTP_CA_FILE: must name a readable file`. |
+| `restore.sh: the archive could not be deleted from the backup disk: remove /backups/<archive> in the clickhouse container` | The run goes on, applies the retention, and ends with the next row's line. |
+| `restore.sh: the stack is not started: remove /backups/<archive> in the clickhouse container, then run docker compose up -d --wait` | Both stores are restored and their retention is applied. Remove the archive with `docker compose exec -T clickhouse rm -f /backups/<archive>`, then start the stack with `docker compose up -d --wait`. |
+| `restore.sh: <one-shot> failed; do not start this stack: discard its volumes and restore again` | The migrations did not end well: read the output of `ingest-migrate` or `api-migrate` above the line, for instance a `CG_RETENTION_*` value out of its bounds. Remove the cause and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
+| `restore.sh: the retention of <table> could not be applied; do not start this stack: discard its volumes and restore again` | ClickHouse refused the statement: its message is above the line. Remove the cause and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
+| `restore.sh: the retention failed on <table> (ClickHouse error <number>, <name>); do not start this stack: discard its volumes and restore again` | ClickHouse could not rewrite a part, and failed again at each try for half a minute. Find the cause while the stores are still there, as below the table, and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
+| `restore.sh: system.mutations could not be read; do not start this stack: discard its volumes and restore again` | The `clickhouse` container did not answer, for instance because it stopped: read `docker compose logs --no-color --tail 60 clickhouse`. Remove the cause and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
+| `restore.sh: the stack did not start` | Both stores are restored and their retention is applied. A service did not start: find its line in `docker compose logs --no-color --tail 60`, remove the cause, then run `docker compose up -d --wait`. For instance, without the relay's CA file in `relay/`, ingest stops with `cg-ingest: fatal: invalid configuration: INGEST_SMTP_CA_FILE: must name a readable file`. |
+
+A failure of the retention names ClickHouse's error and not its reason, because the reason can quote a row, a command line among it. This command prints the reason. Treat what it prints as you treat the events:
+
+```sh
+docker compose exec -T clickhouse clickhouse-client -q "SELECT table, latest_fail_time, latest_fail_reason FROM system.mutations WHERE NOT is_done FORMAT Vertical"
+```
 
 ### Starting again from empty stores
 

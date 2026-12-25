@@ -48,6 +48,16 @@ export const SECRETS = [
   "CG_BACKUP_PASSPHRASE",
 ];
 
+/** The columns of cges_events the api's ClickHouse user does not read (SPEC-021 §Data contracts §7). */
+export const API_EXCLUDED_COLUMNS = [
+  "process_command_line",
+  "process_user_uid",
+  "subject_user_sid",
+  "process_cmd_line_redacted",
+  "process_cmd_line_possibly_truncated",
+  "process_kernel_record_unavailable",
+];
+
 /** Runs a program; returns its status and output. */
 export function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });

@@ -173,7 +173,7 @@ Keep the failed installation and its logs for diagnosis. There is no automated d
 
 ### A change of retention
 
-The `ingest-migrate` one-shot sets the retention at each run ([configuration.md](configuration.md#retention)). It alters a table's time-to-live, and materialises it, only when the table's time-to-live differs from the one this release's rules give it with the values of `.env`: rows already stored are then measured against the new period. That happens when a `CG_RETENTION_*` value changes, and under a release whose rules for a table differ in form from the installed release's, even with the same values. ClickHouse deletes the rows past their period at its merges, so a row may outlive its period by the time a merge takes. Materialising rewrites the parts of `cges_events`, which on a large table takes time and I/O.
+The `ingest-migrate` one-shot sets the retention at each run ([configuration.md](configuration.md#retention)). It alters a table's time-to-live, and materialises it, only when the table's time-to-live differs from the one this release's rules give it with the values of `.env`: rows already stored are then measured against the new period. That happens when a `CG_RETENTION_*` value changes, and under a release whose rules for a table differ in form from the installed release's, even with the same values. ClickHouse deletes the rows past their period at its merges, so a row may outlive its period by the time a merge takes. Materialising rewrites the parts of `cges_events`, which on a large table takes time and I/O. A process's command line and user have a period of their own, 365 days from arrival, which no variable sets. The one-shot gives it to their two columns once and rewrites no part for it.
 
 `setup.sh` keeps the values `.env` sets, so under the same rules an upgrade changes no period unless you change a `CG_RETENTION_*` value. A value changed in the newer directory's `.env` is applied by the migration block above. A value outside 7 to 3650 days stops `ingest-migrate` before it sets a time-to-live, with `cg-ingest migrate: fatal: invalid configuration: <variable>: <reason>`, which names the `INGEST_RETENTION_*` variable the compose sets from it.
 
@@ -222,9 +222,45 @@ CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 3
 
 Stop if it prints anything else, and keep the writers stopped: the installation's ClickHouse users then differ from those `clickhouse/initdb/10-users.sh` creates. An installation upgraded without this step goes on, with no error, with `cg_api` reading class 1007 alone and with no bound on its queries' time: the api returns no connection or logon, and counts those an incident's alerts cite among the events the store did not return ([forensic-verification.md](forensic-verification.md#what-the-export-and-the-report-carry)).
 
+#### The api's ClickHouse user reads no command line
+
+A bundle whose `clickhouse/initdb/10-users.sh` names the columns of its grant to `cg_api` lets the api read those columns of `cges_events` alone, the ones its queries read. A process's command line and user, and the marks beside them, are not among them (SPEC-021 §Data contracts §7). An earlier bundle granted the whole table, those columns with it once the migrations add them. On an upgrade to such a bundle, these statements take the old grant away and give the new one:
+
+<!-- upgrade: clickhouse-api-columns -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+REVOKE SELECT ON cyberguard.cges_events FROM cg_api;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+) ON cyberguard.cges_events TO cg_api;
+SQL
+```
+
+It prints nothing. Then check the user's rights:
+
+<!-- upgrade: clickhouse-api-columns-check -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client -q "SHOW GRANTS FOR cg_api"
+```
+
+It prints one line, with the columns in alphabetical order:
+
+```text
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api
+```
+
+Stop if it prints anything else, and keep the writers stopped. If the first block failed between its two statements, `cg_api` can read nothing: run it again. An installation upgraded without this step goes on, with no error, with an api whose ClickHouse credentials read every command line. From this bundle on, a release whose api reads a column more has a step here that adds it; without that step the api's queries are refused.
+
 ## Upgrading the agent on an endpoint
 
-The agent that the agent's setup installed ([install.md](install.md#on-the-endpoint-install-and-run-the-agent)) is upgraded by the setup of a newer release, run on the endpoint without a bootstrap file. On an endpoint whose agent is enrolled, the agent keeps its configuration, its trust anchor and its identity, and reports again as the same agent, with no token and no new enrollment (SPEC-024 §Operational §4, install_ac_011). On one whose agent never enrolled, the upgrade starts the service on the configuration already there, with its token, which may have expired meanwhile (42; not read for an upgrade). CI's tests have run the upgrade between two versions built from one source tree; an upgrade between two releases has not been run, and, like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016). Read the newer release's notes before scheduling it, and upgrade the server first ([Upgrading to a newer release](#upgrading-to-a-newer-release)), then the agents.
+The agent that the agent's setup installed ([install.md](install.md#on-the-endpoint-install-and-run-the-agent)) is upgraded by the setup of a newer release, run on the endpoint without a bootstrap file. On an endpoint whose agent is enrolled, the agent keeps its configuration, its trust anchor and its identity, and reports again as the same agent, with no token and no new enrollment (SPEC-024 §Operational §4, install_ac_011). On one whose agent never enrolled, the upgrade starts the service on the configuration already there, with its token, which may have expired meanwhile (42; not read for an upgrade). CI's tests have run the upgrade between two versions built from one source tree; an upgrade between two releases has not been run, and, like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016). Read the newer release's notes before scheduling it, and upgrade the server first ([Upgrading to a newer release](#upgrading-to-a-newer-release)), then the agents: a newer server takes what an older agent sends, while an older server can refuse a newer agent's process events with `400`, and the agent drops a batch refused `max_retries` times (SPEC-021 §Operational §7).
 
 ### The newer setup
 
