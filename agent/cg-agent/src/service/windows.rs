@@ -8,7 +8,8 @@
 //! checkpoint of a pending state every 5 seconds with a 15-second wait hint
 //! (item 3: at least every 10 seconds, at most 30), up to a cap past which
 //! a pending state that hangs shows as hung. The run is a task of its own;
-//! a watchdog beside it ends the service 60 seconds after the stop
+//! a watchdog beside it ends the service at the stop's deadline, 60 seconds
+//! after the control or 9 after a `PRESHUTDOWN` (Amendment 2026-12-25),
 //! whatever the run is doing. `STOPPED` is reported last, after the
 //! Application-log entry: the process can end as soon as it is.
 
@@ -31,10 +32,11 @@ use windows_sys::Win32::System::EventLog::{
 };
 use windows_sys::Win32::System::Services::{
     RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW,
-    SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_CONTROL_INTERROGATE,
-    SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_RUNNING, SERVICE_START_PENDING,
-    SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_STOP_PENDING,
-    SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
+    SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
+    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_PRESHUTDOWN, SERVICE_CONTROL_SHUTDOWN,
+    SERVICE_CONTROL_STOP, SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS,
+    SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW,
+    SERVICE_WIN32_OWN_PROCESS,
 };
 
 use super::adoption;
@@ -42,10 +44,10 @@ use super::migration::{self, Environment, Injected, Point, Prepared, Start, Stop
 use super::purge;
 use super::{
     check_config_path, check_installed_config, config_error_line, identity_rounds_until_stopped,
-    log_file, running_entry, stderr_service_log, stop_requested, Entry, InstalledPaths,
-    ServiceExit, StopCause, ENROLLMENT_ROUND_WAIT, EVENT_SOURCE, EXIT_NOT_STARTED_BY_SCM,
-    EXIT_SERVICE_LOG, PENDING_UNKNOWN, STDERR_NOT_STARTED_BY_SCM, STDERR_RELATIVE_CONFIG,
-    STOP_BUDGET, STOP_DEADLINE,
+    log_file, running_entry, stderr_service_log, stop_overdue, stop_requested,
+    stop_requested_within, Entry, InstalledPaths, ServiceExit, StopCause, StopSignal,
+    ENROLLMENT_ROUND_WAIT, EVENT_SOURCE, EXIT_NOT_STARTED_BY_SCM, EXIT_SERVICE_LOG,
+    PENDING_UNKNOWN, STDERR_NOT_STARTED_BY_SCM, STDERR_RELATIVE_CONFIG,
 };
 use crate::config::AgentConfig;
 use crate::custody::{self, Kind, Policy};
@@ -55,7 +57,7 @@ use crate::instance_lock::{self, stderr_lock_failed, LockOutcome};
 use crate::response::acts::InstalledActs;
 use crate::response::state::{State, StateFile};
 use crate::response::Setup;
-use crate::{Capture, StopOutcome};
+use crate::Capture;
 
 /// How often a pending state's checkpoint advances.
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(5);
@@ -217,7 +219,7 @@ unsafe fn wide_argument(argument: PWSTR) -> String {
     String::from_utf16_lossy(std::slice::from_raw_parts(argument, len))
 }
 
-/// STOP and SHUTDOWN record the stop; the status thread reports
+/// STOP, SHUTDOWN and PRESHUTDOWN record the stop; the status thread reports
 /// `STOP_PENDING` and the run sees the watch channel. Nothing here blocks.
 unsafe extern "system" fn control_handler(
     control: u32,
@@ -242,26 +244,23 @@ fn stop_cause(control: u32) -> Option<StopCause> {
     match control {
         SERVICE_CONTROL_STOP => Some(StopCause::Stop),
         SERVICE_CONTROL_SHUTDOWN => Some(StopCause::Shutdown),
+        SERVICE_CONTROL_PRESHUTDOWN => Some(StopCause::Preshutdown),
         _ => None,
     }
 }
 
-/// Run the service as a task of its own, beside a watchdog that ends it 60
-/// seconds after a stop, whatever the run is doing; a run that panics is a
+/// Run the service as a task of its own, beside a watchdog that ends it at
+/// the stop's deadline, whatever the run is doing; a run that panics is a
 /// failure with code 1. A file log that keeps failing stops the service
 /// like STOP, and a stop that then ends cleanly is code 13 (item 3; a
 /// failure of its own keeps its code).
 async fn supervise(
     config_path: PathBuf,
     arguments: Vec<String>,
-    stop: watch::Receiver<Option<StopCause>>,
+    stop: StopSignal,
     events: Arc<EventLog>,
 ) -> ServiceExit {
     let mut run = tokio::spawn(serve(config_path, arguments, stop.clone(), events));
-    let watchdog = async move {
-        stopped(stop).await;
-        tokio::time::sleep(STOP_DEADLINE).await;
-    };
     let exit = tokio::select! {
         biased;
         joined = &mut run => joined.unwrap_or_else(|e| ServiceExit::Failed {
@@ -271,9 +270,10 @@ async fn supervise(
                 if e.is_panic() { "panic" } else { "cancelled" }
             ),
         }),
-        _ = watchdog => {
+        deadline = stop_overdue(stop) => {
             run.abort();
             ServiceExit::DeadlineExpired {
+                deadline,
                 pending: PENDING_UNKNOWN,
                 undelivered: None,
             }
@@ -286,7 +286,7 @@ async fn supervise(
 async fn serve(
     config_path: PathBuf,
     arguments: Vec<String>,
-    stop: watch::Receiver<Option<StopCause>>,
+    stop: StopSignal,
     events: Arc<EventLog>,
 ) -> ServiceExit {
     let status = &SHARED.get().expect("set before the run").status;
@@ -461,30 +461,16 @@ async fn serve(
             Arc::new(InstalledActs::new()),
         )
     });
-    let options = crate::SecureOptions {
-        stop_budget: Some(STOP_BUDGET),
-        sets,
-        response,
-    };
+    let options = crate::SecureOptions { sets, response };
     let outcome = crate::run_secure_with(
         config,
         identity,
         Capture::Platform { holds_lock },
-        stop_requested(stop),
+        stop_requested_within(stop.clone()),
         options,
     )
     .await;
-    match outcome {
-        Ok(StopOutcome::Completed { undelivered }) => ServiceExit::Clean { undelivered },
-        Ok(StopOutcome::DeadlineExpired {
-            pending,
-            undelivered,
-        }) => ServiceExit::DeadlineExpired {
-            pending,
-            undelivered: Some(undelivered),
-        },
-        Err(e) => failed(e.exit_code(), e.stderr_line()),
-    }
+    ServiceExit::of_run(outcome, &stop)
 }
 
 /// The purge start (SPEC-024 Amendment 2026-11-15, point 4): the lock first,
@@ -553,11 +539,6 @@ fn canonicalize(config: &mut AgentConfig, paths: &InstalledPaths) {
 
 fn failed(code: u8, line: String) -> ServiceExit {
     ServiceExit::Failed { code, line }
-}
-
-/// Resolves once the service is to stop, for the watchdog.
-async fn stopped(mut stop: watch::Receiver<Option<StopCause>>) {
-    let _ = stop.wait_for(Option::is_some).await;
 }
 
 /// A migration's and an adoption's steps keep `START_PENDING` advancing.
@@ -656,8 +637,8 @@ impl Status {
         }
     }
 
-    /// `RUNNING`, accepting STOP and SHUTDOWN alone; never after a stop.
-    /// Whether it was reported.
+    /// `RUNNING`, accepting STOP, SHUTDOWN and PRESHUTDOWN alone; never after
+    /// a stop. Whether it was reported.
     fn running(&self) -> bool {
         let mut current = self.lock();
         if current.status.dwCurrentState == SERVICE_START_PENDING
@@ -666,7 +647,7 @@ impl Status {
             self.enter(
                 &mut current,
                 SERVICE_RUNNING,
-                SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN,
+                SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_PRESHUTDOWN,
             );
             return true;
         }
@@ -822,14 +803,19 @@ impl Drop for EventLog {
 mod tests {
     use super::*;
 
-    /// SPEC-024 install_ac_018 (Amendment 2026-12-24): the control handler
-    /// tells the two stops apart, and no other control stops the service.
+    /// SPEC-024 install_ac_018 (Amendments 2026-12-24 and 2026-12-25): the
+    /// control handler tells the three stops apart, and no other control stops
+    /// the service.
     #[test]
     fn install_ac_018_each_control_has_its_own_cause() {
         assert_eq!(stop_cause(SERVICE_CONTROL_STOP), Some(StopCause::Stop));
         assert_eq!(
             stop_cause(SERVICE_CONTROL_SHUTDOWN),
             Some(StopCause::Shutdown)
+        );
+        assert_eq!(
+            stop_cause(SERVICE_CONTROL_PRESHUTDOWN),
+            Some(StopCause::Preshutdown)
         );
         assert_eq!(stop_cause(SERVICE_CONTROL_INTERROGATE), None);
     }

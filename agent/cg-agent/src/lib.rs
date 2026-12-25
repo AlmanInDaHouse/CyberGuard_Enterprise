@@ -283,11 +283,11 @@ pub const PENDING_TEARDOWN: &str = "the capture teardown and the final going_off
 pub const PENDING_FINAL_REQUEST: &str = "the final going_offline request";
 
 /// [`run_secure`], with a `stop_budget`: the total time from the shutdown
-/// signal for the capture teardown and the final POST (the service's
-/// 60-second deadline, SPEC-024 §Operational §3). The final request's
-/// timeout is bounded by what is left of it; when it runs out the outcome
-/// is [`StopOutcome::DeadlineExpired`]. Without a budget (the console) the
-/// stop is unbounded, as before.
+/// signal for the capture teardown and the final POST (inside the service's
+/// deadline, SPEC-024 §Operational §3). The final request's timeout is
+/// bounded by what is left of it; when it runs out the outcome is
+/// [`StopOutcome::DeadlineExpired`]. Without a budget (the console) the stop
+/// is unbounded, as before.
 pub async fn run_secure_within<F>(
     config: AgentConfig,
     identity: crate::identity::Identity,
@@ -300,18 +300,19 @@ where
     F: Future<Output = ()> + Send + 'static,
 {
     let options = SecureOptions {
-        stop_budget,
         sets,
         // SPEC-037 §Operational §7: the console's [response] table, if any.
         response: crate::response::Setup::console(&config),
+    };
+    let shutdown_signal = async move {
+        shutdown_signal.await;
+        stop_budget
     };
     run_secure_with(config, identity, capture, shutdown_signal, options).await
 }
 
 /// What a secure run is given beside its configuration.
 pub struct SecureOptions {
-    /// The stop's total time ([`run_secure_within`]).
-    pub stop_budget: Option<Duration>,
     /// Where a renewal writes the identity; `None`, and no renewal, without
     /// `[enrollment]`.
     pub sets: Option<crate::identity::sets::IdentitySets>,
@@ -320,7 +321,9 @@ pub struct SecureOptions {
 }
 
 /// [`run_secure_within`], with the response channel its caller sets up: the
-/// service's, on its own state and acts.
+/// service's, on its own state and acts. The `shutdown_signal` itself gives
+/// the stop's budget, since the service's depends on what stops it (SPEC-024
+/// Amendment 2026-12-25, point 2).
 pub async fn run_secure_with<F>(
     config: AgentConfig,
     identity: crate::identity::Identity,
@@ -329,16 +332,12 @@ pub async fn run_secure_with<F>(
     options: SecureOptions,
 ) -> Result<StopOutcome, AgentError>
 where
-    F: Future<Output = ()> + Send + 'static,
+    F: Future<Output = Option<Duration>> + Send + 'static,
 {
     use crate::errors::TlsError;
     use crate::response::Channel;
 
-    let SecureOptions {
-        stop_budget,
-        sets,
-        response,
-    } = options;
+    let SecureOptions { sets, response } = options;
     let start_time = Instant::now();
 
     // The capture source: the identity is already loaded, so the ETW
@@ -422,8 +421,11 @@ where
         paths,
         Arc::clone(&channel),
     );
-    let mut shutdown_signal = pin!(shutdown_signal);
-    let in_flight = delivery.run_until(shutdown_signal.as_mut()).await?;
+    let mut stop_budget = None;
+    let in_flight = {
+        let mut shutdown = pin!(async { stop_budget = shutdown_signal.await });
+        delivery.run_until(shutdown.as_mut()).await?
+    };
 
     // SPEC-037 §Operational §4: no order is taken once the stop begins, and
     // the one being obeyed is not waited for.

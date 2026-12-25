@@ -1,6 +1,6 @@
-//! SPEC-024 install_ac_018 (its Amendment 2026-12-24): the service's log
-//! names the control that stopped it, on the code between the control
-//! handler and the work it ends. The real `STOP` is in
+//! SPEC-024 install_ac_018 (its Amendments 2026-12-24 and 2026-12-25): the
+//! service's log names the control that stopped it, on the code between the
+//! control handler and the work it ends. The real `STOP` is in
 //! `install_ac_007_service.rs`. The log takes a global subscriber, so this
 //! binary holds this one test, which reads each stop's lines apart.
 
@@ -88,8 +88,13 @@ async fn install_ac_018_the_log_names_the_control_that_stopped_the_service() {
     for (causes, control) in [
         (&[StopCause::Stop][..], "stop"),
         (&[StopCause::Shutdown][..], "shutdown"),
+        (&[StopCause::Preshutdown][..], "preshutdown"),
         (&[StopCause::Stop, StopCause::Shutdown][..], "stop"),
         (&[StopCause::Shutdown, StopCause::Stop][..], "shutdown"),
+        (
+            &[StopCause::Preshutdown, StopCause::Shutdown][..],
+            "preshutdown",
+        ),
         (&[StopCause::Stop, StopCause::LogFailure][..], "stop"),
     ] {
         let lines = a_stopped_run(&log, &pki, causes).await;

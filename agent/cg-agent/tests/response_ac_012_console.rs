@@ -50,9 +50,9 @@ async fn console(orders: &[Value], host: Option<Arc<Host>>, path: &Path) -> Vec<
         Capture::Ring(Arc::new(EventRing::new(16))),
         async move {
             let _ = stopped.await;
+            None
         },
         SecureOptions {
-            stop_budget: None,
             sets: None,
             response: setup,
         },
