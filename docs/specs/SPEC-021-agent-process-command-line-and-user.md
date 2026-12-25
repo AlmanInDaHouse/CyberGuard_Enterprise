@@ -585,7 +585,24 @@ Once this SPEC is `Accepted`, each is amended by scope where it differs; its tex
 
 **§Data contracts §7.** Neither `FINAL` nor the row policy needs a column that its query does not name. The grant names the 31 columns that the api's queries read.
 
-**A grant by columns was not enough, so the settings profile changes, against §7's words.** ClickHouse adds the text of two settings to a query as a condition, `additional_table_filters` and `parallel_replicas_custom_key`, and does not check the columns they name against the grant. `readonly = 2` lets a user send settings. So a compromised api could ask whether a command line equals a text, or begins with one, and read it by asking again. The first review of the code supposed it, and a test confirmed both. The profile `cg_api_limits` now fixes the two (`CONST`), in a new installation and in the upgrade's step. cmdline_ac_013 also gives every setting that takes a text, 54 of 1091 in the pinned version, a condition over an excluded column, and asks that no answer depends on it, so that a later version's third is seen. `readonly = 2` stays (ADR-0015's Amendment 2026-12-15). Discarded: `readonly = 1` with a list of the settings the api may send, which is firmer and changes that amendment.
+**A grant by columns was not enough, so the api reads a view, against §7's words.** ClickHouse adds the text of two settings to a query as a condition, `additional_table_filters` and `parallel_replicas_custom_key`, and does not check the columns they name against the grant. `readonly = 2` lets a user send settings. So a compromised api could ask whether a command line equals a text, or begins with one, and read it by asking again. The first review of the code supposed it, and a test confirmed both. Fixing the two (`CONST`) in the profile of `cg_api` stops them in the query's own settings alone. In a subquery, a `WITH`, the first branch of a `UNION` or a `view()`, the new analyzer of the pinned version, 24.8.14.39, applies them without checking the profile.
+
+ClickHouse does check them on the way into a view of another user: a query's settings pass into it under that user's profile, wherever the query wrote them. So the bundle has:
+
+- A database, `cyberguard_api`, with one view, `cges_events`: the 31 columns, each of the table's type, and `SQL SECURITY DEFINER`.
+- The view's user, `cg_api_view`, as whom nobody signs in (`HOST NONE`). The `SELECT` on those columns of the table, the row policy `cg_api_event_classes` and the profile `cg_api_view_limits`, which fixes the two settings, are this user's.
+- `cg_api` with `SELECT` on the view, and no right on `cyberguard`. It keeps `readonly = 2` (ADR-0015's Amendment 2026-12-15), and its profile is SPEC-032's. A `SELECT` of an excluded column fails on the view because it has no such column, and on the table for access.
+
+ClickHouse ignores the keyword `FINAL` on a view, without an error, and an event delivered twice came back twice. The api's three reads that use it, the drill's, an alert's logon name and a kill's, now send the setting `final` too, which reaches the table.
+
+cmdline_ac_013 gives each setting that takes a text, 54 of 1091 in the pinned version, a condition over an excluded column, once true and once false, in 12 places of a query and four modes: 5376 questions, and no answer depends on the column. With the two settings fixed in the profile of `cg_api` instead, 40 of the 2688 pairs differed. A user with the grant on the table is told in every place, so the questions do ask. A later version's third setting is seen there. On 3 000 000 rows the api's statements gave the same answers through the view, read the same rows and took about the same time.
+
+Discarded:
+
+- The two settings fixed in the profile of `cg_api` alone, for the reason above.
+- The old analyzer fixed there too, which does check a subquery's settings: `SETTINGS allow_experimental_analyzer = DEFAULT` brings the new one back, unchecked.
+- `readonly = 1`: it refuses a query's own settings, those the api needs to send among them, and not a subquery's.
+- A table of their own for the excluded columns: a second insert for each batch, and a join in detection.
 
 **§Operational §1 to §3.**
 
@@ -600,7 +617,7 @@ Once this SPEC is `Accepted`, each is amended by scope where it differs; its tex
 
 **Acceptance criteria.** cmdline_ac_001's generator makes 100 000 lines of hostile text, 100 000 scripts and 25 000 known forms; the two bounds cmdline_ac_002 asks of those lines are asserted there. cmdline_ac_007 logs at `trace` through the agent's own `log.level`, since the agent reads no `RUST_LOG`. cmdline_ac_012's bundle case reads `system.text_log`'s `value` columns too.
 
-**Effect on other documents, added:** SPEC-030 and SPEC-035, where they say that the command line is not captured: it is captured, and no rule or correlation reads it. `docs/operations/install.md` (the messages of exit 9), `configuration.md` (the period of class 1007), `docs/product/sizing-note.md` and `validation-plan.md` (the second session), and `docs/engineering/agent-operations.md` (the elevated gate's tests).
+**Effect on other documents, added:** ADR-0015, SPEC-023 and SPEC-032, by their amendments of 2026-12-25, for the api's view. SPEC-030 and SPEC-035, where they say that the command line is not captured: it is captured, and no rule or correlation reads it. `docs/operations/install.md` (the messages of exit 9), `configuration.md` (the period of class 1007), `docs/product/sizing-note.md` and `validation-plan.md` (the second session), and `docs/engineering/agent-operations.md` (the elevated gate's tests).
 
 Status stays `Accepted`. Claude Code's, under CLAUDE.md, *Decision authority*.
 

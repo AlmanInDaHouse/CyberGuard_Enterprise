@@ -220,18 +220,21 @@ CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USIN
 CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
 ```
 
-Stop if it prints anything else, and keep the writers stopped: the installation's ClickHouse users then differ from those `clickhouse/initdb/10-users.sh` creates. An installation upgraded without this step goes on, with no error, with `cg_api` reading class 1007 alone and with no bound on its queries' time: the api returns no connection or logon, and counts those an incident's alerts cite among the events the store did not return ([forensic-verification.md](forensic-verification.md#what-the-export-and-the-report-carry)).
+On an installation that already has [the step below](#the-apis-clickhouse-user-reads-no-command-line), the policy's line ends in `TO cg_api_view`. Stop if it prints anything else, and keep the writers stopped. Without this step the one below stops at the row policy it moves, and the api reads no event.
 
 #### The api's ClickHouse user reads no command line
 
-A bundle whose `clickhouse/initdb/10-users.sh` names the columns of its grant to `cg_api` lets the api read those columns of `cges_events` alone, the ones its queries read. A process's command line and user, and the marks beside them, are not among them (SPEC-021 §Data contracts §7). An earlier bundle granted the whole table, those columns with it once the migrations add them. Nor does it let the api send the two ClickHouse settings through which a query could ask what those columns hold without reading them, `additional_table_filters` and `parallel_replicas_custom_key`. On an upgrade to such a bundle, these statements close the two settings, take the old grant away and give the new one. They need the profile `cg_api_limits`, which [the step above](#the-apis-clickhouse-user-reads-connections-and-logons) creates:
+A bundle whose `clickhouse/initdb/10-users.sh` creates the view `cyberguard_api.cges_events` has the api read that view, and no longer the table (SPEC-021 §Data contracts §7). The view has the columns of `cges_events` the api's queries read. A process's command line and user, and the marks beside them, are not among them, while an earlier bundle grants `cg_api` the whole table, those columns with it once the migrations add them. A query through the view reads with the rights of a second user, `cg_api_view`, which nobody signs in as. On an upgrade to such a bundle, these statements take the table from `cg_api`, create the view, its user and that user's settings profile, move the row policy to that user, and give the view to `cg_api`. They need the row policy and the profile that [the step above](#the-apis-clickhouse-user-reads-connections-and-logons) creates:
 
 <!-- upgrade: clickhouse-api-columns -->
 
 ```sh
 docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
-ALTER SETTINGS PROFILE cg_api_limits SETTINGS max_execution_time = 300 MAX 300, additional_table_filters CONST, parallel_replicas_custom_key CONST;
 REVOKE SELECT ON cyberguard.cges_events FROM cg_api;
+CREATE DATABASE IF NOT EXISTS cyberguard_api;
+CREATE USER IF NOT EXISTS cg_api_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_view_limits SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_view;
+ALTER ROW POLICY cg_api_event_classes ON cyberguard.cges_events TO cg_api_view;
 GRANT SELECT(
   org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
   process_pid, process_uid, process_name, image_file_name, process_parent_pid,
@@ -239,26 +242,62 @@ GRANT SELECT(
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
   auth_protocol, auth_protocol_id, src_hostname, elevated_token
-) ON cyberguard.cges_events TO cg_api;
+) ON cyberguard.cges_events TO cg_api_view;
+CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events (
+  org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
+  time DateTime64(9, 'UTC'), arrived_at DateTime64(3, 'UTC'),
+  process_pid UInt32, process_uid String, process_name String, image_file_name String,
+  process_parent_pid Nullable(UInt32), process_exit_code Nullable(Int32),
+  process_kernel_created_time Nullable(DateTime64(9, 'UTC')),
+  src_ip String, src_port UInt16, dst_ip String, dst_port UInt16,
+  net_protocol String, net_direction String,
+  user_uid String, user_name String, user_domain String, logon_type_id UInt8,
+  status_id UInt8, status_code String, status_detail String,
+  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool)
+) DEFINER = cg_api_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+FROM cyberguard.cges_events;
+ALTER USER cg_api DEFAULT DATABASE cyberguard_api;
+ALTER SETTINGS PROFILE cg_api_limits SETTINGS max_execution_time = 300 MAX 300;
+GRANT SELECT ON cyberguard_api.cges_events TO cg_api;
 SQL
 ```
 
-It prints nothing. Then check the user's rights:
+It prints nothing. Then check what ClickHouse holds:
 
 <!-- upgrade: clickhouse-api-columns-check -->
 
 ```sh
-docker compose exec -T clickhouse clickhouse-client --multiquery -q "SHOW GRANTS FOR cg_api; SHOW CREATE SETTINGS PROFILE cg_api_limits"
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+SHOW CREATE USER cg_api, cg_api_view;
+SHOW GRANTS FOR cg_api;
+SHOW GRANTS FOR cg_api_view;
+SHOW CREATE SETTINGS PROFILE cg_api_limits;
+SHOW CREATE SETTINGS PROFILE cg_api_view_limits;
+SHOW CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events;
+EXISTS VIEW cyberguard_api.cges_events;
+SQL
 ```
 
-It prints two lines, the first with the columns in alphabetical order:
+It prints the two users, their rights, with the columns in alphabetical order, their profiles, the row policy, and `1` for the view:
 
 ```text
-GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api
-CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300., additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api
+CREATE USER cg_api IDENTIFIED WITH sha256_password DEFAULT DATABASE cyberguard_api SETTINGS readonly = 2
+CREATE USER cg_api_view IDENTIFIED WITH sha256_password HOST NONE
+GRANT SELECT ON cyberguard_api.cges_events TO cg_api
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api_view
+CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
+CREATE SETTINGS PROFILE `cg_api_view_limits` SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_view
+CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api_view
+1
 ```
 
-Stop if it prints anything else, and keep the writers stopped. If the first block failed after its second statement, `cg_api` can read nothing: run it again. An installation upgraded without this step goes on, with no error, with an api whose ClickHouse credentials read every command line. From this bundle on, a release whose api reads a column more has a step here that adds it; without that step the api's queries are refused.
+Stop if it prints anything else, and keep the writers stopped. If the first block failed, run it again: until it ends, `cg_api` may have nothing to read. Without this step the newer release's api starts, and answers `503` to each request that reads events, because its compose file names the view's database. From this bundle on, a release whose api reads a column more has a step here that adds it to the view and to its user's grant.
 
 ## Upgrading the agent on an endpoint
 

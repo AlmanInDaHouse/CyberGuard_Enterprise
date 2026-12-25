@@ -669,6 +669,18 @@ this SPEC's effect; its lines on §8 and R11 land with the commit that widens th
   compromised api adds through the widened row policy; a person's name inside an image path or a
   workstation's name.
 
+## Amendment 2026-12-25 (SPEC-021): the api's user reads a view
+
+§Data contracts §7 reads as SPEC-021's Amendment 2026-12-25 and ADR-0015's have it. `cg_api` has
+`SELECT` on the view `cyberguard_api.cges_events` alone, and not on `cyberguard.cges_events`. The row
+policy `cg_api_event_classes` is on the table, for `cg_api_view`, the view's user. The profile
+`cg_api_limits`, `readonly = 2` and the rest of §7 stand. The explorer's query does not change, and its
+limits reach the table through the view. The
+profile's 300 seconds bound every query the api's code sends, but this version of ClickHouse does not
+refuse a query that resets the setting (`max_execution_time = DEFAULT`), so a compromised api could run
+one without a bound (debt #210). deploy_ac_007 and explore_ac_010 read with the view in the
+place of the table. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md) — the reader; its Amendment

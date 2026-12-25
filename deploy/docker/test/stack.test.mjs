@@ -17,9 +17,12 @@ import { after, before, describe, test } from "node:test";
 import { connect as tlsConnect } from "node:tls";
 import {
   API_EXCLUDED_COLUMNS,
+  COMMAND_LINE_PLACES,
   IS_ROOT,
   REPO,
   TAG,
+  clickhouseAnswer,
+  commandLineTold,
   copyBundle,
   freePort,
   freshCode,
@@ -386,7 +389,9 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
   });
 
   // As SPEC-032 restates it (its §Data contracts §7; SPEC-030 v1det_ac_017): the api reads the
-  // three classes it returns, under a ceiling on a query's time that no query lifts.
+  // three classes it returns, under a ceiling on a query's time that no query may send more than. It reads them
+  // in the view of the database cyberguard_api, and nothing of cyberguard (SPEC-021 §Data contracts
+  // §7).
   test("deploy_ac_007: the api reads classes 1007, 4001 and 3002 alone, under its time ceiling, and writes nothing; ingest reads every class", () => {
     const ids = { 1007: crypto.randomUUID(), 4001: crypto.randomUUID(), 3002: crypto.randomUUID(), 6003: crypto.randomUUID() };
     const rows = Object.entries(ids)
@@ -397,18 +402,19 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     const adminPw = env.get("CG_CH_ADMIN_PASSWORD");
     const insert = clickhouse("cg_ingest", ingestPw, `INSERT INTO cyberguard.cges_events (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, time) VALUES ${rows}`);
     assert.equal(insert.status, 0, insert.stderr);
-    const which = `SELECT class_uid FROM cyberguard.cges_events WHERE toString(event_id) IN ('${Object.values(ids).join("','")}') ORDER BY class_uid`;
-    const asApi = clickhouse("cg_api", apiPw, which);
+    const which = (database) => `SELECT class_uid FROM ${database}.cges_events WHERE toString(event_id) IN ('${Object.values(ids).join("','")}') ORDER BY class_uid`;
+    const asApi = clickhouse("cg_api", apiPw, which("cyberguard_api"));
     assert.equal(asApi.status, 0, asApi.stderr);
     assert.equal(asApi.stdout.trim().split("\n").join(","), "1007,3002,4001");
-    const asIngest = clickhouse("cg_ingest", ingestPw, which);
+    assert.equal(clickhouseAnswer(clickhouse("cg_api", apiPw, which("cyberguard"))), "ACCESS_DENIED");
+    const asIngest = clickhouse("cg_ingest", ingestPw, which("cyberguard"));
     assert.equal(asIngest.stdout.trim().split("\n").join(","), "1007,3002,4001,6003");
     // A start's kernel creation time, to the nanosecond, which the api signs an order with
     // (SPEC-037 §Data contracts §5).
     const start = crypto.randomUUID();
     const started = clickhouse("cg_ingest", ingestPw, `INSERT INTO cyberguard.cges_events (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, time, process_kernel_created_time) VALUES (generateUUIDv4(), '${start}', 1007, 1, 1, 'u', 'n', now64(9), fromUnixTimestamp64Nano(1798192800123456789))`);
     assert.equal(started.status, 0, started.stderr);
-    const created = clickhouse("cg_api", apiPw, `SELECT toString(toUnixTimestamp64Nano(process_kernel_created_time)) FROM cyberguard.cges_events WHERE toString(event_id) = '${start}'`);
+    const created = clickhouse("cg_api", apiPw, `SELECT toString(toUnixTimestamp64Nano(process_kernel_created_time)) FROM cyberguard_api.cges_events WHERE toString(event_id) = '${start}'`);
     assert.equal(created.status, 0, created.stderr);
     assert.equal(created.stdout.trim(), "1798192800123456789");
     // The profile's ceiling: 300 s by default, and a query that sends more is refused.
@@ -418,9 +424,11 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     const above = clickhouse("cg_api", apiPw, "SELECT 1 SETTINGS max_execution_time = 301");
     assert.notEqual(above.status, 0, "cg_api ran a query above the ceiling");
     assert.match(above.stderr, /SETTING_CONSTRAINT_VIOLATION/, above.stderr);
-    const apiInsert = clickhouse("cg_api", apiPw, `INSERT INTO cyberguard.cges_events (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, time) VALUES (generateUUIDv4(), generateUUIDv4(), 1007, 1, 1, 'u', 'n', now64(9))`);
-    assert.notEqual(apiInsert.status, 0, "cg_api inserted a row");
-    assert.match(apiInsert.stderr, /READONLY|ACCESS_DENIED/, apiInsert.stderr);
+    for (const database of ["cyberguard", "cyberguard_api"]) {
+      const apiInsert = clickhouse("cg_api", apiPw, `INSERT INTO ${database}.cges_events (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, time) VALUES (generateUUIDv4(), generateUUIDv4(), 1007, 1, 1, 'u', 'n', now64(9))`);
+      assert.notEqual(apiInsert.status, 0, `cg_api inserted a row into ${database}`);
+      assert.match(apiInsert.stderr, /READONLY|ACCESS_DENIED/, apiInsert.stderr);
+    }
     const heartbeats = clickhouse("cg_api", apiPw, "SELECT count() FROM cyberguard.heartbeats");
     assert.notEqual(heartbeats.status, 0, "cg_api read heartbeats");
     assert.match(heartbeats.stderr, /ACCESS_DENIED/, heartbeats.stderr);
@@ -428,7 +436,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     const quarantine = clickhouse("cg_api", apiPw, "SELECT count() FROM cyberguard.cges_quarantine");
     assert.notEqual(quarantine.status, 0, "cg_api read cges_quarantine");
     assert.match(quarantine.stderr, /ACCESS_DENIED/, quarantine.stderr);
-    // cges_events alone: not the system log tables, which hold other users' queries, and
+    // The view alone: not the system log tables, which hold other users' queries, and
     // which the administrator reads. (ClickHouse leaves system.tables, columns and databases
     // to every user, filtered to what that user may see.)
     assert.equal(clickhouse("cg_admin", adminPw, "SYSTEM FLUSH LOGS").status, 0);
@@ -733,30 +741,43 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     });
   });
 
-  describe("cmdline_ac_013: the api's ClickHouse user reads the columns the api's queries name, and no other", () => {
-    test("as cg_api, a SELECT of each excluded column fails for access, in the answer or in a filter", () => {
+  describe("cmdline_ac_013: the api's ClickHouse user reads a view of the columns the api's queries name, and nothing else", () => {
+    test("a new installation has what the upgrade's step leaves, as its check prints it", () => {
+      const upgrade = readFileSync(join(REPO, "docs/operations/upgrade.md"), "utf8").replaceAll("\r", "");
+      const check = /<!-- upgrade: clickhouse-api-columns-check -->\n\n```sh\n([\s\S]*?)```/.exec(upgrade)?.[1];
+      assert.ok(check, "the documented check");
+      const rights = ok("sh", ["-eu", "-c", check], { cwd: dir,
+        env: { ...process.env, COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: "docker-compose.yml:docker-compose.test.yml" } });
+      assert.ok(upgrade.includes(`\n${rights}\n`), rights);
+    });
+
+    test("nobody signs in as the view's user", () => {
+      assert.equal(clickhouseAnswer(clickhouse("cg_api_view", "", "SELECT 1")), "AUTHENTICATION_FAILED");
+    });
+
+    test("as cg_api, a SELECT of each excluded column fails, in the answer or in a filter: the view has none, and the table is refused", () => {
+      const asApi = (query) => clickhouseAnswer(clickhouse("cg_api", env.get("CG_CH_API_PASSWORD"), query));
       for (const column of API_EXCLUDED_COLUMNS) {
-        for (const query of [`SELECT ${column} FROM cyberguard.cges_events`, `SELECT event_id FROM cyberguard.cges_events FINAL WHERE toString(${column}) != ''`]) {
-          const r = clickhouse("cg_api", env.get("CG_CH_API_PASSWORD"), query);
-          assert.notEqual(r.status, 0, query);
-          assert.match(r.stderr, /ACCESS_DENIED/, `${query}: ${r.stderr}`);
+        for (const [table, error] of [["cyberguard_api.cges_events", "UNKNOWN_IDENTIFIER"], ["cyberguard.cges_events", "ACCESS_DENIED"]]) {
+          for (const query of [`SELECT ${column} FROM ${table}`, `SELECT event_id FROM ${table} FINAL WHERE toString(${column}) != ''`]) {
+            assert.equal(asApi(query), error, query);
+          }
         }
       }
     });
 
-    // The settings whose text ClickHouse adds to a query without checking its columns against the
-    // grant. explore-ac-010 (services/api) looks through every setting for another.
-    test("as cg_api, a query sends neither of the two settings that would tell what such a column holds", () => {
-      const column = "process_command_line = 1";
-      for (const setting of [`additional_table_filters = {'cyberguard.cges_events': '${column}'}`, `parallel_replicas_custom_key = '${column}'`]) {
-        const r = clickhouse("cg_api", env.get("CG_CH_API_PASSWORD"), `SELECT count() FROM cyberguard.cges_events SETTINGS ${setting}`);
-        assert.notEqual(r.status, 0, setting);
-        assert.match(r.stderr, /SETTING_CONSTRAINT_VIOLATION/, `${setting}: ${r.stderr}`);
-      }
+    // The administrator, who reads the table, is told by the same questions.
+    test("as cg_api, no setting tells what such a column holds, in the query or in a subquery", () => {
+      const asked = (user, password, database) => (query) => clickhouseAnswer(clickhouse(user, env.get(password), query, "--database", database, "--log_queries", "0"));
+      assert.deepEqual(commandLineTold(asked("cg_admin", "CG_CH_ADMIN_PASSWORD", "cyberguard")), COMMAND_LINE_PLACES);
+      assert.deepEqual(commandLineTold(asked("cg_api", "CG_CH_API_PASSWORD", "cyberguard_api")), []);
     });
 
-    // The export and the report read as the drill does, and ran under the same grant above.
-    test("every query of the api succeeds as cg_api: the drill's, an alert's logon name, the explorer's and a kill's", async () => {
+    // The export and the report read as the drill does, and ran through the same view above. Each
+    // event is stored twice, as a delivery repeated stores it, and no merge joins the copies.
+    test("every query of the api succeeds as cg_api, and gives an event delivered twice once: the drill's, an alert's logon name, the explorer's and a kill's", async (t) => {
+      asAdmin("SYSTEM STOP MERGES cyberguard.cges_events");
+      t.after(() => asAdmin("SYSTEM START MERGES cyberguard.cges_events"));
       const agent = randomUUID();
       const ids = { parent: randomUUID(), child: randomUUID(), connection: randomUUID(), logon: randomUUID(), alert: randomUUID(), incident: randomUUID() };
       asAdmin(`INSERT INTO cyberguard.cges_events
@@ -766,6 +787,8 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
         ('${agent}', '${ids.child}', 1007, 1, 701, 'uid-child', 'child.exe', 'C:\\\\Probe\\\\child.exe', 700, NULL, '', '', 0, '', '', '', 0, now64(9) - INTERVAL 30 SECOND),
         ('${agent}', '${ids.connection}', 4001, 1, 700, 'uid-parent', '', '', NULL, NULL, '192.0.2.10', '198.51.100.7', 443, '', '', '', 0, now64(9) - INTERVAL 20 SECOND),
         ('${agent}', '${ids.logon}', 3002, 1, 0, '', '', '', NULL, NULL, '192.0.2.11', '', 0, 'S-1-5-21-9-9-9-1002', 'p.robe', 'LAB', 3, now64(9) - INTERVAL 10 SECOND)`);
+      asAdmin(`INSERT INTO cyberguard.cges_events SELECT * REPLACE (arrived_at + INTERVAL 1 SECOND AS arrived_at) FROM cyberguard.cges_events WHERE agent_id = '${agent}'`);
+      assert.equal(asAdmin(`SELECT count() FROM cyberguard.cges_events WHERE agent_id = '${agent}'`), "8");
       psql(`INSERT INTO ingest.agents (agent_id, org_id, pubkey, cert_pem, expires_at) VALUES ('${agent}', 'default', '\\x00', 'seeded', now() + interval '1 day')`);
       psql(
         `INSERT INTO ingest.detection_rules (rule_id, title, level, category, severity_id, class_uid, cg_mitre, loaded)
@@ -1070,6 +1093,10 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       const list = apiGet("/v1/incidents", cookiesOf(signedIn).get("__Host-cgsess"));
       assert.equal(list.status, 200, list.body);
       assert.ok(list.body.includes(prior.incident), `${prior.incident} not listed`);
+      // The api's view is not in the archive: the new stack's initialisation made it.
+      const events = apiGet(`/v1/incidents/${prior.incident}/events`, cookiesOf(signedIn).get("__Host-cgsess"));
+      assert.equal(events.status, 200, events.body);
+      assert.equal(JSON.parse(events.body).events.length, 1);
     });
   });
 

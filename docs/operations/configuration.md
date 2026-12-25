@@ -346,7 +346,7 @@ The `ingest-migrate` one-shot has the same ClickHouse URL and database, the four
 | `API_CH_URL` | `http://clickhouse:8123` |
 | `API_CH_USER` | `cg_api` |
 | `API_CH_PASSWORD` | `${CG_CH_API_PASSWORD:?run setup.sh}` |
-| `API_CH_DB` | `cyberguard` |
+| `API_CH_DB` | `cyberguard_api`: it holds the view through which the api reads the events of `cyberguard` |
 | `API_DB_ENC_PASSPHRASE` | `${CG_API_DB_ENC_PASSPHRASE:?run setup.sh}` |
 | `API_FORENSIC_PASSPHRASE` | `${CG_API_FORENSIC_PASSPHRASE:?run setup.sh}` |
 | `API_BIND_HOST` | `0.0.0.0` |

@@ -766,11 +766,11 @@ deploy_ac_019 gains SPEC-029's notices_ac_005 to notices_ac_007, and its "names 
 
 - The bundle's ClickHouse configuration takes the settings SPEC-021 §Operational §5 states.
 - No setting of the operator's changes the 365 days of the two columns or the closed list: both are constants in the first release. Reopen: a data-protection officer asks for a shorter period or a pattern (SPEC-021 *Open questions* 3).
-- The api's ClickHouse user is narrowed to the columns its queries read. They include one that no route returns: a kill reads the process's kernel creation time (SPEC-021 §Data contracts §7).
+- The api's ClickHouse user is narrowed to the columns its queries read. They include one that no route returns: a kill reads the process's kernel creation time (SPEC-021 §Data contracts §7). It reads them through a view, `cyberguard_api.cges_events`, with the rights of the view's own user, `cg_api_view`. In §Operational §4, `cg_api`'s "`SELECT` on `cyberguard.cges_events` alone" reads: on that view alone, and the row policy is that user's.
 
 The item's reasons, that no code captured the two fields and that SPEC-021 was not written, are the record of its date, as *Decision record* 17 is.
 
-**Effect.** §Data contracts §3: no variable is added. §Operational §4, §9 and §10 are amended by scope in SPEC-021's *Effect on other documents*. Manuel decided the constants and the backups' rules on 2026-12-25 ("si a las cinco y si expreso ala 4 y 5").
+**Effect.** §Data contracts §3: no variable is added, and the bundle's `API_CH_DB` is `cyberguard_api`. deploy_ac_007: `cg_api` reads the view and is refused the table. §Operational §4, §9 and §10 are amended by scope in SPEC-021's *Effect on other documents*. Manuel decided the constants and the backups' rules on 2026-12-25 ("si a las cinco y si expreso ala 4 y 5").
 
 ## References
 

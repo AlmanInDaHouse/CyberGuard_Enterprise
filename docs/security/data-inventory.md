@@ -168,7 +168,7 @@ Every row of `cges_events` carries, beside its class's fields:
   administration port reached from a public address
   (`rules/windows/inbound_remote_admin_from_public_ip.yml`), and an alert it raises keeps the
   connection's two addresses (below). The api's ClickHouse user reads the rows of classes 1007,
-  4001 and 3002 (`deploy/docker/clickhouse/initdb/10-users.sh:31`), and the api returns a
+  4001 and 3002 (`deploy/docker/clickhouse/initdb/10-users.sh:46`), and the api returns a
   connection, to every role, where an incident's alert cites it and to the explorer's searches;
   the server's administrator reads it with `clickhouse-client`.
 - **[Owner] [Counsel]** Collecting every connection's addresses, which one rule and the explorer
@@ -292,8 +292,8 @@ days at the most; only the server's administrator reads it.
 | A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:184` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
-| The api's ClickHouse user | Rows of classes 1007, 4001 and 3002 of `cges_events` alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:29-32` |
-| Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:23`, `:27` |
+| The api's ClickHouse user | A view of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:43-76` |
+| Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:42`, `:77` |
 | The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:186` |
 | Whoever holds a backup and its passphrase | Every record and every event the backup holds, the command lines and the users of processes among them | `docs/operations/data-protection.md:282-299` |
 

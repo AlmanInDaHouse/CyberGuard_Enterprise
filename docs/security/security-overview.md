@@ -120,12 +120,12 @@ test of the repository reads the proxy's outbound traffic.
 - **The stores**: each service has its own credential in each store. In Postgres an owner role
   migrates and a runtime role holds, table by table and column by column, the rights its code
   uses; neither runtime role may delete a row; the api's runtime role cannot change or delete an
-  audit row; in ClickHouse the api's user reads only the rows of process, connection and logon
+  audit row; in ClickHouse the api's user reads, in a view and not in the table, only the rows of process, connection and logon
   events, and of them only the columns its queries name, not a process's command line or its user's
-  SID (SPEC-021 §Data contracts §7), each query within 300 s, and writes nothing; in Valkey each service reaches only its own
+  SID (SPEC-021 §Data contracts §7), each query the api sends within 300 s, and writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
   (`docs/adr/0022-single-node-production-deployment.md:48-50`, `:189-196`;
-  `deploy/docker/clickhouse/initdb/10-users.sh:28-33`).
+  `deploy/docker/clickhouse/initdb/10-users.sh:41-77`).
 
 ## Secrets custody
 

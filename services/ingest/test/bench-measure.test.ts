@@ -511,15 +511,17 @@ describe("P2.6 and P2.7: the dry mode and the record", () => {
 describe("P2.4: the server's export", () => {
   test("it reads every class as the administrator, read-only, with no password in an argument", () => {
     const sh = source("lab-export.sh");
-    // cg_api reads the rows of classes 1007, 4001 and 3002 alone (SPEC-032 §Data contracts
-    // §7); the administrator reads every row.
+    // cg_api reads the rows of classes 1007, 4001 and 3002 alone, through its view's user
+    // (SPEC-032 §Data contracts §7, SPEC-021 §Data contracts §7); the administrator reads every row.
     const users = readFileSync(
       fileURLToPath(
         new URL("../../../deploy/docker/clickhouse/initdb/10-users.sh", import.meta.url),
       ),
       "utf8",
     );
-    expect(users).toMatch(/ROW POLICY [^;]* USING class_uid IN \(1007, 4001, 3002\) TO cg_api;/);
+    expect(users).toMatch(
+      /ROW POLICY [^;]* USING class_uid IN \(1007, 4001, 3002\) TO cg_api_view;/,
+    );
     expect(users).toMatch(/ROW POLICY [^;]* USING 1 TO [^;]*cg_admin;/);
     // The administrator's name and password are the clickhouse container's environment.
     const compose = readFileSync(

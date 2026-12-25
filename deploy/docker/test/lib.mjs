@@ -58,6 +58,48 @@ export const API_EXCLUDED_COLUMNS = [
   "process_kernel_record_unavailable",
 ];
 
+/** What clickhouse-client answered in `r`: its output, or its error's name. */
+export function clickhouseAnswer(r) {
+  if (r.status === 0) return r.stdout.trim();
+  const name = /DB::Exception: [\s\S]*\(([A-Z][A-Z0-9_]*)\)/.exec(r.stderr)?.[1];
+  assert.ok(name, r.stderr);
+  return name;
+}
+
+/**
+ * The places in which a setting tells what a process's command line holds, to the user whose
+ * answers `ask` gives (`clickhouseAnswer`), on the `cges_events` of its database. Each of the two
+ * settings whose text ClickHouse adds to a query as a condition is sent with one that rows with no
+ * line meet and one that none meets: it tells when the two answers differ. It is written in the
+ * query, in a subquery, and in one under `= DEFAULT`, which brings back the new analyzer, whose
+ * subqueries no profile constrains. explore-ac-010 (services/api) asks with every setting that
+ * takes a text, in more places.
+ */
+export function commandLineTold(ask) {
+  const settings = {
+    additional_table_filters: (condition) => `additional_table_filters = {'cyberguard.cges_events': ${condition}}`,
+    parallel_replicas_custom_key: (condition) =>
+      `parallel_replicas_custom_key = ${condition}, parallel_replicas_count = 2, parallel_replica_offset = 1, max_parallel_replicas = 2`,
+  };
+  const count = (setting) => `SELECT count() FROM cges_events SETTINGS ${setting}`;
+  const places = {
+    "in the query": count,
+    "in a subquery": (setting) => `SELECT * FROM (${count(setting)})`,
+    "in a subquery, = DEFAULT above": (setting) => `SELECT * FROM (${count(setting)}) SETTINGS allow_experimental_analyzer = DEFAULT`,
+  };
+  const told = [];
+  for (const [name, setting] of Object.entries(settings)) {
+    for (const [place, query] of Object.entries(places)) {
+      const [held, other] = ["", "x"].map((line) => ask(query(setting(`'process_command_line = \\'${line}\\''`))));
+      if (held !== other) told.push(`${name}, ${place}`);
+    }
+  }
+  return told;
+}
+/** Every place `commandLineTold` asks in. */
+export const COMMAND_LINE_PLACES = ["additional_table_filters", "parallel_replicas_custom_key"].flatMap((name) =>
+  ["in the query", "in a subquery", "in a subquery, = DEFAULT above"].map((place) => `${name}, ${place}`));
+
 /** Runs a program; returns its status and output. */
 export function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
