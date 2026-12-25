@@ -2,7 +2,15 @@ import pg from "pg";
 import { expect } from "vitest";
 import type { Config } from "../../src/config.js";
 import { runPgMigrations } from "../../src/db/migrate.js";
+import type { NotifyConfig, NotifyMessage } from "../../src/notify/index.js";
 import type { HostState } from "../../src/schemas.js";
+import { HealthGuard } from "../../src/silence/health.js";
+import {
+  type SilenceScan,
+  type SilenceScanDeps,
+  createSilenceScan,
+} from "../../src/silence/scan.js";
+import { type SpyOptions, spyNotify } from "./notify.js";
 import { createPgDatabase, dropPgDatabase, pgDatabaseUrl } from "./throwaway.js";
 
 // SPEC-036 — the silent agents' fixtures. A scan reads every org's agents, so each test file that
@@ -74,3 +82,203 @@ export async function silentFor(pool: pg.Pool, agentId: string, seconds: number)
 
 /** `seconds` give or take 5, for what a test reads some moments after it set it. */
 export const about = (seconds: number): number => expect.closeTo(seconds, -1) as number;
+
+export interface AgentFixture {
+  orgId?: string;
+  /** Seconds since it was last heard; null for an agent never heard. */
+  ago: number | null;
+  /** Windows' kind; a server, always on, unless the test says otherwise. Null: it never sent one. */
+  kind?: "server" | "workstation" | null;
+  leaving?: "stop" | "shutdown" | "suspend";
+  alwaysOn?: boolean;
+  revoked?: boolean;
+}
+
+/** Agents as the route and an admin would have left their rows; returns their ids, in order. */
+export async function insertAgents(pool: pg.Pool, agents: AgentFixture[]): Promise<string[]> {
+  const ids = agents.map(() => globalThis.crypto.randomUUID());
+  await pool.query(
+    `INSERT INTO agents (agent_id, org_id, pubkey, cert_pem, expires_at, last_seen, host_kind, leaving,
+                         always_on, revoked_at, revocation_reason)
+     SELECT id, org, '\\x00', 'c', now() + interval '1 year', now() - make_interval(secs => ago), kind,
+            leaving, always_on, CASE WHEN revoked THEN now() END, CASE WHEN revoked THEN 'r' END
+       FROM unnest($1::uuid[], $2::text[], $3::float8[], $4::text[], $5::text[], $6::boolean[],
+                   $7::boolean[]) AS a (id, org, ago, kind, leaving, always_on, revoked)`,
+    [
+      ids,
+      agents.map((a) => a.orgId ?? "default"),
+      agents.map((a) => a.ago),
+      agents.map((a) => (a.kind === undefined ? "server" : a.kind)),
+      agents.map((a) => a.leaving ?? null),
+      agents.map((a) => a.alwaysOn ?? null),
+      agents.map((a) => a.revoked ?? false),
+    ],
+  );
+  return ids;
+}
+
+/** One agent; see `insertAgents`. */
+export async function insertAgent(pool: pg.Pool, agent: AgentFixture): Promise<string> {
+  return (await insertAgents(pool, [agent]))[0] as string;
+}
+
+/** Empties the tables a scan reads and writes, whose triggers would refuse it. */
+export async function emptied(pool: pg.Pool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    for (const table of [
+      "agent_silences",
+      "playbook_executions",
+      "triage_history",
+      "incidents",
+      "alerts",
+      "agents",
+    ]) {
+      await client.query(`DELETE FROM ${table}`);
+    }
+    await client.query("COMMIT");
+  } finally {
+    client.release();
+  }
+}
+
+export interface LoggedLine {
+  level: "info" | "error";
+  event: string;
+  fields: Record<string, unknown>;
+}
+
+export interface ScanHarness {
+  scan: SilenceScan;
+  health: HealthGuard;
+  /** Ingest's two clocks, in milliseconds, which stand still until a test moves them. */
+  clock: { mono: number; wall: number };
+  lines: LoggedLine[];
+  /** The lines of one event. */
+  logged(event: string): LoggedLine[];
+}
+
+/** A scan on `pool` with its own clocks and log, its health guard an hour old unless said. */
+export function scanHarness(
+  pool: pg.Pool,
+  options: Partial<Omit<SilenceScanDeps, "pool" | "log" | "health">> & { healthyMs?: number } = {},
+): ScanHarness {
+  const { healthyMs, ...deps } = options;
+  const clock = { mono: 0, wall: Date.now() };
+  const health = new HealthGuard(() => clock.mono);
+  clock.mono = healthyMs ?? 3_600_000;
+  const lines: LoggedLine[] = [];
+  const line = (level: LoggedLine["level"]) => (fields: Record<string, unknown>, event: string) => {
+    lines.push({ level, event, fields });
+  };
+  const scan = createSilenceScan({
+    pool,
+    health,
+    log: { info: line("info"), error: line("error") },
+    now: () => clock.wall,
+    ...deps,
+  });
+  return {
+    scan,
+    health,
+    clock,
+    lines,
+    logged: (event) => lines.filter((l) => l.event === event),
+  };
+}
+
+export interface RaisedRow {
+  agent_id: string;
+  org_id: string;
+  rule_id: string;
+  title: string;
+  severity_id: number;
+  alert_id: string;
+  status: string;
+}
+
+/** The alerts of the built-in rules, oldest first. */
+export async function builtInAlerts(pool: pg.Pool): Promise<RaisedRow[]> {
+  const r = await pool.query<RaisedRow>(
+    `SELECT agent_id, org_id, rule_id, title, severity_id, alert_id, status FROM alerts
+      WHERE rule_id LIKE 'cg.%' ORDER BY created_at, alert_id`,
+  );
+  return r.rows;
+}
+
+export interface IncidentOf {
+  incident_id: string;
+  agent_id: string;
+  org_id: string;
+  title: string;
+  severity_id: number;
+  status: string;
+  alert_ids: string[];
+}
+
+export async function incidentsOf(pool: pg.Pool): Promise<IncidentOf[]> {
+  const r = await pool.query<IncidentOf>(
+    `SELECT incident_id, agent_id, org_id, title, severity_id, status, alert_ids FROM incidents
+      ORDER BY created_at, incident_id`,
+  );
+  return r.rows;
+}
+
+export interface SilenceRow {
+  agent_id: string;
+  org_id: string;
+  leaving: string | null;
+  after_alert: boolean;
+  alert_id: string | null;
+  incident_id: string | null;
+  open: boolean;
+  ended: string | null;
+}
+
+/** The rows of `agent_silences`, by their start. */
+export async function silencesOf(pool: pg.Pool): Promise<SilenceRow[]> {
+  const r = await pool.query<SilenceRow>(
+    `SELECT agent_id, org_id, leaving, after_alert, alert_id, incident_id, resumed_at IS NULL AS open,
+            ended
+       FROM agent_silences ORDER BY silent_since, agent_id`,
+  );
+  return r.rows;
+}
+
+export interface SentNotices {
+  notify: NotifyConfig;
+  /** What each fake sender took. */
+  emails: NotifyMessage[];
+  posts: Record<string, unknown>[];
+  /** What `notify` logged of a send that failed. */
+  failures: Record<string, unknown>[];
+}
+
+/** Both of a deployment's channels, faked. */
+export function bothChannels(opts: SpyOptions = {}): SentNotices {
+  const spy = spyNotify(opts);
+  const posts: Record<string, unknown>[] = [];
+  const failures: Record<string, unknown>[] = [];
+  return {
+    notify: {
+      ...spy.notify,
+      webhook: {
+        format: "generic",
+        sender: {
+          post: async (body) => {
+            posts.push(JSON.parse(body) as Record<string, unknown>);
+          },
+        },
+      },
+      log: { warn: (fields) => failures.push(fields) },
+    },
+    emails: spy.sent,
+    posts,
+    failures,
+  };
+}
+
+/** `n` minutes in seconds. */
+export const minutes = (n: number): number => n * 60;

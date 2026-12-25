@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import type { HostState } from "../src/schemas.js";
 import { silenceColumns, silenceValues } from "../src/silence/reading.js";
@@ -8,9 +8,16 @@ import { enrolled, heartbeat, statementsDuring } from "./helpers/response.js";
 import {
   type SilenceDatabase,
   about,
+  bothChannels,
+  builtInAlerts,
+  emptied,
   hostState,
+  incidentsOf,
+  insertAgent,
+  scanHarness,
   silenceColumnsOf,
   silenceDatabase,
+  silencesOf,
   silentFor,
 } from "./helpers/silence.js";
 import type { AgentIdentity } from "./helpers/test-client.js";
@@ -18,7 +25,8 @@ import type { AgentIdentity } from "./helpers/test-client.js";
 // silent_ac_012 — SPEC-036 Amendment 2026-12-25 §3: how a silence ended. A request accepted 5
 // minutes or more after the previous one compares the silence, by the database's clock, with how
 // long Windows and the agent's process have been running, and the reading is written with
-// `last_seen`, in the same statement.
+// `last_seen`, in the same statement. The scan takes it, and one that reads `agent_started` raises
+// `cg.agent_stopped` when the silence has no alert (§2, line 7).
 
 const HOUR = 3600;
 
@@ -269,5 +277,137 @@ describe("silent_ac_012 — the limits of each reading", () => {
     const identity = await enrolled(harness, config);
     await report(identity, hostState({ windows_seconds: 0, agent_seconds: 0 }));
     expect(await silenceColumnsOf(pool, identity.agentId)).toMatchObject(NO_SILENCE);
+  });
+});
+
+describe("silent_ac_012 — line 7: an agent that comes back started again", () => {
+  const STARTED = hostState({ agent_seconds: 5 });
+
+  beforeEach(() => emptied(pool));
+
+  test.each(["stop", "shutdown", "suspend", undefined] as const)(
+    "whatever it had said (%s), it raises once, as soon as ingest starts",
+    async (leaving) => {
+      const identity = await heard(hostState(leaving === undefined ? {} : { leaving }));
+      await silentFor(pool, identity.agentId, 6 * 60);
+      const start = await pool.query<{ us: string; ms: string }>(
+        `SELECT (extract(epoch FROM last_seen) * 1000000)::bigint::text AS us,
+                floor(extract(epoch FROM last_seen) * 1000)::bigint::text AS ms FROM agents`,
+      );
+      await report(identity, STARTED);
+      const sent = bothChannels();
+      // The guard at its very start: line 7 needs none.
+      const h = scanHarness(pool, { notify: sent.notify, healthyMs: 0 });
+      await h.scan();
+      await h.scan();
+      const alerts = await pool.query(
+        `SELECT agent_id, rule_id, title, severity_id, dedup_key,
+                (extract(epoch FROM event_time) * 1000000)::bigint::text AS us FROM alerts`,
+      );
+      const ms = BigInt(start.rows[0]?.ms as string);
+      expect(alerts.rows).toEqual([
+        {
+          agent_id: identity.agentId,
+          rule_id: "cg.agent_stopped",
+          title: "Agent stopped while the computer was on",
+          severity_id: 4,
+          dedup_key: `${identity.agentId}::cg.agent_stopped::silence/${ms}::${ms / 300_000n}`,
+          us: start.rows[0]?.us,
+        },
+      ]);
+      expect((await incidentsOf(pool)).map((i) => i.severity_id)).toEqual([4]);
+      expect(await silencesOf(pool)).toEqual([
+        expect.objectContaining({
+          agent_id: identity.agentId,
+          leaving: leaving ?? null,
+          open: false,
+          ended: "agent_started",
+          alert_id: expect.any(String),
+        }),
+      ]);
+      expect(sent.emails).toHaveLength(1);
+      expect(sent.posts).toEqual([
+        expect.objectContaining({ rule_ids: ["cg.agent_stopped"], severity_id: 4 }),
+      ]);
+      expect((await silenceColumnsOf(pool, identity.agentId)).last_silence_taken).toBe(true);
+      expect(h.logged("agent_silence_resumed")).toHaveLength(1);
+    },
+  );
+
+  test("the other readings raise nothing, and leave no row of a silence that had none", async () => {
+    for (const state of [
+      hostState({ windows_seconds: 0, agent_seconds: 0 }),
+      hostState(),
+      null,
+    ] as const) {
+      const identity = await heard();
+      await silentFor(pool, identity.agentId, 6 * 60);
+      await report(identity, state);
+      const h = scanHarness(pool);
+      await h.scan();
+      expect([await builtInAlerts(pool), await silencesOf(pool), h.lines]).toEqual([[], [], []]);
+      expect((await silenceColumnsOf(pool, identity.agentId)).last_silence_taken).toBe(true);
+    }
+  });
+
+  test("a silence that has its alert raises no other, and shows how it ended", async () => {
+    const identity = await heard(hostState({ kind: "server" }));
+    await silentFor(pool, identity.agentId, 16 * 60);
+    const h = scanHarness(pool);
+    await h.scan();
+    await report(identity, { ...STARTED, kind: "server" });
+    await h.scan();
+    expect((await builtInAlerts(pool)).map((a) => a.rule_id)).toEqual(["cg.agent_silent"]);
+    expect(await silencesOf(pool)).toEqual([
+      expect.objectContaining({ open: false, ended: "agent_started" }),
+    ]);
+    // It stays open, for a person.
+    expect((await incidentsOf(pool)).map((i) => i.status)).toEqual(["open"]);
+  });
+
+  test("a silence recorded without an alert gains one on its row", async () => {
+    const identity = await heard();
+    await silentFor(pool, identity.agentId, HOUR);
+    const h = scanHarness(pool);
+    await h.scan();
+    expect(await silencesOf(pool)).toEqual([
+      expect.objectContaining({ alert_id: null, open: true }),
+    ]);
+    await report(identity, STARTED);
+    await h.scan();
+    expect(await silencesOf(pool)).toEqual([
+      expect.objectContaining({
+        alert_id: expect.any(String),
+        incident_id: expect.any(String),
+        open: false,
+        ended: "agent_started",
+      }),
+    ]);
+    expect((await builtInAlerts(pool)).map((a) => a.rule_id)).toEqual(["cg.agent_stopped"]);
+  });
+
+  test("a revoked agent's raises nothing", async () => {
+    const identity = await heard();
+    await silentFor(pool, identity.agentId, 6 * 60);
+    await report(identity, STARTED);
+    await pool.query("UPDATE agents SET revoked_at = now(), revocation_reason = 'r'");
+    await scanHarness(pool).scan();
+    expect(await builtInAlerts(pool)).toEqual([]);
+    expect((await silenceColumnsOf(pool, identity.agentId)).last_silence_taken).toBe(true);
+  });
+
+  test("101 of them: 100 in a scan, and the last in the next", async () => {
+    await insertAgent(pool, { ago: 10 });
+    await pool.query(
+      `INSERT INTO agents (agent_id, pubkey, cert_pem, expires_at, last_seen, last_silence_since,
+         last_silence_until, last_silence_ended, last_silence_taken)
+       SELECT gen_random_uuid(), '\\x00', 'c', now(), now(), now() - make_interval(mins => 10 + n),
+              now(), 'agent_started', false FROM generate_series(1, 101) AS n`,
+    );
+    const h = scanHarness(pool);
+    await h.scan();
+    expect(await builtInAlerts(pool)).toHaveLength(100);
+    await h.scan();
+    expect(await builtInAlerts(pool)).toHaveLength(101);
   });
 });

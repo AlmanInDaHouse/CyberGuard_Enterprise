@@ -12,6 +12,9 @@ that terminates the agent protocol and persists:
   For an agent with the response channel it first records what the agent reports of
   its orders, then answers with the ones that wait for it, each signed by the api
   (`src/response/`, [SPEC-037](../../docs/specs/SPEC-037-response-channel.md)).
+  It also keeps what the agent says as it leaves, and how each silence ended, from
+  which a scan beside the detection driver raises the agents that went silent
+  (`src/silence/`, [SPEC-036](../../docs/specs/SPEC-036-agent-silence-alert.md)).
 - `GET /health` — liveness.
 
 Persistence: agents/tokens/CA in **Postgres**, heartbeats in **ClickHouse**,
