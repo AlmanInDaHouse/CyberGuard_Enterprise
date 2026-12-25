@@ -66,8 +66,8 @@ test of the repository reads the proxy's outbound traffic.
 | Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99` |
 | Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:17-20`, `:271-280`; `agent/cg-agent/src/canonical.rs:1-3` |
 | Renewal | From 45 days before the end, the agent sends a new public key, signed by its current key and by the new one. The old certificate stops being accepted at the first accepted request under the new one. | `docs/adr/0004-agent-server-protocol.md:208`, `:210`; `agent/cg-agent/src/renewal.rs:31` |
-| Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:59-69` |
-| A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:75-84` |
+| Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:61-71` |
+| A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:77-86` |
 
 - The TLS listeners and the agent both restrict TLS to version 1.3 and the two suites
   `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` (`agent/cg-agent/src/tls.rs:30-50`,
@@ -229,10 +229,10 @@ Three fixed roles, enforced by the api on every route
 | Read the overview, the ATT&CK coverage and the org's playbook executions; download the period report, which names no person | yes | yes | yes | `services/api/src/overview/routes.ts:30-56` |
 | Forensic export and PDF report | no | yes | yes | `services/api/src/read/routes.ts:40`, `:121-168` |
 | Change an incident's status or assignee, an alert's status | no | yes | yes | `services/api/src/triage/routes.ts:34`, `:48-58` |
-| Read agents, their host names and revocations | no | yes | yes | `services/api/src/fleet/routes.ts:31`, `:65-75` |
+| Read agents, their host names, revocations and silences, and the agents of a silence's incident | no | yes | yes | `services/api/src/fleet/routes.ts:34`, `:68-78`, `:98-102` |
 | Order an isolation, a release or the end of a process, each submission with a fresh code; read the orders | no | yes | yes | `services/api/src/response/routes.ts:28`, `:37-67` |
-| Revoke an agent | no | no | yes | `services/api/src/fleet/routes.ts:77-84` |
-| Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:40-62` |
+| Revoke an agent; mark its computer as always on or as not | no | no | yes | `services/api/src/fleet/routes.ts:80-96` |
+| Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:43-66` |
 | Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:118-217` |
 | Read the audit log and the triage history | no | no | yes | `services/api/src/triage/routes.ts:60-70` |
 | Create a suppression, change its expiry, revoke it; disable or enable a rule for the org; read the detection controls' history | no | no | yes | `services/api/src/detection/routes.ts:60-62`, `:75-77`, `:87-89`, `:93-95`, `:107-109` |
@@ -243,7 +243,7 @@ The first admin is created with a command on the server host (`docs/operations/i
 
 - `api.audit_log` records sign-ins and their failures, sign-outs, password and TOTP events,
   invitations, user creation, role and status changes, token issue and withdrawal, agent
-  revocation, each order to an agent (its id and, for a process, its event's id, never the
+  revocation and always-on marks, each order to an agent (its id and, for a process, its event's id, never the
   reason), triage changes, each forensic export and report (with the events signed, the chain
   head and the PDF's SHA-256), each period report (its dates and the PDF's SHA-256), each search
   of the explorer (its range and filters, before it runs), each creation, change of expiry and
@@ -309,7 +309,7 @@ amendments). The main ones for a buyer:
 | Risk | Where |
 |---|---|
 | Root, or an elevated administrator, on an endpoint defeats the agent's key custody | `docs/security/threat-model.md:214`, `:655-674` |
-| One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:97-113` |
+| One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:99-115` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
 | What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1423-1426` |
