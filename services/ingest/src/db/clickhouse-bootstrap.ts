@@ -23,7 +23,7 @@ export const RETENTION_DEFAULTS: Readonly<Retention> = Object.freeze({
 /**
  * The ClickHouse tables ingest writes and the statements that create them, in the
  * order they run: `heartbeats` (SPEC-004), `cges_events` (SPEC-005, with the
- * ALTERs of SPEC-018, SPEC-019, SPEC-020 and ADR-0019 §9) and `cges_quarantine` (SPEC-017
+ * ALTERs of SPEC-018, SPEC-019, SPEC-020, SPEC-037 and ADR-0019 §9) and `cges_quarantine` (SPEC-017
  * Amendment 2026-12-08, the second). Idempotent. Ingest's
  * bootstrap (`migrate.ts`) runs it, and so does the api test harness, which reads
  * `cges_events` (SPEC-010) and keeps no copy of this DDL (debt #6).
@@ -142,6 +142,16 @@ export async function bootstrapClickHouseTables(
         ADD COLUMN IF NOT EXISTS auth_protocol_id UInt8 DEFAULT 0,
         ADD COLUMN IF NOT EXISTS src_hostname     String DEFAULT '',
         ADD COLUMN IF NOT EXISTS elevated_token   Nullable(Bool) DEFAULT NULL
+    `,
+  });
+
+  // SPEC-037 §Data contracts §5 — a Launch's creation time as the kernel records it, which a
+  // kill is matched by; NULL for a Terminate, for the other classes and for the Launches of an
+  // agent older than it. By the same idempotent ALTER.
+  await ch.command({
+    query: `
+      ALTER TABLE cges_events
+        ADD COLUMN IF NOT EXISTS process_kernel_created_time Nullable(DateTime64(9, 'UTC'))
     `,
   });
 

@@ -23,6 +23,7 @@
     "uid": "01934abc-def0-7000-89ab-000000000001:7144:1779186190901000000",
     "name": "powershell.exe",
     "created_time": "1779186190901000000",
+    "cg_kernel_created_time": "1779186190900887400",
     "parent_pid": 4012,
     "command_line": "",
     "subject_user_sid": "",
