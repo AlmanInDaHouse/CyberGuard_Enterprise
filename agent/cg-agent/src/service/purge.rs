@@ -11,11 +11,12 @@
 //! handle that follows no reparse point and is checked before the deletion it
 //! carries, each directory once a listing read just before shows it empty.
 //! The order keeps every state it leaves one a start goes on from: the
-//! configuration first, the staged file before it; then the legacy directory;
-//! then the identity, each of these three steps only once the one before left
-//! nothing; then the rest, going on past what it leaves. Everything takes the
-//! migration's `Environment`, so that the tests point it at a temporary root
-//! and inject a failure and a crash at each `Point`.
+//! configuration first, the staged file before it; then the response
+//! channel's state (SPEC-024's second Amendment 2026-12-25, point 4); then the
+//! legacy directory; then the identity, each of these four steps only once the
+//! one before left nothing; then the rest, going on past what it leaves.
+//! Everything takes the migration's `Environment`, so that the tests point it
+//! at a temporary root and inject a failure and a crash at each `Point`.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
@@ -53,6 +54,9 @@ pub enum Area {
 
 /// Point 6's first step: the staged configuration before `agent.toml`.
 const CONFIGURATION: [&str; 3] = names::CONFIGURATION;
+/// `response.json` and its temporary, after the configuration, so that no
+/// agent starts without its key, and before the identity.
+const RESPONSE: [&str; 2] = names::RESPONSE_FILES;
 /// The legacy directory's names (the Amendment 2026-11-05, item 2.2), its
 /// `agent.toml` first.
 const LEGACY: [&str; 6] = names::CONSOLE_DATA_ROOT;
@@ -268,7 +272,7 @@ impl Purge<'_, '_> {
         self.late
     }
 
-    /// A step of the first three ends the walk when it left something and
+    /// A step of the first four ends the walk when it left something and
     /// the bound has not passed; past it, the walk goes on naming.
     fn ends(&self, gone: bool) -> bool {
         !gone && !self.late
@@ -287,7 +291,7 @@ impl Purge<'_, '_> {
         let data_root_name = file_name(&paths.data_root);
         let legacy_name = file_name(&paths.legacy());
 
-        // Past the first three steps the purge goes on past what it leaves,
+        // Past the first four steps the purge goes on past what it leaves,
         // naming it, and names what it does not reach.
         let mut emptied = true;
         if let Some(data_root) = data_root {
@@ -298,8 +302,10 @@ impl Purge<'_, '_> {
                     return Ok(());
                 }
             };
-            if !self.configuration(&entries)? {
-                return Ok(());
+            for step in [&CONFIGURATION[..], &RESPONSE[..]] {
+                if !self.each_once_gone(step, &entries)? {
+                    return Ok(());
+                }
             }
             for entry in matching(&root_entries, &legacy_name) {
                 let gone = self.directory(Area::Legacy, &paths.product_root.join(entry))?;
@@ -323,6 +329,7 @@ impl Purge<'_, '_> {
             }
             for entry in &entries {
                 let product = known(&CONFIGURATION, entry)
+                    || known(&RESPONSE, entry)
                     || known(&REST, entry)
                     || known(&[IDENTITY_DIRECTORY, LOGS_DIRECTORY], entry);
                 if !product {
@@ -354,10 +361,11 @@ impl Purge<'_, '_> {
         Ok(())
     }
 
-    /// Point 6's first step: each name only once the one before is gone.
-    fn configuration(&mut self, entries: &[String]) -> Step {
+    /// A step of the data root's files that ends at the first it leaves: each
+    /// name of `list` only once the one before is gone.
+    fn each_once_gone(&mut self, list: &[&'static str], entries: &[String]) -> Step {
         let data_root = self.environment.paths.data_root.clone();
-        for name in CONFIGURATION {
+        for name in list {
             for entry in matching(entries, name) {
                 let gone = self.file(Area::DataRoot, name, &data_root.join(entry))?;
                 if self.ends(gone) {

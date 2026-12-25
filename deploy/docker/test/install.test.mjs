@@ -380,9 +380,10 @@ test("SPEC-024: the runbook names the purge's closed list of names, as the servi
       return name;
     });
   };
-  // The data root's names are the configuration's and the rest's (purge.rs CONFIGURATION, REST).
+  // The data root's names are the configuration's, the response channel's and the rest's (purge.rs
+  // CONFIGURATION, RESPONSE, REST), removed in that order.
   assert.deepEqual(Object.fromEntries(listed), {
-    agent: [...names("CONFIGURATION"), ...names("REST")].sort(),
+    agent: [...names("CONFIGURATION"), ...names("RESPONSE"), ...names("REST")].sort(),
     "agent\\identity": names("IDENTITY").sort(),
     "agent\\logs": names("LOGS").sort(),
     "agent.legacy": names("LEGACY").sort(),

@@ -27,7 +27,7 @@
 use std::collections::BTreeSet;
 
 use cg_agent::service::names::{
-    self, ANCHOR, CERT, CONFIG, DATA_ROOT, IDENTITY, IDENTITY_DIRECTORY, KEY, LEGACY,
+    self, ANCHOR, CERT, CONFIG, DATA_ROOT, IDENTITY, IDENTITY_DIRECTORY, KEY, LEGACY, RESPONSE,
     STAGED_ANCHOR, STAGED_CONFIG, STAGING, TEMPORARY,
 };
 use cg_agent::service::InstalledPaths;
@@ -326,32 +326,42 @@ fn in_place(
 }
 
 /// What the service's own check would refuse of a file of the agent's that
-/// stays (the Amendment 2026-11-04, item 3, and the adoption's check of the
-/// staged files, the Amendment 2026-11-09, item 6): its owner, its DACL, or
-/// another link it keeps.
+/// stays (the Amendment 2026-11-04, item 3, the adoption's check of the
+/// staged files, the Amendment 2026-11-09, item 6, and the check of
+/// `response.json`, SPEC-037 §Operational §7): its owner, its DACL, or another
+/// link it keeps.
 fn service_refusal(entry: &Entry, keeps_links: bool, accounts: &Accounts) -> Vec<&'static str> {
     let system = accounts.system.as_slice();
     let administrators = accounts.administrators.as_slice();
-    let owners: &[&[u8]] = if named(entry, CONFIG) || named(entry, ANCHOR) {
-        &[system]
+    // Its owners, and whom its DACL may allow.
+    let (owners, allowed): (&[&[u8]], &[&[u8]]) = if named(entry, CONFIG) || named(entry, ANCHOR) {
+        (&[system], &[system, administrators])
     } else if named(entry, STAGED_CONFIG) || named(entry, STAGED_ANCHOR) {
-        &[system, administrators]
+        (&[system, administrators], &[system, administrators])
+    } else if named(entry, RESPONSE) {
+        (&[system], &[system])
     } else {
         return Vec::new();
     };
     let mut reasons = Vec::new();
-    if !matches!(&entry.owner, Owner::Sid(owner) if owners.contains(&owner.as_slice())) {
-        reasons.push("owner");
-    }
-    let dacl_passes = entry.dacl.as_ref().is_some_and(|dacl| {
-        !dacl.null
-            && dacl.protected
-            && dacl.aces.iter().all(|ace| {
-                ace.plain && (!ace.allow || [system, administrators].contains(&ace.sid.as_slice()))
-            })
-    });
-    if !dacl_passes {
-        reasons.push("dacl");
+    // A `response.json` whose owner Administrators cannot read is as the
+    // service leaves it, or as only the service can tell.
+    let hidden = named(entry, RESPONSE) && matches!(entry.owner, Owner::NotRead);
+    if !hidden {
+        if !matches!(&entry.owner, Owner::Sid(owner) if owners.contains(&owner.as_slice())) {
+            reasons.push("owner");
+        }
+        let dacl_passes = entry.dacl.as_ref().is_some_and(|dacl| {
+            !dacl.null
+                && dacl.protected
+                && dacl
+                    .aces
+                    .iter()
+                    .all(|ace| ace.plain && (!ace.allow || allowed.contains(&ace.sid.as_slice())))
+        });
+        if !dacl_passes {
+            reasons.push("dacl");
+        }
     }
     if keeps_links {
         reasons.push("links");

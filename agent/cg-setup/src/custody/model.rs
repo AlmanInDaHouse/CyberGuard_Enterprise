@@ -11,11 +11,14 @@
 //! agent's when its name is the product's and its kind the one the layout
 //! gives it there (point 4), and foreign otherwise. On a setup's host a
 //! staging or legacy directory, `migration.json` and its temporary are
-//! foreign whatever they hold (D).
+//! foreign whatever they hold (D). The response channel's state, which SYSTEM
+//! alone reads, is read as `identity` is (the second Amendment 2026-12-25,
+//! point 4).
 
 use cg_agent::service::names::{
     self, ANCHOR, ATTEMPT, CERT, CONFIG, DATA_ROOT, IDENTITY, IDENTITY_DIRECTORY, KEY, LEGACY,
-    LOGS_DIRECTORY, RECORD, RECORD_TEMPORARY, STAGED_ANCHOR, STAGED_CONFIG, STAGING, TEMPORARY,
+    LOGS_DIRECTORY, RECORD, RECORD_TEMPORARY, RESPONSE_FILES, STAGED_ANCHOR, STAGED_CONFIG,
+    STAGING, TEMPORARY,
 };
 
 use super::Mode;
@@ -372,6 +375,17 @@ fn data_root(directory: &Directory, accounts: &Accounts) -> (Vec<Verdict>, bool,
                 || named(entry, RECORD_TEMPORARY)
             {
                 return Verdict::Foreign;
+            }
+            if RESPONSE_FILES.iter().any(|name| named(entry, name)) {
+                // The service's own hide their owner. Beside a SYSTEM mark
+                // they are the agent's; without one, what a purge left, which
+                // `in-place` moves.
+                let hidden = matches!(entry.owner, Owner::NotRead) && mark;
+                return if entry.is_regular_file() && (hidden || entry.owner_trusted(accounts)) {
+                    Verdict::Agent
+                } else {
+                    Verdict::Foreign
+                };
             }
             if [STAGED_CONFIG, STAGED_ANCHOR, ATTEMPT, TEMPORARY]
                 .iter()
