@@ -8,9 +8,11 @@ import {
 } from "../src/sealed.js";
 
 // sealed_ac_001 — SPEC-028 §Data contracts §1 and §2: the api's sealing module derives its
-// two keys of the known answer, reproduces the sealed TOTP secret with the known nonce and
+// three keys of the known answer, reproduces the sealed TOTP secret with the known nonce and
 // opens it, and refuses a changed value, another user's id, another passphrase's key, a
-// first byte other than 0x01, and a value shorter than 29 bytes or longer than 8192.
+// first byte other than 0x01, and a value shorter than 29 bytes or longer than 8192. The third
+// key, the command key's (its Amendment 2026-12-25), was derived apart, by Python's
+// hashlib.scrypt, which gives the other two as the SPEC states them.
 
 const PASSPHRASE = "cyberguard-test-passphrase";
 const NONCE = Buffer.from("000102030405060708090a0b", "hex");
@@ -21,14 +23,19 @@ const SEALED =
 
 const totp = () => deriveSealingKey(PASSPHRASE, SEALED_CONTEXTS.totpSecret);
 const forensic = () => deriveSealingKey(PASSPHRASE, SEALED_CONTEXTS.forensicKey);
+const command = () => deriveSealingKey(PASSPHRASE, SEALED_CONTEXTS.commandKey);
 
 describe("sealed_ac_001: the known answer", () => {
-  test("the api derives the keys of api-forensic-key and api-totp-secret", async () => {
+  test("the api derives the keys of api-forensic-key, api-totp-secret and api-command-key", async () => {
     expect((await forensic()).bytes.toString("hex")).toBe(
       "6c6bf9afc2c62e9a86ccb512eaaf6cecba2a012e1d21b35091e79ef895bbe085",
     );
     expect((await totp()).bytes.toString("hex")).toBe(
       "267bc3f21b385627d22295c9d3ae30a4bfda3ba29c033771b865b7cb38a7cb87",
+    );
+    expect(SEALED_CONTEXTS.commandKey).toBe("cyberguard/sealed/v1/api-command-key");
+    expect((await command()).bytes.toString("hex")).toBe(
+      "5d5bccfa384918e4e263be52ffe538321e5623a7e9d7a0c977f8134207c902f2",
     );
   });
 
@@ -51,6 +58,16 @@ describe("sealed_ac_001: the known answer", () => {
     expect(opened.ok && opened.plaintext.toString("utf8")).toBe("a-forensic-key");
     // Another context's key does not open it.
     expect(openValue(await totp(), sealed, USER).ok).toBe(false);
+  });
+
+  test("the command key's value opens under its own key alone, bound to no user", async () => {
+    const sealed = sealValue(await command(), "a-command-key", undefined, NONCE);
+    const opened = openValue(await command(), sealed);
+    expect(opened.ok && opened.plaintext.toString("utf8")).toBe("a-command-key");
+    // The forensic key's, of the same passphrase, does not open it, nor is it a user's.
+    expect(openValue(await forensic(), sealed).ok).toBe(false);
+    const key = await command();
+    expect(() => sealValue(key, "a-command-key", USER)).toThrow(/bound to no user/);
   });
 });
 

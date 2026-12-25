@@ -114,10 +114,11 @@ test of the repository reads the proxy's outbound traffic.
   `setup.sh`, 32 bytes from `/dev/urandom` each, into `.env`, mode `0600`, owned by root. The
   bundle carries no secret and no default for one (`docs/operations/configuration.md:195`;
   `docs/adr/0022-single-node-production-deployment.md:54-56`, `:153`).
-- **Keys at rest in Postgres**: the CA's private key, the forensic signing key and the users' TOTP
+- **Keys at rest in Postgres**: the CA's private key, the forensic signing key, the command key
+  and the users' TOTP
   secrets are sealed in the services' own processes with AES-256-GCM, under keys derived by scrypt
   from passphrases of `.env`; Postgres never receives a passphrase, a key or a plaintext secret
-  (SPEC-028; `services/api/src/sealed.ts:10-21`, `:47-49`; threat model R10 closed,
+  (SPEC-028; `services/api/src/sealed.ts:10-22`, `:48-50`; threat model R10 closed,
   `docs/security/threat-model.md:974-976`).
 - **Stored as hashes only**: passwords (Argon2id), enrollment tokens and invitation tokens
   (SHA-256) (`services/api/src/auth/password.ts:9-11`; `docs/operations/data-protection.md:79`,
@@ -154,7 +155,7 @@ test of the repository reads the proxy's outbound traffic.
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
 | Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:94` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
-| Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-49`; `services/ingest/src/sealed.ts:37`, `:98` |
+| Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-50`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
 | Backups | `gpg`, symmetric, AES256 | `deploy/docker/backup.sh:58-59` |
 | Browser to proxy | HTTPS with the operator's certificate, HSTS | `docs/adr/0022-single-node-production-deployment.md:35-37` |
