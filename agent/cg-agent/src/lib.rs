@@ -33,7 +33,7 @@ pub mod service;
 pub mod shutdown;
 pub mod signing;
 pub mod startup;
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod test_log;
 pub mod tls;
 pub mod transport;
