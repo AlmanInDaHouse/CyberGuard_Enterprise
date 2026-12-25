@@ -50,6 +50,10 @@ name = "install_ac_021_command_key_service"
 required-features = ["scm-tests"]
 
 [[test]]
+name = "probe_mac"
+required-features = ["response-tests"]
+
+[[test]]
 name = "response_ac_006_isolated_host"
 required-features = ["response-tests"]
 
