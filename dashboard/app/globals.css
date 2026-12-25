@@ -189,6 +189,13 @@
     font-size: 13px;
   }
 
+  .cg-check {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    accent-color: rgb(var(--accent));
+  }
+
   select.cg-input {
     appearance: none;
     padding-right: 1.9rem;
@@ -206,6 +213,19 @@
     gap: 0.5rem;
     border-left: 3px solid rgb(var(--danger));
     background-color: rgb(var(--danger-soft));
+    padding: 0.45rem 0.7rem;
+    border-radius: 0 4px 4px 0;
+    font-size: 13px;
+    color: rgb(var(--ink));
+  }
+
+  /* A warning before an act, which is not a refusal. */
+  .cg-notice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    border-left: 3px solid rgb(var(--notice));
+    background-color: rgb(var(--notice-soft));
     padding: 0.45rem 0.7rem;
     border-radius: 0 4px 4px 0;
     font-size: 13px;

@@ -1,6 +1,7 @@
 import { EventRows } from "@/components/event-rows";
 import { buttonVariants } from "@/components/ui/button";
 import { type ExplorerRead, eventsHref, explorerMessage } from "@/lib/api/events";
+import type { KnownHost } from "@/lib/api/response";
 import { cn } from "@/lib/utils";
 
 // SPEC-032 §Operational §6, an incident's two tabs: *Overview*, its content before the explorer,
@@ -41,7 +42,8 @@ export function IncidentTabs({ incidentId, tab }: { incidentId: string; tab: Inc
  * The Timeline tab: the incident's agent's events over `window` (its alerts' times widened by 30
  * minutes on each side, at most 7 days), oldest first, the events its alerts cite marked as
  * evidence; *Later* pages through, the cursor in the address; *Open in Events* opens the same
- * window in `/events`'s host timeline. `read` is null when the incident has no alert.
+ * window in `/events`'s host timeline. `read` is null when the incident has no alert. With
+ * `canOrder`, a process's start can be ended on `host`, the incident's (SPEC-037 §Operational §10).
  */
 export function IncidentTimeline({
   incidentId,
@@ -49,12 +51,16 @@ export function IncidentTimeline({
   window,
   read,
   evidence,
+  canOrder = false,
+  host,
 }: {
   incidentId: string;
   agentId: string;
   window: { from: string; to: string } | null;
   read: ExplorerRead | null;
   evidence: ReadonlySet<string>;
+  canOrder?: boolean;
+  host?: KnownHost;
 }) {
   return (
     <section aria-label="Timeline" className="flex flex-col gap-3">
@@ -86,7 +92,13 @@ export function IncidentTimeline({
       )}
       {read?.ok === true && (
         <>
-          <EventRows items={read.data.items} range={window} evidence={evidence} />
+          <EventRows
+            items={read.data.items}
+            range={window}
+            evidence={evidence}
+            canOrder={canOrder}
+            hosts={host === undefined ? undefined : { [agentId]: host }}
+          />
           {read.data.next_cursor !== null && (
             <nav aria-label="Pages" className="flex items-center justify-end gap-2">
               <a

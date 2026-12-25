@@ -299,6 +299,8 @@ describe("an incident's detail", () => {
         `/v1/incidents/${ID}/events`,
         `/v1/incidents/${ID}/playbook-executions`,
         "/v1/users/assignable",
+        // SPEC-037 §Operational §10: the incident's host, for an admin or an analyst.
+        `/v1/agents/${AGENT}`,
       ].sort(),
     );
     expect(urls.find((u) => u.pathname === "/v1/users/assignable")?.search).toBe("?limit=200");

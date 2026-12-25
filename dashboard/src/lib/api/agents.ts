@@ -3,8 +3,18 @@ import { listPath } from "./incidents";
 import type { ReadResult } from "./result";
 import type { Page } from "./types";
 
+/** Whether an agent takes the api's orders, and the last it said of its isolation (SPEC-037 §Data
+ *  contracts §7): `isolation` is §2's six words, `null` while it never reported one. */
+export interface AgentResponse {
+  status: "ready" | "no_channel" | "no_key" | "other_key";
+  isolation: string | null;
+  isolation_since: string | null;
+  state_changed_at: string | null;
+  signature_refused_at: string | null;
+}
+
 /** An item of `GET /v1/agents` (SPEC-026 §Data contracts §3): §1's `SELECT` grant on `agents`,
- *  `org_id` aside, never a key or a certificate. */
+ *  `org_id` aside, never a key or a certificate; and its response channel (SPEC-037). */
 export interface AgentItem {
   agent_id: string;
   enrolled_at: string;
@@ -18,6 +28,7 @@ export interface AgentItem {
   revocation_reason: string | null;
   duplicate_signal: string | null;
   duplicate_signal_at: string | null;
+  response: AgentResponse;
 }
 
 /** The list's `state` filter, as the api reads it: active is not revoked. */
@@ -61,6 +72,21 @@ export async function getAgents(
   if (res.status === 400) return { ok: false, reason: "bad_request" };
   if (res.status !== 200) throw new Error(`read-API GET /v1/agents: ${res.status}`);
   return { ok: true, data: res.body as Page<AgentItem> };
+}
+
+/** `GET /v1/agents/:id`: one agent of the org, for its page and for an incident's (SPEC-037
+ *  §Operational §10). Any other answer is `unavailable`, which the page that reads it decides. */
+export async function getAgent(
+  client: ApiClient,
+  cookieHeader: string | undefined,
+  id: string,
+): Promise<ReadResult<AgentItem>> {
+  const res = await client.get(`/v1/agents/${encodeURIComponent(id)}`, cookieHeader);
+  if (res.status === 401) return { ok: false, reason: "unauthenticated" };
+  if (res.status === 403) return { ok: false, reason: "forbidden" };
+  if (res.status === 404) return { ok: false, reason: "not_found" };
+  if (res.status !== 200) return { ok: false, reason: "unavailable" };
+  return { ok: true, data: res.body as AgentItem };
 }
 
 /** A revocation's reason as the api bounds it: 1 to 500 code points, counted as the database's

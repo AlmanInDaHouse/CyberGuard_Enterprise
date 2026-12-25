@@ -61,10 +61,17 @@ test("every role has the Events entry, directly after Playbooks", () => {
     "Rules /rules",
   ];
   expect(labels("viewer")).toEqual([...common, "Account /account"]);
-  expect(labels("analyst")).toEqual([...common, "Agents /agents", "Account /account"]);
+  // SPEC-037 §Operational §10: the orders after the agents, for whoever may order.
+  expect(labels("analyst")).toEqual([
+    ...common,
+    "Agents /agents",
+    "Response /response",
+    "Account /account",
+  ]);
   expect(labels("admin")).toEqual([
     ...common,
     "Agents /agents",
+    "Response /response",
     "Tokens /tokens",
     "Users /users",
     "Audit /audit",

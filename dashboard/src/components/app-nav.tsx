@@ -1,6 +1,7 @@
 import { SignOutButton } from "@/components/sign-out-button";
 import { canReadAgents } from "@/lib/api/agents";
 import { canReadAudit } from "@/lib/api/audit";
+import { canOrder } from "@/lib/api/response";
 import type { SessionUser } from "@/lib/api/session";
 import { canManageTokens } from "@/lib/api/tokens";
 import { cn } from "@/lib/utils";
@@ -11,8 +12,9 @@ import type { ReactNode } from "react";
  *  incidents, the alerts, the overview, the coverage and the playbooks (SPEC-033 §Operational §4,
  *  after the alerts), the events (SPEC-032 §Operational §6, directly after *Playbooks*), the
  *  rules (SPEC-031 §Operational §7, after the events) and its own account; an admin and an
- *  analyst reach the agents' page; only an admin reaches the tokens', the users' and the audit
- *  view's pages. The role shows or hides an entry; the api's checks decide. */
+ *  analyst reach the agents' page and the orders' (SPEC-037 §Operational §10); only an admin
+ *  reaches the tokens', the users' and the audit view's pages. The role shows or hides an entry;
+ *  the api's checks decide. */
 export function navEntries(role: string): { href: string; label: string }[] {
   return [
     { href: "/incidents", label: "Incidents" },
@@ -27,6 +29,8 @@ export function navEntries(role: string): { href: string; label: string }[] {
     // SPEC-031 §Operational §7: the rules and their state, every role's.
     { href: "/rules", label: "Rules" },
     ...(canReadAgents(role) ? [{ href: "/agents", label: "Agents" }] : []),
+    // SPEC-037 §Operational §10: the orders, an admin's and an analyst's.
+    ...(canOrder(role) ? [{ href: "/response", label: "Response" }] : []),
     ...(canManageTokens(role) ? [{ href: "/tokens", label: "Tokens" }] : []),
     ...(role === "admin" ? [{ href: "/users", label: "Users" }] : []),
     ...(canReadAudit(role) ? [{ href: "/audit", label: "Audit" }] : []),
@@ -62,15 +66,18 @@ export function BrandMark({ large = false }: { large?: boolean }) {
 }
 
 /** The navigation shared by every signed-in page, with the session's user and the sign-out.
- *  `section` is the entry of the page shown, marked as the current one. */
+ *  `section` is the entry of the page shown, marked as the current one. The entries have a row of
+ *  their own, since an admin's do not fit beside the mark and the sign-out; on a narrow window it
+ *  scrolls, and the page does not. */
 export function AppNav({ user, section }: { user: SessionUser; section?: string }) {
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-14 max-w-[88rem] items-stretch gap-8 px-6">
-        <div className="flex items-center">
-          <BrandMark />
-        </div>
-        <nav aria-label="Main" className="flex items-stretch gap-1 text-[13px]">
+      <div className="mx-auto flex max-w-[88rem] flex-wrap items-center px-6 pt-2.5">
+        <BrandMark />
+        <nav
+          aria-label="Main"
+          className="-mx-3 order-last mt-1.5 flex h-9 min-w-0 basis-[calc(100%+1.5rem)] items-stretch overflow-x-auto text-[13px] [scrollbar-width:none]"
+        >
           {navEntries(user.role).map((entry) => {
             const current = entry.href === section;
             return (
@@ -79,9 +86,9 @@ export function AppNav({ user, section }: { user: SessionUser; section?: string 
                 href={entry.href}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "relative flex items-center px-3 font-semibold tracking-[0.02em] [font-stretch:108%] transition-colors",
+                  "relative flex shrink-0 items-center px-3 font-semibold tracking-[0.02em] [font-stretch:108%] transition-colors",
                   current ? "text-ink" : "text-ink-muted hover:text-ink",
-                  "after:absolute after:inset-x-3 after:bottom-[-1px] after:h-[2px] after:rounded-full",
+                  "after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:rounded-full",
                   current ? "after:bg-accent" : "after:bg-transparent hover:after:bg-line-strong",
                 )}
               >

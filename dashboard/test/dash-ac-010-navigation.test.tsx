@@ -112,10 +112,17 @@ test("the entries by role: the agents' page for an admin and an analyst, the tok
     "Rules /rules",
   ];
   expect(labels("viewer")).toEqual([...common, "Account /account"]);
-  expect(labels("analyst")).toEqual([...common, "Agents /agents", "Account /account"]);
+  // SPEC-037 §Operational §10: the orders, an admin's and an analyst's, after the agents.
+  expect(labels("analyst")).toEqual([
+    ...common,
+    "Agents /agents",
+    "Response /response",
+    "Account /account",
+  ]);
   expect(labels("admin")).toEqual([
     ...common,
     "Agents /agents",
+    "Response /response",
     "Tokens /tokens",
     "Users /users",
     "Audit /audit",
@@ -164,6 +171,7 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
             "/events",
             "/rules",
             "/agents",
+            "/response",
             "/tokens",
             "/users",
             "/audit",
@@ -179,6 +187,7 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
               "/events",
               "/rules",
               "/agents",
+              "/response",
               "/account",
             ]
           : [
