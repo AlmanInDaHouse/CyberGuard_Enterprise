@@ -21,6 +21,13 @@ const DAY_NS = 86_400_000_000_000n;
 const DAYS_PER_INSERT = 100;
 
 /**
+ * The settings of the inserts into `cges_events` and `cges_quarantine` (SPEC-021 §Operational
+ * §5): neither has an entry in `system.query_log`, whose `exception` would keep the row of one
+ * ClickHouse refuses, a command line and a user's SID in it.
+ */
+const ELEMENT_INSERT_SETTINGS = { log_queries: 0 } as const;
+
+/**
  * The rows of `events`, in blocks of at most 100 days of `time`, in the order of the days
  * (SPEC-017 Amendment 2026-12-08, item 3): ClickHouse refuses an insert into more than 100
  * partitions, and `cges_events` is partitioned by the org and the day.
@@ -81,7 +88,9 @@ function stringNanosToChDateTime(nanos: string): string {
 
 /**
  * One `cges_events` row for one events[] element, by its class (SPEC-019 §Data
- * contracts). A Process Activity row is written as before; its six network columns
+ * contracts). A Process Activity row sets the process columns, its line, its user's SID and
+ * the three markers among them (SPEC-021 §Data contracts §4); a marker its element lacks is
+ * left out, so that the row takes the column's default; its six network columns
  * keep their defaults. A Network Activity row sets the columns every class shares,
  * the process it belongs to (`process_uid` '' when the element has no uid, and
  * `process_name` '') and the six network columns; the other process columns keep
@@ -158,7 +167,11 @@ function cgesEventRow(
     process_exit_code: cgesEvent.process.exit_code ?? null,
     process_parent_pid: cgesEvent.process.parent_pid,
     process_command_line: cgesEvent.process.command_line,
-    subject_user_sid: cgesEvent.process.subject_user_sid,
+    process_user_uid: cgesEvent.process.user?.uid ?? "",
+    process_cmd_line_redacted: cgesEvent.process.cg_cmd_line_redacted,
+    process_cmd_line_possibly_truncated: cgesEvent.process.cg_cmd_line_possibly_truncated,
+    process_kernel_record_unavailable: cgesEvent.process.cg_kernel_record_unavailable,
+    subject_user_sid: "",
     image_file_name: cgesEvent.process.image_file_name,
     time: stringNanosToChDateTime(cgesEvent.time),
   };
@@ -322,6 +335,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
                 table: "cges_events",
                 format: "JSONEachRow",
                 values: block.map((i) => rows[i]),
+                clickhouse_settings: ELEMENT_INSERT_SETTINGS,
               })
               .then(() => undefined),
           isConnectivityError,
@@ -346,7 +360,12 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
           };
         });
         try {
-          await ch.insert({ table: "cges_quarantine", format: "JSONEachRow", values: keptApart });
+          await ch.insert({
+            table: "cges_quarantine",
+            format: "JSONEachRow",
+            values: keptApart,
+            clickhouse_settings: ELEMENT_INSERT_SETTINGS,
+          });
           for (const kept of keptApart) {
             req.log.error(
               {

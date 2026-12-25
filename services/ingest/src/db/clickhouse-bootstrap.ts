@@ -21,10 +21,19 @@ export const RETENTION_DEFAULTS: Readonly<Retention> = Object.freeze({
 });
 
 /**
+ * The days a process's command line and its user's SID stay after their arrival, whatever the
+ * operator keeps class 1007 for (ADR-0020 §2 and §3; SPEC-021 §Data contracts §4).
+ */
+const COMMAND_LINE_DAYS = 365;
+
+/** A time-to-live of `days` from the row's arrival, as ClickHouse prints it. */
+const daysFromArrival = (days: number): string => `toDateTime(arrived_at) + toIntervalDay(${days})`;
+
+/**
  * The ClickHouse tables ingest writes and the statements that create them, in the
  * order they run: `heartbeats` (SPEC-004), `cges_events` (SPEC-005, with the
- * ALTERs of SPEC-018, SPEC-019, SPEC-020, SPEC-037 and ADR-0019 §9) and `cges_quarantine` (SPEC-017
- * Amendment 2026-12-08, the second). Idempotent. Ingest's
+ * ALTERs of SPEC-018, SPEC-019, SPEC-020, SPEC-037, SPEC-021 and ADR-0019 §9) and
+ * `cges_quarantine` (SPEC-017 Amendment 2026-12-08, the second). Idempotent. Ingest's
  * bootstrap (`migrate.ts`) runs it, and so does the api test harness, which reads
  * `cges_events` (SPEC-010) and keeps no copy of this DDL (debt #6).
  */
@@ -155,9 +164,25 @@ export async function bootstrapClickHouseTables(
     `,
   });
 
+  // SPEC-021 §Data contracts §4 — the SID of a process's user and the three markers of its command
+  // line, by the same idempotent ALTER. `process_kernel_record_unavailable` defaults to true: a
+  // Launch stored before, or sent by an older agent, reads as one whose line and user are unknown.
+  await ch.command({
+    query: `
+      ALTER TABLE cges_events
+        ADD COLUMN IF NOT EXISTS process_user_uid String DEFAULT ''
+          TTL ${daysFromArrival(COMMAND_LINE_DAYS)},
+        ADD COLUMN IF NOT EXISTS process_cmd_line_redacted Bool DEFAULT false,
+        ADD COLUMN IF NOT EXISTS process_cmd_line_possibly_truncated Bool DEFAULT false,
+        ADD COLUMN IF NOT EXISTS process_kernel_record_unavailable Bool DEFAULT true
+    `,
+  });
+  await expireCommandLine(ch);
+
   // SPEC-017 Amendment 2026-12-08 (the second), item 4: the elements ClickHouse refused
   // alone, kept apart, each as its JSON text in base64; partitioned and ordered by the
-  // arrival (ADR-0003 Rule 2), and kept as long as cges_events keeps its class.
+  // arrival (ADR-0003 Rule 2), and kept as long as cges_events keeps its class, one of class
+  // 1007 no longer than a command line (retentionTtl).
   await ch.command({
     query: `
       CREATE TABLE IF NOT EXISTS cges_quarantine (
@@ -192,31 +217,60 @@ function checkRetention(retention: Retention): void {
   }
 }
 
+/** The columns of a process's command line and of its user's SID. */
+const COMMAND_LINE_COLUMNS = ["process_command_line", "process_user_uid"] as const;
+
+/**
+ * SPEC-021 §Data contracts §4 — the time-to-live of the command line and of the SID, given to a
+ * column that has none or another: `process_command_line`, older than the lines it holds, and
+ * either of a table a backup brought back without it. The parts already stored are not rewritten
+ * for it (`materialize_ttl_after_modify = 0`): in a table of before SPEC-021 every value is '',
+ * and a restore applies the 365 days itself (`restore.sh`).
+ */
+async function expireCommandLine(ch: ClickHouseClient): Promise<void> {
+  const ttl = daysFromArrival(COMMAND_LINE_DAYS);
+  for (const column of COMMAND_LINE_COLUMNS) {
+    if ((await columnTtl(ch, "cges_events", column)) === ttl) continue;
+    await ch.command({
+      query: `ALTER TABLE cges_events MODIFY COLUMN ${column} String DEFAULT '' TTL ${ttl}`,
+      clickhouse_settings: { materialize_ttl_after_modify: 0 },
+    });
+  }
+}
+
+/** A column's time-to-live as `DESCRIBE TABLE` prints it; empty when it has none. */
+async function columnTtl(ch: ClickHouseClient, table: string, column: string): Promise<string> {
+  const rs = await ch.query({ query: `DESCRIBE TABLE ${table}`, format: "JSONEachRow" });
+  const columns = await rs.json<{ name: string; ttl_expression: string }>();
+  return columns.find((c) => c.name === column)?.ttl_expression ?? "";
+}
+
 /** The time-to-live rules of each table, as `MODIFY TTL` takes them. */
 function retentionTtl(r: Retention): {
   cges_events: string;
   heartbeats: string;
   cges_quarantine: string;
 } {
-  const at = "toDateTime(arrived_at)";
   const longest = Math.max(r.processDays, r.networkDays, r.logonDays);
-  const events = [
-    `${at} + toIntervalDay(${r.processDays}) DELETE WHERE class_uid = 1007`,
-    `${at} + toIntervalDay(${r.networkDays}) DELETE WHERE class_uid = 4001`,
-    `${at} + toIntervalDay(${r.logonDays}) DELETE WHERE class_uid = 3002`,
-    `${at} + toIntervalDay(${longest}) DELETE WHERE class_uid NOT IN (1007, 4001, 3002)`,
-  ].join(", ");
+  const events = (processDays: number) =>
+    [
+      `${daysFromArrival(processDays)} DELETE WHERE class_uid = 1007`,
+      `${daysFromArrival(r.networkDays)} DELETE WHERE class_uid = 4001`,
+      `${daysFromArrival(r.logonDays)} DELETE WHERE class_uid = 3002`,
+      `${daysFromArrival(longest)} DELETE WHERE class_uid NOT IN (1007, 4001, 3002)`,
+    ].join(", ");
   return {
-    cges_events: events,
-    heartbeats: `${at} + toIntervalDay(${r.heartbeatDays})`,
+    cges_events: events(r.processDays),
+    heartbeats: daysFromArrival(r.heartbeatDays),
     // An element kept apart is kept as long as its class's rows are (SPEC-017 Amendment
-    // 2026-12-08, the second, item 4).
-    cges_quarantine: events,
+    // 2026-12-08, the second, item 4), and one of class 1007, which is kept whole, its line and
+    // its user's SID in it, no longer than those two are (SPEC-021 §Data contracts §4).
+    cges_quarantine: events(Math.min(r.processDays, COMMAND_LINE_DAYS)),
   };
 }
 
-/** The table's time-to-live as `SHOW CREATE TABLE` prints it, with DELETE, its default, left
- *  out; empty when it has none. */
+/** The table's time-to-live as `SHOW CREATE TABLE` prints it, on a line of its own where a
+ *  column's follows the column, with DELETE, its default, left out; empty when it has none. */
 async function currentTtl(ch: ClickHouseClient, table: string): Promise<string> {
   const rs = await ch.query({ query: `SHOW CREATE TABLE ${table}`, format: "TabSeparatedRaw" });
   const m = /\nTTL (.*)\n/.exec(await rs.text());
@@ -229,8 +283,10 @@ async function currentTtl(ch: ClickHouseClient, table: string): Promise<string> 
  * on heartbeats, measured from the row's arrival. A table whose time-to-live already says
  * these days is left as it is; one that says others gets the new rules, materialised
  * (`MATERIALIZE TTL`, ClickHouse's default after `MODIFY TTL`), so that rows already stored
- * are measured against the new period too. ClickHouse deletes at its merges, so a row may
- * outlive its period by the time a merge takes.
+ * are measured against the new period too. The statement starts that rewrite of the stored
+ * parts and does not wait for it (`alter_sync = 0`): on a large table it takes longer than a
+ * request may. ClickHouse deletes at its merges, so a row may outlive its period by the time a
+ * merge takes.
  */
 async function applyRetention(ch: ClickHouseClient, retention: Retention): Promise<void> {
   const ttl = retentionTtl(retention);
@@ -238,7 +294,7 @@ async function applyRetention(ch: ClickHouseClient, retention: Retention): Promi
     if ((await currentTtl(ch, table)) === ttl[table].replace(/ DELETE/g, "")) continue;
     await ch.command({
       query: `ALTER TABLE ${table} MODIFY TTL ${ttl[table]}`,
-      clickhouse_settings: { materialize_ttl_after_modify: 1 },
+      clickhouse_settings: { materialize_ttl_after_modify: 1, alter_sync: "0" },
     });
   }
 }

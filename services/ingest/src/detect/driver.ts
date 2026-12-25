@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { Config } from "../config.js";
 import type { Services } from "../services.js";
+import { errorFields } from "../store-events.js";
 import { loadRules } from "./engine.js";
 import { BATCH_LIMIT, runDetectionCycle } from "./index.js";
 import type { DetectConfig, DetectCycleResult, DetectStores, SigmaRule } from "./types.js";
@@ -135,7 +136,9 @@ export function startDetectionDriver(deps: DetectionDriverDeps): DetectionDriver
       .then((capped) => {
         if (capped) delayMs = 0;
       })
-      .catch((err: unknown) => log("detect_driver_pass_error", { error: String(err) }))
+      // Never the error's message: the read brings command lines and SIDs, and the error of an
+      // answer that cannot be parsed quotes it (SPEC-021 §Data contracts §6).
+      .catch((err: unknown) => log("detect_driver_pass_error", errorFields(err)))
       .finally(() => scheduleNext(delayMs));
   }
 

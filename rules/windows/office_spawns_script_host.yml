@@ -5,8 +5,8 @@ description: >
   A Microsoft Office application spawned a command or scripting interpreter
   (PowerShell, cmd, Windows Script Host, mshta). Classic macro / phishing
   execution chain (MITRE T1566 -> T1059). Keys on process image lineage only;
-  command-line content is unavailable in CGES v0.1 (the Kernel-Process provider
-  emits no CommandLine). See SPEC-006 §Operational §4. The parent image is
+  no rule reads the command line, which the read-model carries since SPEC-021
+  (rules over it are roadmap §B3). The parent image is
   resolved by a parent-pid self-join over cges_events (SPEC-006 §Operational §2);
   in production this misses an already-running Office app (documented FN).
 references:

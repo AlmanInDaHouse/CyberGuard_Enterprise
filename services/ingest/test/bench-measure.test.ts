@@ -24,6 +24,7 @@ import {
 } from "../bench/measure/analysis.js";
 import { analyzeRun61, analyzeRunR, nodeListedAs } from "../bench/measure/lab-analyze.js";
 import {
+  SESSIONS,
   agentIdFrom,
   logFiles,
   parseArgs,
@@ -31,6 +32,7 @@ import {
   selectLogLines,
   serverPortsFromToml,
 } from "../bench/measure/lab-endpoint.mjs";
+import { AGENT_ETW_SESSIONS } from "./helpers/marquee-agent.js";
 
 const BENCH = fileURLToPath(new URL("../bench/measure/", import.meta.url));
 const ENDPOINT = join(BENCH, "lab-endpoint.mjs");
@@ -264,6 +266,23 @@ describe("P2.3: the agent's log and logman, read", () => {
       lost: 3,
     });
     expect(parseLogmanLost("Name: x\nBuffers Written: 10\n")).toEqual({ lines: [], lost: null });
+  });
+
+  test("parseLogmanLost: the losses of the agent's two sessions, or none when one was not read", () => {
+    const reading = (...texts: string[]) =>
+      SESSIONS.map((name, i) => `== ${name}\r\n${texts[i]}`).join("\r\n");
+    expect(
+      parseLogmanLost(reading("Buffers Lost:   12\r\nEvents Lost: 1", "Buffers Lost:   30")),
+    ).toEqual({ lines: ["Buffers Lost:   12", "Events Lost: 1", "Buffers Lost:   30"], lost: 42 });
+    expect(parseLogmanLost(reading("Buffers Lost: 12", "logman failed: Error"))).toEqual({
+      lines: ["Buffers Lost: 12"],
+      lost: null,
+    });
+  });
+
+  test("the endpoint's instrument reads the agent's two sessions, by the harness's list", () => {
+    expect(SESSIONS).toEqual(AGENT_ETW_SESSIONS);
+    expect(SESSIONS).toHaveLength(2);
   });
 
   test("summarizeAgentLog: the id, the heartbeats, ETW's losses and the ring's drops", () => {

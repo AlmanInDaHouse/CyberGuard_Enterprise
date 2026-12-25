@@ -9,13 +9,14 @@ import { rawRule } from "./helpers/eval.js";
 const rejects = (detection: unknown, over?: Record<string, unknown>) =>
   expect(() => parseRule(rawRule(detection, over))).toThrow(UnsupportedRuleError);
 
-test("CommandLine and User fields are rejected with a B2 pointer", () => {
+// The message is SPEC-021 §Data contracts §6's (cmdline_ac_011).
+test("CommandLine and User fields are rejected with a §B3 pointer", () => {
   expect(() =>
     parseRule(rawRule({ selection: { "CommandLine|contains": ["-enc"] }, condition: "selection" })),
-  ).toThrow(/B2/);
+  ).toThrow(/not in the rule vocabulary.*§B3/);
   expect(() =>
     parseRule(rawRule({ selection: { "User|endswith": ["x"] }, condition: "selection" })),
-  ).toThrow(/B2/);
+  ).toThrow(/not in the rule vocabulary.*§B3/);
 });
 
 test("any other field is rejected", () => {

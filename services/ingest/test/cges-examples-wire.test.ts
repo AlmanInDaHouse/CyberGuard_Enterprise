@@ -37,6 +37,7 @@ const CASES: [string, number][] = [
   ["01_process_start.json", 1007],
   ["02_process_terminate.json", 1007],
   ["03_process_start_unresolved_parent.json", 1007],
+  ["08_process_start_command_line.json", 1007],
   ["02_network_connection.json", 4001],
   ["03_auth_login_success.json", 3002],
 ];

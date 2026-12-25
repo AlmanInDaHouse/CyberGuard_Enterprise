@@ -7,10 +7,10 @@
 //   node lab-endpoint.mjs 61 --out <dir> [--agent-id <id>] [--dry]
 //   node lab-endpoint.mjs r --minutes <n> --out <dir> [--agent-id <id>] [--dry]
 //
-// 61 runs the sizing note's ladder with #61's generators, reading `logman query
-// CGAgent-KernelProcess -ets` before and after each step; r marks a window of ordinary work.
+// 61 runs the sizing note's ladder with #61's generators, reading `logman query <name> -ets` of
+// the agent's two ETW sessions before and after each step; r marks a window of ordinary work.
 // Both then copy the agent's log lines of their window. Unless --dry, it refuses to start (3)
-// unless it is elevated, the service CyberGuardAgent runs and its ETW session exists. It changes
+// unless it is elevated, the service CyberGuardAgent runs and its ETW sessions exist. It changes
 // nothing of the agent, and reads its log by opening and closing each file: a reader that holds
 // agent.jsonl open stops its rotation (docs/operations/install.md, *The agent's log*). --dry runs
 // two short steps (or the window) unelevated, with no agent, to check the generators and the
@@ -32,7 +32,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SESSION = "CGAgent-KernelProcess";
+/** The agent's ETW sessions, by name (AGENT_ETW_SESSIONS, test/helpers/marquee-agent.ts). */
+export const SESSIONS = ["CGAgent-KernelProcess", "CGAgent-KernelTrace"];
 const SERVICE = "CyberGuardAgent";
 const FILES = [
   "lab-endpoint.mjs",
@@ -169,7 +170,7 @@ function succeeds(file, args) {
 /**
  * Why the measurement cannot run, or null, from the platform and the probes, each called only
  * when the ones before it passed: `elevated()`, `scQuery()` (sc.exe query's text, or null when
- * the service is not installed) and `sessionOpen()`.
+ * the service is not installed) and `sessionOpen()`, whether every session of SESSIONS is.
  */
 export function refusalOf(platform, probes) {
   if (platform !== "win32") return "not a Windows endpoint";
@@ -178,7 +179,7 @@ export function refusalOf(platform, probes) {
   if (sc === null) return `the service ${SERVICE} is not installed`;
   // sc.exe writes its labels in Windows' language, its values in English (install.md).
   if (!/\b4\s+RUNNING\b/.test(sc)) return `the service ${SERVICE} is not running`;
-  if (!probes.sessionOpen()) return `the session ${SESSION} is not open`;
+  if (!probes.sessionOpen()) return `the session ${SESSIONS.join(" or ")} is not open`;
   return null;
 }
 
@@ -202,16 +203,20 @@ function refusal() {
         return null;
       }
     },
-    sessionOpen: () => succeeds("logman", ["query", SESSION, "-ets"]),
+    sessionOpen: () => SESSIONS.every((name) => succeeds("logman", ["query", name, "-ets"])),
   });
 }
 
+/** What logman says of each session, each after a line `== <name>` (parseLogmanLost reads it). */
 function logman() {
-  try {
-    return execFileSync("logman", ["query", SESSION, "-ets"], { encoding: "utf8" });
-  } catch (e) {
-    return `logman failed: ${String(e)}`;
-  }
+  return SESSIONS.map((name) => {
+    try {
+      const text = execFileSync("logman", ["query", name, "-ets"], { encoding: "utf8" });
+      return `== ${name}\n${text}`;
+    } catch (e) {
+      return `== ${name}\nlogman failed: ${String(e)}\n`;
+    }
+  }).join("\n");
 }
 
 /** A generator: resolves with its pid once it prints it, and `done` with its last line. */

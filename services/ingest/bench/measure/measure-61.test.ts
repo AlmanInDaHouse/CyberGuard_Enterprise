@@ -10,8 +10,8 @@
 // own background: short-lived processes (cmd.exe /d /c exit 0, started detached so that no
 // console host joins them: two events each), loopback TCP connections reset by the client
 // once connected (a connect and an accept: two events each), then both together. Before and
-// after each step: `logman query CGAgent-KernelProcess -ets`. After the run: what arrived in
-// cges_events against what the generators made, per step, and the agent's warn lines. The
+// after each step: `logman query <name> -ets` of the agent's two sessions. After the run: what
+// arrived in cges_events against what the generators made, per step, and the agent's warn lines. The
 // ladder (ladder.json), the generators (generators/) and the counts (analysis.ts) are the lab's
 // instrument's too (lab-endpoint.mjs, lab-analyze.ts).
 import { execFileSync, spawn } from "node:child_process";
@@ -23,7 +23,11 @@ import { expect, inject, test } from "vitest";
 import type { Config } from "../../src/config.js";
 import { startIngest } from "../../src/server.js";
 import { issueToken } from "../../test/helpers/db.js";
-import { isElevatedWindows, prepareAgent } from "../../test/helpers/marquee-agent.js";
+import {
+  AGENT_ETW_SESSIONS,
+  isElevatedWindows,
+  prepareAgent,
+} from "../../test/helpers/marquee-agent.js";
 import {
   type EventRow,
   GENERATORS,
@@ -35,7 +39,6 @@ import {
   summarizeAgentLog,
 } from "./analysis.js";
 
-const SESSION = "CGAgent-KernelProcess";
 const LADDER = readLadder();
 
 const config: Config = inject("ingestConfig");
@@ -62,11 +65,14 @@ async function chRows<T>(query: string, params: Record<string, unknown>): Promis
   }
 }
 
-/** The session's counters as logman prints them, with every line that names a loss. */
+/** The two sessions' counters as logman prints them, with every line that names a loss. */
 function logman(): LogmanReading {
   try {
     return parseLogmanLost(
-      execFileSync("logman", ["query", SESSION, "-ets"], { encoding: "utf8" }),
+      AGENT_ETW_SESSIONS.map((name) => {
+        const text = execFileSync("logman", ["query", name, "-ets"], { encoding: "utf8" });
+        return `== ${name}\n${text}`;
+      }).join("\n"),
     );
   } catch (e) {
     return { lines: [`logman failed: ${String(e)}`], lost: null };

@@ -152,14 +152,20 @@ export interface LogmanReading {
 }
 
 /**
- * `logman query CGAgent-KernelProcess -ets`'s lines that name a loss, in English or Spanish, and
- * the count at the end of the first of them.
+ * The lines that name a loss, in English or Spanish, in what `logman query <name> -ets` says of
+ * each of the agent's sessions, each after a line `== <name>` (a text without one is one
+ * session's); and the sum of the counts at the end of each session's first, null when a session
+ * has none, as one that was not read.
  */
 export function parseLogmanLost(text: string): LogmanReading {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
-  const lossLines = lines.filter((l) => /lost|perdid/i.test(l));
-  const first = lossLines[0]?.match(/(\d+)\s*$/);
-  return { lines: lossLines, lost: first ? Number(first[1]) : null };
+  const sessions = text.split(/^== .*$/m);
+  if (sessions.length > 1) sessions.shift(); // what comes before the first name
+  const lossLines = sessions.map((s) => s.split(/\r?\n/).filter((l) => /lost|perdid/i.test(l)));
+  const counts = lossLines.map((lines) => lines[0]?.match(/(\d+)\s*$/)?.[1]);
+  return {
+    lines: lossLines.flat(),
+    lost: counts.includes(undefined) ? null : counts.reduce((sum, n) => sum + Number(n), 0),
+  };
 }
 
 export interface AgentLogLine {

@@ -52,6 +52,11 @@ interface ReadRow {
   process_name: string;
   image_file_name: string;
   process_parent_pid: number | null;
+  process_command_line: string;
+  process_user_uid: string;
+  process_cmd_line_redacted: boolean;
+  process_cmd_line_possibly_truncated: boolean;
+  process_kernel_record_unavailable: boolean;
   src_ip: string;
   src_port: number;
   dst_ip: string;
@@ -156,12 +161,14 @@ function minusSeconds(time: string, seconds: number): string {
  *
  * Column names are read VERBATIM from cges_events (process_pid, image_file_name,
  * src_ip, logon_type_id, …), NEVER the OCSF names (cmd_line / file / user /
- * parent_process), which are not columns. Not projected: process_command_line and
- * subject_user_sid, structurally empty in v0.1 (roadmap §B2 adds the command line),
- * and a logon's user_domain, elevated_token and auth_protocol_id, which no rule field
- * reads (SPEC-030 §Data contracts §1). A logon's user_uid and user_name are projected
- * for SPEC-031's suppressions and matched attributes alone (its §Operational §2 step
- * 2); no rule field reads them either.
+ * parent_process), which are not columns. A process's command line, its user's SID and
+ * their three markers are projected for class 1007 (SPEC-021 §Data contracts §6): they live
+ * in the cycle's memory alone, no rule reads them (roadmap §B3), and no alert, incident,
+ * notification, playbook record or log line takes them. Not projected: subject_user_sid,
+ * which holds nothing (ADR-0020 §3), and a logon's user_domain, elevated_token and
+ * auth_protocol_id, which no rule field reads (SPEC-030 §Data contracts §1). A logon's
+ * user_uid and user_name are projected for SPEC-031's suppressions and matched attributes
+ * alone (its §Operational §2 step 2); no rule field reads them either.
  */
 export async function readNewEvents(
   config: DetectConfig,
@@ -173,6 +180,8 @@ export async function readNewEvents(
       query: `
         SELECT event_id, toString(agent_id) AS agent_id, class_uid, activity_id,
                process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+               process_command_line, process_user_uid, process_cmd_line_redacted,
+               process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
                src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
                logon_type_id, status_id, status_code, status_detail, auth_protocol,
                src_hostname, user_uid, user_name, toString(time) AS event_time, arrived_at
@@ -282,6 +291,12 @@ function normalize(
     imageFileName: row.image_file_name,
     parentPid: row.process_parent_pid,
     parentImage: parentImages.get(row) ?? null,
+    // SPEC-021's, outside the rule vocabulary (§Data contracts §6).
+    commandLine: orNull(row.process_command_line),
+    processUserUid: orNull(row.process_user_uid),
+    cmdLineRedacted: row.process_cmd_line_redacted,
+    cmdLinePossiblyTruncated: row.process_cmd_line_possibly_truncated,
+    kernelRecordUnavailable: row.process_kernel_record_unavailable,
   };
 }
 
@@ -535,6 +550,18 @@ const WINDOW_COLUMNS = [
   "user_name",
 ] as const;
 
+/**
+ * The process columns the window read leaves out, at their defaults: no correlation rule is over
+ * class 1007 (SPEC-034 §Data contracts §2), the one class that has them.
+ */
+const UNREAD_PROCESS_COLUMNS = {
+  process_command_line: "",
+  process_user_uid: "",
+  process_cmd_line_redacted: false,
+  process_cmd_line_possibly_truncated: false,
+  process_kernel_record_unavailable: true,
+} as const;
+
 /** A window read's row: the w_ columns, the time and arrival as text, and the LIMIT BY keys. */
 type WindowRow = { [K in (typeof WINDOW_COLUMNS)[number] as `w_${K}`]: ReadRow[K] } & {
   w_agent_id: string;
@@ -717,6 +744,7 @@ export async function readCorrelationWindow(
           process_name: r.w_process_name,
           image_file_name: r.w_image_file_name,
           process_parent_pid: r.w_process_parent_pid,
+          ...UNREAD_PROCESS_COLUMNS,
           src_ip: r.w_src_ip,
           src_port: r.w_src_port,
           dst_ip: r.w_dst_ip,
