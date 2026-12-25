@@ -123,6 +123,14 @@ const lastCall = () => {
 
 const LINK = `${window.location.origin}/invitation#${TOKEN}`;
 
+/** Give the open form's code and confirm (SPEC-037 §Operational §2; the code's own behaviour is
+ *  responsedash_ac_002's). */
+function confirm(formName: string, button: string) {
+  const form = within(screen.getByRole("form", { name: formName }));
+  fireEvent.change(form.getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(form.getByRole("button", { name: button }));
+}
+
 describe("dash_ac_012 — an invitation's link, shown once", () => {
   test("a new user's link is shown on the page that issued it, and a reload does not show it", async () => {
     answer(201, {
@@ -132,7 +140,7 @@ describe("dash_ac_012 — an invitation's link, shown once", () => {
     const view = admin();
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@dash012.test" } });
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "viewer" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    confirm("New user", "Create user");
 
     const link = await screen.findByLabelText("Invitation link");
     expect(link).toHaveValue(LINK);
@@ -140,7 +148,7 @@ describe("dash_ac_012 — an invitation's link, shown once", () => {
     expect(screen.getByText(/new@dash012\.test/)).toBeInTheDocument();
     expect(lastCall()).toEqual({
       url: "/api/users",
-      body: { email: "new@dash012.test", role: "viewer" },
+      body: { email: "new@dash012.test", role: "viewer", totp_code: "123456" },
     });
     expect(router.refresh).toHaveBeenCalled();
 
@@ -170,7 +178,7 @@ describe("dash_ac_012 — an invitation's link, shown once", () => {
     });
     admin();
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@dash012.test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    confirm("New user", "Create user");
     await screen.findByLabelText("Invitation link");
     cleanup();
     admin();
@@ -183,17 +191,24 @@ describe("dash_ac_012 — an invitation's link, shown once", () => {
     admin();
     answer(201, { token: TOKEN, expires_at: "2026-11-25T10:00:00.000Z" });
     fireEvent.click(row("invited@dash012.test").getByRole("button", { name: "New invitation" }));
+    confirm("New invitation of invited@dash012.test", "Confirm invitation");
     expect(await screen.findByLabelText("Invitation link")).toHaveValue(LINK);
-    expect(lastCall()).toEqual({ url: `/api/users/${INVITED}/invitation`, body: {} });
+    expect(lastCall()).toEqual({
+      url: `/api/users/${INVITED}/invitation`,
+      body: { totp_code: "123456" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     answer(201, { token: TOKEN, expires_at: "2026-11-25T10:00:00.000Z" });
     fireEvent.click(row("enrolled@dash012.test").getByRole("button", { name: "Reset" }));
     // A reset clears the user's credentials: it asks first.
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    fireEvent.click(row("enrolled@dash012.test").getByRole("button", { name: "Confirm reset" }));
+    confirm("Reset enrolled@dash012.test", "Confirm reset");
     expect(await screen.findByLabelText("Invitation link")).toHaveValue(LINK);
-    expect(lastCall()).toEqual({ url: `/api/users/${ENROLLED}/reset`, body: {} });
+    expect(lastCall()).toEqual({
+      url: `/api/users/${ENROLLED}/reset`,
+      body: { totp_code: "123456" },
+    });
     tokenNowhereElse();
   });
 });
@@ -230,8 +245,12 @@ describe("/users — the controls", () => {
       target: { value: "analyst" },
     });
     fireEvent.click(enrolled.getByRole("button", { name: "Change role" }));
+    confirm("Change role of enrolled@dash012.test", "Confirm role");
     await waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1));
-    expect(lastCall()).toEqual({ url: `/api/users/${ENROLLED}/role`, body: { role: "analyst" } });
+    expect(lastCall()).toEqual({
+      url: `/api/users/${ENROLLED}/role`,
+      body: { role: "analyst", totp_code: "123456" },
+    });
 
     answer(200, { ok: true });
     fireEvent.click(enrolled.getByRole("button", { name: "Disable" }));
@@ -276,6 +295,7 @@ describe("/users — the controls", () => {
     admin();
     answer(status, { error });
     fireEvent.click(row("invited@dash012.test").getByRole("button", { name: "New invitation" }));
+    confirm("New invitation of invited@dash012.test", "Confirm invitation");
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(screen.queryByLabelText("Invitation link")).toBeNull();
   });
@@ -284,10 +304,10 @@ describe("/users — the controls", () => {
     admin();
     answer(409, { error: "conflict" });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "dup@dash012.test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    confirm("New user", "Create user");
     expect(await screen.findByRole("alert")).toHaveTextContent("A user with this email exists");
     answer(400, { error: "bad_request" });
-    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    confirm("New user", "Create user");
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("Check the email and the role"),
     );

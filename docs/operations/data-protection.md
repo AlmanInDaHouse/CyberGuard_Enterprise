@@ -90,7 +90,7 @@ The logon telemetry is personal data: each row ties an account, and through it a
 | Keys | What they hold | Expiry |
 |---|---|---|
 | `cgsess:*` | A session: the user's id, org and role, its CSRF token, its sign-in time and its last use. | `CG_SESSION_IDLE_MINUTES` after its last use, 480 minutes by default, and `CG_SESSION_MAX_HOURS` after its sign-in at the latest, 24 hours by default. |
-| `rl:*` | The sign-in counters, by the email address a sign-in gives and by the client's IP address, which the invitation's page counts too; each user's counters of TOTP confirmations and password changes; and each invitation's counter, by the SHA-256 of the token presented. | 15 minutes after the first attempt a counter counts, restarted by each failure. |
+| `rl:*` | The sign-in counters, by the email address a sign-in gives and by the client's IP address, which the invitation's page counts too; each user's counters of TOTP confirmations, of password changes and of the codes refused to their acts on users; and each invitation's counter, by the SHA-256 of the token presented. | 15 minutes after the first attempt a counter counts, restarted by each failure. |
 | `totp:replay:*` | Each accepted TOTP code, by user id. | 90 seconds. |
 | `nonce:*` | Each heartbeat's nonce. | 10 minutes. |
 

@@ -2,7 +2,7 @@ import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
 import { SEALED_CONTEXTS, deriveSealingKey, sealValue } from "../src/sealed.js";
-import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { buildTestApp, currentTotp, insertUserDirect, seedSession } from "./helpers/db.js";
 
 // SPEC-026 §Data contracts §2 — the api's migration `0008_dashboard`: a user's credentials
 // that can be cleared, both or neither; the invitations; the audit view's index. And the last
@@ -218,7 +218,8 @@ test("an active admin without credentials does not count as the last admin's pee
       const res = await apph.app.inject({
         method: "POST",
         url: `/v1/users/${admin}/${route}`,
-        payload,
+        // A change of role takes the admin's code (SPEC-037 §Operational §2).
+        payload: route === "role" ? { ...payload, totp_code: currentTotp() } : payload,
         ...as,
       });
       expect(res.statusCode, route).toBe(409);

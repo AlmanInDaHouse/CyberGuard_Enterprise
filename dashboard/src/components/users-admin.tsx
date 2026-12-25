@@ -1,5 +1,6 @@
 "use client";
 
+import { AuthenticatorCode, CODES_LIMITED, CODE_REFUSED } from "@/components/authenticator-code";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { postJson } from "@/lib/client-post";
 import Link from "next/link";
@@ -22,13 +23,36 @@ const ROLES = ["admin", "analyst", "viewer"] as const;
  *  admin dismisses it or leaves the page (dash_ac_012). */
 type Issued = { email: string; purpose: string; link: string; expiresAt: string };
 
-type Action = "create" | "role" | "status" | "invitation" | "withdraw" | "reset";
+type CodedAction = "role" | "enable" | "invitation" | "reset";
+/** A row's acts that take the admin's own code (SPEC-037 §Operational §2), each confirmed in a
+ *  form of its own: the form's name before the user's email, its button, the handler it posts to
+ *  and the purpose of the invitation it issues. A disable and a withdrawal take no code. */
+const CODED: Record<
+  CodedAction,
+  { title: string; confirm: string; route: string; purpose?: string }
+> = {
+  role: { title: "Change role of", confirm: "Confirm role", route: "role" },
+  enable: { title: "Enable", confirm: "Confirm enable", route: "status" },
+  invitation: {
+    title: "New invitation of",
+    confirm: "Confirm invitation",
+    route: "invitation",
+    purpose: "invite",
+  },
+  reset: { title: "Reset", confirm: "Confirm reset", route: "reset", purpose: "reset" },
+};
+
+type Action = "create" | "disable" | "withdraw" | CodedAction;
 
 /** What the view says for a refusal of the dashboard's handler, by its status and the api's
  *  `error` code. */
 function refusal(action: Action, status: number, code: string | undefined): string {
+  if (code === "totp_rejected") return CODE_REFUSED;
   if (status === 400) {
-    return action === "create" ? "Check the email and the role" : "The request was refused";
+    if (action === "create") {
+      return "Check the email and the role, and give the code's six digits";
+    }
+    return action in CODED ? "Give the code's six digits" : "The request was refused";
   }
   if (status === 403) return "The request was refused";
   if (status === 404) return "The user no longer exists";
@@ -48,7 +72,7 @@ function refusal(action: Action, status: number, code: string | undefined): stri
           : "The org needs another active admin first";
     }
   }
-  if (status === 429) return "Too many attempts; try again later";
+  if (status === 429) return CODES_LIMITED;
   return "The service is unavailable";
 }
 
@@ -65,6 +89,10 @@ function invitationText(invitation: UserItem["invitation"]): string {
  * handlers (dash_ac_009). The link of an invitation it issues, `<origin>/invitation#<token>`,
  * is shown here once: it is held in this view's memory alone, never in the address, the
  * browser's storage or a request's URL, and a reload does not show it (dash_ac_012).
+ *
+ * The acts that let someone order ask for the admin's code (SPEC-037 §Operational §2): a new
+ * user's form has its field, and a row's act opens a form with it. A code is cleared once sent,
+ * whatever the answer, since an accepted one is used up even when the act is then refused.
  */
 export function UsersAdmin({
   page,
@@ -77,12 +105,23 @@ export function UsersAdmin({
 }) {
   const router = useRouter();
   const [issued, setIssued] = useState<Issued | null>(null);
-  const [message, setMessage] = useState<string | undefined>();
+  /** The last refusal, and the act it answers, whose form shows it while it is open. */
+  const [message, setMessage] = useState<{ action: Action; text: string } | undefined>();
   const [pending, setPending] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<string>("analyst");
+  const [newUserCode, setNewUserCode] = useState("");
   const [roles, setRoles] = useState<Record<string, string>>({});
-  const [confirmReset, setConfirmReset] = useState<string | null>(null);
+  /** The row whose act waits for its code, at most one, and that code. */
+  const [asking, setAsking] = useState<{ userId: string; action: CodedAction } | null>(null);
+  const [code, setCode] = useState("");
+
+  /** Open an act's form, or close the open one; a code typed in another is forgotten. */
+  function ask(next: { userId: string; action: CodedAction } | null) {
+    setAsking(next);
+    setCode("");
+    setMessage(undefined);
+  }
 
   /** Run a mutation; on success reload the list and, for an issue, show its link. */
   async function mutate(
@@ -120,8 +159,9 @@ export function UsersAdmin({
       router.refresh();
       return true;
     }
-    const code = (res.body as { error?: unknown } | undefined)?.error;
-    setMessage(refusal(action, res.status, typeof code === "string" ? code : undefined));
+    const error = (res.body as { error?: unknown } | undefined)?.error;
+    const text = refusal(action, res.status, typeof error === "string" ? error : undefined);
+    setMessage({ action, text });
     return false;
   }
 
@@ -130,10 +170,73 @@ export function UsersAdmin({
     const created = await mutate(
       "create",
       "/api/users",
-      { email, role },
+      { email, role, totp_code: newUserCode },
       { email: email.trim().toLowerCase(), purpose: "invite" },
     );
+    setNewUserCode("");
     if (created) setEmail("");
+  }
+
+  /** Send the open form's act with its code; the form closes once the act is done. */
+  async function onConfirm(u: UserItem, action: CodedAction) {
+    const { route, purpose } = CODED[action];
+    const fields =
+      action === "role"
+        ? { role: roles[u.user_id] ?? u.role }
+        : action === "enable"
+          ? { status: "active" }
+          : {};
+    const done = await mutate(
+      action,
+      `/api/users/${u.user_id}/${route}`,
+      { ...fields, totp_code: code },
+      purpose ? { email: u.email, purpose } : undefined,
+    );
+    setCode("");
+    if (done) setAsking(null);
+  }
+
+  /** The act's form in its row, while it waits for its code. */
+  function codeForm(u: UserItem, action: CodedAction) {
+    if (asking?.userId !== u.user_id || asking.action !== action) return null;
+    const { title, confirm } = CODED[action];
+    // The role chosen while the form was open can be the one the user holds.
+    const unchanged = action === "role" && (roles[u.user_id] ?? u.role) === u.role;
+    return (
+      <form
+        aria-label={`${title} ${u.email}`}
+        className="mt-2 flex min-w-[14rem] flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onConfirm(u, action);
+        }}
+      >
+        <AuthenticatorCode
+          id={`code-${u.user_id}`}
+          value={code}
+          onChange={setCode}
+          className="cg-input cg-input-sm"
+        />
+        {message?.action === action && (
+          <p role="alert" className="cg-refusal">
+            {message.text}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <Button
+            type="submit"
+            variant={action === "reset" ? "danger" : "primary"}
+            size="sm"
+            disabled={pending || unchanged}
+          >
+            {confirm}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={pending} onClick={() => ask(null)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
   }
 
   return (
@@ -166,9 +269,9 @@ export function UsersAdmin({
         </section>
       )}
 
-      {message && (
+      {message && message.action !== asking?.action && (
         <p role="alert" className="cg-refusal">
-          {message}
+          {message.text}
         </p>
       )}
 
@@ -203,6 +306,7 @@ export function UsersAdmin({
             ))}
           </select>
         </label>
+        <AuthenticatorCode id="new-user-totp" value={newUserCode} onChange={setNewUserCode} />
         <Button type="submit" size="md" disabled={pending}>
           Create user
         </Button>
@@ -225,6 +329,7 @@ export function UsersAdmin({
               const self = u.user_id === selfId;
               const active = u.status === "active";
               const chosen = roles[u.user_id] ?? u.role;
+              const asks = asking?.userId === u.user_id ? asking.action : null;
               return (
                 <tr key={u.user_id}>
                   <td translate="no" className="font-semibold">
@@ -244,36 +349,48 @@ export function UsersAdmin({
                           </option>
                         ))}
                       </select>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={pending || chosen === u.role}
-                        onClick={() =>
-                          mutate("role", `/api/users/${u.user_id}/role`, { role: chosen })
-                        }
-                      >
-                        Change role
-                      </Button>
+                      {asks !== "role" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={pending || chosen === u.role}
+                          onClick={() => ask({ userId: u.user_id, action: "role" })}
+                        >
+                          Change role
+                        </Button>
+                      )}
                     </div>
+                    {codeForm(u, "role")}
                   </td>
                   <td>
                     <div className="flex items-center gap-2">
                       <span className={active ? "" : "text-ink-faint"}>{u.status}</span>
-                      {!self && (
+                      {!self && active && (
                         <Button
                           variant="secondary"
                           size="sm"
                           disabled={pending}
                           onClick={() =>
-                            mutate("status", `/api/users/${u.user_id}/status`, {
-                              status: active ? "disabled" : "active",
+                            mutate("disable", `/api/users/${u.user_id}/status`, {
+                              status: "disabled",
                             })
                           }
                         >
-                          {active ? "Disable" : "Enable"}
+                          Disable
+                        </Button>
+                      )}
+                      {!self && !active && asks !== "enable" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => ask({ userId: u.user_id, action: "enable" })}
+                        >
+                          Enable
                         </Button>
                       )}
                     </div>
+                    {codeForm(u, "enable")}
                   </td>
                   <td className={u.totp_enrolled ? "" : "text-ink-faint"}>
                     {u.totp_enrolled ? "confirmed" : "not confirmed"}
@@ -281,19 +398,12 @@ export function UsersAdmin({
                   <td className="text-ink-muted">{invitationText(u.invitation)}</td>
                   <td>
                     <div className="flex flex-wrap gap-2">
-                      {!self && active && !u.totp_enrolled && (
+                      {!self && active && !u.totp_enrolled && asks !== "invitation" && (
                         <Button
                           variant="secondary"
                           size="sm"
                           disabled={pending}
-                          onClick={() =>
-                            mutate(
-                              "invitation",
-                              `/api/users/${u.user_id}/invitation`,
-                              {},
-                              { email: u.email, purpose: "invite" },
-                            )
-                          }
+                          onClick={() => ask({ userId: u.user_id, action: "invitation" })}
                         >
                           New invitation
                         </Button>
@@ -310,45 +420,19 @@ export function UsersAdmin({
                           Withdraw invitation
                         </Button>
                       )}
-                      {!self && active && confirmReset !== u.user_id && (
+                      {!self && active && asks !== "reset" && (
                         <Button
                           variant="secondary"
                           size="sm"
                           disabled={pending}
-                          onClick={() => setConfirmReset(u.user_id)}
+                          onClick={() => ask({ userId: u.user_id, action: "reset" })}
                         >
                           Reset
                         </Button>
                       )}
-                      {!self && active && confirmReset === u.user_id && (
-                        <>
-                          <Button
-                            disabled={pending}
-                            variant="danger"
-                            size="sm"
-                            onClick={async () => {
-                              setConfirmReset(null);
-                              await mutate(
-                                "reset",
-                                `/api/users/${u.user_id}/reset`,
-                                {},
-                                { email: u.email, purpose: "reset" },
-                              );
-                            }}
-                          >
-                            Confirm reset
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={pending}
-                            onClick={() => setConfirmReset(null)}
-                          >
-                            Cancel
-                          </Button>
-                        </>
-                      )}
                     </div>
+                    {codeForm(u, "invitation")}
+                    {codeForm(u, "reset")}
                   </td>
                 </tr>
               );

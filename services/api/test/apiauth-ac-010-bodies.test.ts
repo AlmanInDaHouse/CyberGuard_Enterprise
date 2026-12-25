@@ -43,11 +43,15 @@ afterAll(async () => {
   await apph?.close();
 });
 
-async function create(payload: unknown) {
+/** A code of the right form, so that a body is refused for the field its test names (SPEC-037
+ *  §Operational §2); one that passes its schema is a wrong code, a 403. */
+const CODE = { totp_code: "000000" };
+
+async function create(payload: object) {
   return apph.app.inject({
     method: "POST",
     url: "/v1/users",
-    payload: payload as object,
+    payload: { ...CODE, ...payload },
     ...admin(),
   });
 }
@@ -64,7 +68,7 @@ describe("a body that fails its schema is a 400, with nothing written", () => {
     const res = await apph.app.inject({
       method: "POST",
       url: `/v1/users/${targetId}/role`,
-      payload: { role: "root" },
+      payload: { ...CODE, role: "root" },
       ...admin(),
     });
     expect(res.statusCode).toBe(400);
@@ -98,7 +102,7 @@ describe("a body that fails its schema is a 400, with nothing written", () => {
     const res = await apph.app.inject({
       method: "POST",
       url: `/v1/users/${targetId}/status`,
-      payload: { status: "gone" },
+      payload: { ...CODE, status: "gone" },
       ...admin(),
     });
     expect(res.statusCode).toBe(400);
@@ -338,6 +342,7 @@ describe("the other routes' bodies", () => {
 describe("the status route's body", () => {
   test.each([
     ["an extra field", { status: "disabled", x: 1 }],
+    ["an extra field on an enable", { ...CODE, status: "active", x: 1 }],
     ["a field of the wrong type", { status: 1 }],
   ])("refuses %s", async (_label, payload) => {
     const res = await apph.app.inject({
@@ -353,7 +358,7 @@ describe("the status route's body", () => {
 
 describe("an extra field is refused on every route that takes a body", () => {
   test.each([
-    ["the role change", () => `/v1/users/${targetId}/role`, { role: "analyst", x: 1 }],
+    ["the role change", () => `/v1/users/${targetId}/role`, { ...CODE, role: "analyst", x: 1 }],
     [
       "the password change",
       () => "/v1/auth/password",

@@ -165,24 +165,30 @@ test of the repository reads the proxy's outbound traffic.
 
 - **Local accounts only.** No SSO, OIDC or external identity provider
   (`docs/adr/0014-human-authentication-model.md:23-27`).
-- **Password and TOTP on every sign-in** (`services/api/src/auth/schemas.ts:44`). A new password
+- **Password and TOTP on every sign-in** (`services/api/src/auth/schemas.ts:43`). A new password
   has 12 to 128 code points with at least one letter and one digit
-  (`services/api/src/auth/schemas.ts:24-31`).
+  (`services/api/src/auth/schemas.ts:23-30`).
 - **Accounts are created by invitation.** An admin creates a user; the user chooses the password
   and enrolls the TOTP factor through a link valid at most 72 hours; no route shows the secret to
   the admin. A reset is an invitation too (R14, `docs/security/threat-model.md:329`). Whoever
   holds an invitation before its user completes it, the admin who issued it among them, can take
   the account; the audit log and the user's lost access reveal it.
+- **A fresh TOTP code for the acts that give someone an account or a role**: creating a user,
+  inviting or resetting one, changing a role and enabling an account each take a code of the
+  admin's own authenticator, accepted once, so a stolen admin session alone does none of them
+  (SPEC-037 §Operational §2; `services/api/src/auth/service.ts`, `requireCode`). A refused code
+  writes a `denied` row of the act. Disabling a user and withdrawing an invitation take none.
 - **Sessions** are opaque tokens in Valkey: 480 minutes idle and 24 hours at most, both settable
   lower (`services/api/src/auth/session.ts:21-22`; `docs/operations/configuration.md:148-155`). A
   role change, a disable, a reset or a password change deletes the user's sessions
-  (`services/api/src/auth/service.ts:252-278`).
+  (`services/api/src/auth/service.ts:351-377`).
 - **Cookies** `__Host-cgsess` and `__Host-cgcsrf`, `HttpOnly`, `Secure`, `SameSite=Strict`; every
   mutation also passes an origin check and a CSRF token; the dashboard sends a nonce-based Content
   Security Policy, `nosniff`, `Referrer-Policy: same-origin` and a `Permissions-Policy`
   (`docs/security/threat-model.md:310`).
 - **Rate limits**: 5 failed sign-ins per account and 10 per address within 15 minutes; the TOTP
-  confirmation, an invitation's two routes and the password change are limited too
+  confirmation, an invitation's two routes, the password change and the codes of the acts above
+  (5 refused per admin) are limited too
   (`services/api/src/auth/ratelimit.ts:11-13`; `docs/security/threat-model.md:301`). There is no
   progressive back-off.
 - **Not built**: WebAuthn, per-org session policy, more than three roles, more than one org.
@@ -194,7 +200,7 @@ Three fixed roles, enforced by the api on every route
 
 | Capability | viewer | analyst | admin | Route gate |
 |---|---|---|---|---|
-| Sign in, sign out, change own password | yes | yes | yes | `services/api/src/auth/routes.ts:56-99` |
+| Sign in, sign out, change own password | yes | yes | yes | `services/api/src/auth/routes.ts:61-104` |
 | Read incidents, alerts, an incident's events and playbook records | yes | yes | yes | `services/api/src/read/routes.ts:68-110`, `:169`, `:183` |
 | Search the org's events and read a host's timeline, each search recorded before it runs; a logon's user name and domain withheld from a viewer, who cannot search by them | yes | yes | yes | `services/api/src/explore/routes.ts:141-149` |
 | Read the rules with their states, the suppressions, and an alert's detail with its matched attributes; a logon's user name and a `user_name` condition withheld from a viewer | yes | yes | yes | `services/api/src/detection/routes.ts:50-58`, `:67-74`, `:103` |
@@ -204,7 +210,7 @@ Three fixed roles, enforced by the api on every route
 | Read agents, their host names and revocations | no | yes | yes | `services/api/src/fleet/routes.ts:31`, `:65-75` |
 | Revoke an agent | no | no | yes | `services/api/src/fleet/routes.ts:77-84` |
 | Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:40-62` |
-| Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:113-209` |
+| Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:118-217` |
 | Read the audit log and the triage history | no | no | yes | `services/api/src/triage/routes.ts:60-70` |
 | Create a suppression, change its expiry, revoke it; disable or enable a rule for the org; read the detection controls' history | no | no | yes | `services/api/src/detection/routes.ts:60-62`, `:75-77`, `:87-89`, `:93-95`, `:107-109` |
 

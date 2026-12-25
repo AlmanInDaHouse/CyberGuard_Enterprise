@@ -187,6 +187,24 @@ export async function buildTestApp(
   };
 }
 
+/** The user's current code as if none had used it. The api uses up each code it accepts, for 90
+ *  seconds (SPEC-008 §Operational §1.3), and each act that lets someone order takes one (SPEC-037
+ *  §Operational §2): a test whose admin acts several times in one time step forgets the use. */
+export async function freshCode(
+  config: Config,
+  userId: string,
+  secret: string = KNOWN_TOTP_SECRET,
+): Promise<string> {
+  const code = currentTotp(secret);
+  const redis = new Redis(config.API_REDIS_URL);
+  try {
+    await redis.del(`totp:replay:${userId}:${code}`);
+  } finally {
+    await redis.quit();
+  }
+  return code;
+}
+
 /** A code of `secret` `steps` time steps from now: the next step's is valid too (the verify
  *  window is ±1), when the current one was used. */
 export function totpAt(secret: string, steps = 0): string {

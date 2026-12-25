@@ -925,9 +925,10 @@ Entry 1002 reads `cg-agent: the service stopped with code <code>:` followed by t
 An admin creates each later user on the dashboard's users page, **Users** in
 its navigation, which only an admin is shown:
 
-1. Under **New user**, give the user's email address and choose the role,
-   `admin`, `analyst` or `viewer`, then **Create user**. An address the org
-   already has is refused.
+1. Under **New user**, give the user's email address, choose the role,
+   `admin`, `analyst` or `viewer`, and give the current code of your own
+   authenticator, then **Create user**. An address the org already has is
+   refused.
 2. The page shows the invitation's link once: the dashboard's address, then
    `/invitation#` and the invitation's token. It is valid for 72 hours. Copy it
    and hand it to the user outside CyberGuard, by a private channel, keeping it
@@ -942,35 +943,48 @@ its navigation, which only an admin is shown:
 
 Opening the link again shows a new authenticator code, which replaces the
 first. A link that has expired or been withdrawn is refused: the admin chooses
-**New invitation** on the user's row, which withdraws the open one and shows a
-new link, or **Withdraw invitation** to withdraw it alone. A disable withdraws
-the user's open invitation, so its link is refused: the admin enables the user,
-then chooses **New invitation**. A completed link is
-refused, and not issued again: the user has an account, whose credentials a
-reset replaces. After five failed attempts on one invitation, it is refused
-until 15 minutes have passed since the last; the failures also count against
-the client's address, as failed sign-ins do. The list shows each user's role,
-status, whether the authenticator is confirmed, and the open invitation with
-its kind and its end.
+**New invitation** on the user's row, then **Confirm invitation**, which
+withdraws the open one and shows a new link, or **Withdraw invitation** to
+withdraw it alone. A disable withdraws the user's open invitation, so its link
+is refused: the admin enables the user, then chooses **New invitation**. A
+completed link is refused, and not issued again: the user has an account, whose
+credentials a reset replaces. After five failed attempts on one invitation, it
+is refused until 15 minutes have passed since the last; the failures also count
+against the client's address, as failed sign-ins do. The list shows each user's
+role, status, whether the authenticator is confirmed, and the open invitation
+with its kind and its end.
 
-On the same page an admin changes a user's role (**Change role**), disables or
-enables a user (**Disable**, **Enable**), and resets a user who lost the
-password or the authenticator: **Reset**, then **Confirm reset**, clears both
-and shows a reset invitation's link, which the user completes as above. A reset
-and a change of role or status end the user's sessions; a disable also
-withdraws the open invitation. The page offers an admin no reset, disable or new
-invitation on their own account, and refuses a change that would leave the org
-without an active admin who holds a password and a confirmed authenticator. A user changes their own
-password on **Account**, which ends their sessions; to replace a lost
+On the same page an admin changes a user's role (**Change role**, then
+**Confirm role**), disables a user (**Disable**) or enables one (**Enable**,
+then **Confirm enable**), and resets a user who lost the password or the
+authenticator: **Reset**, then **Confirm reset**, clears both and shows a reset
+invitation's link, which the user completes as above. A reset and a change of
+role or status end the user's sessions; a disable also withdraws the open
+invitation. The page offers an admin no reset, disable or new invitation on
+their own account, and refuses a change that would leave the org without an
+active admin who holds a password and a confirmed authenticator. A user changes
+their own password on **Account**, which ends their sessions; to replace a lost
 authenticator, an admin resets them.
+
+A new user, a new invitation, a reset, a change of role and an enable each ask
+for the current code of the admin's own authenticator, so that a stolen session
+alone gives nobody an account or a role. A disable and an invitation's
+withdrawal ask for none. A code is accepted once, the sign-in's too: an admin
+who has just signed in, or has just done one of these acts, waits for the
+authenticator's next code. A wrong code or one already used changes nothing and
+leaves the admin signed in. After five refused codes, these acts are refused
+to that admin until 15 minutes have passed since the last.
 
 These actions write rows in the audit log naming the admin: `user.create` with
 the role, `invitation.issue` with the invitation's kind and end,
 `invitation.withdraw`, `user.reset`, and `role.change`, `user.disable` or
 `user.enable` with the old and new value. The invitation's own steps write
 `invitation.totp`, one for each code shown, and `invitation.complete`, naming
-the invited user. No row holds a link, a password or a code. An admin reads them
-on the dashboard's audit page
+the invited user. A refused code writes the row of the act it was given for,
+`user.create`, `invitation.issue`, `user.reset`, `role.change` or
+`user.enable`, with the outcome `denied`: one the admin does not recognise can
+be a stolen session. No row holds a link, a password or a code. An admin reads
+them on the dashboard's audit page
 ([forensic-verification.md](forensic-verification.md#the-audit-view)).
 
 The host's command creates a user too, with `<role>` set to `admin`, `analyst`

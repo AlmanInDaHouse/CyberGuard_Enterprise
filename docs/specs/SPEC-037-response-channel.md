@@ -455,7 +455,7 @@ Claude Code's, inside ADR-0023, on 2026-12-25. Each names what was discarded.
 **The amendment.**
 
 - **§Operational §2, the code.** It is an active user's. The code of a user who is disabled, or who has no confirmed factor, is refused as a wrong one, for the orders and for the acts on users.
-- **§Data contracts §8.** For the five acts on users, a refused code's row has the user the request names as its `target_id`, as written in the path and not looked up; a creation has none. The orders' rows have none, as stated.
+- **§Data contracts §8.** For the five acts on users, a refused code's row has the user the request names as its `target_id`, the path's id in lowercase, as every route reads it, and not looked up; a creation has none. The orders' rows have none, as stated.
 
 **Effect.** responseapi_ac_002 gains the disabled user's case, and a change to the role a user already has, which asks for a code too. Status stays **Accepted**.
 

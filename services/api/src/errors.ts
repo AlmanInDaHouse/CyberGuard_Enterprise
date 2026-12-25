@@ -39,11 +39,14 @@ export class QueryLimitError extends Error {
 
 /** Authorization / CSRF denied — mapped to 403 (RBAC §5, CSRF §4). A refusal of a known
  *  principal carries its reason, which the `access.denied` row records (SPEC-008
- *  Amendment 2026-10-16 item 1). */
+ *  Amendment 2026-10-16 item 1). Its `code` is the body's `error`: `forbidden`, or
+ *  `totp_rejected` for a refused code (SPEC-037 §Operational §2), which carries no reason,
+ *  since its own row is already written. */
 export class ForbiddenError extends Error {
   constructor(
     message = "forbidden",
     readonly reason?: "role" | "csrf",
+    readonly code: "forbidden" | "totp_rejected" = "forbidden",
   ) {
     super(message);
     this.name = "ForbiddenError";

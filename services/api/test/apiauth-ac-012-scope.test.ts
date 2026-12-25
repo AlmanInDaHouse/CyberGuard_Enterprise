@@ -1,7 +1,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
-import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { buildTestApp, freshCode, insertUserDirect, seedSession } from "./helpers/db.js";
 
 // apiauth_ac_012 — SPEC-008 Amendment 2026-10-15 item 5: the user routes act in the
 // session's org. Another org's user is a 404, as an unknown id is, and a
@@ -12,8 +12,15 @@ let config: Config;
 const ORG_A = "apiauth-012-a";
 const ORG_B = "apiauth-012-b";
 const ADMIN = "tok-apiauth-012-admin";
+let adminId: string;
 let inA: string;
 let inB: string;
+
+/** An act's body with a fresh code of the admin's, when it takes one (SPEC-037 §Operational §2):
+ *  a change of role does, a disable does not. */
+async function withCode(body: Record<string, string>): Promise<Record<string, string>> {
+  return "role" in body ? { ...body, totp_code: await freshCode(config, adminId) } : body;
+}
 
 async function roleOf(userId: string): Promise<string | undefined> {
   const pool = new pg.Pool({ connectionString: config.API_PG_URL });
@@ -31,7 +38,7 @@ async function roleOf(userId: string): Promise<string | undefined> {
 beforeAll(async () => {
   config = inject("apiConfig");
   apph = await buildTestApp(config);
-  const adminId = await insertUserDirect(config, {
+  adminId = await insertUserDirect(config, {
     email: "admin@apiauth012.test",
     role: "admin",
     orgId: ORG_A,
@@ -63,14 +70,14 @@ test("the list holds only the session org's users, each with its status", async 
   expect(users.every((u) => u.status === "active")).toBe(true);
 });
 
-test.each([
+test.each<[string, Record<string, string>]>([
   ["role", { role: "analyst" }],
   ["status", { status: "disabled" }],
 ])("a %s change aimed at another org's user is a 404, and nothing changes", async (route, body) => {
   const res = await apph.app.inject({
     method: "POST",
     url: `/v1/users/${inB}/${route}`,
-    payload: body,
+    payload: await withCode(body),
     ...asAdmin,
   });
   expect(res.statusCode).toBe(404);
@@ -79,7 +86,7 @@ test.each([
   expect(await auditRowsFor(inB)).toBe(0);
 });
 
-test.each([
+test.each<[string, Record<string, string>]>([
   ["role", { role: "analyst" }],
   ["status", { status: "disabled" }],
 ])("an unknown id and a non-canonical :id are 404s on the %s route", async (route, body) => {
@@ -87,7 +94,7 @@ test.each([
     const res = await apph.app.inject({
       method: "POST",
       url: `/v1/users/${id}/${route}`,
-      payload: body,
+      payload: await withCode(body),
       ...asAdmin,
     });
     expect(res.statusCode, id).toBe(404);
@@ -111,7 +118,7 @@ test("an :id in upper case is read in lower case", async () => {
   const res = await apph.app.inject({
     method: "POST",
     url: `/v1/users/${inA.toUpperCase()}/role`,
-    payload: { role: "analyst" },
+    payload: await withCode({ role: "analyst" }),
     ...asAdmin,
   });
   expect(res.statusCode).toBe(200);

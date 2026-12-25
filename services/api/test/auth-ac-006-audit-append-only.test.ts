@@ -3,7 +3,13 @@ import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { Config } from "../src/config.js";
 import { buildServices } from "../src/services.js";
-import { buildTestApp, getAuditRows, insertUserDirect, seedSession } from "./helpers/db.js";
+import {
+  buildTestApp,
+  freshCode,
+  getAuditRows,
+  insertUserDirect,
+  seedSession,
+} from "./helpers/db.js";
 
 // auth_ac_006 — an authentication event writes an append-only audit_log row.
 //
@@ -100,7 +106,11 @@ describe("the rows' values", () => {
     const created = await app.inject({
       method: "POST",
       url: "/v1/users",
-      payload: { email: "made@ac006.test", role: "viewer" },
+      payload: {
+        email: "made@ac006.test",
+        role: "viewer",
+        totp_code: await freshCode(config, adminId),
+      },
       ...as,
     });
     expect(created.statusCode).toBe(201);
@@ -108,7 +118,7 @@ describe("the rows' values", () => {
     const changed = await app.inject({
       method: "POST",
       url: `/v1/users/${userId}/role`,
-      payload: { role: "analyst" },
+      payload: { role: "analyst", totp_code: await freshCode(config, adminId) },
       ...as,
     });
     expect(changed.statusCode).toBe(200);

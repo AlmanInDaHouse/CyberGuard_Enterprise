@@ -5,7 +5,7 @@ import { buildApp } from "../src/app.js";
 import { createUserFromCli } from "../src/cli/create-user.js";
 import type { Config } from "../src/config.js";
 import { buildServices } from "../src/services.js";
-import { currentTotp, totpAt } from "./helpers/db.js";
+import { currentTotp, freshCode, totpAt } from "./helpers/db.js";
 import {
   type LoggedPostgres,
   forensicSealingKey,
@@ -70,7 +70,8 @@ async function post(
 // login the next step's, the password change the step before's. A step boundary between the
 // first and the third makes the third the first's code, and the change is refused. So the
 // three are taken in one step: with less than TOTP_MARGIN_MS of the current step left, the
-// test waits for the next step to begin.
+// test waits for the next step to begin. The invitation takes a fourth, the confirmation's
+// again, its use forgotten (freshCode).
 const TOTP_STEP_MS = 30_000;
 const TOTP_MARGIN_MS = 10_000;
 
@@ -124,11 +125,16 @@ test("sealed_ac_002: the server's log holds no passphrase, key or secret of the 
     );
     expect(unknown.statusCode).toBe(401);
 
-    // An invitation's TOTP request and its completion.
+    // An invitation, with the admin's own code (SPEC-037 §Operational §2), its TOTP request and
+    // its completion.
     const invited = await post(
       app,
       "/v1/users",
-      { email: "invited@sealed002.test", role: "analyst" },
+      {
+        email: "invited@sealed002.test",
+        role: "analyst",
+        totp_code: await freshCode(config, created.userId, created.secret),
+      },
       "198.51.100.184",
       session,
     );
