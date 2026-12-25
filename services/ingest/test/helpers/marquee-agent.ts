@@ -201,11 +201,12 @@ export interface MarqueeAgent {
   identityDir: string;
   agentTomlPath: string;
   /**
-   * Run the agent (enroll + heartbeat), then SIGINT after `runMs`. On
-   * Windows it then stops the agent's ETW sessions unless another marquee
-   * agent is running, and rejects if one is still running.
+   * Run the agent (enroll + heartbeat), then SIGINT after `runMs`, or when
+   * `stop` aborts if that is sooner. On Windows it then stops the agent's ETW
+   * sessions unless another marquee agent is running, and rejects if one is
+   * still running.
    */
-  run(runMs?: number): Promise<AgentRunResult>;
+  run(runMs?: number, stop?: AbortSignal): Promise<AgentRunResult>;
 }
 
 /**
@@ -214,13 +215,16 @@ export interface MarqueeAgent {
  * server CA as `trust_anchor_path`,
  * and an `[enrollment]` block carrying the issued token. One `main()` run does
  * enroll-then-heartbeat (SPEC-003 Amendment 2026-05-22) on the secure path,
- * which on Windows also captures processes (SPEC-017).
+ * which on Windows also captures processes (SPEC-017). With `commandKey`, a console's
+ * `[response]` table too: the key it pins and its state file, `response.json` beside its
+ * identity (SPEC-037 §Operational §7).
  */
 export function prepareAgent(args: {
   enrollUrl: string;
   heartbeatUrl: string;
   caCertPem: string;
   token: string;
+  commandKey?: string;
 }): MarqueeAgent {
   const dir = mkdtempSync(join(tmpdir(), "cg-agent-marquee-"));
   const caPath = join(dir, "server-ca.pem");
@@ -260,13 +264,21 @@ export function prepareAgent(args: {
     "[envelope]",
     'canonical_form = "JCS"',
     "",
+    ...(args.commandKey === undefined
+      ? []
+      : [
+          "[response]",
+          `command_key = ${JSON.stringify(args.commandKey)}`,
+          `state_path = ${JSON.stringify(join(dir, "response.json"))}`,
+          "",
+        ]),
   ].join("\n");
   writeFileSync(tomlPath, toml);
 
   return {
     identityDir: dir,
     agentTomlPath: tomlPath,
-    run(runMs = 4000): Promise<AgentRunResult> {
+    run(runMs = 4000, stop?: AbortSignal): Promise<AgentRunResult> {
       const running = new Promise<AgentRunResult>((resolveRun, rejectRun) => {
         const child = spawn(agentBinaryPath(), ["--config", tomlPath], {
           stdio: ["ignore", "pipe", "pipe"],
@@ -282,17 +294,23 @@ export function prepareAgent(args: {
           stderr += d.toString("utf8");
         });
         let endedByHarness = false;
-        const timer = setTimeout(() => {
+        const end = () => {
           endedByHarness = true;
           child.kill("SIGINT");
-        }, runMs);
-        child.on("error", (e) => {
+        };
+        const timer = setTimeout(end, runMs);
+        stop?.addEventListener("abort", end, { once: true });
+        const settled = () => {
           clearTimeout(timer);
+          stop?.removeEventListener("abort", end);
+        };
+        child.on("error", (e) => {
+          settled();
           live.delete(child);
           rejectRun(e);
         });
         child.on("exit", (code) => {
-          clearTimeout(timer);
+          settled();
           live.delete(child);
           // On Windows `kill("SIGINT")` is a forced termination: the agent's
           // shutdown, which stops its ETW session, does not run (debt #63).
