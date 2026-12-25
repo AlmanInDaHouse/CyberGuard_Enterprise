@@ -120,18 +120,18 @@ Left empty, a variable of the tables below takes its default, except the two hos
 | `CG_SMTP_PORT` | empty | The relay's port. On 465 the connection is TLS from its start; on another port the send uses STARTTLS when the relay offers it. |
 | `CG_SMTP_USER`, `CG_SMTP_PASS` | empty | The account the send authenticates as, used only when the relay asks for PLAIN, LOGIN or CRAM-MD5, and only over TLS. |
 | `CG_SMTP_FROM` | empty | The sender address the email is sent as. |
-| `CG_NOTIFY_RECIPIENT` | empty | The mailbox an email goes to when an incident is created, and the recipient of the playbooks' `notify.email` steps. |
+| `CG_NOTIFY_RECIPIENT` | empty | The mailbox an email goes to when an incident is created, and the recipient of the playbooks' `notify.email` steps and of the daily summary of silent computers ([agent-identity.md](agent-identity.md#an-agent-that-stops-reporting)). |
 | `CG_SMTP_CA_FILE` | empty | The name of a PEM file in the bundle's `relay/` directory holding the relay's private CA (→ `INGEST_SMTP_CA_FILE`; [The relay's CA](#the-relays-ca)). |
 | `CG_NOTIFY_WEBHOOK_URL` | empty | An `https:` URL ingest posts a JSON notification to when an incident is created, and the playbooks' `notify.webhook` steps post to (→ `INGEST_NOTIFY_WEBHOOK_URL`; [The webhook](#the-webhook)). |
 | `CG_NOTIFY_WEBHOOK_FORMAT` | empty | The shape the webhook posts: `generic`, `teams` or `slack`; empty is `generic` (→ `INGEST_NOTIFY_WEBHOOK_FORMAT`). Without `CG_NOTIFY_WEBHOOK_URL` it has no effect. |
 
 Set all six of `CG_SMTP_HOST`, `CG_SMTP_PORT`, `CG_SMTP_USER`, `CG_SMTP_PASS`, `CG_SMTP_FROM` and `CG_NOTIFY_RECIPIENT`, or none: with none, the email is off, and detection runs. An empty value counts as unset.
 
-The send authenticates only when the relay's EHLO reply names PLAIN, LOGIN or CRAM-MD5. It gives its credentials only over TLS: a relay that asks for them on a connection in clear gets none, and the send fails with the code `ENOTLS`. A relay whose reply names none of the three receives the email without credentials; on a port other than 465, from a relay that offers no STARTTLS, the email travels in clear. A failed send is logged at `warn` by ingest, `incident notification send failed`, with `channel: "email"`, its code and the incident's id, and does not stop detection.
+The send authenticates only when the relay's EHLO reply names PLAIN, LOGIN or CRAM-MD5. It gives its credentials only over TLS: a relay that asks for them on a connection in clear gets none, and the send fails with the code `ENOTLS`. A relay whose reply names none of the three receives the email without credentials; on a port other than 465, from a relay that offers no STARTTLS, the email travels in clear. A failed send is logged at `warn` by ingest, `incident notification send failed`, with `channel: "email"`, its code and the incident's id, and does not stop detection. The daily summary's is `silence summary send failed`, with the org's id.
 
 #### The webhook
 
-`CG_NOTIFY_WEBHOOK_URL` is independent of the six: email, webhook, both or neither. Empty, there is no webhook. When both are set, the email and the post start together when an incident is created, and one's failure changes nothing of the other.
+`CG_NOTIFY_WEBHOOK_URL` is independent of the six: email, webhook, both or neither. Empty, there is no webhook. When both are set, the email and the post start together when an incident is created, and one's failure changes nothing of the other. The daily summary of silent computers goes by email alone.
 
 The URL is a credential: Teams and Slack put the token that admits a post in the URL itself, so whoever holds it posts into the channel. Keep it in `.env`, as `CG_SMTP_PASS` is kept. Ingest writes no part of it to a log line, a record or a start-up refusal. Should it leak, have the receiver issue a new URL, and set that one.
 
@@ -210,7 +210,7 @@ The idle lifetime is not above the cap. The api reads both when it starts. From 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CG_DETECT_INTERVAL_MS` | `5000` | The detection driver's poll interval in milliseconds, from 0 to 2147483647 (→ `INGEST_DETECT_INTERVAL_MS`): its wait after a pass that drained every org, or that failed. A pass in which an org reached the cap of ten batches is followed at once. `0` is the kill switch: ingest loads no rule and runs no detection, and its listeners open as usual. |
+| `CG_DETECT_INTERVAL_MS` | `5000` | The detection driver's poll interval in milliseconds, from 0 to 2147483647 (→ `INGEST_DETECT_INTERVAL_MS`): its wait after a pass that drained every org, or that failed. A pass in which an org reached the cap of ten batches is followed at once. `0` is the kill switch: ingest loads no rule, runs no detection and raises nothing for an agent that stops reporting, and its listeners open as usual. |
 | `CG_SOAR_PLAYBOOKS_DIR` | empty | The directory, inside ingest's container, that SOAR reads its playbooks from (→ `INGEST_SOAR_PLAYBOOKS_DIR`; [Playbooks and rules](#playbooks-and-rules)). |
 
 ### Log level

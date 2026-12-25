@@ -9,6 +9,7 @@ import {
   duration,
   lastDays,
 } from "@/lib/api/overview";
+import { builtInTitle, isBuiltInRule } from "@/lib/api/silence";
 import { statusLabel } from "@/lib/triage";
 
 import { FileText } from "lucide-react";
@@ -319,7 +320,7 @@ export function OverviewView({ overview }: { overview: Overview }) {
           mean; median {duration(ttc.median_seconds)}, over {ttc.incidents} incidents
         </Kpi>
         <Kpi name="agents" label="Active agents" value={agents.active}>
-          {agents.silent} silent
+          {agents.silent} silent, {agents.silent_announced} of them shut down or asleep
         </Kpi>
         <Kpi name="playbooks" label="Playbook runs" value={playbooks.started}>
           {playbooks.stalled} stalled
@@ -454,6 +455,11 @@ export function OverviewView({ overview }: { overview: Overview }) {
             rows={[
               { key: "active", label: "Active", count: agents.active },
               { key: "silent", label: "Silent", count: agents.silent },
+              {
+                key: "announced",
+                label: "Of them, shut down or asleep",
+                count: agents.silent_announced,
+              },
               ...(agents.versions === null
                 ? []
                 : [
@@ -524,7 +530,14 @@ export function OverviewView({ overview }: { overview: Overview }) {
                   <tr key={r.rule_id}>
                     <td className="min-w-[16rem]">
                       <div className="flex flex-col gap-0.5">
-                        {r.title === null ? (
+                        {isBuiltInRule(r.rule_id) ? (
+                          <span className="font-semibold">
+                            {builtInTitle(r.rule_id)}
+                            <span className="block text-[12px] font-normal text-ink-muted">
+                              Built into the server
+                            </span>
+                          </span>
+                        ) : r.title === null ? (
                           <span className="text-ink-muted">Not in the catalog</span>
                         ) : (
                           <Link href={`/rules/${r.rule_id}`} className="cg-link font-semibold">

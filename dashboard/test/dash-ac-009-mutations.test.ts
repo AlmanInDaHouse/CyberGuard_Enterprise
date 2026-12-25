@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { POST as accountPassword } from "../app/api/account/password/route";
+import { POST as agentAlwaysOn } from "../app/api/agents/[id]/always-on/route";
 import { POST as agentRevoke } from "../app/api/agents/[id]/revoke/route";
 import { POST as alertStatus } from "../app/api/alerts/[id]/status/route";
 import { POST as tokenWithdraw } from "../app/api/enrollment-tokens/[id]/withdraw/route";
@@ -158,6 +159,14 @@ const CASES: Case[] = [
     handler: agentRevoke,
     api: `/v1/agents/${ID}/revoke`,
     body: { reason: "laptop stolen, ticket 4411" },
+    hasId: true,
+    session: true,
+  },
+  {
+    name: "agents/[id]/always-on",
+    handler: agentAlwaysOn,
+    api: `/v1/agents/${ID}/always-on`,
+    body: { always_on: true },
     hasId: true,
     session: true,
   },

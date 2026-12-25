@@ -22,6 +22,7 @@ import {
   signedIn,
   submit,
 } from "./helpers/response.js";
+import { seedRaised, seedSilence } from "./helpers/silence.js";
 
 // deploy_ac_004 and deploy_ac_005 — SPEC-023 §Operational §4: the bundle's Postgres
 // initialisation (deploy/docker/postgres/) and the two services' migrations, run as their
@@ -67,6 +68,9 @@ function as(user: Login, schema?: "ingest" | "api"): pg.Pool {
   }
   return pool;
 }
+
+/** The superuser's pool, for the fixtures of a test that names another thing `as`. */
+const superuser = (): pg.Pool => as("postgres");
 
 /** The statement is refused for want of a privilege (SQLSTATE 42501). */
 async function refused(pool: pg.Pool, text: string): Promise<void> {
@@ -268,6 +272,8 @@ describe("deploy_ac_004 — the roles", () => {
       "rule_states",
       // SPEC-037 §Data contracts §4.
       "response_orders",
+      // SPEC-036 Amendment 2026-12-25 §3.
+      "agent_silences",
     ].sort();
     const r = await as("postgres").query<{ tablename: string; tableowner: string }>(
       `SELECT tablename, tableowner FROM pg_tables
@@ -875,6 +881,20 @@ describe("deploy_ac_004 — the roles", () => {
     ]);
   });
 
+  /** The columns of `agents` that ingest alone writes of a silence (migration 0016). */
+  const SILENCE_COLUMNS = [
+    "host_kind",
+    "leaving",
+    "last_silence_since",
+    "last_silence_until",
+    "last_silence_leaving",
+    "last_silence_ended",
+    "last_silence_taken",
+    "summary_silent_since",
+    "summary_announced_since",
+    "summary_unheard_since",
+  ];
+
   /** An agent of its own, written as the superuser. */
   async function seedOrderAgent(): Promise<string> {
     const agentId = globalThis.crypto.randomUUID();
@@ -1006,6 +1026,139 @@ describe("deploy_ac_004 — the roles", () => {
     );
   });
 
+  // SPEC-036 deploy_ac_004's rows (ADR-0022's second Amendment 2026-12-25): the api marks a computer
+  // as always on and reads the four columns that list names, and the silences; ingest writes its own
+  // columns, never the mark, the silences and the summaries, and deletes nothing.
+  test("cg_api: on agents, UPDATE of the always-on mark alone of the silences' columns, SELECT of four of them", async () => {
+    const api = as("cg_api", "api");
+    const agentId = await seedOrderAgent();
+    await allowed(
+      api,
+      "SELECT always_on, host_kind, leaving, last_silence_ended FROM ingest.agents",
+    );
+    for (const column of [
+      "last_silence_since",
+      "last_silence_until",
+      "last_silence_leaving",
+      "last_silence_taken",
+      "summary_silent_since",
+      "summary_announced_since",
+      "summary_unheard_since",
+    ]) {
+      await refused(api, `SELECT ${column} FROM ingest.agents`);
+    }
+    for (const value of ["true", "false", "NULL"]) {
+      await allowed(
+        api,
+        `UPDATE ingest.agents SET always_on = ${value} WHERE agent_id = '${agentId}'`,
+      );
+    }
+    for (const column of SILENCE_COLUMNS) {
+      await refused(api, `UPDATE ingest.agents SET ${column} = NULL`);
+    }
+  });
+
+  test("cg_ingest: on agents, UPDATE of its own columns of the silences, and never the always-on mark", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    const agentId = await seedOrderAgent();
+    await allowed(
+      ingest,
+      `UPDATE agents SET ${SILENCE_COLUMNS.map((c) => `${c} = NULL`).join(", ")}
+        WHERE agent_id = '${agentId}'`,
+    );
+    await refused(ingest, "UPDATE agents SET always_on = false");
+    await refused(
+      ingest,
+      `INSERT INTO agents (agent_id, org_id, pubkey, cert_pem, enrolled_at, expires_at, always_on)
+       VALUES (gen_random_uuid(), 'default', '\\x00', 'c', now(), now() + interval '1 day', true)`,
+    );
+  });
+
+  test("agent_silences: cg_api's SELECT, cg_ingest's SELECT, INSERT and UPDATE of what it learns later; silence_summaries: cg_ingest's alone; no DELETE", async () => {
+    const api = as("cg_api", "api");
+    const ingest = as("cg_ingest", "ingest");
+    const agentId = await seedOrderAgent();
+    const silence = (schema: string) =>
+      `INSERT INTO ${schema}agent_silences (agent_id, silent_since, org_id)
+       VALUES ('${agentId}', now() - interval '20 minutes', 'deploy-004')`;
+    const summary = (schema: string) =>
+      `INSERT INTO ${schema}silence_summaries (org_id, day) VALUES ('deploy-004', '2026-12-26')`;
+    await refused(api, silence("ingest."));
+    await refused(api, summary("ingest."));
+    await allowed(ingest, silence(""));
+    await allowed(ingest, summary(""));
+    await allowed(
+      ingest,
+      "UPDATE agent_silences SET resumed_at = now(), ended = 'unknown' WHERE org_id = 'deploy-004'",
+    );
+    await allowed(
+      ingest,
+      "UPDATE silence_summaries SET outcome = 'sent', outcome_at = now() WHERE org_id = 'deploy-004'",
+    );
+    await refused(ingest, "UPDATE agent_silences SET silent_since = now()");
+    await refused(ingest, "UPDATE agent_silences SET org_id = 'other'");
+    await refused(ingest, "UPDATE silence_summaries SET claimed_at = now()");
+    await allowed(ingest, "SELECT * FROM agent_silences, silence_summaries");
+    await allowed(api, "SELECT * FROM ingest.agent_silences");
+    await refused(api, "SELECT 1 FROM ingest.silence_summaries");
+    await refused(api, "UPDATE ingest.agent_silences SET ended = 'unknown'");
+    await refused(api, "UPDATE ingest.silence_summaries SET outcome = 'sent'");
+    for (const table of ["agent_silences", "silence_summaries"]) {
+      for (const [pool, name] of [
+        [api, `ingest.${table}`],
+        [ingest, table],
+      ] as const) {
+        await refused(pool, `DELETE FROM ${name}`);
+        await refused(pool, `TRUNCATE ${name}`);
+      }
+    }
+  });
+
+  test("the silences' two functions: owned by cg_ingest_owner, executed by cg_ingest and by no other role", async () => {
+    const functions = await as("postgres").query<{ proname: string; owner: string; who: string[] }>(
+      `SELECT p.proname, pg_get_userbyid(p.proowner) AS owner,
+              ARRAY(SELECT r.rolname::text FROM pg_roles r
+                     WHERE has_function_privilege(r.oid, p.oid, 'EXECUTE') AND NOT r.rolsuper
+                       AND r.rolname LIKE 'cg!_%' ESCAPE '!' ORDER BY 1) AS who
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'ingest' AND p.prosecdef AND p.proname LIKE 'agent!_silences!_%' ESCAPE '!'
+        ORDER BY 1`,
+    );
+    expect(functions.rows).toEqual(
+      ["agent_silences_expire", "agent_silences_resolve"].map((proname) => ({
+        proname,
+        owner: "cg_ingest_owner",
+        who: ["cg_ingest", "cg_ingest_owner"],
+      })),
+    );
+    // Closed to PUBLIC, not only to these roles.
+    const open = await as("postgres").query(
+      `SELECT 1 FROM pg_proc p, aclexplode(p.proacl) a
+        WHERE p.proname LIKE 'agent!_silences!_%' ESCAPE '!' AND a.grantee = 0`,
+    );
+    expect(open.rows).toEqual([]);
+    const { agentId, alertId, incidentId } = await seedIngestRows();
+    const calls = (schema: string) => [
+      `SELECT ${schema}agent_silences_resolve('${incidentId}')`,
+      `SELECT ${schema}agent_silences_expire()`,
+    ];
+    try {
+      for (const call of calls("ingest.")) await refused(as("cg_api", "api"), call);
+      for (const call of calls("")) await allowed(as("cg_ingest", "ingest"), call);
+      // Another incident is not its to close, whoever asks.
+      const row = await as("postgres").query(
+        "SELECT status FROM ingest.incidents WHERE incident_id = $1",
+        [incidentId],
+      );
+      expect(row.rows).toEqual([{ status: "open" }]);
+    } finally {
+      const owner = as("postgres");
+      await owner.query("DELETE FROM ingest.incidents WHERE incident_id = $1", [incidentId]);
+      await owner.query("DELETE FROM ingest.alerts WHERE alert_id = $1", [alertId]);
+      await owner.query("DELETE FROM ingest.agents WHERE agent_id = $1", [agentId]);
+    }
+  });
+
   // SPEC-026 deploy_ac_004's rows: `SELECT` on audit_log, for the audit view, besides its INSERT.
   test("cg_api: INSERT into audit_log and forensic_key; neither UPDATE nor DELETE; SELECT on audit_log", async () => {
     const api = as("cg_api", "api");
@@ -1102,8 +1255,9 @@ describe("deploy_ac_004 — the roles", () => {
 
   // Ingest's latest migrations run again over its own schema, the roles present, change none of
   // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1, SPEC-037 §Data
-  // contracts §4), nor its indexes (SPEC-033 §Data contracts §2).
-  test("0013_detection_controls to 0015_response_channel run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
+  // contracts §4, SPEC-036 Amendment 2026-12-25 §3), its functions' included, nor its indexes
+  // (SPEC-033 §Data contracts §2).
+  test("0013_detection_controls to 0016_agent_silences run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
@@ -1116,6 +1270,11 @@ describe("deploy_ac_004 — the roles", () => {
              FROM information_schema.column_privileges
             WHERE grantee IN ('cg_api', 'cg_ingest', 'cg_incident_reader')
               AND table_schema = 'ingest'
+           UNION ALL
+           SELECT grantee, routine_name, NULL, privilege_type
+             FROM information_schema.routine_privileges
+            WHERE grantee IN ('PUBLIC', 'cg_api', 'cg_ingest', 'cg_incident_reader')
+              AND routine_schema = 'ingest' AND routine_name LIKE 'agent!_silences!_%' ESCAPE '!'
            ORDER BY 1, 2, 3, 4`,
         )
       ).rows;
@@ -1154,6 +1313,43 @@ describe("deploy_ac_004 — the roles", () => {
       { g: "cg_incident_reader", t: "response_orders", c: null, p: "SELECT" },
       { g: "cg_ingest", t: "response_orders", c: null, p: "SELECT" },
     ]);
+    // SPEC-036's, whole: the two tables', the two functions', and the mark, the api's alone.
+    expect(
+      before.filter((r) => r.c === null && /^(agent_silences|silence_summaries)/.test(r.t)),
+    ).toEqual([
+      { g: "cg_incident_reader", t: "agent_silences", c: null, p: "SELECT" },
+      ...["INSERT", "SELECT"].map((p) => ({
+        g: "cg_ingest",
+        t: "agent_silences",
+        c: null,
+        p,
+      })),
+      { g: "cg_ingest", t: "agent_silences_expire", c: null, p: "EXECUTE" },
+      { g: "cg_ingest", t: "agent_silences_resolve", c: null, p: "EXECUTE" },
+      ...["INSERT", "SELECT"].map((p) => ({
+        g: "cg_ingest",
+        t: "silence_summaries",
+        c: null,
+        p,
+      })),
+    ]);
+    expect(
+      before
+        .filter(
+          (r) =>
+            r.c !== null && r.p === "UPDATE" && /^(agent_silences|silence_summaries)$/.test(r.t),
+        )
+        .map((r) => `${r.g} ${r.p} ${r.t}.${r.c}`),
+    ).toEqual([
+      ...["after_alert", "alert_id", "ended", "incident_id", "resumed_at"].map(
+        (c) => `cg_ingest UPDATE agent_silences.${c}`,
+      ),
+      "cg_ingest UPDATE silence_summaries.outcome",
+      "cg_ingest UPDATE silence_summaries.outcome_at",
+    ]);
+    expect(before.filter((r) => r.c === "always_on" && r.p === "UPDATE")).toEqual([
+      { g: "cg_api", t: "agents", c: "always_on", p: "UPDATE" },
+    ]);
     const indexes = async () =>
       (
         await as("postgres").query<{ indexname: string; indexdef: string }>(
@@ -1163,6 +1359,9 @@ describe("deploy_ac_004 — the roles", () => {
     const indexesBefore = await indexes();
     expect(indexesBefore.map((i) => i.indexname)).toEqual(
       expect.arrayContaining([
+        "agent_silences_incident",
+        "agent_silences_open",
+        "alerts_agent_event",
         "alerts_org_created",
         "incidents_org_created",
         "playbook_executions_org_started",
@@ -1172,9 +1371,9 @@ describe("deploy_ac_004 — the roles", () => {
     );
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel')",
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel', '0016_agent_silences')",
     );
-    expect(removed.rowCount).toBe(3);
+    expect(removed.rowCount).toBe(4);
     const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
       runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
     };
@@ -1490,7 +1689,7 @@ describe("the api's code runs as cg_api", () => {
     expect(items[0]).toMatchObject({ action: "audit.read", user_email: "audit@deploy004.test" });
   });
 
-  test("the agents' routes read the inventory and revoke, as cg_api", async () => {
+  test("the agents' routes read the inventory and the silences, mark and revoke, as cg_api", async () => {
     const org = "deploy-004-fleet";
     const agentId = globalThis.crypto.randomUUID();
     await ensureAgent(fixtures, agentId, org);
@@ -1514,8 +1713,31 @@ describe("the api's code runs as cg_api", () => {
     expect(
       (agents.json() as { items: { agent_id: string }[] }).items.map((a) => a.agent_id),
     ).toEqual([agentId]);
+    // SPEC-036 Amendment 2026-12-25 §5: the mark, the silences and an incident's agents.
+    const marked = await app.inject({
+      method: "POST",
+      url: `/v1/agents/${agentId}/always-on`,
+      payload: { always_on: true },
+      ...as,
+    });
+    expect(marked.statusCode, marked.body).toBe(204);
+    const owner = superuser();
+    const raised = await seedRaised(owner, { orgId: org, agentId });
+    await seedSilence(owner, { orgId: org, agentId, since: "2026-12-24T08:00:00.000Z", raised });
     const one = await app.inject({ method: "GET", url: `/v1/agents/${agentId}`, ...as });
     expect(one.statusCode, one.body).toBe(200);
+    expect(one.json()).toMatchObject({
+      presence: "never",
+      always_on: true,
+      silences: [{ silent_since: "2026-12-24T08:00:00.000Z", incident_id: raised.incidentId }],
+    });
+    const away = await app.inject({
+      method: "GET",
+      url: `/v1/incidents/${raised.incidentId}/silences`,
+      ...as,
+    });
+    expect(away.statusCode, away.body).toBe(200);
+    expect(away.json()).toMatchObject({ total: 1, away: 1, silences: [{ agent_id: agentId }] });
     const revoked = await app.inject({
       method: "POST",
       url: `/v1/agents/${agentId}/revoke`,

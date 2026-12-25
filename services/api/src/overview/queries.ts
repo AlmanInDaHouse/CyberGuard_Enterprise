@@ -97,6 +97,9 @@ export interface Overview {
   agents: {
     active: number;
     silent: number;
+    /** Of the silent ones, those whose last request said `shutdown` or `suspend` (SPEC-036
+     *  Amendment 2026-12-25 §5). */
+    silent_announced: number;
     stale_minutes: number;
     release_version: string | null;
     versions: Versions | null;
@@ -379,12 +382,16 @@ async function readAgents(
   staleMinutes: number,
   releaseVersion: string | null,
 ): Promise<Overview["agents"]> {
-  const counts = await db.query<{ active: number; silent: number }>(
+  const counts = await db.query<{ active: number; silent: number; announced: number }>(
     `SELECT (count(*) FILTER (WHERE revoked_at IS NULL))::int AS active,
             (count(*) FILTER (WHERE revoked_at IS NULL
                                 AND (last_seen IS NULL
                                      OR last_seen < now() - make_interval(mins => $2))))::int
-              AS silent
+              AS silent,
+            (count(*) FILTER (WHERE revoked_at IS NULL
+                                AND last_seen < now() - make_interval(mins => $2)
+                                AND leaving IN ('shutdown', 'suspend')))::int
+              AS announced
        FROM ingest.agents WHERE org_id = $1`,
     [orgId, staleMinutes],
   );
@@ -403,6 +410,7 @@ async function readAgents(
   return {
     active: counts.rows[0]?.active ?? 0,
     silent: counts.rows[0]?.silent ?? 0,
+    silent_announced: counts.rows[0]?.announced ?? 0,
     stale_minutes: staleMinutes,
     release_version: releaseVersion,
     versions,
@@ -509,7 +517,9 @@ export async function readLoadedRules(
   }));
 }
 
-/** The coverage of the catalog's loaded rules for the org (§Data contracts §5). */
+/** The coverage of the catalog's loaded rules for the org (§Data contracts §5). A built-in rule's
+ *  alerts are in none of it (Amendment 2026-12-18): it is loaded with ingest's code and is no rule
+ *  of the catalog. */
 export async function readCoverage(db: Db, orgId: string): Promise<Coverage> {
   const loaded = await readLoadedRules(db, orgId, "coverage");
   const others = await db.query<{
@@ -529,6 +539,7 @@ export async function readCoverage(db: Db, orgId: string): Promise<Coverage> {
       WHERE a.org_id = $1 AND a.rule_id IS NOT NULL
         AND a.created_at > now() - make_interval(days => ${COVERAGE_WINDOW_DAYS})
         AND (r.rule_id IS NULL OR NOT r.loaded)
+        AND a.rule_id !~ '^cg[.][a-z0-9_]+$'
       GROUP BY a.rule_id, r.title
       ORDER BY a.rule_id COLLATE "C"`,
     [orgId],

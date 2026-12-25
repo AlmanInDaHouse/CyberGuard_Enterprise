@@ -258,6 +258,19 @@ export const CommandResultSchema = z.object({
 export type CommandResult = z.infer<typeof CommandResultSchema>;
 
 /**
+ * SPEC-036 Amendment 2026-12-25 §1 — `host_state`: what kind of computer it is, how long Windows
+ * and the agent's process have been running, in whole seconds of Windows' tick count, and why the
+ * agent leaves, absent while it goes on.
+ */
+export const HostStateSchema = z.object({
+  kind: z.enum(["server", "workstation"]),
+  windows_seconds: SafeNonNegativeIntegerSchema,
+  agent_seconds: SafeNonNegativeIntegerSchema,
+  leaving: z.enum(["stop", "shutdown", "suspend"]).optional(),
+});
+export type HostState = z.infer<typeof HostStateSchema>;
+
+/**
  * The inner envelope. Its `uptime_seconds` may not put its process's start before 1900, the
  * earliest `sent_at` (SPEC-017 Amendment 2026-12-08, item 1.3).
  */
@@ -284,6 +297,9 @@ const InnerEnvelopeSchema = z
      */
     command_state: z.unknown().optional(),
     command_results: z.unknown().optional(),
+    /** SPEC-036 Amendment 2026-12-25 §1, absent from an older agent's body and from one not on
+     *  Windows. Taken as it comes: one of another form is logged and taken as absent. */
+    host_state: z.unknown().optional(),
   })
   .refine((b) => b.uptime_seconds * 1000 <= Date.parse(b.sent_at) - SENT_AT_MIN_MS);
 

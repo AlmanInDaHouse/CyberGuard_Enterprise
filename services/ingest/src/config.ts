@@ -286,7 +286,8 @@ const Fields = z.object({
   // (unlike the SMTP block). INGEST_DETECT_INTERVAL_MS is the poll interval; a
   // value of 0 DISABLES the driver entirely (no ticks) — the operator
   // kill-switch, and what the detect-ac-001 marquee sets so its explicit
-  // runDetectionCycle is the sole producer. INGEST_DETECT_RULES_DIR is the
+  // runDetectionCycle is the sole producer. The scan for silent agents runs beside
+  // the driver, with the same switch (SPEC-036 §Operational §2). INGEST_DETECT_RULES_DIR is the
   // Sigma rules directory the driver loads (fail-loud at boot if it is empty).
   // An empty interval is refused, not read as 0 (SPEC-023 §Data contracts §3).
   INGEST_DETECT_INTERVAL_MS: integer(0, MAX_TIMER_MS, 5000),

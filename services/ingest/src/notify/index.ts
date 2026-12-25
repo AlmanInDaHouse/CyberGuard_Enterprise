@@ -5,7 +5,8 @@
 // library import — the transports are injected (NotifyConfig.email.mailer,
 // NotifyConfig.webhook.sender), so the detection-cycle tests inject an in-memory fake
 // and never load nodemailer (the real transports live in ./transport.ts,
-// ./bounded-send.ts and ./webhook.ts).
+// ./bounded-send.ts and ./webhook.ts). An incident is notified on its CREATE alone; the one
+// email tied to none, the daily summary of silent computers, is ./summary.ts's.
 
 import type { WebhookFormat } from "../config.js";
 import { sendFailureCode } from "./errors.js";

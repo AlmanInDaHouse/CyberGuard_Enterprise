@@ -14,6 +14,7 @@ import { runMigrations } from "./db/migrate.js";
 import { recordRuleCatalog } from "./detect/catalog.js";
 import { type DriverLog, loadDetectionRules, startProdDetectionDriver } from "./detect/driver.js";
 import { buildServices } from "./services.js";
+import { startProdSilenceScanner } from "./silence/scanner.js";
 import { loadPlaybooks } from "./soar/loader.js";
 import type { LoadedPlaybooks } from "./soar/types.js";
 
@@ -228,6 +229,8 @@ export async function startIngest(
       { interval_ms: config.INGEST_DETECT_INTERVAL_MS },
       "detection driver started",
     );
+    // SPEC-036 §Operational §2 — the scan for silent agents, beside it and with its off-switch.
+    const silenceScanner = startProdSilenceScanner(config, services, enrollApp.log);
 
     // SPEC-004 Amendment 2026-10-15 item 4 — the running check of the certificate
     // the listener serves; after a reissue each new handshake gets the new pair.
@@ -272,9 +275,9 @@ export async function startIngest(
       heartbeatUrl: `https://${bindHost}:${heartbeatPort}`,
       caCertPem: services.ca.caCertPem,
       async close() {
-        // Stop the driver first: stop() cancels the pending tick and awaits any
-        // in-flight pass (bounded), so services.close() below never races a cycle.
-        await detectionDriver.stop();
+        // Stop the scanner and the driver first: each stop() cancels the pending tick and
+        // awaits what is in flight (bounded), so services.close() below never races them.
+        await Promise.all([silenceScanner.stop(), detectionDriver.stop()]);
         await serverCertCheck.stop();
         await Promise.allSettled([enrollApp.close(), heartbeatApp.close()]);
         await services.close();

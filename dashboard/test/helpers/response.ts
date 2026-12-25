@@ -1,12 +1,13 @@
-import type { AgentItem, AgentResponse } from "../../src/lib/api/agents";
+import type { AgentDetail, AgentResponse } from "../../src/lib/api/agents";
 import type { OrderObject } from "../../src/lib/api/response";
 
 // SPEC-037 §Data contracts §7 — an agent's item and an order object, as the api answers them.
 
-type Over = Partial<Omit<AgentItem, "response">> & { response?: Partial<AgentResponse> };
+type Over = Partial<Omit<AgentDetail, "response">> & { response?: Partial<AgentResponse> };
 
-/** A host that takes orders and is not isolated, seen at `last_seen`. */
-export function agentOf(over: Over = {}): AgentItem {
+/** A host that takes orders and is not isolated, seen at `last_seen`, with no silences: an agent's
+ *  item, and its detail. */
+export function agentOf(over: Over = {}): AgentDetail {
   const { response, ...rest } = over;
   return {
     agent_id: "aaaaaaaa-1111-4111-8111-111111111111",
@@ -21,6 +22,10 @@ export function agentOf(over: Over = {}): AgentItem {
     revocation_reason: null,
     duplicate_signal: null,
     duplicate_signal_at: null,
+    presence: "reporting",
+    host_kind: "workstation",
+    always_on: null,
+    silences: [],
     ...rest,
     response: {
       status: "ready",

@@ -108,9 +108,9 @@ Act, which cannot be excluded by contract; counsel to word.]
 - The Software is self-hosted. The Agent sends only to the Server it is configured for
   (`docs/adr/0004-agent-server-protocol.md:98`); on the Server, only `ingest` (to the SMTP relay
   and webhook receiver the Customer configures) and the proxy (an OCSP request to a certificate's
-  issuer) have a route off the host (`docs/security/data-inventory.md:23-42`). The Software
+  issuer) have a route off the host (`docs/security/data-inventory.md:24-43`). The Software
   sends nothing to the Vendor and gives the Vendor no access to the installation
-  (`docs/security/data-inventory.md:40-42`).
+  (`docs/security/data-inventory.md:41-43`).
 - The Customer is the controller of Customer Data and decides the purposes, legal basis,
   retention and information given to the people concerned
   (`docs/operations/data-protection.md:3`). The Vendor does not process Customer Data under this
@@ -149,10 +149,10 @@ decide which become obligations]:
   `docs/security/threat-model.md:643-653`);
 - backups and their custody, `.env` apart (`docs/operations/backup-and-restore.md:24-30`);
 - the Windows audit policy that decides whether logons are logged
-  (`docs/security/data-inventory.md:82-84`);
+  (`docs/security/data-inventory.md:83-85`);
 - which endpoints take orders, who may give them, and what an order does to the Customer's work:
   the Software does not know which host others depend on, nor which process holds unsaved work
-  (`docs/security/threat-model.md:1433-1434`; `docs/operations/response.md`, *Before you isolate*);
+  (`docs/security/threat-model.md:1438-1439`; `docs/operations/response.md`, *Before you isolate*);
 - keeping at least two dashboard admins and reviewing the audit view
   (`docs/security/product-incident-response.md:152-157`).
 
@@ -165,8 +165,8 @@ is a consumer, which is not the expected market.] The Vendor does not warrant th
 detects every threat. [Product fact to keep accurate: the Software stops no attack by itself. An
 admin or an analyst of the Customer orders the isolation of a host, its release or the end of a
 process, on the endpoints whose administrator gave the Agent the Server's command key
-(`docs/security/threat-model.md:1421-1422`; `docs/operations/response.md`). An isolation is not a
-physical disconnection, and does not cut every virtual machine (`docs/security/threat-model.md:1409-1419`).]
+(`docs/security/threat-model.md:1426-1427`; `docs/operations/response.md`). An isolation is not a
+physical disconnection, and does not cut every virtual machine (`docs/security/threat-model.md:1409-1424`).]
 
 ## 10. Liability
 
@@ -183,9 +183,9 @@ physical disconnection, and does not cut every virtual machine (`docs/security/t
 - Either party may terminate for material breach not cured within [30] days of notice.
 - On termination the Customer stops using the Software [and uninstalls it]. Customer Data stays
   with the Customer: the Vendor holds none. The Documentation describes removal of the Agent
-  (`docs/operations/install.md:860-964`) and erasure of a whole installation
-  (`docs/operations/data-protection.md:231-246`), which is logical deletion, not a secure erasure
-  of media (`docs/security/data-inventory.md:384-386`).
+  (`docs/operations/install.md:861-965`) and erasure of a whole installation
+  (`docs/operations/data-protection.md:234-249`), which is logical deletion, not a secure erasure
+  of media (`docs/security/data-inventory.md:399-401`).
 - Surviving clauses: [§5, §6, §9-§12].
 
 ## 12. General

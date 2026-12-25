@@ -128,13 +128,17 @@ pub enum Condition {
     /// The other end's hardware address is of the range Microsoft gives
     /// virtual machines, [`VIRTUAL_MACHINES`].
     VirtualMachine,
+    /// This end's is: the frame meets the host at an adapter Windows made for
+    /// its virtual machines, whatever address the machine itself was given.
+    VirtualAdapter,
     /// The host's adapter, by its LUID, which stays across restarts.
     Adapter(u64),
 }
 
 /// The first and the last hardware address of the range Hyper-V takes those of
-/// its machines from: a WSL 2 distribution's, a container's with a kernel of
-/// its own, a sandbox's.
+/// its machines from, a WSL 2 distribution's, a container's with a kernel of
+/// its own, a sandbox's, and those of the adapters it gives the host toward
+/// them.
 pub const VIRTUAL_MACHINES: ([u8; 6], [u8; 6]) = (
     [0x00, 0x15, 0x5d, 0x00, 0x00, 0x00],
     [0x00, 0x15, 0x5d, 0xff, 0xff, 0xff],
@@ -210,18 +214,40 @@ impl Mark {
     }
 }
 
+/// Where the hardware addresses are of the adapters the host uses for itself: its
+/// network cards, and any other with a way out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnAddresses {
+    /// Outside [`VIRTUAL_MACHINES`], as a computer's are.
+    Outside,
+    /// In it, one at least: the host is a Hyper-V machine itself, or has its own
+    /// network on a virtual switch; or they could not be read.
+    InRange,
+}
+
 /// The exact set of `plan`, for the agent that Windows names `executable` and
 /// that reaches its server through the `adapters`.
-pub fn set(plan: &Plan, executable: &[u8], adapters: &[u64]) -> Vec<Filter> {
+///
+/// Where an adapter the host uses for itself has an address of the same range
+/// as those toward its machines, the frames are not blocked by this end's
+/// address: a second one, with the resolvers or the way to the server once the
+/// first is gone, would be cut with them.
+pub fn set(plan: &Plan, executable: &[u8], adapters: &[u64], own: OwnAddresses) -> Vec<Filter> {
     let mut frame = always(Life::Persistent);
-    for layer in Layer::FRAMES {
-        frame.push(filter(
-            "CyberGuard isolation: block the virtual machines behind this host",
-            layer,
-            Life::Persistent,
-            Action::Block,
-            vec![Condition::VirtualMachine],
-        ));
+    let ends = match own {
+        OwnAddresses::Outside => vec![Condition::VirtualMachine, Condition::VirtualAdapter],
+        OwnAddresses::InRange => vec![Condition::VirtualMachine],
+    };
+    for end in ends {
+        for layer in Layer::FRAMES {
+            frame.push(filter(
+                "CyberGuard isolation: block the virtual machines behind this host",
+                layer,
+                Life::Persistent,
+                Action::Block,
+                vec![end.clone()],
+            ));
+        }
     }
     for resolver in distinct(plan.resolvers.iter().copied()) {
         for protocol in [UDP, TCP] {
@@ -408,6 +434,7 @@ fn key(layer: Layer, life: Life, action: Action, conditions: &[Condition]) -> u1
             Condition::LocalPort(port) => format!("local-port={port}"),
             Condition::IcmpType(number) => format!("icmp-type={number}"),
             Condition::VirtualMachine => "virtual-machine".to_string(),
+            Condition::VirtualAdapter => "virtual-adapter".to_string(),
             Condition::Adapter(luid) => format!("adapter={luid}"),
         });
     }

@@ -32,18 +32,18 @@ The product raises no alert about its own compromise. These are the records an o
 
 | Signal | Where | What it can mean |
 |---|---|---|
-| `agent duplicate suspected`, and **Copy suspected** on the agents page | Ingest's log; the dashboard's agents page (admin, analyst) | An agent's identity on two endpoints, a stolen key, or a certificate signed with the CA's key outside a renewal (`docs/operations/agent-identity.md:54-61`) |
-| `heartbeat rejected` or `renewal rejected` with `agent_superseded` | Ingest's log | The same, or a restore from an older backup (`docs/operations/agent-identity.md:20-28`) |
+| `agent duplicate suspected`, and **Copy suspected** on the agents page | Ingest's log; the dashboard's agents page (admin, analyst) | An agent's identity on two endpoints, a stolen key, or a certificate signed with the CA's key outside a renewal (`docs/operations/agent-identity.md:77-84`) |
+| `heartbeat rejected` or `renewal rejected` with `agent_superseded` | Ingest's log | The same, or a restore from an older backup (`docs/operations/agent-identity.md:21-29`) |
 | `enroll rejected`, `rate_limited` among them | Ingest's log | Someone trying tokens |
 | An agent you did not enroll; a token's uses higher than the endpoints you enrolled | The agents page lists each agent with the token that enrolled it; the tokens page lists each token's uses (admin) | A leaked token (`docs/operations/install.md:340`) |
-| `auth.login.fail`, `access.denied`, `invitation.totp`, `user.reset`, `role.change`, `user.create`, `token.issue`, `agent.revoke`, `audit.read` | The dashboard's audit view (admin) | Account attacks, an insider, a compromised api (`docs/operations/forensic-verification.md:78-86`) |
+| `auth.login.fail`, `access.denied`, `invitation.totp`, `user.reset`, `role.change`, `user.create`, `token.issue`, `agent.revoke`, `agent.always_on`, `audit.read` | The dashboard's audit view (admin) | Account attacks, an insider, a compromised api (`docs/operations/forensic-verification.md:78-86`) |
 | `command_signature_refused`, and *An order with a false signature reached this host* on the host's page | Ingest's log; the dashboard (admin, analyst); on the host, the agent's own log, which ingest cannot hide | Someone gives orders as the server, from the network path or from ingest; or the endpoint's command key was changed while an order waited (`docs/operations/response.md`, *The warning of a false signature*) |
 | `response.isolate`, `response.release` or `response.kill` with the outcome `denied`, or an order nobody admits to | The dashboard's audit view (admin); its **Response** page (admin, analyst) | A session in the wrong hands, guessing the code; with the order given, the user's authenticator too, or a compromised api |
 | A change of an incident's status or assignee with no matching audit row | The triage history beside the audit log | The api's credential used outside the api: the history keeps each change whether or not the api writes its audit row (`docs/adr/0022-single-node-production-deployment.md:203`) |
 | A user who cannot sign in, or whose authenticator stopped working | The user | Someone completed their invitation or reset first (R14, `docs/security/threat-model.md:329`) |
 | `server_cert_expiring`, `server_cert_expired` | Ingest's log | An operator-provided server certificate near its end (`docs/operations/configuration.md:437`) |
 
-Read ingest's lines with the command of `docs/operations/agent-identity.md:30-34`. The container
+Read ingest's lines with the command of `docs/operations/agent-identity.md:31-35`. The container
 logs keep five files of 10 MB per container; anything older is only in the installation's log
 shipping, if the operator set one up (`docs/operations/configuration.md:513-519`). **[Owner]** A
 forwarding of the audit log and of these lines to the client's SIEM is not built.
@@ -55,7 +55,7 @@ forwarding of the audit log and of these lines to the client's SIEM is not built
 2. **Preserve before you change anything** (next section). A `docker compose down`, a container
    recreated by `docker compose up`, or an upgrade removes evidence: Docker deletes a container's
    logs with the container, and the ClickHouse server's own log lives only in its container
-   (`docs/operations/data-protection.md:167`).
+   (`docs/operations/data-protection.md:169`).
 3. **Scope**: which of the scenarios below applies. When in doubt between a compromised process
    and a compromised host, treat it as the host.
 4. **Contain** with the steps the scenario gives.
@@ -85,7 +85,7 @@ On the server, as root in the bundle's directory, before any change:
   compromised, keep the backup as evidence of the compromised state and never restore it into a
   new installation (below).
 - Stop rather than remove: `docker compose stop` keeps every volume and container
-  (`docs/operations/agent-identity.md:87`).
+  (`docs/operations/agent-identity.md:110`).
 - What the evidence is worth: the audit log has no signature and no copy outside the server, and
   the api's schema-owner role and the Postgres superuser can change it
   (`docs/operations/forensic-verification.md:88`); the triage history's refusal of a change is a
@@ -114,7 +114,7 @@ On an endpoint, before a purge or a reinstallation, as an elevated administrator
 - **Contain**: an admin chooses **Withdraw** on the token's row of the tokens page; every later
   enrollment with it is refused (`docs/operations/install.md:340`).
 - **Find what it enrolled**: the agents page's **Token id** filter shows the agents a token
-  enrolled (`docs/operations/agent-identity.md:44`). Revoke each one you did not enroll.
+  enrolled (`docs/operations/agent-identity.md:67`). Revoke each one you did not enroll.
 
 ### A leaked or copied agent identity
 
@@ -123,11 +123,11 @@ disk, an image taken after the setup, an unencrypted volume read offline, or a d
 process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 
 1. **Revoke** the agent on the dashboard's agents page, with a reason
-   (`docs/operations/agent-identity.md:38-48`). Ingest refuses every request under that identity,
+   (`docs/operations/agent-identity.md:61-71`). Ingest refuses every request under that identity,
    from the original and every copy, and stores none of their events.
 2. **Re-enroll** each endpoint that held the identity: purge it, then run the setup with a new
-   token (`docs/operations/agent-identity.md:63`). A revocation cannot be undone in the product
-   (`docs/operations/agent-identity.md:50-52`).
+   token (`docs/operations/agent-identity.md:86`). A revocation cannot be undone in the product
+   (`docs/operations/agent-identity.md:73-75`).
 3. **Review** what the identity sent: its events stay on the server, with no mark of which copy
    sent which.
 4. Endpoints are imaged before the setup runs, never after; the system volume's encryption is the
@@ -136,7 +136,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 ### A stolen operator account or session
 
 - **Contain**: another admin disables the user on the users page; that deletes the user's
-  sessions and withdraws the open invitation (`docs/operations/data-protection.md:252`). A role
+  sessions and withdraws the open invitation (`docs/operations/data-protection.md:255`). A role
   change or a reset deletes the sessions too (`services/api/src/auth/service.ts:351-377`).
 - **Recover the account**: an admin resets it, which issues a new invitation; hand the link over
   a private channel (`docs/operations/install.md`, *Later users*).
@@ -166,7 +166,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 
 What its credentials allow, accepted by the owner: order every agent that was given its command key,
 to isolate its host or end its processes, since it holds the key that signs the orders
-(`docs/security/threat-model.md:1423-1426`); enroll agents within the tokens' caps, revoke
+(`docs/security/threat-model.md:1428-1431`); enroll agents within the tokens' caps, revoke
 every agent, withdraw every token, close or reassign incidents, change alerts' status, read the
 operators' activity and addresses and the host name each agent sends
 (`docs/security/threat-model.md:740`; `docs/adr/0022-single-node-production-deployment.md:198-204`).
@@ -182,7 +182,7 @@ It cannot read the CA or write events.
 - If the command key may have left the process, take it from every endpoint, by running the setup
   there with `CG_COMMAND_KEY=none`: the bundle has no command that replaces the key on the server.
 - A revocation the api made in error can be undone only by the host's administrator through
-  ingest's owner role, for which no runbook gives a step (`docs/operations/agent-identity.md:50-52`).
+  ingest's owner role, for which no runbook gives a step (`docs/operations/agent-identity.md:73-75`).
   **[Owner]** A documented procedure for it.
 
 ### A compromised ingest process, or a leaked CA key
@@ -193,10 +193,10 @@ order an agent obeys, and neither can the CA's key; but it can withhold one, and
 isolated that is not (R20, `docs/security/threat-model.md:1403-1408`): check at the host. Whoever holds the
 CA's key can pose as the server to every agent anchored on it, read their tokens and events, and
 make them refuse the real server after a forged renewal
-(`docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:76-84`).
+(`docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:99-107`).
 
 The product cannot replace its CA (debt #173). The remedy is the runbook's
-(`docs/operations/agent-identity.md:85-92`):
+(`docs/operations/agent-identity.md:108-115`):
 
 1. Keep the compromised installation for the investigation: `docker compose stop`, its volumes,
    backups and `.env` kept apart.

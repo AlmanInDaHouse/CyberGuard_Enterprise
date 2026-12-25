@@ -1,0 +1,37 @@
+{
+  "schema_version": "0.1.0",
+  "ocsf_version": "1.3.0",
+  "event_id": "01934abc-def0-7400-89ab-000000000007",
+  "time": "2026-12-25T10:23:12.000Z",
+  "cg_ingested_at": "2026-12-25T10:38:40.000Z",
+  "category_uid": 10,
+  "class_uid": 10001,
+  "cg_kind": "alert",
+  "activity_id": 1,
+  "severity_id": 3,
+  "cg_agent": {
+    "agent_id": "01934abc-def0-7000-89ab-000000000001",
+    "agent_version": "0.4.2",
+    "agent_platform": "windows",
+    "agent_hostname": "FIN-PC-014"
+  },
+  "cg_org": {
+    "org_id": "acme",
+    "tenant": "default"
+  },
+  "cg_score": {
+    "heuristic_score": 0.6,
+    "final_score": 0.6
+  },
+  "cg_detection_source": "hybrid",
+  "cg_mitre": {
+    "tactics": ["defense-evasion"],
+    "techniques": ["T1562.001"]
+  },
+  "alert_id": "01934abc-def0-7200-89ab-000000000007",
+  "title": "Agent stopped reporting",
+  "source_events": [],
+  "rule_id": "cg.agent_silent",
+  "dedup_key": "01934abc-def0-7000-89ab-000000000001::cg.agent_silent::silence/1798194192000::5993980",
+  "model_id": "model.x"
+}

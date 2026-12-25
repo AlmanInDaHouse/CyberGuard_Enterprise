@@ -7,8 +7,14 @@ import {
   serialOf,
 } from "../agent-request.js";
 import { dueCommands, recordAgentResponse } from "../response/channel.js";
-import { type CgesEvent, OuterEnvelopeSchema, wellFormedStrings } from "../schemas.js";
+import {
+  type CgesEvent,
+  HostStateSchema,
+  OuterEnvelopeSchema,
+  wellFormedStrings,
+} from "../schemas.js";
 import type { Services } from "../services.js";
+import { silenceColumns, silenceValues } from "../silence/reading.js";
 import { type Isolation, insertIsolating, isStateError } from "./isolate.js";
 
 const DAY_NS = 86_400_000_000_000n;
@@ -197,11 +203,20 @@ function isConnectivityError(e: unknown): boolean {
  * handler runs. For an agent with the response channel, what it reports is recorded before any
  * insert, and each answer from there on, whatever its status, carries its orders (SPEC-037
  * §Operational §3).
+ *
+ * Each failure of a store that keeps the agent's `last_seen` from moving, every `500` included,
+ * starts the health guard of the silent agents again (SPEC-036 §Operational §2); a refusal of the
+ * client's request does not, nor an element kept apart, nor a promotion not recorded.
  */
 export function registerHeartbeatRoutes(app: FastifyInstance, services: Services): void {
   const { pool, ch } = services;
 
-  app.post("/v1/agents/heartbeat", async (req, reply) => {
+  // An error outside every catch of the route, which Fastify answers `500`.
+  const onError = async (_req: unknown, _reply: unknown, error: { statusCode?: number }) => {
+    if ((error.statusCode ?? 500) >= 500) services.health.reset();
+  };
+
+  app.post("/v1/agents/heartbeat", { onError }, async (req, reply) => {
     // FR-009: structural validation.
     const parsed = OuterEnvelopeSchema.safeParse(req.body);
     if (!parsed.success || !wellFormedStrings(req.body)) {
@@ -241,6 +256,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
           results: env.body.command_results,
         });
       } catch (err) {
+        services.health.reset();
         req.log.error({ backend: "postgres", error: String(err) }, "backend unavailable");
         return reply.code(503).send({ error: "unavailable" });
       }
@@ -273,6 +289,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     } catch (err) {
       // Nonce already burned in Redis; the heartbeat is lost (accepted data
       // loss). The agent retries next interval with a fresh nonce.
+      services.health.reset();
       req.log.error({ backend: "clickhouse", error: String(err) }, "backend unavailable");
       return reply.code(503).send(withCommands({ error: "unavailable" }));
     }
@@ -351,6 +368,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
               : { kind: "failed", error: e };
         }
       }
+      if (isolation.kind !== "settled") services.health.reset();
       if (isolation.kind === "unavailable") {
         reply.header("Retry-After", "5");
         return reply.code(503).send(
@@ -369,9 +387,20 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
       }
     }
 
+    // SPEC-036 Amendment 2026-12-25 §1: what the agent says of its computer. A member of another
+    // form is a defect of our own agent's or a newer one's word: logged, and taken as absent.
+    const hostState = HostStateSchema.safeParse(env.body.host_state);
+    if (!hostState.success && env.body.host_state !== undefined) {
+      req.log.warn(
+        { agent_id: env.agent_id, reason: "malformed_host_state" },
+        "host state dropped",
+      );
+    }
+
     // The agent's row, in one statement (SPEC-025 §Operational §2): last_seen, what the agent
-    // block carries, and the process columns of §6; under the pending certificate, also its
-    // promotion, by a compare-and-set on the agent's certificate and the pending one (§3).
+    // block carries, the process columns of §6, and what the request says of the agent's silences
+    // (SPEC-036 Amendment 2026-12-25 §3); under the pending certificate, also its promotion, by a
+    // compare-and-set on the agent's certificate and the pending one (§3).
     const agent = env.body.agent;
     const startMs = new Date(env.body.sent_at).getTime() - env.body.uptime_seconds * 1000;
     const starts = Number.isFinite(startMs)
@@ -391,10 +420,11 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
         agentRowText(agent.agent_version),
         starts.processStartedAt,
         starts.previousProcessStartedAt,
+        ...silenceValues(hostState.success ? hostState.data : null),
       ];
       let text = `UPDATE agents
             SET last_seen = now(), hostname = $2, platform = $3, agent_version = $4,
-                process_started_at = $5, previous_process_started_at = $6`;
+                process_started_at = $5, previous_process_started_at = $6, ${silenceColumns(7)}`;
       if (promote) {
         params.push(
           Buffer.from(presented.key),
@@ -402,14 +432,15 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
           presented.notAfter,
           row.cert_pem,
         );
-        text += `, pubkey = $7, cert_pem = $8, expires_at = $9, pending_cert_pem = NULL
-          WHERE agent_id = $1 AND cert_pem = $10 AND pending_cert_pem = $8`;
+        text += `, pubkey = $11, cert_pem = $12, expires_at = $13, pending_cert_pem = NULL
+          WHERE agent_id = $1 AND cert_pem = $14 AND pending_cert_pem = $12`;
       } else {
         text += " WHERE agent_id = $1";
       }
       const updated = await pool.query(text, params);
       recorded = updated.rowCount === 1;
     } catch (err) {
+      services.health.reset();
       req.log.warn({ agent_id: env.agent_id, error: String(err) }, "agent row update failed");
     }
 

@@ -136,6 +136,15 @@ export const MUTATIONS = {
     fields: ["reason"],
     session: true,
   },
+  // SPEC-036 Amendment 2026-12-25 §5: an admin's mark, `null` where the computer's kind decides.
+  agentAlwaysOn: {
+    path: (id) => `/v1/agents/${id}/always-on`,
+    hasId: true,
+    fields: ["always_on"],
+    booleans: ["always_on"],
+    nullable: ["always_on"],
+    session: true,
+  },
   tokenIssue: {
     path: () => "/v1/enrollment-tokens",
     hasId: false,
@@ -299,11 +308,12 @@ async function readBody(req: Request, route: MutationRoute): Promise<string | nu
       out[field] = list;
       continue;
     }
+    const none = value === null && nullable.includes(field);
     if (integers.includes(field)) {
       if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
     } else if (booleans.includes(field)) {
-      if (typeof value !== "boolean") return null;
-    } else if (typeof value !== "string" && !(value === null && nullable.includes(field))) {
+      if (typeof value !== "boolean" && !none) return null;
+    } else if (typeof value !== "string" && !none) {
       return null;
     }
     out[field] = value as string | number | boolean | null;

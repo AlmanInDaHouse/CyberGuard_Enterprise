@@ -32,7 +32,9 @@ async function get(url: string) {
 async function responseOf(agentId: string): Promise<Record<string, unknown>> {
   const detail = (await get(`/v1/agents/${agentId}`)).json() as Item;
   const list = (await get("/v1/agents?limit=200")).json() as { items: Item[] };
-  expect(list.items.find((item) => item.agent_id === agentId)).toEqual(detail);
+  // The detail also holds the agent's silences (SPEC-036 Amendment 2026-12-25 §5).
+  const listed = list.items.find((item) => item.agent_id === agentId);
+  expect({ ...listed, silences: [] }).toEqual(detail);
   return detail.response;
 }
 

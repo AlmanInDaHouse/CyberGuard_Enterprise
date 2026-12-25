@@ -7,6 +7,9 @@
 //!
 //! Each test runs on one thread, so that a thread-local log subscriber sees
 //! the agent's lines.
+//!
+//! The last one is SPEC-036's silent_ac_016, here for this file's server: a
+//! suspend while a renewal is under way.
 
 mod common;
 mod renew_server;
@@ -993,4 +996,65 @@ async fn renew_ac_105_a_refused_certificate_with_one_pair_is_exit_7() {
     let error = outcome.expect_err("exit 7");
     assert_eq!(error.exit_code(), 7, "{error:?}");
     assert!(server.requests().is_empty(), "nothing accepted");
+}
+
+/// SPEC-036 silent_ac_016: a suspend waits for no renewal. One that the
+/// server does not answer is let go for the suspend's request, whose answer
+/// ends Windows' wait; it is a renewal that failed, not asked again within the
+/// hour, and the pair goes on.
+#[tokio::test]
+async fn silent_ac_016_a_suspend_does_not_wait_for_a_renewal() {
+    let logs = Logs::default();
+    let _guard = subscriber(&logs);
+    let (_pki, server, endpoint) = setup(40, |plan| plan.hold_renewals = true).await;
+    let identity = cg_agent::identity::ensure_identity_with(
+        &endpoint.config,
+        Path::new("unused-agent.toml"),
+        true,
+    )
+    .await
+    .expect("identity");
+    let power = Arc::new(cg_agent::power::Power::default());
+    let options = cg_agent::SecureOptions {
+        sets: cg_agent::identity::sets::IdentitySets::console(&endpoint.config),
+        response: cg_agent::response::Setup::console(&endpoint.config),
+        power: Arc::clone(&power),
+    };
+    let (stop, stopped) = oneshot::channel::<()>();
+    let run = tokio::spawn(cg_agent::run_secure_with(
+        endpoint.config.clone(),
+        identity,
+        cg_agent::Capture::Off,
+        async move {
+            let _ = stopped.await;
+            None.into()
+        },
+        options,
+    ));
+    assert!(wait_until(5, || renewals(&server).len() == 1).await);
+    assert!(heartbeats(&server).is_empty(), "it comes after the renewal");
+
+    let held = tokio::task::spawn_blocking(move || {
+        let since = std::time::Instant::now();
+        power.told(cg_agent::power::PowerEvent::Suspend);
+        since.elapsed()
+    })
+    .await
+    .expect("the handler");
+    assert!(held < Duration::from_millis(1200), "{held:?}");
+    let sent = heartbeats(&server);
+    assert_eq!(sent.len(), 1, "answered before Windows goes on");
+    assert_eq!(sent[0].status, 200);
+    #[cfg(windows)]
+    assert_eq!(sent[0].body["body"]["host_state"]["leaving"], "suspend");
+    let line = logs
+        .has("WARN", "certificate renewal failed; tried again in an hour")
+        .unwrap_or_else(|| panic!("{:?}", logs.lines()));
+    assert_eq!(line["fields"]["error"], "the computer is going to sleep");
+
+    assert!(wait_until(5, || heartbeats(&server).len() >= 3).await);
+    let _ = stop.send(());
+    run.await.expect("no panic").expect("ran");
+    assert_eq!(renewals(&server).len(), 1, "not again within the hour");
+    assert!(endpoint.next_files().is_empty());
 }

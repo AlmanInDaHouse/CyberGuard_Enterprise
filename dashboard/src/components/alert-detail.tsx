@@ -15,6 +15,7 @@ import {
   type ConditionKey,
   type RuleObject,
 } from "@/lib/api/detection";
+import { agentsAtOnce, isBuiltInRule, noEventReason } from "@/lib/api/silence";
 import { statusLabel } from "@/lib/triage";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -24,7 +25,9 @@ import type { ReactNode } from "react";
 // an admin, its revocation. For an admin, on an alert without a suppression whose rule is loaded,
 // the *Suppress similar alerts* form, its conditions the matched attributes and the agent,
 // prefilled and checked. A viewer reads a logon's SID and never its user name (Manuel's a1).
-// Machine data is not translated (dashboard/README.md, *Visual design*).
+// Machine data is not translated (dashboard/README.md, *Visual design*). An alert of a built-in rule
+// (SPEC-036 Amendment 2026-12-25 §5) names its rule without a link, and says why it cites no event;
+// one that stands for a group says so, and leads to the incident that lists its agents.
 
 /** Each matched attribute's label. */
 const ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
@@ -82,12 +85,48 @@ function isLogon(alert: AlertDetail, rule: RuleObject | null): boolean {
   );
 }
 
+/** What a group's alert stands for: `agents` computers, which its incident lists for those who read
+ *  the agents. `incidentId` is null when the page could not find it. */
+function StandsFor({
+  agents,
+  incidentId,
+  readsAgents,
+}: { agents: number; incidentId: string | null; readsAgents: boolean }) {
+  return (
+    <span data-testid="stands-for">
+      <strong>{agents} computers, not one.</strong>{" "}
+      {!readsAgents ? (
+        "An admin or an analyst reads which in its incident."
+      ) : (
+        <>
+          {incidentId !== null ? (
+            <Link href={`/incidents/${incidentId}`} className="cg-link">
+              Its incident
+            </Link>
+          ) : (
+            <>
+              {"Its incident, of the same title among "}
+              <Link href="/incidents" className="cg-link">
+                the incidents
+              </Link>
+              ,
+            </>
+          )}
+          {" lists them, each with how its silence ended."}
+        </>
+      )}
+    </span>
+  );
+}
+
 export function AlertDetailView({
   alert,
   rule,
   ruleUnavailable = false,
   canTriage,
   canManage,
+  readsAgents = false,
+  silenceIncidentId = null,
 }: {
   alert: AlertDetail;
   rule: RuleObject | null;
@@ -95,7 +134,13 @@ export function AlertDetailView({
   ruleUnavailable?: boolean;
   canTriage: boolean;
   canManage: boolean;
+  /** Whether the reader reaches the agents' pages. */
+  readsAgents?: boolean;
+  /** The incident of a group's alert, when the page found it. */
+  silenceIncidentId?: string | null;
 }) {
+  const builtIn = isBuiltInRule(alert.rule_id);
+  const agents = builtIn ? agentsAtOnce(alert.title) : 1;
   const logon = isLogon(alert, rule);
   const attributes = Object.entries(alert.match_fields ?? {});
   const suppression = alert.suppression;
@@ -135,19 +180,47 @@ export function AlertDetailView({
           <Row label="Rule">
             {alert.rule_id === null ? (
               "—"
+            ) : builtIn ? (
+              <span className="flex flex-col gap-0.5">
+                {data(alert.rule_id)}
+                <span data-testid="built-in-rule" className="text-ink-muted">
+                  Built into the server: it is in no rule file, and can be neither turned off nor
+                  suppressed.
+                </span>
+              </span>
             ) : (
               <Link translate="no" href={`/rules/${alert.rule_id}`} className="cg-link cg-data">
                 {alert.rule_id}
               </Link>
             )}
           </Row>
+          {agents > 1 && (
+            <Row label="Stands for">
+              <StandsFor agents={agents} incidentId={silenceIncidentId} readsAgents={readsAgents} />
+            </Row>
+          )}
           <Row label="Alert id">{data(alert.alert_id)}</Row>
           <Row label="Source events">
-            <span className="flex flex-col gap-0.5">
-              {alert.source_events.map((e) => (
-                <span key={e}>{data(e)}</span>
-              ))}
-            </span>
+            {builtIn ? (
+              <span data-testid="no-source-event">
+                {`None: ${noEventReason(agents)}`}
+                {readsAgents && agents === 1 && (
+                  <>
+                    {" The agent's last silences, each with how it ended and its incident, are on "}
+                    <Link href={`/agents/${alert.agent_id}`} className="cg-link">
+                      the agent's page
+                    </Link>
+                    .
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className="flex flex-col gap-0.5">
+                {alert.source_events.map((e) => (
+                  <span key={e}>{data(e)}</span>
+                ))}
+              </span>
+            )}
           </Row>
         </dl>
         {ruleUnavailable && (
@@ -162,7 +235,14 @@ export function AlertDetailView({
           data-testid="matched-attributes"
           className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12.5px]"
         >
-          <Row label="Agent">{data(alert.agent_id)}</Row>
+          <Row label="Agent">
+            {data(alert.agent_id)}
+            {agents > 1 && (
+              <span className="text-ink-muted">
+                {` One of the ${agents}, the one the alert is kept under.`}
+              </span>
+            )}
+          </Row>
           {attributes.map(([key, value]) => (
             <Row key={key} label={ATTRIBUTE_LABELS[key] ?? key}>
               {data(value)}

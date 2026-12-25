@@ -24,7 +24,7 @@ use std::net::{IpAddr, SocketAddr, ToSocketAddrs as _};
 use std::time::Duration;
 
 use cg_agent::response::acts::InstalledActs;
-use cg_agent::response::filters::{self, Part};
+use cg_agent::response::filters::{self, OwnAddresses, Part};
 use cg_agent::response::{adapters, wfp, Acts, Filters, Plan};
 use response_runner::*;
 use windows_sys::Win32::Foundation::FWP_E_ALREADY_EXISTS;
@@ -38,6 +38,9 @@ const OTHER: &str = "www.microsoft.com";
 const OUTSIDE_RESOLVER: &str = "1.1.1.1:53";
 /// The variable with the name of the WSL 2 distribution the job made.
 const GUEST: &str = "CG_RESPONSE_TESTS_GUEST";
+/// The one with the name of the container the job made, in a machine of its own
+/// whose hardware address is outside Hyper-V's range.
+const OTHER_GUEST: &str = "CG_RESPONSE_TESTS_OTHER_GUEST";
 
 #[test]
 #[ignore = "a helper process of these tests, not a test"]
@@ -179,6 +182,43 @@ fn response_ac_006_a_machine_behind_the_host_is_cut() {
     assert!(reaches("after"));
 }
 
+/// The same for a machine whose hardware address someone set by hand: what is
+/// of the range then is the host's own adapter toward it.
+#[test]
+fn response_ac_006_a_machine_with_an_address_of_its_own_is_cut() {
+    let name = std::env::var(OTHER_GUEST).expect("the name of a container");
+    // What makes it another machine than the one above, and this host one whose
+    // own cards are not of the range.
+    let shown = std::process::Command::new("docker.exe")
+        .args(["exec", &name, "ipconfig.exe", "/all"])
+        .output()
+        .expect("read the machine's adapter");
+    let shown = String::from_utf8_lossy(&shown.stdout).into_owned();
+    assert!(shown.contains("02-11-22-33-44-55"), "{shown}");
+    assert_eq!(adapters::own_addresses(), OwnAddresses::Outside);
+    let to = format!("http://{}/", resolved(OTHER, 80).ip());
+    let reaches = |when: &str| {
+        let output = std::process::Command::new("docker.exe")
+            .args(["exec", &name, "curl.exe", "-s", "-o", "NUL", "-m", "5", &to])
+            .output()
+            .expect("run a program of the machine's");
+        note(
+            &format!("a machine with an address of its own, {when}"),
+            &output,
+        );
+        output.status.success()
+    };
+    let acts = InstalledActs::new();
+    let plan = whole_plan();
+    assert!(reaches("before"));
+    let _isolation = Isolation::allowed();
+    acts.isolate(&plan).expect("isolate");
+    assert!(!reaches("isolated"));
+    assert!(connects(plan.server[0]), "the agent goes on");
+    acts.release().expect("release");
+    assert!(reaches("after"));
+}
+
 /// The adapter the server is reached through stays open to its frames: a host
 /// whose server is a virtual machine beside it is not cut from it. The server
 /// is here the machine behind the host itself.
@@ -259,7 +299,7 @@ fn response_ac_006_a_transaction_that_fails_half_way_leaves_nothing() {
     let _isolation = Isolation::allowed();
     let program = wfp::application(&std::env::current_exe().expect("this executable"))
         .expect("name this executable");
-    let mut set = filters::set(&whole_plan(), &program, &[]);
+    let mut set = filters::set(&whole_plan(), &program, &[], adapters::own_addresses());
     // The last one has the key of the first, which Windows refuses.
     set.push(set[0].clone());
     let refusal = wfp::apply(&set).expect_err("the transaction fails");
@@ -286,7 +326,12 @@ fn response_ac_006_a_partial_isolation_is_made_whole() {
     let acts = InstalledActs::new();
     let plan = whole_plan();
     acts.isolate(&plan).expect("isolate");
-    let set = filters::set(&plan, &[], &adapters::to(&plan.server));
+    let set = filters::set(
+        &plan,
+        &[],
+        &adapters::to(&plan.server),
+        adapters::own_addresses(),
+    );
     let keys = |mut keys: Vec<u128>| {
         keys.sort_unstable();
         keys

@@ -4,14 +4,17 @@
 //!
 //! The control handler only records the stop: it sets a flag, wakes the
 //! status thread and signals the run, and takes no lock, so it never
-//! blocks. The status thread reports `STOP_PENDING` and advances the
-//! checkpoint of a pending state every 5 seconds with a 15-second wait hint
-//! (item 3: at least every 10 seconds, at most 30), up to a cap past which
-//! a pending state that hangs shows as hung. The run is a task of its own;
-//! a watchdog beside it ends the service at the stop's deadline, 60 seconds
-//! after the control or 9 after a `PRESHUTDOWN` (Amendment 2026-12-25),
-//! whatever the run is doing. `STOPPED` is reported last, after the
-//! Application-log entry: the process can end as soon as it is.
+//! blocks. A suspend alone holds it, for the request that says so and 1.5
+//! seconds at most (SPEC-036 Amendment 2026-12-25, `crate::power`); while it
+//! is held Windows gives the service no other control. The status thread
+//! reports `STOP_PENDING` and advances the checkpoint of a pending state every
+//! 5 seconds with a 15-second wait hint (item 3: at least every 10 seconds,
+//! at most 30), up to a cap past which a pending state that hangs shows as
+//! hung. The run is a task of its own; a watchdog beside it ends the service
+//! at the stop's deadline, 60 seconds after the control or 9 after a
+//! `PRESHUTDOWN` (Amendment 2026-12-25), whatever the run is doing. `STOPPED`
+//! is reported last, after the Application-log entry: the process can end as
+//! soon as it is.
 
 use std::path::{Path, PathBuf};
 use std::pin::pin;
@@ -30,13 +33,22 @@ use windows_sys::Win32::System::EventLog::{
     DeregisterEventSource, RegisterEventSourceW, ReportEventW, EVENTLOG_ERROR_TYPE,
     EVENTLOG_INFORMATION_TYPE,
 };
+use windows_sys::Win32::System::Power::{
+    RegisterPowerSettingNotification, UnregisterPowerSettingNotification, HPOWERNOTIFY,
+    POWERBROADCAST_SETTING,
+};
 use windows_sys::Win32::System::Services::{
     RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW,
-    SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
-    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_PRESHUTDOWN, SERVICE_CONTROL_SHUTDOWN,
-    SERVICE_CONTROL_STOP, SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS,
-    SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW,
-    SERVICE_WIN32_OWN_PROCESS,
+    SERVICE_ACCEPT_POWEREVENT, SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN,
+    SERVICE_ACCEPT_STOP, SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_POWEREVENT,
+    SERVICE_CONTROL_PRESHUTDOWN, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_RUNNING,
+    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOPPED,
+    SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
+};
+use windows_sys::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DEVICE_NOTIFY_SERVICE_HANDLE, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMECRITICAL,
+    PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE,
 };
 
 use super::adoption;
@@ -53,8 +65,10 @@ use super::{
 use crate::config::AgentConfig;
 use crate::custody::{self, Kind, Policy};
 use crate::errors::{ConfigError, TlsError};
+use crate::host_state;
 use crate::identity::installed::{self as installed_identity, InstalledCustody};
 use crate::instance_lock::{self, stderr_lock_failed, LockOutcome};
+use crate::power::{Power, PowerEvent};
 use crate::response::acts::InstalledActs;
 use crate::response::state::{State, StateFile};
 use crate::response::Setup;
@@ -76,7 +90,8 @@ const STOP_PENDING_CAP: Duration = Duration::from_secs(75);
 
 /// The `--config` path, for the service's main function.
 static CONFIG: OnceLock<PathBuf> = OnceLock::new();
-/// The status and the stop signal the control handler reaches.
+/// The status, the stop signal and the computer's sleep, which the control
+/// handler reaches.
 static SHARED: OnceLock<Shared> = OnceLock::new();
 /// Why the file log stopped writing, once it has (install_ac_010).
 static LOG_FAILURE: OnceLock<String> = OnceLock::new();
@@ -84,6 +99,7 @@ static LOG_FAILURE: OnceLock<String> = OnceLock::new();
 struct Shared {
     status: Status,
     stop: watch::Sender<Option<StopCause>>,
+    power: Arc<Power>,
 }
 
 impl Shared {
@@ -164,6 +180,7 @@ unsafe extern "system" fn service_main(argc: u32, argv: *mut PWSTR) {
     let shared = SHARED.get_or_init(|| Shared {
         status: Status::new(handle),
         stop: stop_tx,
+        power: Arc::default(),
     });
     shared.status.start_pending();
     let ticker = std::thread::Builder::new()
@@ -221,11 +238,12 @@ unsafe fn wide_argument(argument: PWSTR) -> String {
 }
 
 /// STOP, SHUTDOWN and PRESHUTDOWN record the stop; the status thread reports
-/// `STOP_PENDING` and the run sees the watch channel. Nothing here blocks.
+/// `STOP_PENDING` and the run sees the watch channel. Nothing here blocks but
+/// a suspend, for the time `Power::told` holds it.
 unsafe extern "system" fn control_handler(
     control: u32,
-    _event_type: u32,
-    _event_data: *mut core::ffi::c_void,
+    event_type: u32,
+    event_data: *mut core::ffi::c_void,
     _context: *mut core::ffi::c_void,
 ) -> u32 {
     if let Some(cause) = stop_cause(control) {
@@ -235,8 +253,110 @@ unsafe extern "system" fn control_handler(
         return NO_ERROR;
     }
     match control {
+        SERVICE_CONTROL_POWEREVENT => {
+            let event = power_event(event_type, event_data.cast());
+            if let (Some(event), Some(shared)) = (event, SHARED.get()) {
+                shared.power.told(event);
+            }
+            NO_ERROR
+        }
         SERVICE_CONTROL_INTERROGATE => NO_ERROR,
         _ => ERROR_CALL_NOT_IMPLEMENTED,
+    }
+}
+
+/// What a power event says of the computer's sleep, if anything: the other
+/// ones, a battery's or a charger's, are nothing of the agent's (SPEC-036
+/// Amendment 2026-12-25, §1).
+///
+/// # Safety
+///
+/// `setting` is what Windows gives with `PBT_POWERSETTINGCHANGE`: a valid
+/// `POWERBROADCAST_SETTING` whose data is of its `DataLength`.
+unsafe fn power_event(
+    event_type: u32,
+    setting: *const POWERBROADCAST_SETTING,
+) -> Option<PowerEvent> {
+    match event_type {
+        PBT_APMSUSPEND => Some(PowerEvent::Suspend),
+        PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND | PBT_APMRESUMECRITICAL => {
+            Some(PowerEvent::Resume)
+        }
+        PBT_POWERSETTINGCHANGE => display_event(setting),
+        _ => None,
+    }
+}
+
+/// The console display's state: 0 is off, 1 on and 2 dimmed.
+///
+/// # Safety
+///
+/// As [`power_event`]'s.
+unsafe fn display_event(setting: *const POWERBROADCAST_SETTING) -> Option<PowerEvent> {
+    if setting.is_null() {
+        return None;
+    }
+    let guid = (*setting).PowerSetting;
+    let display = GUID_CONSOLE_DISPLAY_STATE;
+    let is_display = (guid.data1, guid.data2, guid.data3, guid.data4)
+        == (display.data1, display.data2, display.data3, display.data4);
+    if !is_display || (*setting).DataLength as usize != std::mem::size_of::<u32>() {
+        return None;
+    }
+    let state = std::ptr::addr_of!((*setting).Data)
+        .cast::<u32>()
+        .read_unaligned();
+    match state {
+        0 => Some(PowerEvent::DisplayOff),
+        1 | 2 => Some(PowerEvent::DisplayOn),
+        _ => None,
+    }
+}
+
+/// The registration for the console display's state, released when it drops:
+/// at the end of the run, whatever ended it.
+struct DisplayState(HPOWERNOTIFY);
+
+impl DisplayState {
+    /// Register on a computer with Modern Standby, which announces no
+    /// suspend; none elsewhere. A failure is one line: without the display's
+    /// state such a computer goes to sleep without a word.
+    fn register(status: &Status) -> Option<Self> {
+        let refused = |what: &str, code: u32| {
+            tracing::warn!(
+                win32_code = code,
+                "{what}; a sleep by Modern Standby is not announced"
+            );
+            None
+        };
+        match host_state::modern_standby() {
+            Ok(true) => {}
+            Ok(false) => return None,
+            Err(code) => return refused("the power capabilities could not be read", code),
+        }
+        // SAFETY: the service's status handle, valid until it stops, and a
+        // GUID that outlives the call; the handler that gets the
+        // notifications is the one registered with that handle.
+        let registration = unsafe {
+            RegisterPowerSettingNotification(
+                status.handle.0,
+                &GUID_CONSOLE_DISPLAY_STATE,
+                DEVICE_NOTIFY_SERVICE_HANDLE,
+            )
+        };
+        if registration == 0 {
+            // SAFETY: reads the calling thread's last-error value.
+            let code = unsafe { GetLastError() };
+            return refused("the display's state could not be registered for", code);
+        }
+        Some(DisplayState(registration))
+    }
+}
+
+impl Drop for DisplayState {
+    fn drop(&mut self) {
+        // SAFETY: the registration made above, released once.
+        unsafe { UnregisterPowerSettingNotification(self.0) };
     }
 }
 
@@ -262,6 +382,10 @@ async fn supervise(
     events: Arc<EventLog>,
 ) -> ServiceExit {
     let mut run = tokio::spawn(serve(config_path, arguments, stop.clone(), events));
+    // The computer's sleep is logged beside the run, which may be enrolling,
+    // and apart from the watchdog, which no log's write may hold.
+    let power = Arc::clone(&SHARED.get().expect("set before the run").power);
+    let sleeps = tokio::spawn(async move { power.log_changes().await });
     let exit = tokio::select! {
         biased;
         joined = &mut run => joined.unwrap_or_else(|e| ServiceExit::Failed {
@@ -280,6 +404,7 @@ async fn supervise(
             }
         }
     };
+    sleeps.abort();
     super::with_log_failure(exit, LOG_FAILURE.get().map(String::as_str))
 }
 
@@ -431,9 +556,12 @@ async fn serve(
         given.log();
     }
 
-    if status.running() {
+    let _display = if status.running() {
         events.write(&running_entry());
-    }
+        DisplayState::register(status)
+    } else {
+        None
+    };
     // SPEC-024 Amendment 2026-11-04, item 3: once per start, after RUNNING
     // and before the first round, the trust anchor's custody (code 6); then
     // the identity's, and (SPEC-002 Amendment 2026-10-27) only an absent
@@ -479,7 +607,11 @@ async fn serve(
         );
         Setup::service(state, Arc::new(InstalledActs::new()))
     });
-    let options = crate::SecureOptions { sets, response };
+    let options = crate::SecureOptions {
+        sets,
+        response,
+        power: Arc::clone(&SHARED.get().expect("set before the run").power),
+    };
     let outcome = crate::run_secure_with(
         config,
         identity,
@@ -655,8 +787,8 @@ impl Status {
         }
     }
 
-    /// `RUNNING`, accepting STOP, SHUTDOWN and PRESHUTDOWN alone; never after
-    /// a stop. Whether it was reported.
+    /// `RUNNING`, accepting STOP, SHUTDOWN, PRESHUTDOWN and the power events
+    /// alone; never after a stop. Whether it was reported.
     fn running(&self) -> bool {
         let mut current = self.lock();
         if current.status.dwCurrentState == SERVICE_START_PENDING
@@ -665,7 +797,10 @@ impl Status {
             self.enter(
                 &mut current,
                 SERVICE_RUNNING,
-                SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_PRESHUTDOWN,
+                SERVICE_ACCEPT_STOP
+                    | SERVICE_ACCEPT_SHUTDOWN
+                    | SERVICE_ACCEPT_PRESHUTDOWN
+                    | SERVICE_ACCEPT_POWEREVENT,
             );
             return true;
         }
@@ -836,6 +971,62 @@ mod tests {
             Some(StopCause::Preshutdown)
         );
         assert_eq!(stop_cause(SERVICE_CONTROL_INTERROGATE), None);
+        assert_eq!(stop_cause(SERVICE_CONTROL_POWEREVENT), None);
+    }
+
+    /// SPEC-036 silent_ac_016: what the handler makes of each power event
+    /// Windows can give. No test sends the computer to sleep; what each event
+    /// then does is `tests/silent_ac_016_suspend.rs`'s and
+    /// `tests/silent_ac_016_display.rs`'s.
+    #[test]
+    fn silent_ac_016_each_power_event_is_read_for_what_it_says() {
+        use windows_sys::Win32::System::SystemServices::GUID_MONITOR_POWER_ON;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            PBT_APMBATTERYLOW, PBT_APMPOWERSTATUSCHANGE,
+        };
+
+        // SAFETY: an event of these types comes with no data.
+        let plain = |event_type| unsafe { power_event(event_type, std::ptr::null()) };
+        assert_eq!(plain(PBT_APMSUSPEND), Some(PowerEvent::Suspend));
+        for resume in [
+            PBT_APMRESUMEAUTOMATIC,
+            PBT_APMRESUMESUSPEND,
+            PBT_APMRESUMECRITICAL,
+        ] {
+            assert_eq!(plain(resume), Some(PowerEvent::Resume));
+        }
+        for other in [PBT_APMPOWERSTATUSCHANGE, PBT_APMBATTERYLOW] {
+            assert_eq!(plain(other), None);
+        }
+        assert_eq!(plain(PBT_POWERSETTINGCHANGE), None, "without its data");
+
+        /// The structure as Windows gives it, four bytes of data behind it.
+        #[repr(C)]
+        struct Setting {
+            guid: windows_sys::core::GUID,
+            length: u32,
+            data: [u8; 4],
+        }
+        let setting = |guid, length, state: u32| {
+            let setting = Setting {
+                guid,
+                length,
+                data: state.to_ne_bytes(),
+            };
+            // SAFETY: laid out as POWERBROADCAST_SETTING with its data, and
+            // alive for the call.
+            unsafe { power_event(PBT_POWERSETTINGCHANGE, std::ptr::from_ref(&setting).cast()) }
+        };
+        for (state, event) in [
+            (0, Some(PowerEvent::DisplayOff)),
+            (1, Some(PowerEvent::DisplayOn)),
+            (2, Some(PowerEvent::DisplayOn)),
+            (3, None),
+        ] {
+            assert_eq!(setting(GUID_CONSOLE_DISPLAY_STATE, 4, state), event);
+        }
+        assert_eq!(setting(GUID_MONITOR_POWER_ON, 4, 0), None, "another one");
+        assert_eq!(setting(GUID_CONSOLE_DISPLAY_STATE, 1, 0), None, "cut short");
     }
 
     /// SPEC-024 install_ac_019 (Amendment 2026-12-24): an entry whose source

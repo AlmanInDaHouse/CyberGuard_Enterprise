@@ -20,13 +20,15 @@ import {
 // of a rule it does not hold, and of `ml` with no `rule_id`: the coverage lists the loaded rule
 // alone; the second and third under `not_loaded`, with the catalog's title and `null`; the `ml`
 // alert in neither, and in the overview's `alerts.total`. With no row loaded, `catalog` is `null`
-// and `rules` is empty.
+// and `rules` is empty. An alert of `cg.agent_silent`, a built-in rule (Amendment 2026-12-18), is
+// in neither list: `not_loaded` leaves it out, and `alerts.total` counts it.
 
 const PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 const ORG = `overview-003-${PREFIX}`;
 const LOADED = `rule.overview_003_loaded_${PREFIX}`;
 const UNLOADED = `rule.overview_003_unloaded_${PREFIX}`;
 const UNKNOWN = `rule.overview_003_unknown_${PREFIX}`;
+const BUILT_IN = "cg.agent_silent";
 
 let config: Config;
 let pool: pg.Pool;
@@ -78,7 +80,7 @@ beforeAll(async () => {
     loaded: false,
   });
   const agent = await seedAgent(pool, { orgId: ORG, lastSeen: "now()" });
-  for (const ruleId of [LOADED, UNLOADED, UNKNOWN, null]) {
+  for (const ruleId of [LOADED, UNLOADED, UNKNOWN, BUILT_IN, null]) {
     await seedAlert(pool, {
       orgId: ORG,
       agentId: agent,
@@ -136,8 +138,16 @@ describe("overview_ac_003 — the catalog's states", () => {
     const res = await getAs(app, token, `/v1/overview?from=${yesterday}&to=${today}`);
     expect(res.statusCode, res.body).toBe(200);
     const o = res.json() as { alerts: { total: number }; top_rules: { rule_id: string }[] };
-    expect(o.alerts.total).toBe(4);
-    expect(o.top_rules.map((r) => r.rule_id).sort()).toEqual([LOADED, UNKNOWN, UNLOADED].sort());
+    expect(o.alerts.total).toBe(5);
+    expect(o.top_rules.map((r) => r.rule_id).sort()).toEqual(
+      [LOADED, UNKNOWN, UNLOADED, BUILT_IN].sort(),
+    );
+  });
+
+  test("a built-in rule's alert is in neither of the coverage's lists", async () => {
+    const c = await coverage();
+    expect(c.not_loaded.map((r) => r.rule_id)).not.toContain(BUILT_IN);
+    expect(c.rules.map((r) => r.rule_id)).not.toContain(BUILT_IN);
   });
 
   test("with no row loaded, catalog is null and rules is empty", async () => {

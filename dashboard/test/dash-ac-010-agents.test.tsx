@@ -55,6 +55,9 @@ const AGENTS: AgentItem[] = [
     revocation_reason: null,
     duplicate_signal: "interleaved_process",
     duplicate_signal_at: "2026-11-29T22:10:00.000Z",
+    presence: "reporting",
+    host_kind: null,
+    always_on: null,
     response: NO_CHANNEL,
   },
   {
@@ -70,6 +73,9 @@ const AGENTS: AgentItem[] = [
     revocation_reason: "laptop stolen, ticket 4411",
     duplicate_signal: null,
     duplicate_signal_at: null,
+    presence: "never",
+    host_kind: null,
+    always_on: null,
     response: NO_CHANNEL,
   },
 ];

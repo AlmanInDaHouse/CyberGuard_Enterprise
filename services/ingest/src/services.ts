@@ -8,6 +8,7 @@ import type { Config } from "./config.js";
 import type { Database } from "./db/schema.js";
 import type { NotifyConfig } from "./notify/index.js";
 import { buildNotifyConfig } from "./notify/transport.js";
+import { HealthGuard } from "./silence/health.js";
 import type { Playbook, SoarConfig } from "./soar/types.js";
 import { clickHouseLogger, watchPool, watchRedis } from "./store-events.js";
 
@@ -38,6 +39,11 @@ export interface Services {
    * the production detection driver, as `notify` is.
    */
   soar: SoarConfig | null;
+  /**
+   * SPEC-036 §Operational §2 — the health guard: the agents' routes report a store's failure to it,
+   * and the silence scan reads it. The process's own; it writes nothing.
+   */
+  health: HealthGuard;
   close(): Promise<void>;
 }
 
@@ -95,6 +101,7 @@ export async function buildServices(
     ca,
     notify,
     soar,
+    health: new HealthGuard(),
     async close() {
       await Promise.allSettled([db.destroy(), redis.quit(), ch.close()]);
     },

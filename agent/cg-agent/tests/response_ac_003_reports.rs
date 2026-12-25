@@ -53,11 +53,12 @@ fn agent(
         Capture::Ring(Arc::clone(ring)),
         async move {
             let _ = stopped.await;
-            Some(Duration::from_secs(20))
+            Some(Duration::from_secs(20)).into()
         },
         SecureOptions {
             sets: None,
             response: setup,
+            power: Arc::default(),
         },
     ));
     Agent {

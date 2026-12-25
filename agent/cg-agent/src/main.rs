@@ -41,6 +41,8 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
+    // The agent's start, which its heartbeats count from (SPEC-036).
+    cg_agent::host_state::mark_start();
     let cli = Cli::parse();
     if cli.release_isolation {
         return cg_agent::response::release::run();

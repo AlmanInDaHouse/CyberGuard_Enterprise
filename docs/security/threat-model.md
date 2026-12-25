@@ -1411,11 +1411,16 @@ answers is who can give such an order, and what someone gains by taking a part o
     kernel driver, and another product's filters evaluated first can still reach it; and what the
     start of Windows lets through before its filtering is read on a real machine (E15), not proved.
     A Hyper-V machine behind the host's own address translation, WSL 2's included, escaped the
-    forwarding filters, and those of its frames now cut it by the hardware addresses Hyper-V gives,
-    as read with WSL 2 on a hosted runner; one that an administrator of the host gave another address
-    is not cut (SPEC-037's Amendment 2026-12-25, the second, point 1). WSL with its mirrored
-    networking and the machines of products other than Hyper-V are not read yet: the form of an
-    isolation names them. (Corrected on 2026-12-25, after the runners' readings, with Manuel's yes.)
+    forwarding filters. Those of its frames now cut it, by the hardware addresses Hyper-V gives and
+    by that of the host's own adapter toward it, as read on hosted runners, with a machine whose
+    address was set by hand among them. One with such an address is still not cut on a host that is a
+    Hyper-V machine itself or whose own network goes through a virtual switch, nor when the address
+    of the host's adapter toward it was changed too (SPEC-037's Amendment 2026-12-25, the third). A
+    machine bridged to the network is not cut: one of VirtualBox and one of Hyper-V were read, and
+    no other product's; it takes a driver in the kernel, which the agent does not have. WSL with its
+    mirrored networking is not read yet: the form of an isolation names it.
+    (Corrected on 2026-12-25, after the runners' readings, and again with the code of that amendment,
+    with Manuel's yes each time.)
     Destination: E15's readings, and SPEC-037's Open questions.
 - **Threats explicitly accepted in MVP**:
   - *Containment is not performed* reads: **Containment is a person's act.** A playbook records the

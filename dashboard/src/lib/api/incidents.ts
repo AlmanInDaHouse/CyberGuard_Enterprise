@@ -1,5 +1,6 @@
 import type { ApiClient } from "./client";
 import type { ReadResult } from "./result";
+import type { IncidentSilences } from "./silence";
 import type {
   EventTimeline,
   IncidentDetail,
@@ -92,4 +93,14 @@ export function getIncidentPlaybookExecutions(
     cookieHeader,
     `/v1/incidents/${encodeURIComponent(id)}/playbook-executions`,
   );
+}
+
+/** `GET /v1/incidents/:id/silences` (SPEC-036 Amendment 2026-12-25 §5), an admin's and an
+ *  analyst's: the agents of a silence's incident. */
+export function getIncidentSilences(
+  client: ApiClient,
+  cookieHeader: string | undefined,
+  id: string,
+): Promise<ReadResult<IncidentSilences>> {
+  return incidentPart(client, cookieHeader, `/v1/incidents/${encodeURIComponent(id)}/silences`);
 }

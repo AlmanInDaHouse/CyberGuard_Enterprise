@@ -86,10 +86,19 @@ const OVERVIEW: Overview = {
       suppressed: 0,
       last_alert_at: "2026-12-14T01:00:00.000Z",
     },
+    // A built-in rule, which the catalog does not hold (SPEC-036 Amendment 2026-12-25 §5).
+    {
+      rule_id: "cg.agent_silent",
+      title: null,
+      alerts: 1,
+      suppressed: 0,
+      last_alert_at: "2026-12-14T00:30:00.000Z",
+    },
   ],
   agents: {
     active: 41,
     silent: 3,
+    silent_announced: 2,
     stale_minutes: 15,
     release_version: "1.2.3",
     versions: { current: 37, older: 2, newer: 0, unknown: 2 },
@@ -141,7 +150,7 @@ describe("overview_ac_014 — the KPIs", () => {
     expect(kpi("time-to-acknowledge")).toHaveTextContent("3 incidents");
     expect(kpi("time-to-close")).toHaveTextContent("2 h 1 min");
     expect(kpi("agents")).toHaveTextContent("41");
-    expect(kpi("agents")).toHaveTextContent("3 silent");
+    expect(kpi("agents")).toHaveTextContent("3 silent, 2 of them shut down or asleep");
     expect(kpi("playbooks")).toHaveTextContent("12");
     expect(kpi("playbooks")).toHaveTextContent("1 stalled");
 
@@ -161,6 +170,7 @@ describe("overview_ac_014 — the KPIs", () => {
     for (const [label, value] of [
       ["Active", "41"],
       ["Silent", "3"],
+      ["Of them, shut down or asleep", "2"],
       ["Current", "37"],
       ["Older", "2"],
       ["Newer", "0"],
@@ -185,10 +195,14 @@ describe("overview_ac_014 — the KPIs", () => {
 
     const top = within(screen.getByRole("table", { name: "Top rules" }));
     const rows = top.getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent("Office Application Spawns a Script Host");
     expect(rows[0]).toHaveTextContent("9");
     expect(rows[1]).toHaveTextContent("Not in the catalog");
+    // silentdash_ac_001: named as the server names it, with no link to a page no rule has.
+    expect(rows[2]).toHaveTextContent("Agent stopped reporting");
+    expect(rows[2]).toHaveTextContent("Built into the server");
+    expect(within(rows[2] as HTMLElement).queryByRole("link")).toBeNull();
   });
 
   test("with no release version, the versions say so", async () => {

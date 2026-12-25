@@ -64,15 +64,15 @@ test of the repository reads the proxy's outbound traffic.
 | Rate limit | Once ten enrollments from one address have been refused for their tokens within 15 minutes, that address is refused for 15 minutes | `docs/operations/install.md:342`; `services/ingest/src/rate-limit.ts:9-11`; `services/ingest/src/routes/enroll.ts:52-61`, the one place a failure is counted |
 | Certificate | X.509, `CN` = the agent's id, 90 days, never past the CA's end | `docs/adr/0004-agent-server-protocol.md:209` |
 | Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99` |
-| Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:17-20`, `:271-280`; `agent/cg-agent/src/canonical.rs:1-3` |
+| Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:18-21`, `:273-282`; `agent/cg-agent/src/canonical.rs:1-3` |
 | Renewal | From 45 days before the end, the agent sends a new public key, signed by its current key and by the new one. The old certificate stops being accepted at the first accepted request under the new one. | `docs/adr/0004-agent-server-protocol.md:208`, `:210`; `agent/cg-agent/src/renewal.rs:31` |
-| Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:38-48` |
-| A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:54-63` |
+| Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:61-71` |
+| A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:77-86` |
 
 - The TLS listeners and the agent both restrict TLS to version 1.3 and the two suites
   `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` (`agent/cg-agent/src/tls.rs:30-50`,
-  `:75-76`; `services/ingest/src/server.ts:20`, `:140-141`). The heartbeat listener requires and
-  verifies a client certificate (`services/ingest/src/server.ts:166-167`).
+  `:75-76`; `services/ingest/src/server.ts:21`, `:141-142`). The heartbeat listener requires and
+  verifies a client certificate (`services/ingest/src/server.ts:167-168`).
 - A signature is verified and not stored, and the sequence number is informational only, so a
   stored event is not evidence non-repudiable against the agent's key
   (`docs/security/threat-model.md:295`).
@@ -118,7 +118,7 @@ test of the repository reads the proxy's outbound traffic.
   log and in the owner's history.
 - **The stores**: each service has its own credential in each store. In Postgres an owner role
   migrates and a runtime role holds, table by table and column by column, the rights its code
-  uses; neither runtime role deletes a row; the api's runtime role cannot change or delete an
+  uses; neither runtime role may delete a row; the api's runtime role cannot change or delete an
   audit row; in ClickHouse the api's user reads only the rows of process, connection and logon
   events, each query within 300 s, and writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
@@ -150,7 +150,7 @@ test of the repository reads the proxy's outbound traffic.
   common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
   are the operator's to change (`docs/operations/configuration.md:415-468`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
-  Disk encryption is the operator's (`docs/operations/data-protection.md:196-202`). The threat
+  Disk encryption is the operator's (`docs/operations/data-protection.md:199-205`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
@@ -168,11 +168,11 @@ test of the repository reads the proxy's outbound traffic.
 | Agent identity, envelope signatures, renewal proofs | Ed25519 | `agent/cg-agent/src/crypto.rs:1-5`; `agent/cg-agent/src/signing.rs:3`, `:10` |
 | Orders to an agent | Ed25519 by the api's command key, over the order's JCS form, against the public key the endpoint's administrator gave the agent | `services/api/src/response/command.ts`; `agent/cg-agent/src/response/command.rs` |
 | Internal CA, agent certificates, ingest's own server certificate | Ed25519 X.509, the CA a 10-year root with no intermediate and no scheduled rotation | `services/ingest/src/ca.ts:20-23`; `docs/adr/0004-agent-server-protocol.md:213` |
-| Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:30-50`; `services/ingest/src/server.ts:20` |
+| Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:30-50`; `services/ingest/src/server.ts:21` |
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
-| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:95` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:96` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
 | Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-50`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
@@ -229,10 +229,10 @@ Three fixed roles, enforced by the api on every route
 | Read the overview, the ATT&CK coverage and the org's playbook executions; download the period report, which names no person | yes | yes | yes | `services/api/src/overview/routes.ts:30-56` |
 | Forensic export and PDF report | no | yes | yes | `services/api/src/read/routes.ts:40`, `:121-168` |
 | Change an incident's status or assignee, an alert's status | no | yes | yes | `services/api/src/triage/routes.ts:34`, `:48-58` |
-| Read agents, their host names and revocations | no | yes | yes | `services/api/src/fleet/routes.ts:31`, `:65-75` |
+| Read agents, their host names, revocations and silences, and the agents of a silence's incident | no | yes | yes | `services/api/src/fleet/routes.ts:34`, `:68-78`, `:98-102` |
 | Order an isolation, a release or the end of a process, each submission with a fresh code; read the orders | no | yes | yes | `services/api/src/response/routes.ts:28`, `:37-67` |
-| Revoke an agent | no | no | yes | `services/api/src/fleet/routes.ts:77-84` |
-| Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:40-62` |
+| Revoke an agent; mark its computer as always on or as not | no | no | yes | `services/api/src/fleet/routes.ts:80-96` |
+| Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:43-66` |
 | Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:118-217` |
 | Read the audit log and the triage history | no | no | yes | `services/api/src/triage/routes.ts:60-70` |
 | Create a suppression, change its expiry, revoke it; disable or enable a rule for the org; read the detection controls' history | no | no | yes | `services/api/src/detection/routes.ts:60-62`, `:75-77`, `:87-89`, `:93-95`, `:107-109` |
@@ -243,7 +243,7 @@ The first admin is created with a command on the server host (`docs/operations/i
 
 - `api.audit_log` records sign-ins and their failures, sign-outs, password and TOTP events,
   invitations, user creation, role and status changes, token issue and withdrawal, agent
-  revocation, each order to an agent (its id and, for a process, its event's id, never the
+  revocation and always-on marks, each order to an agent (its id and, for a process, its event's id, never the
   reason), triage changes, each forensic export and report (with the events signed, the chain
   head and the PDF's SHA-256), each period report (its dates and the PDF's SHA-256), each search
   of the explorer (its range and filters, before it runs), each creation, change of expiry and
@@ -309,10 +309,10 @@ amendments). The main ones for a buyer:
 | Risk | Where |
 |---|---|
 | Root, or an elevated administrator, on an endpoint defeats the agent's key custody | `docs/security/threat-model.md:214`, `:655-674` |
-| One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:76-92` |
+| One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:99-115` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
-| What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1423-1426` |
+| What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1428-1431` |
 | An admin silences detection within the record: a suppression keeps the alerts it applies to out of incidents, notifications and playbooks for up to 90 days, and a new one after it; a disabled rule evaluates nothing until enabled again; the alerts stay stored, listed and counted | `docs/security/threat-model.md:1234-1239` |
 | A user reads, within their role, every row the explorer reaches, page by page; each search is recorded after the fact | `docs/security/threat-model.md:1231-1233` |
 | The webhook's receiver is a third party: each post's incident fields reach the receiver the operator chose and its provider | `docs/security/threat-model.md:1254-1255` |
@@ -321,8 +321,8 @@ amendments). The main ones for a buyer:
 | Network-layer DDoS, dashboard phishing, at-rest encryption of the stores: the deployment's | `docs/security/threat-model.md:216-219` |
 | The setup's interactive route: its engine before elevation and its dialog on the administrator's desktop | `docs/security/threat-model.md:431`, `:449` |
 | A WiX release compromised upstream at its pinned version, or an unpublished vulnerability of it | `docs/security/threat-model.md:359`, `:432` |
-| Containment is a person's act: a playbook records the isolation it would do, and an admin or an analyst orders it. An order can harm the business: the product does not know which host others depend on | `docs/security/threat-model.md:1421-1422`, `:1433-1434` |
-| An administrator of a host lifts its isolation, and so does an attacker who is one there; a confirmed isolation holds while the server is silent, and then needs someone at the host; whoever blocks the agent on the network in an isolation's first 5 minutes undoes it | `docs/security/threat-model.md:1427-1432`, `:1435-1436` |
+| Containment is a person's act: a playbook records the isolation it would do, and an admin or an analyst orders it. An order can harm the business: the product does not know which host others depend on | `docs/security/threat-model.md:1426-1427`, `:1438-1439` |
+| An administrator of a host lifts its isolation, and so does an attacker who is one there; a confirmed isolation holds while the server is silent, and then needs someone at the host; whoever blocks the agent on the network in an isolation's first 5 minutes undoes it | `docs/security/threat-model.md:1432-1437`, `:1440-1441` |
 | SOAR can delay detection by up to 30 s per run | `docs/security/threat-model.md:270` |
 | An ordinary user can keep the setup or the service from running until an administrator repairs the directory (R17's residual) | `docs/security/threat-model.md:852-856` |
 
@@ -334,7 +334,7 @@ amendments). The main ones for a buyer:
 | R11, logons and connections are personal data | Open: kept 365 days by default; detection, the explorer, the drill, the forensic export and report, and an alert's page read them, a logon's user name and domain shown to an admin or an analyst alone (`docs/security/threat-model.md:326`) |
 | R19, data about people kept in Postgres without a period | Open: an alert's matched attributes, a suppression's conditions, an explorer search's audit row, and an order's reason and the image path of a process ordered ended outlive the event; a period is roadmap step 9's (`docs/security/threat-model.md:1221-1229`) |
 | R20, what the dashboard says of a response passes through ingest | Open: a compromised ingest can show a host as isolated that is not, or hide the warning of a forged order, which the agent's own log keeps; with R6's destination, debt #99 (`docs/security/threat-model.md:1403-1408`) |
-| R21, an isolation is not a physical disconnection | Open: names asked of the host's resolvers, a virtual machine bridged to the network, one given a hardware address of its own by an administrator, a kernel driver and another product's filters can still carry traffic; WSL with its mirrored networking, the virtual machines of other products than Hyper-V, and what the start of Windows lets through are to be read on a real machine (`docs/security/threat-model.md:1409-1419`) |
+| R21, an isolation is not a physical disconnection | Open: names asked of the host's resolvers, a virtual machine bridged to the network, one with a hardware address of its own in the three cases of the runbook (`docs/operations/response.md`, *Virtual machines, WSL and containers*), a kernel driver and another product's filters can still carry traffic; WSL with its mirrored networking, the virtual machines of other products than Hyper-V but for a bridged VirtualBox one, which is not cut, and what the start of Windows lets through are to be read on a real machine (`docs/security/threat-model.md:1409-1424`) |
 | R12, not every dependency is audited to the same bar | Open: development dependencies fail only on critical; one allowed `cargo audit` warning (`docs/security/threat-model.md:327`; debts #110, #159) |
 | R13, the dashboard–api leg is plain HTTP | Open, on an internal single-host network; TLS when a deployment spans hosts (`docs/security/threat-model.md:328`) |
 | R18, an imaged or cloned enrolled endpoint carries its identity | Open: detected by the copy flag, not prevented; to be read on the isolated machines (`docs/security/threat-model.md:643-653`, `:708`) |

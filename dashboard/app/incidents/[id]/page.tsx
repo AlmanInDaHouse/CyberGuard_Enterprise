@@ -1,13 +1,14 @@
 import { AppShell } from "@/components/app-nav";
-import { IncidentDetailView } from "@/components/incident-detail";
+import { IncidentDetailView, hostsOf, isSilenceIncident } from "@/components/incident-detail";
 import { type IncidentTab, IncidentTabs, IncidentTimeline } from "@/components/incident-timeline";
 import { IncidentHost } from "@/components/response-state";
-import { type AgentItem, canReadAgents, getAgent } from "@/lib/api/agents";
+import { canReadAgents, getAgent } from "@/lib/api/agents";
 import { getAgentTimeline, incidentWindow } from "@/lib/api/events";
 import {
   getIncidentDetail,
   getIncidentEvents,
   getIncidentPlaybookExecutions,
+  getIncidentSilences,
 } from "@/lib/api/incidents";
 import { canOrder, knownHost } from "@/lib/api/response";
 import type { ReadResult } from "@/lib/api/result";
@@ -35,9 +36,9 @@ function part<T>(result: ReadResult<T>): T | null {
   return null;
 }
 
-/** The incident's host, `null` when the api could not answer it: the agents are another's part, so
- *  a refusal or an agent that is gone does not take the incident away. */
-function hostPart(result: ReadResult<AgentItem>): AgentItem | null {
+/** What the page shows of the incident's agents, `null` when the api could not answer it: the agents
+ *  are another's part, so a refusal or an agent that is gone does not take the incident away. */
+function agentsPart<T>(result: ReadResult<T>): T | null {
   if (!result.ok && result.reason === "unauthenticated") redirect("/login");
   return result.ok ? result.data : null;
 }
@@ -58,7 +59,9 @@ async function forwardedFor(): Promise<Record<string, string>> {
  *  §Operational §6), by the address: *Overview*, the default, that view; *Timeline*, the
  *  incident's agent's events around its alerts, read only when the tab is open. For an admin or an
  *  analyst both show the incident's host, its state and the link to its page (SPEC-037 §Operational
- *  §10); a viewer, who does not read the agents, makes no request for it. */
+ *  §10), and the *Overview* tab of an incident that a silence raised its agents, one or a group
+ *  (SPEC-036 Amendment 2026-12-25 §5); a viewer, who does not read the agents, makes no request for
+ *  either. */
 export default async function IncidentDetailPage({
   params,
   searchParams,
@@ -95,7 +98,7 @@ export default async function IncidentDetailPage({
       readsHost ? getAgent(client, cookieHeader, incident.agent_id) : undefined,
       timelineTab(incident, client, cookieHeader, searchParam(raw.cursor)),
     ]);
-    const agent = host === undefined ? undefined : hostPart(host);
+    const agent = host === undefined ? undefined : agentsPart(host);
     return (
       <AppShell user={user} section="/incidents">
         {back}
@@ -107,7 +110,9 @@ export default async function IncidentDetailPage({
           </span>
         </header>
         <IncidentTabs incidentId={incident.incident_id} tab="timeline" />
-        {agent !== undefined && <IncidentHost agentId={incident.agent_id} agent={agent} />}
+        {agent !== undefined && (
+          <IncidentHost agentId={incident.agent_id} agent={agent} of={hostsOf(incident)} />
+        )}
         <IncidentTimeline
           {...timeline}
           canOrder={canOrder(user.role)}
@@ -118,13 +123,16 @@ export default async function IncidentDetailPage({
   }
 
   const triager = canTriage(user.role);
-  const [events, executions, assignable, host] = await Promise.all([
+  const [events, executions, assignable, host, silences] = await Promise.all([
     getIncidentEvents(client, cookieHeader, id),
     getIncidentPlaybookExecutions(client, cookieHeader, id),
     triager ? getAssignableUsers(client, cookieHeader) : undefined,
     readsHost ? getAgent(client, cookieHeader, incident.agent_id) : undefined,
+    readsHost && isSilenceIncident(incident)
+      ? getIncidentSilences(client, cookieHeader, id)
+      : undefined,
   ]);
-  const agent = host === undefined ? undefined : hostPart(host);
+  const agent = host === undefined ? undefined : agentsPart(host);
 
   return (
     <AppShell user={user} section="/incidents">
@@ -139,6 +147,7 @@ export default async function IncidentDetailPage({
         canOrder={canOrder(user.role)}
         host={agent}
         eventsHost={knownHost(agent, readAt)}
+        silences={silences === undefined ? undefined : agentsPart(silences)}
       />
     </AppShell>
   );

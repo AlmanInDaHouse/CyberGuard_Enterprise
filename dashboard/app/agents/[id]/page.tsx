@@ -1,10 +1,16 @@
-import { HostFacts, HostResponse, Section } from "@/components/agent-detail";
+import {
+  HostFacts,
+  HostPresence,
+  HostResponse,
+  HostSilences,
+  Section,
+} from "@/components/agent-detail";
 import { AppShell, PageHeader } from "@/components/app-nav";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { OrdersTable } from "@/components/orders-table";
 import { Pager } from "@/components/pager";
 import { LiveMark } from "@/components/ui/live-mark";
-import { canReadAgents, getAgent } from "@/lib/api/agents";
+import { canMarkAgents, canReadAgents, getAgent } from "@/lib/api/agents";
 import { getOrders } from "@/lib/api/response";
 import { UUID } from "@/lib/auth/mutations";
 import { signedIn } from "@/lib/signed-in";
@@ -16,7 +22,8 @@ export const dynamic = "force-dynamic";
 
 /** `/agents/[id]` (SPEC-037 §Operational §10), an admin's and an analyst's: a host's facts, its
  *  isolation, its two orders and the orders it was given, a page at a time, read again every 30
- *  seconds while open, so that an order's outcome shows. A viewer's request is not found and reads
+ *  seconds while open, so that an order's outcome shows; whether its agent is there, its silences,
+ *  and an admin's mark (SPEC-036 Amendment 2026-12-25 §5). A viewer's request is not found and reads
  *  neither; the api's checks decide (its 403 is not found too). Orders the api could not answer are
  *  a part of the page, which says so. */
 export default async function AgentPage({
@@ -65,8 +72,10 @@ export default async function AgentPage({
         }
         actions={<LiveMark />}
       />
+      <HostPresence agent={agent.data} canMark={canMarkAgents(user.role)} />
       <HostResponse agent={agent.data} readAt={readAt} />
       <HostFacts agent={agent.data} />
+      <HostSilences agent={agent.data} />
       <Section title="Orders">
         {orders.ok ? (
           <>

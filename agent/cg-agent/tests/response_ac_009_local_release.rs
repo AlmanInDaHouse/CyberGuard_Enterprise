@@ -77,7 +77,7 @@ fn response_ac_009_the_verb_removes_what_a_hand_left() {
     let _isolation = Isolation::allowed();
     let acts = InstalledActs::new();
     acts.isolate(&plan()).expect("isolate");
-    let set = filters::set(&plan(), &[], &[]);
+    let set = filters::set(&plan(), &[], &[], filters::OwnAddresses::Outside);
     ByHand::open().delete(set[0].key);
     assert_eq!(acts.filters(), Filters::Partial);
     assert_eq!(release(), released());
@@ -140,11 +140,12 @@ async fn response_ac_009_the_agent_reports_it_and_puts_nothing_back() {
         Capture::Ring(Arc::new(EventRing::new(16))),
         async move {
             let _ = stopped.await;
-            Some(Duration::from_secs(20))
+            Some(Duration::from_secs(20)).into()
         },
         SecureOptions {
             sets: None,
             response: Setup::service(response::pinned(None), Arc::clone(&acts) as Arc<dyn Acts>),
+            power: Arc::default(),
         },
     ));
     let states = |mock: &common::TlsMockServer| -> Vec<String> {

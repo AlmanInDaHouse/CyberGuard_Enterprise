@@ -4,8 +4,10 @@ import { AgentRevoke } from "@/components/agent-revoke";
 import { HostOrders } from "@/components/host-orders";
 import { EmptyState } from "@/components/incidents-table";
 import { IsolationMark, OrdersMark } from "@/components/response-state";
+import { PresenceMark, PresenceSince } from "@/components/silences";
 import { Timestamp } from "@/components/ui/badges";
 import type { AgentItem } from "@/lib/api/agents";
+import { kindLabel } from "@/lib/api/silence";
 import { CircleCheck, CircleSlash, Copy } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -60,9 +62,28 @@ export function CopyFlag({ agent }: { agent: AgentItem }) {
   );
 }
 
+/** Whether the agent is there and since when (SPEC-036 Amendment 2026-12-25 §5). The server refuses
+ *  what a revoked one sends, so its silence says nothing: its last heartbeat alone. */
+function PresenceCell({ agent }: { agent: AgentItem }) {
+  if (agent.revoked_at !== null) {
+    return agent.last_seen === null ? (
+      <span className="text-ink-faint">No heartbeat</span>
+    ) : (
+      <Timestamp value={agent.last_seen} stacked />
+    );
+  }
+  return (
+    <div className="flex flex-col gap-0.5">
+      <PresenceMark agent={agent} />
+      <PresenceSince agent={agent} stacked />
+    </div>
+  );
+}
+
 /**
  * The agents list (SPEC-026 §Operational §9, phase 3): one row per agent with its host name,
- * platform, version, last heartbeat, certificate's end, enrollment and token, state with its
+ * presence with its last heartbeat, platform, version, kind of computer (SPEC-036 Amendment
+ * 2026-12-25 §5), certificate's end, enrollment and token, state with its
  * revocation, and the copy flag of SPEC-025; with `canRevoke`, an admin's page (§Operational §1),
  * each active agent's revocation. What the endpoint sends, its host name, platform and version,
  * is the endpoint's own choice (`docs/operations/agent-identity.md`).
@@ -123,9 +144,9 @@ export function AgentsTable({
               </th>
             )}
             <th>Agent</th>
+            <th>Presence</th>
             <th>Response</th>
             <th>Platform</th>
-            <th>Last heartbeat</th>
             <th>Certificate's end</th>
             <th>Enrolled</th>
             <th>State</th>
@@ -166,22 +187,25 @@ export function AgentsTable({
                   )}
                 </div>
               </td>
+              <td className="min-w-[9.5rem] max-w-[12rem]">
+                <PresenceCell agent={a} />
+              </td>
               <td className="min-w-[11rem] max-w-[16rem]">
                 <div className="flex flex-col gap-1">
                   <IsolationMark agent={a} />
                   <OrdersMark agent={a} />
                 </div>
               </td>
-              <td translate="no" className="cg-data">
-                <span className="block">{a.platform ?? "—"}</span>
-                <span className="block text-ink-muted">{a.agent_version ?? "—"}</span>
-              </td>
-              <td className="w-[1%]">
-                {a.last_seen === null ? (
-                  <span className="text-ink-faint">No heartbeat</span>
-                ) : (
-                  <Timestamp value={a.last_seen} stacked />
-                )}
+              <td>
+                <span translate="no" className="cg-data block">
+                  {a.platform ?? "—"}
+                </span>
+                <span translate="no" className="cg-data block text-ink-muted">
+                  {a.agent_version ?? "—"}
+                </span>
+                <span className="block whitespace-nowrap text-[12px] text-ink-muted">
+                  {kindLabel(a.host_kind)}
+                </span>
               </td>
               <td className="w-[1%]">
                 <Timestamp value={a.expires_at} stacked />

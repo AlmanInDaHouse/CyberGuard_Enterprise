@@ -6,12 +6,105 @@ use std::net::{IpAddr, SocketAddr};
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    ConvertInterfaceIndexToLuid, GetBestInterfaceEx,
+    ConvertInterfaceIndexToLuid, FreeMibTable, GetBestInterfaceEx, GetIfTable2, GetIpForwardTable2,
+    MIB_IF_TABLE2, MIB_IPFORWARD_TABLE2,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
 use windows_sys::Win32::Networking::WinSock::{
-    AF_INET, AF_INET6, IN6_ADDR, IN6_ADDR_0, IN_ADDR, IN_ADDR_0, SOCKADDR_IN, SOCKADDR_IN6,
+    AF_INET, AF_INET6, AF_UNSPEC, IN6_ADDR, IN6_ADDR_0, IN_ADDR, IN_ADDR_0, SOCKADDR_IN,
+    SOCKADDR_IN6,
 };
+
+use super::filters::{OwnAddresses, VIRTUAL_MACHINES};
+
+/// `HardwareInterface`, the first bit of a row's `InterfaceAndOperStatusFlags`:
+/// a network card's, a Hyper-V machine's own among them, and not that of an
+/// adapter Windows makes for the host on a virtual switch.
+const HARDWARE_INTERFACE: u8 = 1;
+
+/// What [`own_addresses`] asks of each of the host's adapters.
+#[derive(Debug, Clone, Copy)]
+struct Adapter {
+    address: [u8; 6],
+    /// It is a network card.
+    card: bool,
+    /// A default route goes through it. The host's adapter toward machines
+    /// behind it has none, since the host is their way out; one it uses for
+    /// itself on a virtual switch does.
+    way_out: bool,
+}
+
+/// Whether an adapter the host uses for itself, a network card or one with a
+/// way out, has a hardware address of the range Hyper-V gives. A host whose
+/// adapters cannot be read counts as one that has: its isolation then cuts
+/// less, and never its own way to the server.
+pub fn own_addresses() -> OwnAddresses {
+    own_of(read_adapters())
+}
+
+fn own_of(adapters: Result<Vec<Adapter>, u32>) -> OwnAddresses {
+    let adapters = match adapters {
+        Ok(adapters) => adapters,
+        Err(code) => {
+            tracing::warn!(code, "the host's adapters could not be read");
+            return OwnAddresses::InRange;
+        }
+    };
+    let (first, last) = VIRTUAL_MACHINES;
+    let of_the_range = |adapter: &Adapter| (first..=last).contains(&adapter.address);
+    if adapters
+        .iter()
+        .any(|adapter| (adapter.card || adapter.way_out) && of_the_range(adapter))
+    {
+        OwnAddresses::InRange
+    } else {
+        OwnAddresses::Outside
+    }
+}
+
+fn read_adapters() -> Result<Vec<Adapter>, u32> {
+    let mut routes: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
+    // SAFETY: an out-pointer that lives for the call.
+    let code = unsafe { GetIpForwardTable2(AF_UNSPEC, &mut routes) };
+    if code != ERROR_SUCCESS {
+        return Err(code);
+    }
+    // SAFETY: the table the call allocated, whose rows follow its count, and
+    // which nothing else holds until it is freed below; a LUID's plain form.
+    let ways_out: Vec<u64> = unsafe {
+        std::slice::from_raw_parts((*routes).Table.as_ptr(), (*routes).NumEntries as usize)
+            .iter()
+            .filter(|route| route.DestinationPrefix.PrefixLength == 0)
+            .map(|route| route.InterfaceLuid.Value)
+            .collect()
+    };
+    // SAFETY: the table of the call above, once; what was read of it is a copy.
+    unsafe { FreeMibTable(routes.cast()) };
+
+    let mut rows: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    // SAFETY: an out-pointer that lives for the call.
+    let code = unsafe { GetIfTable2(&mut rows) };
+    if code != ERROR_SUCCESS {
+        return Err(code);
+    }
+    // SAFETY: as for the routes.
+    let adapters = unsafe {
+        std::slice::from_raw_parts((*rows).Table.as_ptr(), (*rows).NumEntries as usize)
+            .iter()
+            .filter(|row| row.PhysicalAddressLength == 6)
+            .filter_map(|row| {
+                Some(Adapter {
+                    address: *row.PhysicalAddress.first_chunk()?,
+                    card: row.InterfaceAndOperStatusFlags._bitfield & HARDWARE_INTERFACE != 0,
+                    way_out: ways_out.contains(&row.InterfaceLuid.Value),
+                })
+            })
+            .collect()
+    };
+    // SAFETY: the table of the call above, once; what was read of it is a copy.
+    unsafe { FreeMibTable(rows.cast()) };
+    Ok(adapters)
+}
 
 /// The LUIDs of the adapters Windows would send to each of `server` through,
 /// each once. An address with no route has none, and that alone stops no
@@ -68,5 +161,65 @@ fn one(address: IpAddr) -> Result<u64, u32> {
         // SAFETY: the union's plain form, which the call set.
         ERROR_SUCCESS => Ok(unsafe { luid.Value }),
         code => Err(code),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OF_A_COMPUTER: [u8; 6] = [0x9c, 0x6b, 0x00, 0x15, 0x5d, 0x01];
+    const FIRST: [u8; 6] = [0x00, 0x15, 0x5d, 0x00, 0x00, 0x00];
+    const LAST: [u8; 6] = [0x00, 0x15, 0x5d, 0xff, 0xff, 0xff];
+    const BESIDE: [u8; 6] = [0x00, 0x15, 0x5e, 0x00, 0x00, 0x00];
+
+    fn adapter(address: [u8; 6], card: bool, way_out: bool) -> Adapter {
+        Adapter {
+            address,
+            card,
+            way_out,
+        }
+    }
+
+    #[test]
+    fn response_ac_005_whether_an_adapter_of_the_hosts_own_is_of_the_range() {
+        let computer = adapter(OF_A_COMPUTER, true, true);
+        for (adapters, own) in [
+            (vec![], OwnAddresses::Outside),
+            // The adapter toward the machines behind a computer.
+            (
+                vec![computer, adapter(FIRST, false, false)],
+                OwnAddresses::Outside,
+            ),
+            (vec![adapter(BESIDE, true, true)], OwnAddresses::Outside),
+            // A Hyper-V machine's card, its second without a way out.
+            (
+                vec![computer, adapter(LAST, true, false)],
+                OwnAddresses::InRange,
+            ),
+            // A Hyper-V host whose own network is an adapter on its switch.
+            (
+                vec![computer, adapter(FIRST, false, true)],
+                OwnAddresses::InRange,
+            ),
+        ] {
+            assert_eq!(own_of(Ok(adapters.clone())), own, "{adapters:02x?}");
+        }
+    }
+
+    #[test]
+    fn response_ac_005_adapters_that_cannot_be_read_count_as_of_the_range() {
+        assert_eq!(own_of(Err(5)), OwnAddresses::InRange);
+    }
+
+    /// Windows answers, whatever this host is; one with a network has a way
+    /// out through one of its adapters.
+    #[test]
+    fn response_ac_005_the_hosts_adapters_can_be_read() {
+        let adapters = read_adapters().expect("read the adapters");
+        assert!(
+            adapters.iter().any(|adapter| adapter.card),
+            "{adapters:02x?}"
+        );
     }
 }
