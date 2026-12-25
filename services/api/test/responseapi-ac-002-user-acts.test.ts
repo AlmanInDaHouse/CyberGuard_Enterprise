@@ -629,6 +629,38 @@ describe("responseapi_ac_002 — a secret that does not open", () => {
     ]);
   });
 
+  test("and is the password change's wrong code as before: its own 401, row, counter and log line", async () => {
+    const log = captureLog();
+    const logged = await appWith(() => ({ log }));
+    const admin = await signedIn();
+    const foreign = await sealTotp(config, KNOWN_TOTP_SECRET, globalThis.crypto.randomUUID());
+    await pool.query("UPDATE users SET totp_secret = $2 WHERE user_id = $1", [
+      admin.userId,
+      foreign,
+    ]);
+    const res = await post(
+      admin,
+      "/v1/auth/password",
+      {
+        currentPassword: DEFAULT_PASSWORD,
+        newPassword: "a brand new password 1",
+        totp_code: currentTotp(),
+      },
+      { app: logged },
+    );
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: "unauthorized" });
+    expect((await rowsOf(admin.userId)).map((r) => [r.action, r.outcome, r.target_id])).toEqual([
+      ["user.password.change", "denied", null],
+    ]);
+    expect(await redis.get(`rl:pw:${admin.userId}`)).toBe("1");
+    expect(await refusals(admin.userId)).toBe(0);
+    const lines = log.lines.filter((l) => l.obj.user_id === admin.userId);
+    expect(lines.map((l) => [l.obj.reason, l.obj.route])).toEqual([
+      ["the tag does not verify", "password change"],
+    ]);
+  });
+
   test("nor does a session whose user has no secret left act", async () => {
     const admin = await signedIn();
     // A reset whose sessions Redis could not delete (SPEC-008 Amendment 2026-10-15 item 9).
