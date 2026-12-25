@@ -66,7 +66,7 @@ jobs:
           $made = $false
           foreach ($try in 1..3) {
             $made = (Invoke-Wsl 90 "--import", "cg-guest", $guest, $archive, "--version", "2") -and
-              (Invoke-Wsl 60 "-d", "cg-guest", "-e", "ip", "-4", "addr")
+              (Invoke-Wsl 60 "-d", "cg-guest", "-e", "/sbin/ip", "-4", "addr")
             if ($made) { break }
             $null = Invoke-Wsl 30 "--shutdown"
             $null = Invoke-Wsl 30 "--unregister", "cg-guest"
@@ -80,7 +80,7 @@ jobs:
         env:
           CG_RESPONSE_TESTS_GUEST: cg-guest
         run: |
-          wsl --shutdown
+          Write-Output "same distribution"
           node -e "const fs=require('fs');const f='agent/cg-agent/src/response/filters.rs';let t=fs.readFileSync(f,'utf8');const p=t.lastIndexOf('for layer in Layer::FRAMES {');if(p<0)throw 1;fs.writeFileSync(f,t.slice(0,p)+'for layer in [] as [Layer; 0] {'+t.slice(p+28));"
           git diff --stat
           cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_006_isolated_host -- --test-threads=1 --nocapture machine

@@ -39,11 +39,11 @@ fn probe_a_guest_with_another_hardware_address() {
         server: vec![([192, 0, 2, 10], 443).into()],
         resolvers: acts.resolvers(),
     };
-    guest("its adapter", "ip link show eth0; ip route");
+    guest("its adapter", "/sbin/ip link show eth0; /sbin/ip route");
     guest("before", REACH);
     guest(
         "change the address",
-        "GW=$(ip route | awk '/default/{print $3}'); ip link set dev eth0 down; ip link set dev eth0 address 02:11:22:33:44:55; ip link set dev eth0 up; ip route add default via $GW onlink dev eth0; ip link show eth0; ip route",
+        "export PATH=/sbin:$PATH; GW=$(ip route | awk '/default/{print $3}'); ip link set dev eth0 down; ip link set dev eth0 address 02:11:22:33:44:55; ip link set dev eth0 up; ip route add default via $GW onlink dev eth0; ip link show eth0; ip route",
     );
     guest("with another address, not isolated", REACH);
     {
@@ -52,7 +52,7 @@ fn probe_a_guest_with_another_hardware_address() {
         guest("with another address, isolated", REACH);
         guest(
             "a second address beside it (macvlan)",
-            "ip link add link eth0 name mv0 address 02:11:22:33:44:66 type macvlan mode bridge; ip link show mv0",
+            "export PATH=/sbin:$PATH; ip link add link eth0 name mv0 address 02:11:22:33:44:66 type macvlan mode bridge; ip link show mv0",
         );
         acts.release().expect("release");
     }
