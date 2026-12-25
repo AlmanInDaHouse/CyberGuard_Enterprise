@@ -164,9 +164,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = [
 ] }
 
 # JSON Canonicalization Scheme (RFC 8785) for the signed region
-# (SPEC-003 §Data contracts). The envelope carries only ASCII strings,
-# unsigned integers, and nested objects — no floats or sub-millisecond
-# fractions — so the JCS number-format corners do not arise.
+# (SPEC-003 §Data contracts), and for an order's (SPEC-037 §Data
+# contracts §1). Neither carries a float or an integer past 2^53, so the
+# JCS number-format corners do not arise.
 serde_jcs = "0.1"
 
 # DPAPI bindings for at-rest key encryption at CRYPTPROTECT_LOCAL_MACHINE
@@ -174,7 +174,8 @@ serde_jcs = "0.1"
 # non-Windows SecureStore impl is test-only and uses no native deps.
 # Win32_Storage_FileSystem: QueryDosDeviceW for the device-path → Win32
 # translation (SPEC-017 §Operational §5). Win32_System_Threading:
-# OpenProcess for the cache sweep (SPEC-005 NFR-005-006), and
+# OpenProcess for the cache sweep (SPEC-005 NFR-005-006) and for the end of
+# the process an order names (SPEC-037 §Operational §8), and
 # OpenProcessToken with Win32_Security_Authorization for the owner-only
 # DACL of the identity artifacts (SPEC-002 NFR-003). Win32_System_Services:
 # the service control manager (SPEC-024 §Operational §3); Win32_UI_Shell and

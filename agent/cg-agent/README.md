@@ -6,9 +6,9 @@ The CyberGuard endpoint agent crate: a single binary implementing [SPEC-001](../
 
 - Loads `agent.toml` (`--config <path>`, default `./agent.toml`), enrolls on first run and persists its identity (DPAPI-sealed key on Windows). Enrollment runs over TLS 1.3, trusting the roots of `server.trust_anchor_path` alone: with `[enrollment]`, `server.url` must be `https://` and the trust anchor is required, or the configuration is refused (exit code 2); a server certificate the anchor does not vouch for ends enrollment with exit code 6 (SPEC-023 §Operational §6).
 - With `server.trust_anchor_path` set, runs the secure path: TLS 1.3 mutual authentication and Ed25519-signed envelopes to `/v1/agents/heartbeat`.
-- On Windows the secure path opens an ETW Kernel-Process session and delivers process Launch / Terminate events inside the signed envelope, at least once, in batches of up to 1024 (SPEC-017). A Launch's image path is translated to Win32 form; a Terminate carries the image's base name: ETW reports it cut to 14 characters when it is longer, and the agent restores the whole one when it saw the Launch and the cut name begins that Launch's.
+- On Windows the secure path opens an ETW Kernel-Process session and delivers process Launch / Terminate events inside the signed envelope, at least once, in batches of up to 1024 (SPEC-017). A Launch's image path is translated to Win32 form; a Terminate carries the image's base name: ETW reports it cut to 14 characters when it is longer, and the agent restores the whole one when it saw the Launch and the cut name begins that Launch's. A Launch also carries the process's creation time as the kernel records it, `process.cg_kernel_created_time`, by which an order to end the process finds it ([SPEC-037](../../docs/specs/SPEC-037-response-channel.md) §Data contracts §5).
 - On Windows the agent must run **elevated**: an unelevated agent exits with code 9 and says so on stderr (SPEC-005 AC-002, ADR-0010). Other platforms have no capture backend and send heartbeats only.
-- On the secure path the server's answers may carry orders: isolate the host, release it, end a process. The agent checks each against the command key its administrator pinned, records it, obeys it on a thread of its own and reports how it ended ([SPEC-037](../../docs/specs/SPEC-037-response-channel.md)). A console takes its key and its state file's path from a `[response]` table (`command_key`, `state_path`), for development and tests, and isolates nothing; without the table it has no key and refuses every order. The service refuses the table.
+- On the secure path the server's answers may carry orders: isolate the host, release it, end a process. The agent checks each against the command key its administrator pinned, records it, obeys it on a thread of its own and reports how it ended ([SPEC-037](../../docs/specs/SPEC-037-response-channel.md)). A console takes its key and its state file's path from a `[response]` table (`command_key`, `state_path`), for development and tests, and isolates nothing; without the table it has no key and refuses every order. The service refuses the table. On Windows, `cg-agent.exe --release-isolation`, from an elevated terminal, lifts an isolation on the host itself, with no server, service or configuration.
 - Without a trust anchor and without `[enrollment]`, the SPEC-001 plain-HTTP heartbeat runs instead (no capture).
 
 ## Build
@@ -57,7 +57,8 @@ CI runs both, and the tests, on Linux and Windows (`.github/workflows/rust-ci.ym
 | `main.rs` | Entry point, CLI parsing, logger init, path selection, exit codes. |
 | `lib.rs` | `run` (SPEC-001 plain path) and `run_secure` (secure path with capture). |
 | `delivery.rs` | The secure path's batching, retry and shutdown loop (SPEC-017). |
-| `response/` | The orders of the server's answers: checks, state, worker, reports (SPEC-037). |
+| `response/` | The orders of the server's answers: checks, state, worker, reports, and on Windows the isolation's filters and the end of a process (SPEC-037). |
+| `service/` | The Windows service: its states and stop, its log, its installed paths, the purge (SPEC-024). |
 | `etw/` | ETW session, dispatch, ring buffer, created-time cache, hygiene (Windows). |
 | `cges/` | Rendering captured events to the CGES wire shape. |
 | `paths.rs` | Kernel device path → Win32 path translation. |
