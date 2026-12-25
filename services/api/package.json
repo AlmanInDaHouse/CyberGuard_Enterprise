@@ -9,6 +9,7 @@
   },
   "packageManager": "pnpm@10.33.0",
   "bin": {
+    "cg-api-command-key": "./dist/cli/command-key.js",
     "cg-api-create-user": "./dist/cli/create-user.js",
     "cg-api-forensic-key": "./dist/cli/forensic-key.js",
     "cg-api-verify-export": "./dist/cli/verify-export.js"

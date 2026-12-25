@@ -8,6 +8,7 @@ import { convertTotpSecrets, totpSealingKey } from "./auth/totp-at-rest.js";
 import type { Config } from "./config.js";
 import { type ForensicKey, ensureForensicKey } from "./forensic/key.js";
 import { type LevelLog, clickHouseLogClass, clickHouseLogLevel } from "./log-redaction.js";
+import { type CommandKey, ensureCommandKey } from "./response/key.js";
 import type { SealedLog } from "./sealed.js";
 import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
 
@@ -23,7 +24,8 @@ import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
  * on ClickHouse availability. `forensicKey` is the dedicated Ed25519 evidence-signing
  * key (SPEC-012 / ADR-0016 §5) — the api's FIRST signing key, bootstrapped + opened
  * once per process, sealed in it (SPEC-028; mirrors how ingest exposes its `ca`);
- * it is NOT the ingest CA. `trustedProxies` is `API_TRUSTED_PROXIES`, read once (SPEC-008's
+ * it is NOT the ingest CA. `commandKey` is the Ed25519 key of the orders to the agents
+ * (SPEC-037 / ADR-0023 §2), made, sealed and opened as the forensic one is. `trustedProxies` is `API_TRUSTED_PROXIES`, read once (SPEC-008's
  * second Amendment 2026-10-15); `null` when it lists nothing. `releaseVersion` is the release
  * version file's, read at the start (SPEC-033 §Data contracts §1), `null` when it is absent; a
  * test passes its own.
@@ -34,6 +36,7 @@ export interface Services {
   ch: ClickHouseClient;
   auth: AuthService;
   forensicKey: ForensicKey;
+  commandKey: CommandKey;
   trustedProxies: TrustedProxies | null;
   releaseVersion: string | null;
   close(): Promise<void>;
@@ -119,9 +122,9 @@ export function createClickHouseReader(
 
 /**
  * The api's services. Before any listener opens, and after the migrations when the api runs
- * them, the start loads or makes the forensic key and converts the TOTP secrets pgcrypto
- * wrote (SPEC-028 §Operational §2), logging on `log` (pino at API_LOG_LEVEL by default). A
- * failure closes what was opened.
+ * them, the start loads or makes the forensic key and the command key and converts the TOTP
+ * secrets pgcrypto wrote (SPEC-028 §Operational §2), logging on `log` (pino at API_LOG_LEVEL by
+ * default). A failure closes what was opened.
  */
 export async function buildServices(
   config: Config,
@@ -135,6 +138,7 @@ export async function buildServices(
   const ch = createClickHouseReader(config, storeLog);
   const startLog = log ?? pino({ name: "api-boot", level: config.API_LOG_LEVEL });
   let forensicKey: ForensicKey;
+  let commandKey: CommandKey;
   let auth: AuthService;
   try {
     // SPEC-012 §Data contracts §4 — bootstrap (first run) or load the dedicated forensic
@@ -142,8 +146,11 @@ export async function buildServices(
     // Requires the 0003_forensic_key migration. No close handle: the key is in-memory
     // CryptoKey material, not a pooled connection.
     forensicKey = await ensureForensicKey(pool, config.API_FORENSIC_PASSPHRASE, startLog);
-    // SPEC-028 §Data contracts §1: the TOTP secrets' key, the second derivation, after the
-    // forensic key's; then the TOTP secrets pgcrypto wrote are converted.
+    // SPEC-037 §Data contracts §6 — the same of the command key, under the same passphrase with
+    // a context of its own. Requires the 0010_command_key migration.
+    commandKey = await ensureCommandKey(pool, config.API_FORENSIC_PASSPHRASE);
+    // SPEC-028 §Data contracts §1: the TOTP secrets' key, the last derivation, after the two
+    // signing keys'; then the TOTP secrets pgcrypto wrote are converted.
     await totpSealingKey(config.API_DB_ENC_PASSPHRASE);
     auth = createAuthService(pool, redis, config);
     await convertTotpSecrets(pool, config.API_DB_ENC_PASSPHRASE, startLog);
@@ -157,6 +164,7 @@ export async function buildServices(
     ch,
     auth,
     forensicKey,
+    commandKey,
     trustedProxies,
     releaseVersion,
     // Promise.allSettled (aligns with services/ingest/src/services.ts:74): one

@@ -4,10 +4,12 @@ import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createUserFromCli } from "../src/cli/create-user.js";
 import type { Config } from "../src/config.js";
+import { openValue } from "../src/sealed.js";
 import { buildServices } from "../src/services.js";
 import { currentTotp, freshCode, totpAt } from "./helpers/db.js";
 import {
   type LoggedPostgres,
+  commandSealingKey,
   forensicSealingKey,
   keyForms,
   openForensic,
@@ -20,8 +22,8 @@ import {
 // superuser for the test's database. Two starts of the api, the create-user command, a login
 // for that user, one for an unknown address, an invitation's TOTP request and its completion,
 // a TOTP confirmation and a password change; then the server's log holds none of the
-// passphrases, the derived keys, the forensic key's base64 or the TOTP secrets, and does hold
-// the test's marker parameter. Each stored secret's first byte is 0x01.
+// passphrases, the derived keys, the forensic key's or the command key's base64 or the TOTP
+// secrets, and does hold the test's marker parameter. Each stored secret's first byte is 0x01.
 
 const PASSWORD = "Sealed-002-passw0rd";
 const NEW_PASSWORD = "Sealed-002-passw0rd-new";
@@ -81,7 +83,7 @@ async function inOneTotpStep(): Promise<void> {
 }
 
 test("sealed_ac_002: the server's log holds no passphrase, key or secret of the api", async () => {
-  // Two starts: the forensic key made, then loaded.
+  // Two starts: the forensic key and the command key made, then loaded.
   const first = await buildServices(config);
   await first.close();
   const services = await buildServices(config);
@@ -197,14 +199,22 @@ test("sealed_ac_002: the server's log holds no passphrase, key or secret of the 
     const forensicB64 = forensic ? await openForensic(config, forensic) : null;
     expect(forensicB64).not.toBeNull();
     if (forensicB64) secrets.push(forensicB64);
+    const commands = await services.pg.query<{ v: Buffer }>(
+      "SELECT private_key AS v FROM command_key",
+    );
+    expect(commands.rows).toHaveLength(1);
+    const command = openValue(await commandSealingKey(config), commands.rows[0]?.v as Buffer);
+    expect(command.ok).toBe(true);
+    if (command.ok) secrets.push(command.plaintext.toString("utf8"));
 
-    // Nor did the derived keys, the forensic key's base64 or the TOTP secrets.
+    // Nor did the derived keys, the signing keys' base64 or the TOTP secrets.
     const absent = [
       ...keyForms(await totpKey(config)),
       ...keyForms(await forensicSealingKey(config)),
+      ...keyForms(await commandSealingKey(config)),
       ...secrets,
     ];
-    expect(secrets).toHaveLength(3);
+    expect(secrets).toHaveLength(4);
     for (const value of absent) expect(logs.includes(value), value.slice(0, 6)).toBe(false);
   } finally {
     await app.close();

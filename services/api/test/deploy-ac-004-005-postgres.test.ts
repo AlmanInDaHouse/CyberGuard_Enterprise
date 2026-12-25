@@ -270,9 +270,9 @@ describe("deploy_ac_004 — the roles", () => {
     );
   });
 
-  test("cg_ingest: no SELECT on the api's users, forensic_key and audit_log", async () => {
+  test("cg_ingest: no SELECT on the api's users, forensic_key, command_key and audit_log", async () => {
     const ingest = as("cg_ingest", "ingest");
-    for (const t of ["users", "forensic_key", "audit_log"])
+    for (const t of ["users", "forensic_key", "command_key", "audit_log"])
       await refused(ingest, `SELECT 1 FROM api.${t}`);
   });
 
@@ -813,8 +813,57 @@ describe("deploy_ac_004 — the roles", () => {
 
   // SPEC-037 deploy_ac_004's rows (§Data contracts §4): the api inserts an order's columns and
   // reads the orders; ingest reads them and writes the first send and the report; ingest's triggers
-  // set the times and the role, and hold both roles to one report. The api's own table, with the
-  // command key, is its own migration's.
+  // set the times and the role, and hold both roles to one report. And §6's: the command key is
+  // the api's alone, made once and never changed.
+
+  test("command_key: cg_api's SELECT and INSERT and no other right, and no other role's any", async () => {
+    const api = as("cg_api", "api");
+    const insert = (publicKey: string) =>
+      `INSERT INTO api.command_key (id, private_key, public_key) VALUES (1, '\\x01aa', '\\x${publicKey}')`;
+    try {
+      await allowed(api, insert("07".repeat(32)));
+      await allowed(api, "SELECT private_key, public_key FROM command_key");
+      for (const set of [
+        "private_key = '\\x01bb'",
+        "public_key = '\\x00'",
+        "created_at = now()",
+        "id = 1",
+      ]) {
+        await refused(api, `UPDATE command_key SET ${set}`);
+      }
+      await refused(api, "DELETE FROM command_key");
+      await refused(api, "TRUNCATE command_key");
+      // One row, and a public key of 32 bytes, for the owner too.
+      const owner = as("cg_api_owner", "api");
+      await refusedWith(owner, insert("07".repeat(32)), "23505");
+      await refusedWith(
+        owner,
+        `INSERT INTO command_key (id, private_key, public_key) VALUES (2, '\\x01', '\\x${"07".repeat(32)}')`,
+        "23514",
+      );
+      await as("postgres").query("DELETE FROM api.command_key");
+      await refusedWith(owner, insert("07".repeat(31)), "23514");
+    } finally {
+      await as("postgres").query("DELETE FROM api.command_key");
+    }
+    for (const role of ["cg_ingest", "cg_ingest_owner"] as const) {
+      const pool = as(role, "ingest");
+      await refused(pool, "SELECT 1 FROM api.command_key");
+      await refused(pool, "SELECT public_key FROM api.command_key");
+      await refused(pool, insert("07".repeat(32)));
+      await refused(pool, "UPDATE api.command_key SET public_key = '\\x00'");
+      await refused(pool, "DELETE FROM api.command_key");
+    }
+    const rights = await as("postgres").query<{ g: string; p: string }>(
+      `SELECT grantee AS g, privilege_type AS p FROM information_schema.table_privileges
+        WHERE table_schema = 'api' AND table_name = 'command_key' AND grantee <> 'cg_api_owner'
+        ORDER BY 1, 2`,
+    );
+    expect(rights.rows).toEqual([
+      { g: "cg_api", p: "INSERT" },
+      { g: "cg_api", p: "SELECT" },
+    ]);
+  });
 
   /** An agent of its own, written as the superuser. */
   async function seedOrderAgent(): Promise<string> {
@@ -1014,8 +1063,9 @@ describe("deploy_ac_004 — the roles", () => {
     }
   });
 
-  // 0008_dashboard run again over its own schema, cg_api present, changes none of its rights.
-  test("0008_dashboard and 0009_sealed_forensic_key run again as cg_api_owner leave cg_api's rights as they were", async () => {
+  // The api's latest migrations run again over their own schema, cg_api present, change none of
+  // its rights.
+  test("0008_dashboard to 0010_command_key run again as cg_api_owner leave cg_api's rights as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ t: string; c: string | null; p: string }>(
@@ -1030,11 +1080,12 @@ describe("deploy_ac_004 — the roles", () => {
     const before = await rights();
     expect(before).toContainEqual({ t: "invitations", c: "withdrawn_at", p: "UPDATE" });
     expect(before).toContainEqual({ t: "forensic_key", c: "private_key", p: "UPDATE" });
+    expect(before).toContainEqual({ t: "command_key", c: null, p: "INSERT" });
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM api.api_kysely_migration WHERE name IN ('0008_dashboard', '0009_sealed_forensic_key')",
+      "DELETE FROM api.api_kysely_migration WHERE name IN ('0008_dashboard', '0009_sealed_forensic_key', '0010_command_key')",
     );
-    expect(removed.rowCount).toBe(2);
+    expect(removed.rowCount).toBe(3);
     await runMigrations({ API_PG_URL: url("cg_api_owner", "api") });
     expect(await rights()).toEqual(before);
   });
@@ -1186,7 +1237,7 @@ describe("the api's code runs as cg_api", () => {
   beforeAll(async () => {
     runtime = { ...suite, API_PG_URL: url("cg_api", "api"), API_RUN_MIGRATIONS: false };
     fixtures = { ...suite, API_PG_URL: url("postgres", "api") };
-    // The forensic key's first load: INSERT and SELECT on forensic_key.
+    // The two signing keys' first load: INSERT and SELECT on forensic_key and command_key.
     const services = await buildServices(runtime);
     app = buildApp(services);
     await app.ready();
