@@ -8,10 +8,20 @@ import { buildApp } from "../src/app.js";
 import { createUserFromCli } from "../src/cli/create-user.js";
 import type { Config } from "../src/config.js";
 import { MIGRATION_LOCK_KEY as API_LOCK_KEY, runMigrations } from "../src/db/migrate.js";
+import { fingerprintOf } from "../src/forensic/fingerprint.js";
 import { buildServices } from "../src/services.js";
 import { DEFAULT_PASSWORD, currentTotp, insertUserDirect, seedSession } from "./helpers/db.js";
 import { insertCgesEvent } from "./helpers/events-schema.js";
 import { ensureAgent, insertAlertRow, insertIncidentRow } from "./helpers/read-schema.js";
+import {
+  type OrderObject,
+  type Submission,
+  request,
+  seedAgent,
+  seedLaunch,
+  signedIn,
+  submit,
+} from "./helpers/response.js";
 
 // deploy_ac_004 and deploy_ac_005 — SPEC-023 §Operational §4: the bundle's Postgres
 // initialisation (deploy/docker/postgres/) and the two services' migrations, run as their
@@ -1520,6 +1530,41 @@ describe("the api's code runs as cg_api", () => {
       ...as,
     });
     expect(again.statusCode, again.body).toBe(409);
+  });
+
+  // SPEC-037: the command key's first load, the orders' inserts with their audit rows, and the
+  // reads through cg_incident_reader, all as cg_api.
+  test("the response's routes order an isolation and a kill, and read them, as cg_api", async () => {
+    const org = "deploy-004-response";
+    const owner = as("postgres");
+    const key = await owner.query<{ public_key: Buffer }>("SELECT public_key FROM api.command_key");
+    expect(key.rows).toHaveLength(1);
+    const keyId = await fingerprintOf(key.rows[0]?.public_key as Buffer);
+    const analyst = await signedIn(fixtures, org);
+    const agentId = await seedAgent(owner, { orgId: org, keyId });
+    const isolated = await submit(runtime, app, analyst, "isolate", { agent_ids: [agentId] });
+    expect(isolated.statusCode, isolated.body).toBe(200);
+    const eventId = await seedLaunch(suite, { orgId: org, agentId });
+    const killed = await submit(runtime, app, analyst, "kill", { event_id: eventId });
+    expect(killed.statusCode, killed.body).toBe(201);
+    const made = [
+      killed.json() as OrderObject,
+      (isolated.json() as Submission).items[0]?.order as OrderObject,
+    ];
+    const list = await request(app, analyst, "GET", "/v1/response/orders");
+    expect(list.statusCode, list.body).toBe(200);
+    expect((list.json() as { items: OrderObject[] }).items).toEqual(made);
+    for (const order of made) {
+      const one = await request(app, analyst, "GET", `/v1/response/orders/${order.command_id}`);
+      expect(one.json()).toEqual(order);
+    }
+    const agent = await request(app, analyst, "GET", `/v1/agents/${agentId}`);
+    expect(agent.json()).toMatchObject({ response: { status: "ready", isolation: "none" } });
+    const roles = await owner.query<{ created_by_role: string }>(
+      "SELECT DISTINCT created_by_role FROM ingest.response_orders WHERE org_id = $1",
+      [org],
+    );
+    expect(roles.rows).toEqual([{ created_by_role: "cg_api" }]);
   });
 
   test("the token routes issue, list and withdraw, as cg_api", async () => {

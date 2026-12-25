@@ -21,6 +21,11 @@ The event explorer, `GET /v1/events` and `GET /v1/events/timeline`, an org-scope
 audited search of `cges_events` under hard limits, is **SPEC-032** (`src/explore/`); its
 measurement on the sizing volume, explore_ac_013, is `bench/events-sizing.ts`
 ([bench/README.md](bench/README.md)).
+The response channel, `POST /v1/response/isolate`, `/release` and `/kill` and
+`GET /v1/response/orders` and `/v1/response/orders/:id`, is **SPEC-037** (`src/response/`): an
+admin or an analyst orders with a fresh TOTP code, the api signs the command with its command key
+and inserts it into ingest's `response_orders`, and ingest carries it to the agent.
+`dist/cli/command-key.js` prints that key's public half.
 
 **Status:** scaffolded at the SPEC-008 harness-first RED gate — the structure
 (migrations + Fastify scaffold) is green; the auth logic is stubbed and the nine
