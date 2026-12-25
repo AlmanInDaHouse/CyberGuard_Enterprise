@@ -153,7 +153,25 @@ jobs:
       - name: Build the isolation's tests (response-tests)
         run: cargo test -p cg-agent --features response-tests --no-run --test response_ac_006_isolated_host --test response_ac_007_on_a_runner --test response_ac_009_local_release
 
+      # A machine that reaches the network through the host's own address
+      # translation, for the tests that read what an isolation does to one.
+      - name: A WSL 2 distribution behind the host
+        env:
+          ROOTFS: https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.3-x86_64.tar.gz
+          SHA256: 1a694899e406ce55d32334c47ac0b2efb6c06d7e878102d1840892ad44cd5239
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "guest.tar.gz"
+          curl.exe -sSfL --retry 5 --retry-all-errors -o $archive $env:ROOTFS
+          if ($LASTEXITCODE) { throw "the distribution was not downloaded" }
+          $read = (Get-FileHash -Algorithm SHA256 $archive).Hash
+          if ($read -ne $env:SHA256) { throw "the distribution's digest is $read" }
+          wsl.exe --import cg-guest (Join-Path $env:RUNNER_TEMP "guest") $archive --version 2
+          if ($LASTEXITCODE) { throw "the distribution was not made" }
+          wsl.exe -d cg-guest -- ip -4 addr
+
       - name: "cargo test, the isolation's tests (response-tests)"
+        env:
+          CG_RESPONSE_TESTS_GUEST: cg-guest
         run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_006_isolated_host --test response_ac_007_on_a_runner --test response_ac_009_local_release -- --test-threads=1 --nocapture
 
       - name: The local release, whatever the tests left
