@@ -35,15 +35,11 @@ function stateChanged(row: AgentRequestRow, state: CommandState): boolean {
 }
 
 /**
- * The reports of a body that have §Data contracts §2's form, the first of each order's; what has
- * another is logged and dropped, so that no report holds the agent's events back.
+ * The reports of a body that have §Data contracts §2's form, as sent; what has another is logged
+ * and dropped, so that no report holds the agent's events back.
  */
-function readResults(
-  results: unknown,
-  agentId: string,
-  log: FastifyBaseLogger,
-): Map<string, CommandResult> {
-  const reports = new Map<string, CommandResult>();
+function readResults(results: unknown, agentId: string, log: FastifyBaseLogger): CommandResult[] {
+  const reports: CommandResult[] = [];
   if (results === undefined) return reports;
   const drop = (reason: string, fields: Record<string, unknown> = {}) =>
     log.warn({ agent_id: agentId, reason, ...fields }, "command result dropped");
@@ -54,10 +50,10 @@ function readResults(
   if (results.length > MAX_RESULTS) drop("too_many_results", { count: results.length });
   for (const [index, element] of results.slice(0, MAX_RESULTS).entries()) {
     const parsed = CommandResultSchema.safeParse(element);
-    if (!parsed.success) {
+    if (parsed.success) {
+      reports.push(parsed.data);
+    } else {
       drop("malformed_result", { index });
-    } else if (!reports.has(parsed.data.command_id)) {
-      reports.set(parsed.data.command_id, parsed.data);
     }
   }
   return reports;
@@ -104,12 +100,12 @@ export async function recordAgentResponse(args: {
     );
   }
 
-  const reports = [...readResults(args.results, agentId, log).values()];
-  if (reports.length === 0) return;
+  const results = readResults(args.results, agentId, log);
+  if (results.length === 0) return;
 
   // An order the agent refused for its signature is one we did not make, whatever its id: a
-  // forged one has no row (§Operational §3).
-  const forged = reports.filter((r) => r.outcome === "refused" && r.step === "signature");
+  // forged one has no row, or copies the id of one that has its own report (§Operational §3).
+  const forged = results.filter((r) => r.outcome === "refused" && r.step === "signature");
   if (forged.length > 0) {
     for (const { command_id } of forged) {
       log.error({ agent_id: agentId, command_id }, "command_signature_refused");
@@ -119,6 +115,12 @@ export async function recordAgentResponse(args: {
     ]);
   }
 
+  // The first report of each order: one statement changes a row once.
+  const first = new Map<string, CommandResult>();
+  for (const result of results) {
+    if (!first.has(result.command_id)) first.set(result.command_id, result);
+  }
+  const reports = [...first.values()];
   const written = await pool.query<{ command_id: string; known: boolean }>(
     `WITH report AS (
        SELECT * FROM unnest($2::uuid[], $3::text[], $4::text[], $5::text[], $6::timestamptz[])
