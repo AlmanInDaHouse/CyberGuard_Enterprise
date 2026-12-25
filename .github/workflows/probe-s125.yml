@@ -1,0 +1,90 @@
+# Probe, not to land: reads, on a disposable hosted runner, whether the CreateTime a Kernel-Process
+# start event carries is the creation time GetProcessTimes gives, and which system processes
+# Windows marks critical. It ends only processes it started.
+name: probe-s125
+on:
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Creation times and critical processes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class P {
+            [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct SI { public int cb; public string a, b, c; public int d, e, f, g, h, i, j, k; public short l, m; public IntPtr n, o, p, q; }
+            [StructLayout(LayoutKind.Sequential)] public struct PI { public IntPtr hp, ht; public uint pid, tid; }
+            [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inh, uint flags, IntPtr env, string dir, ref SI si, out PI pi);
+            [DllImport("kernel32.dll", SetLastError=true)] public static extern uint ResumeThread(IntPtr h);
+            [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+            [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool QueryFullProcessImageNameW(IntPtr h, uint flags, StringBuilder name, ref uint size);
+            [DllImport("kernel32.dll", SetLastError=true)] public static extern bool IsProcessCritical(IntPtr h, out bool critical);
+            [DllImport("kernel32.dll", SetLastError=true)] public static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);
+            [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+            public static string Native(uint pid) {
+              IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return "open " + Marshal.GetLastWin32Error();
+              uint size = 32768; var sb = new StringBuilder((int)size); bool ok = QueryFullProcessImageNameW(h, 1, sb, ref size); CloseHandle(h);
+              return ok ? sb.ToString() : "query " + Marshal.GetLastWin32Error();
+            }
+            public static long Created(uint pid) {
+              IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return -1;
+              long c, e, k, u; bool ok = GetProcessTimes(h, out c, out e, out k, out u); CloseHandle(h); return ok ? c : -2;
+            }
+            public static string Critical(uint pid) {
+              IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return "open " + Marshal.GetLastWin32Error();
+              bool c; bool ok = IsProcessCritical(h, out c); CloseHandle(h); return ok ? c.ToString() : "query " + Marshal.GetLastWin32Error();
+            }
+            public static string Terminable(uint pid) {
+              IntPtr h = OpenProcess(0x0001, false, pid); if (h == IntPtr.Zero) return "refused " + Marshal.GetLastWin32Error(); CloseHandle(h); return "granted";
+            }
+          }
+          '@
+          "OS: $([Environment]::OSVersion.VersionString)"
+          $etl = Join-Path $env:RUNNER_TEMP 'probe.etl'
+          logman create trace cgprobe -p Microsoft-Windows-Kernel-Process 0x10 0xff -ct perf -ets -o $etl | Select-Object -Last 1
+          Start-Sleep 1
+          $mine = @{}
+          foreach ($i in 1..60) {
+            $p = Start-Process ping.exe -ArgumentList '-n', '60', '127.0.0.1' -PassThru -WindowStyle Hidden
+            $mine[[uint32]$p.Id] = @{ created = [P]::Created([uint32]$p.Id); native = [P]::Native([uint32]$p.Id); kind = 'plain' }
+          }
+          $si = New-Object P+SI; $si.cb = [Runtime.InteropServices.Marshal]::SizeOf($si); $pi = New-Object P+PI
+          $cmd = New-Object Text.StringBuilder 'ping.exe -n 60 127.0.0.1'
+          if (-not [P]::CreateProcessW($null, $cmd, 0, 0, $false, 0x08000004, 0, $null, [ref]$si, [ref]$pi)) { throw "CreateProcess $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+          Start-Sleep 3
+          [void][P]::ResumeThread($pi.ht)
+          $mine[$pi.pid] = @{ created = [P]::Created($pi.pid); native = [P]::Native($pi.pid); kind = 'suspended 3 s' }
+          Start-Sleep 2
+          logman stop cgprobe -ets | Select-Object -Last 1
+          $equal = 0; $different = 0; $names = 0; $lag = @(); $seen = 0
+          foreach ($e in Get-WinEvent -Path $etl -Oldest | Where-Object Id -eq 1) {
+            $x = [xml]$e.ToXml(); $d = @{}
+            foreach ($n in $x.Event.EventData.Data) { $d[$n.Name] = $n.'#text' }
+            $id = [uint32]$d['ProcessID']
+            if (-not $mine.ContainsKey($id)) { continue }
+            if ($seen -eq 0) { "version $($e.Version), members: $(($x.Event.EventData.Data.Name) -join ', ')"; "CreateTime as rendered: $($d['CreateTime'])" }
+            $seen++
+            $payload = [DateTimeOffset]::Parse($d['CreateTime'], [cultureinfo]::InvariantCulture).ToFileTime()
+            $header = [DateTimeOffset]::Parse($x.Event.System.TimeCreated.SystemTime, [cultureinfo]::InvariantCulture).ToFileTime()
+            $m = $mine[$id]
+            if ($payload -eq $m.created) { $equal++ } else { $different++; "pid ${id}: payload $payload, GetProcessTimes $($m.created)" }
+            if ($d['ImageName'] -ceq $m.native) { $names++ } else { "pid ${id}: image '$($d['ImageName'])', native '$($m.native)'" }
+            if ($m.kind -eq 'plain') { $lag += ($header - $m.created) / 10 } else { "suspended 3 s: header - creation = $(($header - $m.created) / 10) us" }
+          }
+          $lag = $lag | Sort-Object
+          "starts read: $seen of $($mine.Count); CreateTime equal to GetProcessTimes: $equal, different: $different; image equal to the native name: $names"
+          "header - creation, us: min $($lag[0]), median $($lag[[int]($lag.Count / 2)]), max $($lag[-1]); header equal to creation: $(@($lag | Where-Object { $_ -eq 0 }).Count)"
+          foreach ($q in Get-Process | Sort-Object ProcessName, Id) {
+            if ($q.Id -le 4) { continue }
+            $c = [P]::Critical([uint32]$q.Id); $t = [P]::Terminable([uint32]$q.Id)
+            if ($c -ne 'False' -or $t -ne 'granted' -or $q.ProcessName -in 'lsass', 'winlogon', 'dwm', 'MsMpEng') { "$($q.ProcessName) ($($q.Id)): critical $c, terminate access $t" }
+          }
+          foreach ($id in $mine.Keys) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
