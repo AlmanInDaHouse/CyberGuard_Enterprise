@@ -1,6 +1,7 @@
 import { EndProcess } from "@/components/end-process";
 import { Tags } from "@/components/incidents-table";
 import { IncidentHost } from "@/components/response-state";
+import { IncidentAgents } from "@/components/silences";
 import {
   AlertStatusControl,
   AssigneeControl,
@@ -16,6 +17,7 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import type { AgentItem } from "@/lib/api/agents";
 import { type KnownHost, isStart } from "@/lib/api/response";
+import { type IncidentSilences, NO_EVENT_REASON, isBuiltInRule } from "@/lib/api/silence";
 import type {
   EventTimeline,
   IncidentDetail,
@@ -31,6 +33,12 @@ import type { ReactNode } from "react";
  *  else `unassigned` (SPEC-026 §Data contracts §3). */
 export function assigneeText(incident: IncidentDetail): string {
   return incident.assignee_email ?? incident.assigned_to ?? "unassigned";
+}
+
+/** Whether an agent's silence raised the incident: its alert is of a built-in rule, and it has no
+ *  other. */
+export function isSilenceIncident(incident: IncidentDetail): boolean {
+  return incident.alerts.length > 0 && incident.alerts.every((a) => isBuiltInRule(a.rule_id));
 }
 
 /** A titled part of the page. */
@@ -179,6 +187,9 @@ function EventMembers({ e }: { e: TimelineEvent }) {
  * `host` is the incident's agent, an admin's and an analyst's to see (SPEC-037 §Operational §10),
  * `null` when it could not be read: its state and the link to its page. With `canOrder` a process
  * can be ended on the row of its start, on `eventsHost`, the same host as the form names it.
+ *
+ * `silences` are the agents of an incident that a silence raised, one or a group (SPEC-036 Amendment
+ * 2026-12-25 §5), for those who read the agents; `null` when they could not be read.
  */
 export function IncidentDetailView({
   incident,
@@ -189,6 +200,7 @@ export function IncidentDetailView({
   canOrder = false,
   host,
   eventsHost,
+  silences,
 }: {
   incident: IncidentDetail;
   canTriage?: boolean;
@@ -198,10 +210,12 @@ export function IncidentDetailView({
   canOrder?: boolean;
   host?: AgentItem | null;
   eventsHost?: KnownHost;
+  silences?: IncidentSilences | null;
 }) {
   const tactics = incident.cg_mitre?.tactics ?? [];
   const techniques = incident.cg_mitre?.techniques ?? [];
   const id = incident.incident_id;
+  const ofSilence = isSilenceIncident(incident);
 
   return (
     <section data-testid="incident-detail" className="flex flex-col gap-8">
@@ -270,6 +284,16 @@ export function IncidentDetailView({
             </ul>
           </Part>
 
+          {silences !== undefined && (
+            <Part title="Agents" label="Agents" count={silences?.total}>
+              {silences === null ? (
+                <p className="cg-quiet">The agents could not be read.</p>
+              ) : (
+                <IncidentAgents silences={silences} />
+              )}
+            </Part>
+          )}
+
           {events !== undefined && (
             <Part
               title="Events"
@@ -281,7 +305,9 @@ export function IncidentDetailView({
               ) : (
                 <>
                   {events.events.length === 0 ? (
-                    <p className="cg-quiet">No events.</p>
+                    <p className="cg-quiet">
+                      {ofSilence ? `No events: ${NO_EVENT_REASON}` : "No events."}
+                    </p>
                   ) : (
                     <div className="cg-panel overflow-x-auto">
                       <table className="cg-table">

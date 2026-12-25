@@ -15,6 +15,7 @@ import {
   type ConditionKey,
   type RuleObject,
 } from "@/lib/api/detection";
+import { NO_EVENT_REASON, isBuiltInRule } from "@/lib/api/silence";
 import { statusLabel } from "@/lib/triage";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -24,7 +25,8 @@ import type { ReactNode } from "react";
 // an admin, its revocation. For an admin, on an alert without a suppression whose rule is loaded,
 // the *Suppress similar alerts* form, its conditions the matched attributes and the agent,
 // prefilled and checked. A viewer reads a logon's SID and never its user name (Manuel's a1).
-// Machine data is not translated (dashboard/README.md, *Visual design*).
+// Machine data is not translated (dashboard/README.md, *Visual design*). An alert of a built-in rule
+// (SPEC-036 Amendment 2026-12-25 §5) names its rule without a link, and says why it cites no event.
 
 /** Each matched attribute's label. */
 const ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
@@ -88,6 +90,7 @@ export function AlertDetailView({
   ruleUnavailable = false,
   canTriage,
   canManage,
+  readsAgents = false,
 }: {
   alert: AlertDetail;
   rule: RuleObject | null;
@@ -95,7 +98,10 @@ export function AlertDetailView({
   ruleUnavailable?: boolean;
   canTriage: boolean;
   canManage: boolean;
+  /** Whether the reader reaches the agents' pages. */
+  readsAgents?: boolean;
 }) {
+  const builtIn = isBuiltInRule(alert.rule_id);
   const logon = isLogon(alert, rule);
   const attributes = Object.entries(alert.match_fields ?? {});
   const suppression = alert.suppression;
@@ -135,6 +141,14 @@ export function AlertDetailView({
           <Row label="Rule">
             {alert.rule_id === null ? (
               "—"
+            ) : builtIn ? (
+              <span className="flex flex-col gap-0.5">
+                {data(alert.rule_id)}
+                <span data-testid="built-in-rule" className="text-ink-muted">
+                  Built into the server: it is in no rule file, and can be neither turned off nor
+                  suppressed.
+                </span>
+              </span>
             ) : (
               <Link translate="no" href={`/rules/${alert.rule_id}`} className="cg-link cg-data">
                 {alert.rule_id}
@@ -143,11 +157,27 @@ export function AlertDetailView({
           </Row>
           <Row label="Alert id">{data(alert.alert_id)}</Row>
           <Row label="Source events">
-            <span className="flex flex-col gap-0.5">
-              {alert.source_events.map((e) => (
-                <span key={e}>{data(e)}</span>
-              ))}
-            </span>
+            {builtIn ? (
+              <span data-testid="no-source-event">
+                {"None: "}
+                {NO_EVENT_REASON}
+                {readsAgents && (
+                  <>
+                    {" The agent's last silences, each with how it ended and its incident, are on "}
+                    <Link href={`/agents/${alert.agent_id}`} className="cg-link">
+                      the agent's page
+                    </Link>
+                    .
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className="flex flex-col gap-0.5">
+                {alert.source_events.map((e) => (
+                  <span key={e}>{data(e)}</span>
+                ))}
+              </span>
+            )}
           </Row>
         </dl>
         {ruleUnavailable && (

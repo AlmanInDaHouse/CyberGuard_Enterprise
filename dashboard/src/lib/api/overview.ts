@@ -43,6 +43,9 @@ export interface Overview {
   agents: {
     active: number;
     silent: number;
+    /** Of the silent ones, those that said they were shutting down or going to sleep (SPEC-036
+     *  Amendment 2026-12-25 §5). */
+    silent_announced: number;
     stale_minutes: number;
     release_version: string | null;
     versions: { current: number; older: number; newer: number; unknown: number } | null;

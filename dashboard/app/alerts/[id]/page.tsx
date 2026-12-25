@@ -1,6 +1,8 @@
 import { AlertDetailView } from "@/components/alert-detail";
 import { AppShell } from "@/components/app-nav";
+import { canReadAgents } from "@/lib/api/agents";
 import { canManageControls, getAlertDetail, getRule } from "@/lib/api/detection";
+import { isBuiltInRule } from "@/lib/api/silence";
 import { UUID } from "@/lib/auth/mutations";
 import { signedIn } from "@/lib/signed-in";
 import { canTriage } from "@/lib/triage";
@@ -24,7 +26,9 @@ export default async function AlertPage({ params }: { params: Promise<{ id: stri
     throw new Error(`read-API GET /v1/alerts/:id: ${alert.reason}`);
   }
   const ruleId = alert.data.rule_id;
-  const rule = ruleId === null ? null : await getRule(client, cookieHeader, ruleId);
+  // The catalog holds no built-in rule (SPEC-036 §Operational §6).
+  const rule =
+    ruleId === null || isBuiltInRule(ruleId) ? null : await getRule(client, cookieHeader, ruleId);
   if (rule !== null && !rule.ok && rule.reason === "unauthenticated") redirect("/login");
   // A rule the catalog does not hold is no failure: the alert has no form. Any other failure is
   // a part of the page the api could not answer, which the page says, the alert shown.
@@ -45,6 +49,7 @@ export default async function AlertPage({ params }: { params: Promise<{ id: stri
         ruleUnavailable={ruleUnavailable}
         canTriage={canTriage(user.role)}
         canManage={canManageControls(user.role)}
+        readsAgents={canReadAgents(user.role)}
       />
     </AppShell>
   );

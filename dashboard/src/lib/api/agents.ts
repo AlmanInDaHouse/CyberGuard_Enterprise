@@ -1,6 +1,7 @@
 import type { ApiClient } from "./client";
 import { listPath } from "./incidents";
 import type { ReadResult } from "./result";
+import type { SilenceItem } from "./silence";
 import type { Page } from "./types";
 
 /** Whether an agent takes the api's orders, and the last it said of its isolation (SPEC-037 §Data
@@ -14,7 +15,9 @@ export interface AgentResponse {
 }
 
 /** An item of `GET /v1/agents` (SPEC-026 §Data contracts §3): §1's `SELECT` grant on `agents`,
- *  `org_id` aside, never a key or a certificate; and its response channel (SPEC-037). */
+ *  `org_id` aside, never a key or a certificate; whether the agent is there, what kind of computer
+ *  it runs on and an admin's mark (SPEC-036 Amendment 2026-12-25 §5); and its response channel
+ *  (SPEC-037). */
 export interface AgentItem {
   agent_id: string;
   enrolled_at: string;
@@ -28,7 +31,17 @@ export interface AgentItem {
   revocation_reason: string | null;
   duplicate_signal: string | null;
   duplicate_signal_at: string | null;
+  presence: string;
+  /** `server`, `workstation`, or `null` for an agent that never said it. */
+  host_kind: string | null;
+  /** Whether the computer is always on, by an admin's word; `null` where its kind decides. */
+  always_on: boolean | null;
   response: AgentResponse;
+}
+
+/** `GET /v1/agents/:id`'s answer: the item, and the agent's last 20 silences, the latest first. */
+export interface AgentDetail extends AgentItem {
+  silences: SilenceItem[];
 }
 
 /** The list's `state` filter, as the api reads it: active is not revoked. */
@@ -37,6 +50,12 @@ export const AGENT_STATES = ["active", "revoked"] as const;
 /** The agents' inventory is an admin's and an analyst's (SPEC-026 §Operational §1). */
 export function canReadAgents(role: string): boolean {
   return role === "admin" || role === "analyst";
+}
+
+/** The mark of a computer as always on, or not, is an admin's alone (SPEC-036 Amendment 2026-12-25
+ *  §5). */
+export function canMarkAgents(role: string): boolean {
+  return role === "admin";
 }
 
 /** A revocation is an admin's alone (SPEC-026 §Operational §1). */
@@ -80,13 +99,13 @@ export async function getAgent(
   client: ApiClient,
   cookieHeader: string | undefined,
   id: string,
-): Promise<ReadResult<AgentItem>> {
+): Promise<ReadResult<AgentDetail>> {
   const res = await client.get(`/v1/agents/${encodeURIComponent(id)}`, cookieHeader);
   if (res.status === 401) return { ok: false, reason: "unauthenticated" };
   if (res.status === 403) return { ok: false, reason: "forbidden" };
   if (res.status === 404) return { ok: false, reason: "not_found" };
   if (res.status !== 200) return { ok: false, reason: "unavailable" };
-  return { ok: true, data: res.body as AgentItem };
+  return { ok: true, data: res.body as AgentDetail };
 }
 
 /** A revocation's reason as the api bounds it: 1 to 500 code points, counted as the database's
