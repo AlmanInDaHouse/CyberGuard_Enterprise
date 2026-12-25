@@ -44,11 +44,12 @@ async fn response_ac_004_no_act_delays_a_heartbeat_a_batch_or_a_stop() {
         Capture::Ring(Arc::clone(&ring)),
         async move {
             let _ = stopped.await;
-            Some(Duration::from_secs(5))
+            Some(Duration::from_secs(5)).into()
         },
         SecureOptions {
             sets: None,
             response: Setup::service(response::pinned(None), host.clone() as Arc<dyn Acts>),
+            power: Arc::default(),
         },
     ));
 

@@ -6,8 +6,10 @@
 //! exits with code 11 before it reads its configuration. Under the SCM the
 //! service runs the console's secure runtime: `START_PENDING` until the
 //! configuration is valid, the instance lock is taken and the file log is
-//! open; then `RUNNING`, accepting `STOP`, `SHUTDOWN` and `PRESHUTDOWN`
-//! alone, before the identity step, enrollment and capture. A stop has 60
+//! open; then `RUNNING`, accepting `STOP`, `SHUTDOWN`, `PRESHUTDOWN` and
+//! the power events alone, before the identity step, enrollment and capture.
+//! The power events stop nothing: they say when the computer goes to sleep
+//! (SPEC-036 Amendment 2026-12-25, `crate::power`). A stop has 60
 //! seconds in all, and 9 when a `PRESHUTDOWN` began it, with which Windows
 //! tells the service of a shutdown before the others and waits 10 for it
 //! (Amendment 2026-12-25); `STOPPED` carries code 0 after a clean stop, else
@@ -33,8 +35,9 @@ use tokio::sync::watch;
 
 use crate::config::AgentConfig;
 use crate::errors::{AgentError, ConfigError, EnrollmentError};
+use crate::host_state::Leaving;
 use crate::identity::Identity;
-use crate::StopOutcome;
+use crate::{StopOutcome, StopRequest};
 
 #[cfg(windows)]
 pub mod adoption;
@@ -544,6 +547,15 @@ impl StopCause {
             StopCause::Stop | StopCause::Shutdown | StopCause::LogFailure => STOP_BUDGET,
         }
     }
+
+    /// What the final request says of it (SPEC-036 Amendment 2026-12-25, §1):
+    /// Windows alone sends a service the two controls of a shutdown.
+    pub fn leaving(self) -> Leaving {
+        match self {
+            StopCause::Shutdown | StopCause::Preshutdown => Leaving::Shutdown,
+            StopCause::Stop | StopCause::LogFailure => Leaving::Stop,
+        }
+    }
 }
 
 /// Where the service's tasks see its stop, and why it stops.
@@ -581,10 +593,15 @@ pub async fn stop_requested(mut stop: StopSignal) {
     tracing::info!(control, "service stop requested");
 }
 
-/// [`stop_requested`], for the run, which it then gives its budget.
-pub async fn stop_requested_within(stop: StopSignal) -> Option<Duration> {
+/// [`stop_requested`], for the run, which it then gives its budget and the
+/// reason.
+pub async fn stop_requested_within(stop: StopSignal) -> StopRequest {
     stop_requested(stop.clone()).await;
-    Some(given(&stop).budget())
+    let cause = given(&stop);
+    StopRequest {
+        budget: Some(cause.budget()),
+        leaving: cause.leaving(),
+    }
 }
 
 /// Resolves with a stop's deadline once it has passed: the watchdog's, which

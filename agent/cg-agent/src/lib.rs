@@ -9,6 +9,8 @@
 //!   - `errors`   — Domain error enums.
 //!   - `delivery` — The secure path's at-least-once delivery loop
 //!     (SPEC-017).
+//!   - `host_state` — What the body says of the computer, and `power` —
+//!     its sleep, as the service hears of it (SPEC-036).
 //!   - `response` — The orders of the server's answers (SPEC-037).
 
 pub mod canonical;
@@ -22,10 +24,12 @@ pub mod enrollment;
 pub mod envelope;
 pub mod errors;
 pub mod etw;
+pub mod host_state;
 pub mod identity;
 pub mod instance_lock;
 pub mod logon;
 pub mod paths;
+pub mod power;
 pub mod renewal;
 pub mod response;
 pub mod secure_storage;
@@ -45,6 +49,8 @@ pub use version::AGENT_VERSION;
 use crate::config::AgentConfig;
 use crate::envelope::{build_envelope, AgentBlock, HeartbeatStatus};
 use crate::errors::AgentError;
+use crate::host_state::Leaving;
+use crate::power::Power;
 use crate::transport::HeartbeatClient;
 use chrono::Utc;
 use std::future::Future;
@@ -303,10 +309,11 @@ where
         sets,
         // SPEC-037 §Operational §7: the console's [response] table, if any.
         response: crate::response::Setup::console(&config),
+        power: Arc::default(),
     };
     let shutdown_signal = async move {
         shutdown_signal.await;
-        stop_budget
+        StopRequest::from(stop_budget)
     };
     run_secure_with(config, identity, capture, shutdown_signal, options).await
 }
@@ -318,12 +325,34 @@ pub struct SecureOptions {
     pub sets: Option<crate::identity::sets::IdentitySets>,
     /// The response channel (SPEC-037): a console's, or the service's.
     pub response: crate::response::Setup,
+    /// The computer's sleep, which the service is told of and a console is
+    /// not (SPEC-036 Amendment 2026-12-25, §1).
+    pub power: Arc<Power>,
+}
+
+/// What a secure run's stop is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StopRequest {
+    /// The time it has in all; none, for a console.
+    pub budget: Option<Duration>,
+    /// What its final request says of it (SPEC-036 Amendment 2026-12-25, §1).
+    pub leaving: Leaving,
+}
+
+/// A stop that no shutdown of Windows began.
+impl From<Option<Duration>> for StopRequest {
+    fn from(budget: Option<Duration>) -> Self {
+        StopRequest {
+            budget,
+            leaving: Leaving::Stop,
+        }
+    }
 }
 
 /// [`run_secure_within`], with the response channel its caller sets up: the
 /// service's, on its own state and acts. The `shutdown_signal` itself gives
-/// the stop's budget, since the service's depends on what stops it (SPEC-024
-/// Amendment 2026-12-25, point 2).
+/// the stop's budget and its reason, since the service's depend on what stops
+/// it (SPEC-024 Amendment 2026-12-25, point 2).
 pub async fn run_secure_with<F>(
     config: AgentConfig,
     identity: crate::identity::Identity,
@@ -332,12 +361,17 @@ pub async fn run_secure_with<F>(
     options: SecureOptions,
 ) -> Result<StopOutcome, AgentError>
 where
-    F: Future<Output = Option<Duration>> + Send + 'static,
+    F: Future<Output = StopRequest> + Send + 'static,
 {
     use crate::errors::TlsError;
     use crate::response::Channel;
 
-    let SecureOptions { sets, response } = options;
+    let SecureOptions {
+        sets,
+        response,
+        power,
+    } = options;
+    crate::host_state::mark_start();
     let start_time = Instant::now();
 
     // The capture source: the identity is already loaded, so the ETW
@@ -420,10 +454,11 @@ where
         ring,
         paths,
         Arc::clone(&channel),
+        power,
     );
-    let mut stop_budget = None;
+    let mut stop = StopRequest::from(None);
     let in_flight = {
-        let mut shutdown = pin!(async { stop_budget = shutdown_signal.await });
+        let mut shutdown = pin!(async { stop = shutdown_signal.await });
         delivery.run_until(shutdown.as_mut()).await?
     };
 
@@ -431,7 +466,9 @@ where
     // the one being obeyed is not waited for.
     channel.stop();
     tracing::info!(signal = "shutdown", "shutdown signal received");
-    let deadline = stop_budget.map(|budget| tokio::time::Instant::now() + budget);
+    let deadline = stop
+        .budget
+        .map(|budget| tokio::time::Instant::now() + budget);
     // Stop the logon thread (it closes its subscription), then the session,
     // and wait for both before the final POST, so the events they flushed
     // on the way out ride in it (SPEC-020 §Operational §6).
@@ -466,7 +503,7 @@ where
             undelivered,
         });
     }
-    let finished = delivery.finish(in_flight, deadline).await;
+    let finished = delivery.finish(in_flight, deadline, stop.leaving).await;
     if finished.expired {
         tracing::error!(
             events_undelivered = finished.undelivered,

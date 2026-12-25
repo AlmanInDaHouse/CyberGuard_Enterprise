@@ -192,8 +192,14 @@ serde_jcs = "0.1"
 # (ADR-0023 and its Amendment 2026-12-25, item 9); and
 # Win32_NetworkManagement_IpHelper with the Ndis and WinSock features that
 # gate GetAdaptersAddresses: the host's resolvers (SPEC-037 §Operational §5).
+# Wdk_System_SystemServices, ntdll alone, with Win32_System_SystemInformation:
+# Windows' product type and its tick count; Win32_System_Power, with
+# Win32_UI_WindowsAndMessaging, which gates the registration, and
+# Win32_System_SystemServices: whether the computer has Modern Standby, and
+# its display's state (SPEC-036 Amendment 2026-12-25, §1).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
+    "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
@@ -207,11 +213,14 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Com",
     "Win32_System_EventLog",
     "Win32_System_IO",
+    "Win32_System_Power",
     "Win32_System_Rpc",
     "Win32_System_Services",
     "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 # ETW runtime dep (Windows-only). Promoted from dev-dependency to runtime
 # dependency in Phase 3.5.C β3: cg_agent::etw::session consumes
@@ -280,7 +289,8 @@ ferrisetw = "1.2"
 # The LSA bindings for auth_ac_012's S4U logon (SPEC-020 Amendment
 # 2026-10-11, Decision record 11). The opportunistic-lock bindings of
 # install_ac_013's cancellation tests. The message-table bindings of
-# tests/package_executable.rs. The same crate as the agent's
+# tests/package_executable.rs. The interrupt-time binding of silent_ac_016's
+# reading of Windows (SPEC-036). The same crate as the agent's
 # dependency; declared here, the feature is enabled only when test
 # targets are built, and `cargo build --release` does not see it.
 windows-sys = { version = "0.59", features = [
@@ -291,6 +301,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Ioctl",
     "Win32_System_LibraryLoader",
     "Win32_System_Services",
+    "Win32_System_WindowsProgramming",
 ] }
 
 # --- Lint configuration ---

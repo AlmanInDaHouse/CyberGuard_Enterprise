@@ -23,7 +23,7 @@ const LANGUAGE: u32 = 0x0409;
 
 /// The DLLs the agent may import, each one part of every supported Windows.
 /// Beyond these, an API set other than the C runtime's is the system's too.
-const SYSTEM_DLLS: [&str; 15] = [
+const SYSTEM_DLLS: [&str; 17] = [
     "advapi32.dll",
     "bcrypt.dll",
     "bcryptprimitives.dll",
@@ -37,8 +37,12 @@ const SYSTEM_DLLS: [&str; 15] = [
     "ntdll.dll",
     "ole32.dll",
     "oleaut32.dll",
+    // SPEC-036 Amendment 2026-12-25, §1: whether the computer has Modern
+    // Standby, and its display's state.
+    "powrprof.dll",
     "shell32.dll",
     "tdh.dll",
+    "user32.dll",
     "wevtapi.dll",
     "ws2_32.dll",
 ];

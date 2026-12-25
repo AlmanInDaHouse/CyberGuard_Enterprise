@@ -22,7 +22,8 @@
 //! The SCM sends no `SHUTDOWN` and no `PRESHUTDOWN` without an OS shutdown,
 //! which this runner does not give (Amendment 2026-11-01, point 4): these
 //! tests send `STOP`, and assert that `RUNNING` accepts the other two
-//! (install_ac_020, Amendment 2026-12-25); no SCM is mocked.
+//! (install_ac_020, Amendment 2026-12-25) and the power events, which no test
+//! provokes either (SPEC-036 silent_ac_016); no SCM is mocked.
 #![cfg(windows)]
 
 mod common;
@@ -37,8 +38,8 @@ use cg_agent::etw::{events_lost, SESSION_NAME};
 use cg_agent::instance_lock::{self, LockOutcome, STDERR_ANOTHER_INSTANCE};
 use scm::*;
 use windows_sys::Win32::System::Services::{
-    SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_RUNNING,
-    SERVICE_STOPPED,
+    SERVICE_ACCEPT_POWEREVENT, SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN,
+    SERVICE_ACCEPT_STOP, SERVICE_RUNNING, SERVICE_STOPPED,
 };
 
 // ---------------------------------------------------------------------------
@@ -46,8 +47,8 @@ use windows_sys::Win32::System::Services::{
 // ---------------------------------------------------------------------------
 
 /// install_ac_007: the service reports `RUNNING` accepting `STOP`,
-/// `SHUTDOWN` and `PRESHUTDOWN` alone; `STOP` during normal delivery is
-/// prompt, stops the capture before one final `going_offline` POST, reports
+/// `SHUTDOWN`, `PRESHUTDOWN` and the power events alone; `STOP` during normal
+/// delivery is prompt, stops the capture before one final `going_offline` POST, reports
 /// `STOPPED` with code 0 and leaves no agent ETW session; a second start
 /// succeeds. Entries 1000 (with the version) and 1001 are written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -86,8 +87,12 @@ async fn install_ac_007_stop_during_delivery_is_clean_and_permits_restart() {
         assert_pending_progress(&running, "START_PENDING");
         assert_eq!(
             running.status.dwControlsAccepted,
-            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_PRESHUTDOWN,
-            "install_ac_020: RUNNING accepts STOP, SHUTDOWN and PRESHUTDOWN and no other control"
+            SERVICE_ACCEPT_STOP
+                | SERVICE_ACCEPT_SHUTDOWN
+                | SERVICE_ACCEPT_PRESHUTDOWN
+                | SERVICE_ACCEPT_POWEREVENT,
+            "install_ac_020, silent_ac_016: RUNNING accepts STOP, SHUTDOWN, PRESHUTDOWN and the \
+             power events and no other control"
         );
         assert!(
             common::wait_until(Duration::from_secs(60), || online_count(&heartbeat)
@@ -122,6 +127,21 @@ async fn install_ac_007_stop_during_delivery_is_clean_and_permits_restart() {
             common::envelope_status(received.last().expect("a final POST")),
             "going_offline",
             "start {round}: the last POST is the final going_offline"
+        );
+        // SPEC-036 silent_ac_016, of a real service: only the last says why.
+        let leaving = |envelope: &serde_json::Value| {
+            envelope["body"]["host_state"]
+                .as_object()
+                .expect("host_state in every body")
+                .get("leaving")
+                .cloned()
+        };
+        let (last, before) = received.split_last().expect("a final POST");
+        assert_eq!(leaving(last), Some(serde_json::json!("stop")));
+        assert_eq!(
+            before.last().and_then(leaving),
+            None,
+            "start {round}: the service was going on"
         );
         assert_eq!(
             events_lost(SESSION_NAME),

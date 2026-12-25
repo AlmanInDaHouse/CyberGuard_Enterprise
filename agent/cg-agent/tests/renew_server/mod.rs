@@ -200,6 +200,8 @@ pub struct Plan {
     /// Renewals whose pending certificate is stored, then the connection
     /// closed without a response.
     pub drop_renewals: u32,
+    /// A renewal is read, and neither answered nor closed.
+    pub hold_renewals: bool,
     /// After each renewal's answer, the row restored as this says.
     pub restore_after_renewal: Option<Restore>,
     /// Heartbeats that promote the pending certificate, then close without
@@ -464,7 +466,7 @@ async fn handle(
         };
         let status = match &outcome {
             Outcome::Answer(status, _) => *status,
-            Outcome::Close => 0,
+            Outcome::Close | Outcome::Hold => 0,
         };
         state.requests.lock().unwrap().push(Request {
             path,
@@ -475,6 +477,9 @@ async fn handle(
             connection,
             at,
         });
+        if matches!(outcome, Outcome::Hold) {
+            std::future::pending::<()>().await;
+        }
         let Outcome::Answer(status, answer) = outcome else {
             return Ok(());
         };
@@ -502,6 +507,8 @@ enum Outcome {
     Answer(u16, Value),
     /// Close the connection without an HTTP response.
     Close,
+    /// Keep it open, without one.
+    Hold,
 }
 
 /// Which of the row's certificates was presented, and its key.
@@ -630,6 +637,9 @@ fn renew(state: &State, der: &[u8], envelope: &Value) -> Outcome {
         return Outcome::Answer(409, json!({ "error": "replay" }));
     }
     let mut plan = state.plan.lock().unwrap();
+    if plan.hold_renewals {
+        return Outcome::Hold;
+    }
     if let Some((status, error)) = plan.renew_status {
         return Outcome::Answer(status, json!({ "error": error }));
     }
