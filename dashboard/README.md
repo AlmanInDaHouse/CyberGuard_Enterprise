@@ -16,7 +16,7 @@ SPEC-026 §Operational §9 brings the pages in four phases, all built.
 - `/overview`, `/coverage` and `/playbooks`, every role's (SPEC-033): the KPIs of a period of UTC days with the alerts per day and the incidents by severity as charts with their tables, and the period report's download; the ATT&CK coverage of the loaded rules by tactic and technique, with each rule's state and its alerts of 30 days; the org's playbook executions, by status and playbook, a page at a time, each with its steps and incident, a stalled run marked in words.
 - `/agents`, for admins and analysts: the agents, by state and enrolling token, a page at a time, each with its host name, platform, version, last heartbeat, certificate's end, revocation and copy flag; for an admin, an agent's revocation with its reason.
 - `/tokens`, for admins: the enrollment tokens, a page at a time, a new token for one use or several shown once with a warning that it will not be shown again, a token's withdrawal and the agents it enrolled.
-- `/users`, for admins: the users, their invitations, resets, roles and statuses.
+- `/users`, for admins: the users, their invitations, resets, roles and statuses. A new user, a new invitation, a reset, a change of role and an enable each ask for the admin's own authenticator code (SPEC-037 §Operational §2), in the new user's form or in one the row opens; a disable and an invitation's withdrawal do not.
 - `/audit`, for admins: the audit log, by action, user, outcome and time, the triage history, by object and time, and the detection controls' history (SPEC-031), each a view of its own a page at a time; each read is recorded in the audit log, and forwards the request's `X-Forwarded-For`.
 - `/account`: the password change.
 

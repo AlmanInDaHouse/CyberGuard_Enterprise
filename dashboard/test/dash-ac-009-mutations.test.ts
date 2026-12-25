@@ -69,7 +69,7 @@ const CASES: Case[] = [
     name: "users",
     handler: createUser as Handler,
     api: "/v1/users",
-    body: { email: "new@dash009.test", role: "analyst" },
+    body: { email: "new@dash009.test", role: "analyst", totp_code: "123456" },
     hasId: false,
     session: true,
   },
@@ -77,7 +77,7 @@ const CASES: Case[] = [
     name: "users/[id]/role",
     handler: userRole,
     api: `/v1/users/${ID}/role`,
-    body: { role: "viewer" },
+    body: { role: "viewer", totp_code: "123456" },
     hasId: true,
     session: true,
   },
@@ -85,7 +85,7 @@ const CASES: Case[] = [
     name: "users/[id]/status",
     handler: userStatus,
     api: `/v1/users/${ID}/status`,
-    body: { status: "disabled" },
+    body: { status: "active", totp_code: "123456" },
     hasId: true,
     session: true,
   },
@@ -93,7 +93,7 @@ const CASES: Case[] = [
     name: "users/[id]/invitation",
     handler: userInvitation,
     api: `/v1/users/${ID}/invitation`,
-    body: {},
+    body: { totp_code: "123456" },
     hasId: true,
     session: true,
   },
@@ -109,7 +109,7 @@ const CASES: Case[] = [
     name: "users/[id]/reset",
     handler: userReset,
     api: `/v1/users/${ID}/reset`,
-    body: {},
+    body: { totp_code: "123456" },
     hasId: true,
     session: true,
   },
@@ -366,6 +366,7 @@ describe.each(CASES)("dash_ac_009 — POST /api/$name", (c) => {
       [400, "bad_request"],
       [401, "invitation_rejected"],
       [403, "forbidden"],
+      [403, "totp_rejected"],
       [404, "not_found"],
       [409, "user_has_credentials"],
       [429, "rate_limited"],
@@ -453,6 +454,36 @@ describe("dash_ac_009 — the token's integers", () => {
   });
 });
 
+// SPEC-037 §Operational §2: enabling a user takes the admin's code, disabling one takes none; the
+// handler sends on what came, and the api decides which status needs one.
+describe("dash_ac_009 — a status with its code, or without", () => {
+  const status = CASES.find((c) => c.name === "users/[id]/status") as Case;
+
+  test.each([[{ status: "disabled" }], [{ status: "active", totp_code: "123456" }]])(
+    "%j is sent on as it came",
+    async (body) => {
+      answer(200, { ok: true });
+      const res = await call(status, {}, JSON.stringify(body));
+      expect(res.status).toBe(200);
+      expect(JSON.parse(String(sent().init?.body))).toEqual(body);
+    },
+  );
+
+  test("a refused code keeps both cookies", async () => {
+    answer(403, { error: "totp_rejected" });
+    const res = await call(status);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "totp_rejected" });
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  test("a code that is not a string answers 400 without calling the api", async () => {
+    const res = await call(status, {}, JSON.stringify({ status: "active", totp_code: 123456 }));
+    expect(res.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("dash_ac_009 — the assignee's null", () => {
   const assignee = CASES.find((c) => c.name === "incidents/[id]/assignee") as Case;
   const status = CASES.find((c) => c.name === "incidents/[id]/status") as Case;
@@ -498,6 +529,7 @@ describe("dash_ac_009 — the handlers against the api", () => {
     currentTotp: () => string;
     totpAt: (secret: string, steps?: number) => string;
     DEFAULT_PASSWORD: string;
+    KNOWN_TOTP_SECRET: string;
   };
 
   beforeAll(async () => {
@@ -568,17 +600,22 @@ describe("dash_ac_009 — the handlers against the api", () => {
 
   test("an invited user's first sign-in, then a password change", async () => {
     await helpers.insertUserDirect(config, { email: "admin@dash009.test", role: "admin" });
-    const admin = await signIn(
-      "admin@dash009.test",
-      helpers.DEFAULT_PASSWORD,
-      helpers.currentTotp(),
-    );
+    const signInCode = helpers.currentTotp();
+    const admin = await signIn("admin@dash009.test", helpers.DEFAULT_PASSWORD, signInCode);
 
-    const created = await handleMutation(
-      post("/api/users", { email: "analyst@dash009.test", role: "analyst" }, admin),
-      api,
-      MUTATIONS.createUser,
-    );
+    // The creation takes the admin's own code (SPEC-037 §Operational §2): the login's is used up,
+    // and refused with the session standing; the next step's is taken.
+    const create = (totp_code: string) =>
+      handleMutation(
+        post("/api/users", { email: "analyst@dash009.test", role: "analyst", totp_code }, admin),
+        api,
+        MUTATIONS.createUser,
+      );
+    const refused = await create(signInCode);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: "totp_rejected" });
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    const created = await create(helpers.totpAt(helpers.KNOWN_TOTP_SECRET, 1));
     expect(created.status).toBe(201);
     const { invitation } = (await created.json()) as { invitation: { token: string } };
 
@@ -636,7 +673,15 @@ describe("dash_ac_009 — the handlers against the api", () => {
       helpers.currentTotp(),
     );
     const res = await handleMutation(
-      post("/api/users", { email: "other@dash009.test", role: "viewer" }, analyst),
+      post(
+        "/api/users",
+        {
+          email: "other@dash009.test",
+          role: "viewer",
+          totp_code: helpers.totpAt(helpers.KNOWN_TOTP_SECRET, 1),
+        },
+        analyst,
+      ),
       api,
       MUTATIONS.createUser,
     );

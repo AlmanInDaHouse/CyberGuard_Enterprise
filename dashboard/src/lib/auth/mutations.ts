@@ -57,18 +57,31 @@ export const MUTATIONS = {
     session: true,
     clearsCookies: true,
   },
-  createUser: { path: () => "/v1/users", hasId: false, fields: ["email", "role"], session: true },
-  userRole: { path: (id) => `/v1/users/${id}/role`, hasId: true, fields: ["role"], session: true },
+  // SPEC-037 §Operational §2: the acts on users that let someone order carry the admin's code; a
+  // status does when it enables, which the api checks.
+  createUser: {
+    path: () => "/v1/users",
+    hasId: false,
+    fields: ["email", "role", "totp_code"],
+    session: true,
+  },
+  userRole: {
+    path: (id) => `/v1/users/${id}/role`,
+    hasId: true,
+    fields: ["role", "totp_code"],
+    session: true,
+  },
   userStatus: {
     path: (id) => `/v1/users/${id}/status`,
     hasId: true,
-    fields: ["status"],
+    fields: ["status", "totp_code"],
+    optional: ["totp_code"],
     session: true,
   },
   userInvitation: {
     path: (id) => `/v1/users/${id}/invitation`,
     hasId: true,
-    fields: [],
+    fields: ["totp_code"],
     session: true,
   },
   userInvitationWithdraw: {
@@ -77,7 +90,12 @@ export const MUTATIONS = {
     fields: [],
     session: true,
   },
-  userReset: { path: (id) => `/v1/users/${id}/reset`, hasId: true, fields: [], session: true },
+  userReset: {
+    path: (id) => `/v1/users/${id}/reset`,
+    hasId: true,
+    fields: ["totp_code"],
+    session: true,
+  },
   invitationTotp: {
     path: () => "/v1/invitations/totp",
     hasId: false,
