@@ -103,9 +103,9 @@ async fn response_ac_012_a_console_isolates_and_releases_nothing() {
     assert_eq!(response::file(&path)["last_sequence"], 3);
 }
 
-/// Without acts for its platform, a kill is not obeyed either, and says why.
+/// The same on the acts a console has by itself, on every platform.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn response_ac_012_the_portable_acts_answer_not_installed() {
+async fn response_ac_012_a_consoles_own_acts_isolate_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("response.json");
     let received = console(&[response::order(1, "isolate")], None, &path).await;

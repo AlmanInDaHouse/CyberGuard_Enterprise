@@ -53,8 +53,9 @@ pub enum CgesEvent {
 }
 
 /// CGES Process Activity event — wire shape per SPEC-005 §AC + OCSF
-/// Process Activity (class_uid 1007). The full 15-field shape mirrors
-/// the cges_events ClickHouse table DDL from Phase 3.5.E γ.
+/// Process Activity (class_uid 1007). The full shape mirrors the
+/// cges_events ClickHouse table DDL from Phase 3.5.E γ, with the column
+/// SPEC-037 §Data contracts §5 adds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CgesProcessActivity {
     pub event_id: String,

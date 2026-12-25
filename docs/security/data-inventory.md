@@ -108,7 +108,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.uid` | `process_uid` | Built by the agent | `<agent_id>:<pid>:<creation time>` (`agent/cg-agent/src/etw/uid.rs:13-15`) |
 | `process.name` | `process_name` | The last segment of the image path | (`agent/cg-agent/src/paths.rs:127-129`) |
 | `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone, which Windows cuts to 14 characters and the agent restores whole when it saw the start and the cut name begins that start's (`agent/cg-agent/src/etw/types.rs:52-57`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
-| `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty |
+| `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty. A start also carries `process.cg_kernel_created_time` (column `process_kernel_created_time`), from `CreateTime`: the process's creation time as Windows records it, a fraction of a millisecond earlier, by which an order to end the process finds it (SPEC-037) |
 | `process.parent_pid` | `process_parent_pid` | `ParentProcessID` | Empty when Windows gives 0 |
 | `process.exit_code` | `process_exit_code` | `ExitCode` | On an end only |
 | `process.command_line` | `process_command_line` | None | **Always empty.** The agent asks the provider for `CommandLine` (`agent/cg-agent/src/etw/session.rs:439`), which this provider does not have (`docs/adr/0020-process-command-line-and-user.md:12`, `:14`). |
