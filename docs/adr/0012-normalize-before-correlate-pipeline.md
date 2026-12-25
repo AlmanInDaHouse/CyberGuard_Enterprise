@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-05-30
-- Last updated: 2026-12-16
+- Last updated: 2026-12-25
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -388,6 +388,69 @@ MVP is single-instance. Multi-instance / HA execution (serializing cycles across
 - A timespan each org sets: an operator surface (roadmap §F), the deployment contract's. Deferred.
 - A group value (an address, an account) or its keyed hash in the subject: data about a person in a key without retention, or cryptography, both Manuel's. Not proposed.
 - A rule compiled into a ClickHouse aggregate: the rule evaluated twice, the second in SQL over raw columns. Point 3's reopen.
+
+## Amendment 2026-12-18: an alert the server raises, without a source event (SPEC-036)
+
+**Status.** Proposed by Claude Code on 2026-12-18, with SPEC-036 (a silent agent raises an alert) and the threat model's Amendment 2026-12-18, and ratified by Manuel on 2026-12-25 ("Si a A2"). ADR-0012 remains `Accepted`.
+
+**Context.** Nothing tells anyone that an enrolled agent stopped reporting. An attacker who stops or kills the agent on a host is invisible until someone opens the overview, which counts the silent agents (SPEC-033 §Operational §2). SPEC-017 sent server-side offline detection to "a later agent-health SPEC" (`docs/specs/SPEC-017-agent-capture-normal-run-path.md:47`); ADR-0004 calls an agent offline after three missed heartbeats (`docs/adr/0004-agent-server-protocol.md:85`). The analyst's channels are the triage of alerts and incidents and the notification, which fires on an incident's creation alone (`docs/adr/0017-incident-email-notification.md:76`, its Amendment 2026-12-15 item 3). An incident is made of alerts, and §6 requires every alert to cite at least one `cges_events.event_id` (`:140`; `schemas/cges/v0.1/classes/alert.json:48`). A silence is the absence of events: there is none to cite. The agent's heartbeats are rows of ClickHouse's `heartbeats`, which carry no event id, and its `last_seen` is a column of Postgres's `agents`.
+
+**Amendment.**
+
+1. **A built-in rule.** An alert whose `rule_id` matches `^cg[.][a-z0-9_]+$` is raised by ingest's own code from state the service holds, not by a rule file. The rule files' ids are `^rule[.][a-z0-9_]+$` (`services/ingest/src/detect/engine.ts:289`, and the catalog's check, `services/ingest/src/db/migrations/0013_detection_controls.ts:36`), so no file under `rules/` can take a built-in id. Each built-in id is created by a SPEC, which states what it reads, its condition, its severity, its score and its `cg_mitre`. The first is `cg.agent_silent` (SPEC-036).
+2. **Without a source event.** A built-in rule's alert has an empty `source_events`. Every other alert keeps at least one source event, as §6 states. A built-in's alert cites no event even where one exists near it, so that `source_events` keeps one meaning: the events the alert was derived from.
+3. **Its detection source is `rule`.** ADR-0005's values are `rule`, `ml` and `hybrid` (`docs/adr/0005-detection-rules-and-ml-in-parallel.md:32`). A built-in is a fixed condition that a SPEC states, not a model, so it is a rule. With `rule`, ADR-0005's action policy and the playbooks' `trust_sources` apply to it unchanged, and the shipped playbook's `["rule"]` reads it. A fourth value would change ADR-0005, `alert.json`'s enum, the `CHECK` on `cg_detection_source` and the playbooks' grammar.
+4. **The `CHECK`.** §6's `alerts_source_events_nonempty` becomes:
+
+   ```sql
+   CONSTRAINT alerts_source_events_nonempty CHECK (
+     CASE WHEN rule_id ~ '^cg[.][a-z0-9_]+$'
+          THEN cg_detection_source = 'rule' AND cardinality(source_events) = 0
+          ELSE cardinality(source_events) >= 1
+     END)
+   ```
+
+   An `ml` alert's `rule_id` may be `NULL`; the `CASE` then takes its `ELSE`. The constraint keeps its name. The migration that replaces it lands with SPEC-036's code.
+5. **Its score.** The SPEC that creates a built-in sets its `heuristic_score`; `final_score` follows §4, a rule-only alert's being its `heuristic_score`.
+6. **Its dedup key.** §5's form, `<agent_id>::<rule_id>::<subject>::<bucket_5min>`. Its subject is the built-in SPEC's, under the Amendment 2026-12-16 point 2's limit: no address, account name, SID, domain or host name. Its bucket is taken from the alert's `event_time`, which that SPEC defines.
+7. **`alert.json`.** Proposed here, and changed with SPEC-036's code after ratification, the schema's validation tests with it. In `properties.source_events`, `"minItems": 1` becomes `"minItems": 0`. A third entry joins `allOf`:
+
+   ```json
+   {
+     "if": {
+       "properties": { "rule_id": { "pattern": "^cg[.][a-z0-9_]+$" } },
+       "required": ["rule_id"]
+     },
+     "then": {
+       "properties": {
+         "cg_detection_source": { "const": "rule" },
+         "source_events": { "maxItems": 0 }
+       }
+     },
+     "else": {
+       "properties": { "source_events": { "minItems": 1 } }
+     }
+   }
+   ```
+
+   Every alert that validated before still validates. A built-in's alert validates only with `rule` and no source event. A consumer that reads `source_events[0]` must accept an empty list. The repository's readers do: the drill answers an incident with no events with `events: []` (`docs/specs/SPEC-010-forensic-event-drill.md:48`), the sealed export's root for no event is `chain_0 = SHA-256("")` (`docs/specs/SPEC-012-forensic-evidence-hashchain.md:49-53`, `:58`), the report writes "No events." (`services/api/src/forensic/report.ts:123`), and the alert's detail checks the first id for `undefined` (`services/api/src/detection/service.ts:690`).
+
+**Effect on other sections.**
+
+- **§2.** The rules read `cges_events` as stated. A built-in reads what its SPEC names: SPEC-036 reads `agents.last_seen` in Postgres and nothing in ClickHouse.
+- **§5.** Read with item 6.
+- **§6.** Its `CHECK` is item 4. Its sentence "`source_events` … >= 1 `cges_events.event_id`" holds for every alert but a built-in's. The insert stays `ON CONFLICT (dedup_key) DO NOTHING`.
+- **ADR-0005.** Unchanged. Its harness obligation, that a scenario under `harness/scenarios/` shows "the relevant Sigma rule" firing (`:63`), reaches rule files and ML models. A built-in has no events for a scenario to replay, so its SPEC's acceptance tests take the scenario's place.
+- **ADR-0013.** Unchanged: a built-in's alert has an `event_time`, which its incident windows on (§1). SPEC-036 gives the silence's incident a grouping key of its own (its §Data contracts §4), which SPEC-007 sets.
+- **ADR-0017.** Unchanged: a built-in's alert notifies when it creates an incident, as any alert does.
+
+**Alternatives considered.**
+
+- A fourth detection source (`system` or `health`): rejected (item 3).
+- The agent's last stored event as the source event: rejected. It states a provenance that is false, and an agent that sent no event would raise nothing.
+- A synthetic event id: rejected. It names no row, and `source_events` would stop meaning the events the alert came from.
+- A CGES event that the server writes into `cges_events`: rejected. That needs a new class and its ADR, and the service would store telemetry it did not receive.
+- A notification of its own, outside incidents: rejected. It amends ADR-0017's "only on incident creation", and the silence would stay outside triage.
 
 ## References
 

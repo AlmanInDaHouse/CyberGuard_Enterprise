@@ -1267,6 +1267,40 @@ for v1. R9 is unchanged; a search by `time` misses an event whose agent stamped 
 searched, which R9's destination, a bound ahead of arrival, would narrow. R7 is unchanged: the api
 changes no alert's suppression or matched attributes (SPEC-031). R18 is unchanged.
 
+## Amendment 2026-12-18 (SPEC-036): an agent that stops reporting
+
+**Status.** Proposed by Claude Code on 2026-12-18, with ADR-0012's Amendment 2026-12-18 and SPEC-036, and ratified by Manuel on 2026-12-25 ("Si a A2"). It adds to §1 and §2 and to the accepted threats. What it states as built is what SPEC-036's code brings: until that code lands, nothing in this document changes. The threat model remains `Accepted`.
+
+**Context.** An attacker with administrative rights on a host can stop or kill the agent there, block its traffic, or take the host off the network. From then on the host sends nothing, and before SPEC-036 nothing told anyone. The overview counts the silent agents (SPEC-033), but only for someone who opens it.
+
+**The amendment.**
+
+- **§1 Agent, Denial of Service**, add: *the agent silenced on its host.* Mitigated by a signal on the server. When an enrolled agent that is not revoked and has reported at least once sends no heartbeat for 15 minutes, by the database's clock, and ingest's health guard allows it (its §2 entry below), ingest raises one alert, `cg.agent_silent`, at severity Medium (3). The alert opens its own incident, so the email and the webhook announce it whenever they are set (ADR-0017). It is raised once for each silence. When the agent reports again, the time is recorded. The signal fires whatever caused the silence:
+  - the agent's service stopped, or its process killed or crashed;
+  - the host isolated from the network, its traffic to ingest blocked, or the path between them down;
+  - the host shut down, asleep, hibernating or suspended;
+  - the agent refused by ingest, for example a certificate past its expiry;
+  It does not fire for an agent that runs but whose POSTs are answered `500` (`services/ingest/src/routes/heartbeat.ts:327-331`): `last_seen` does not move, but each `500` resets the health guard (SPEC-036 §Operational §2). An element that ingest attributes is kept apart and answered `200`, so it does not stop the agent's `last_seen` either.
+
+  It does not tell these causes apart. The analyst does that from the incident, the host's last events and what is known of the host.
+- **§1 Agent, Denial of Service**, add, not mitigated:
+  - *A silence shorter than 15 minutes.* An attacker who stops the agent, acts, and starts it again within the threshold raises no signal. What the agent captured before the stop and buffered in memory is lost with the process (ADR-0009).
+  - *An agent kept alive but blinded.* A process that keeps the heartbeat flowing while capture loses events raises no silence. The agent exits when its ETW session or Security log subscription fails to open (SPEC-017, SPEC-020), which this signal sees, but not when an attacker filters the events it receives.
+  - *An agent that never reported.* An agent whose `last_seen` is empty raises nothing. The overview counts it as silent.
+  - *A revoked agent.* It raises nothing, from its revocation on.
+  - *An ingest restarted more often than every 15 minutes.* Each start resets the health guard, so no silence is raised while the restarts go on.
+  - *A cloned identity.* A copy of the agent's identity that keeps reporting keeps `last_seen` fresh and masks the real host's silence; the copy raises `duplicate_signal` (`services/ingest/src/db/migrations/0010_agent_certificates.ts:58`) where SPEC-025 detects it, not a silence.
+- **§2 cg-ingest, Denial of Service**, add: *ingest or a store down.* While ingest is down, or a store its heartbeat route needs (Postgres, ClickHouse, Redis), no agent's `last_seen` moves. At recovery every agent would look silent. Ingest therefore raises nothing until 15 minutes have passed since the later of its start and the last store failure its heartbeat route met: a `503` from a store, a `500` storing events, a failed update of an agent's row, a failed scan, or a gap between scans that a suspend of the server leaves (SPEC-036 §Operational §2). After that, an agent whose own last heartbeat is 15 minutes old is raised, including one that went silent before or during the outage. While ingest is down, no signal is raised at all, and the outage itself raises none: an outage of the server is the operator's to monitor.
+- **Threats explicitly accepted in MVP**, add:
+  - **A silence alert can be a normal shutdown.** A laptop closed for the night, a host rebooted for longer than 15 minutes, a virtual machine suspended, or a host retired without its agent being revoked: each raises an incident and a notification. When the scan first runs after SPEC-036's code lands, an agent that is already silent raises one alert (SPEC-036 Open question 2). The analyst closes the incident, or an admin revokes a retired host's agent.
+  - **A site outage raises one incident per agent.** Hosts that lose the network together raise an incident each, notified one by one; a scan sends at most 100 new silences, and the rest wait for the next scans. Grouping simultaneous silences into one incident is after v1.
+  - **An operator's playbook can act on a silent host.** A playbook that trusts `rule` and asks for a severity of 3 or less runs on every silence incident, and so, often, on a host shut down normally. The shipped playbook asks for 4 and does not run. Its actions reach no host in v1 (ADR-0021), but an operator who writes such a playbook gets its notifications for every normal shutdown.
+  - **An enrolled agent can postpone every silence.** A client with a valid agent identity that drives ClickHouse into a state error (too many parts, the memory limit) makes the heartbeat route answer `503`. Each time, nothing is raised for 15 minutes, in every org. The rate limits bound that load, and the logs record each failure. The same holds for an element ClickHouse refuses outside its data codes, which the route answers `500`: each such POST resets the guard, and repeated within each 15 minutes it holds the signal off for as long as it goes on.
+  - **No one can mute the signal in v1.** A silence alert passes through no suppression and no rule state (SPEC-031), because the built-in rule is not in the catalog. An admin who could disable it would blind the signal for every host. The cost is the noise above.
+  - Manuel's ratification of this amendment is their acceptance.
+
+**Effect on other sections.** None is restated. §1's existing Denial of Service lines stand. The accepted *Containment is not performed* stands: the signal acts on no host. ADR-0004's "offline after three consecutive missed heartbeats" (`docs/adr/0004-agent-server-protocol.md:85`) is not the signal's threshold: SPEC-036 waits 15 minutes, as SPEC-033's overview does by default.
+
 ## Amendment 2026-12-25 (SPEC-037): the server orders the agent
 
 **Status.** Ratified by Manuel on 2026-12-25 ("Doy si a todo y sigo tus recomendaciones en lo demás").

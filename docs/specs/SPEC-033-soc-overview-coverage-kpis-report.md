@@ -625,6 +625,14 @@ the agent of its incident.
 **Effect.** No route, field or right changes: the code of §Data contracts §6 already answers an
 execution's `agent_id` to every role, and the agents' inventory stays an admin's and an analyst's.
 
+## Amendment 2026-12-18: a built-in rule's alerts in the coverage
+
+**What surfaced it.** SPEC-036 and ADR-0012's Amendment 2026-12-18, proposed on 2026-12-18 and ratified by Manuel on 2026-12-25. A built-in rule, `^cg[.][a-z0-9_]+$`, raises alerts from ingest's own code. The first is `cg.agent_silent`, an agent that stopped reporting. It is never in SPEC-031's catalog, whose check admits `rule.` ids alone (`services/ingest/src/db/migrations/0013_detection_controls.ts:36`). §Data contracts §5's `not_loaded` holds "one entry per `rule_id` of the org's alerts in the window that is not a loaded rule", so it would list `cg.agent_silent` as a rule not loaded, with the title `null`. That is false: the rule is loaded with ingest's code and is not a detection asset of the catalog.
+
+**The amendment.** In §Data contracts §5, `not_loaded` holds one entry per `rule_id` of the org's alerts in the window that is not a loaded rule and does not match `^cg[.][a-z0-9_]+$`. A built-in rule's alerts still count in the overview's `alerts` figures and in its `top_rules`, unchanged. They count in no figure of the coverage. overview_ac_003 adds an alert of `cg.agent_silent` to its alerts and asserts that `not_loaded` does not list it, and that `alerts.total` counts it.
+
+**Effect.** It takes effect with SPEC-036's code, in `readCoverage` (`services/api/src/overview/queries.ts`), which builds `not_loaded`. No route, field or right changes.
+
 ## References
 
 - [SPEC-009](SPEC-009-read-slice.md), [SPEC-013](SPEC-013-forensic-report-render.md),
