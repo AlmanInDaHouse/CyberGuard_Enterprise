@@ -235,16 +235,16 @@ events are (`:202-204`), and only the server's administrator reads it.
   rules per class (`:186-206`), applied to rows already stored when a period changes
   (`:216-233`).
 - ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
-  (`docs/operations/data-protection.md:141`).
+  (`docs/operations/data-protection.md:142`).
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
   incidents, the triage history, playbook records, agents, enrollment tokens, the rule catalog,
   the rules' states, the suppressions and the detection controls' history); nothing in the
-  product deletes a Postgres row (`docs/operations/data-protection.md:131`, `:144`). An alert keeps
+  product deletes a Postgres row (`docs/operations/data-protection.md:132`, `:145`). An alert keeps
   the ids of the events it cites and its matched attributes, a logon's SID and source address or a
   connection's addresses among them, after the events are deleted; a suppression keeps its
   conditions, and an explorer search's audit row the values searched for (threat model R19).
 - The backups have no period of their own: removing them is the operator's
-  (`docs/operations/data-protection.md:224`).
+  (`docs/operations/data-protection.md:225`).
 - **[Owner] [Counsel]** Whether 365 days is the right default for each class, and whether Postgres
   records about people (the audit log, users) need a period, is the buyer's decision with counsel;
   the product offers no period for them.
@@ -254,11 +254,11 @@ events are (`:202-204`), and only the server's administrator reads it.
 | Reader | What it reads | Basis |
 |---|---|---|
 | Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions | `services/ingest/src/detect/read-model.ts:158-165` |
-| A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:118` |
+| A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:119` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
 | The api's ClickHouse user | Rows of classes 1007, 4001 and 3002 of `cges_events` alone, each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:29-32` |
 | Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:23`, `:27` |
-| The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:120` |
+| The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:121` |
 
 No product role reads heartbeats or events kept apart.
 
@@ -315,7 +315,7 @@ not*.
 | Webhook posts | An incident's id, org, title, severity, rule id, agent id and the time of the event that raised it, and, from a playbook's step, its rendered text, posted to `CG_NOTIFY_WEBHOOK_URL`; never for an alert a suppression marks | Leaves the server for the receiver the operator chose, often a third party's service; no field an endpoint writes: no host name, user name, process name, image path or address |
 | Period reports | None: an org's figures over a range of days, its top rules, its high-severity incidents with their titles, its coverage, its agents' and playbook executions' counts; no requester, assignee, email, user name or host name | Leaves the server with the user who downloaded it, any role; CyberGuard keeps no copy and records each in the audit log with its dates and SHA-256 |
 
-Sources: `docs/operations/data-protection.md:80-85`, `:118`, `:168-184`.
+Sources: `docs/operations/data-protection.md:80-85`, `:119`, `:169-185`.
 
 ## Data about CyberGuard's own users and the people who reach it
 
@@ -336,7 +336,7 @@ Sources: `docs/operations/data-protection.md:80-85`, `:118`, `:168-184`.
 | An email address quoted by a Postgres error (a duplicate user) | The Postgres container log | As the container logs | Root on the host |
 | Two cookies, `__Host-cgsess` and `__Host-cgcsrf` | The user's browser | Until the browser session ends or the user signs out | The browser |
 
-Sources: `docs/operations/data-protection.md:21`, `:71-99`, `:146-166`. The audit log holds no
+Sources: `docs/operations/data-protection.md:21`, `:71-100`, `:147-167`. The audit log holds no
 email address, password, TOTP code, invitation link or enrollment token
 (`docs/operations/data-protection.md:78`).
 
@@ -345,21 +345,21 @@ email address, password, TOTP code, invitation link or enrollment token
 `backup.sh` writes two files, both encrypted with `gpg` (AES256) under `CG_BACKUP_PASSPHRASE`
 (`deploy/docker/backup.sh:58-59`): a dump of Postgres, with every record above, and an archive of
 ClickHouse's database, with every event of every class. They do not hold Valkey, the logs or
-`.env` (`docs/operations/data-protection.md:211-226`). Keeping and deleting them is the
+`.env` (`docs/operations/data-protection.md:212-227`). Keeping and deleting them is the
 operator's.
 
 ## Erasure and data-subject requests
 
 - The bundle has no command or route that exports or deletes one person's data
-  (`docs/operations/data-protection.md:251`). A user of CyberGuard is disabled, which ends their
+  (`docs/operations/data-protection.md:252`). A user of CyberGuard is disabled, which ends their
   sessions and keeps their rows.
 - An endpoint's events leave ClickHouse at the end of their period. The one lever that removes
   them sooner is a shorter period for the whole class, 7 days at the least, which applies to every
-  person alike (`docs/operations/data-protection.md:253`). What Postgres keeps of an endpoint's
+  person alike (`docs/operations/data-protection.md:254`). What Postgres keeps of an endpoint's
   people, an alert's matched attributes, a suppression's `user_name` condition and an explorer
   search's audit row, stays without a period (above).
 - The whole installation is erased with `docker compose down -v` and the removal of the backups,
-  `.env` and shipped logs (`docs/operations/data-protection.md:230-245`); that is logical
+  `.env` and shipped logs (`docs/operations/data-protection.md:231-246`); that is logical
   deletion, not a secure erasure of the media.
 - **[Owner] [Counsel]** How a client answers a request of access or erasure by an employee whose
   logons or processes are stored, given that the product can neither export nor delete one

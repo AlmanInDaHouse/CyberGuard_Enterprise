@@ -127,7 +127,7 @@ You can ask for access to your data, its rectification or erasure, restriction o
 and object to processing based on legitimate interest, by writing to [contact]. Some rights may be
 limited where data is needed to investigate an incident or defend legal claims. [Internal note
 for the customer, delete before issuing: the product cannot export or delete one person's events;
-the only lever is a shorter period for a whole class (`docs/operations/data-protection.md:251-253`).
+the only lever is a shorter period for a whole class (`docs/operations/data-protection.md:252-254`).
 Decide how requests are answered before issuing this notice.]
 
 You may complain to the Agencia Española de Protección de Datos (<https://www.aepd.es>) [or the authority

@@ -188,7 +188,7 @@ setup.sh: filled: CG_PG_SUPERUSER_PASSWORD CG_PG_INGEST_OWNER_PASSWORD CG_PG_ING
 
 While a hostname is empty, or `provided` mode lacks a TLS file, it changes nothing, names what is missing (for instance `setup.sh: missing: tls/dashboard.crt tls/dashboard.key`) and exits with status 1. Once the secrets are filled, a further run changes nothing and prints `setup.sh: nothing to fill`. When you replace `tls/dashboard.key` later, run `sh setup.sh` again, which gives the new key to the proxy's user ([configuration](configuration.md)).
 
-Keep a copy of `.env` apart from the backups. It is the installation's master secret: it holds the keys to the CA, to the users' TOTP secrets and to the forensic key, which the database holds encrypted, and `CG_BACKUP_PASSPHRASE`, which the backups are encrypted under. Losing it with no copy loses the CA, the TOTP secrets and the forensic key (ADR-0022 §Consequences), and leaves every backup encrypted under a passphrase no one holds.
+Keep a copy of `.env` apart from the backups. It is the installation's master secret: it holds the keys to the CA, to the users' TOTP secrets, to the forensic key and to the command key, which the database holds encrypted, and `CG_BACKUP_PASSPHRASE`, which the backups are encrypted under. Losing it with no copy loses the CA, the TOTP secrets, the forensic key and the command key (ADR-0022 §Consequences), and leaves every backup encrypted under a passphrase no one holds.
 
 ## Start the stack
 
@@ -225,7 +225,7 @@ Then start the stack:
 docker compose up -d --wait
 ```
 
-It pulls the images and initialises the three stores on their empty volumes. It runs the migration one-shots, `ingest-migrate` and then `api-migrate`, and starts ingest once `ingest-migrate` has completed, the api once both have, then the dashboard and the proxy, each once the service before it is healthy. When it returns with status 0, the seven services are healthy and the two one-shots have exited with status 0. At its first start ingest generates its CA and its server certificate, and the api the forensic key.
+It pulls the images and initialises the three stores on their empty volumes. It runs the migration one-shots, `ingest-migrate` and then `api-migrate`, and starts ingest once `ingest-migrate` has completed, the api once both have, then the dashboard and the proxy, each once the service before it is healthy. When it returns with status 0, the seven services are healthy and the two one-shots have exited with status 0. At its first start ingest generates its CA and its server certificate, and the api the forensic key and the command key.
 
 When it fails, the services' last lines show why:
 
@@ -276,6 +276,27 @@ sha256:<64 lowercase hexadecimal characters>
 ```
 
 Record the `sha256:` line outside CyberGuard: in the installation's change record, signed by whoever performed the installation, and in a copy handed to whoever audits the deployment. An auditor checks a forensic export against that record, never against the key the export carries ([forensic verification](forensic-verification.md)).
+
+## Record the command key
+
+<!-- deploy_ac_021: command-key -->
+
+```sh
+docker compose exec -T api node dist/cli/command-key.js
+```
+
+It prints the public half of the command key in base64url, 43 characters, then the key's id, the SHA-256 of its 32 bytes:
+
+<!-- deploy_ac_021: output-command-key -->
+
+```text
+<public key in base64url>
+sha256:<64 lowercase hexadecimal characters>
+```
+
+The api signs with this key each order a person gives an endpoint's agent: to isolate its host, to release it or to end a process on it. An agent takes orders only from the server whose key its endpoint's administrator gave it, and one that was given none takes none. Neither line is a secret. Record both beside the forensic key's fingerprint, in the installation's change record, and take from that record the key you give an endpoint: whoever holds the private half of the key an agent was given can order it. The private half is in the database, sealed under `CG_API_FORENSIC_PASSPHRASE`, and no command prints it.
+
+Before the api's first start the command prints `cg-api command-key: no command key yet: the api generates it at its first start` on standard error and exits with status 1.
 
 ## Create the first admin
 

@@ -103,9 +103,9 @@ supervisory authority and the people concerned (Arts. 33, 34;
 
 - The processor assists the controller with data subjects' requests (Art. 28(3)(e)) and with
   Arts. 32 to 36 (Art. 28(3)(f)). [Product fact for the controller: the bundle has no command or
-  route that exports or deletes one person's data (`docs/operations/data-protection.md:251`);
+  route that exports or deletes one person's data (`docs/operations/data-protection.md:252`);
   the one lever is a shorter period for a whole class, at least 7 days
-  (`docs/operations/data-protection.md:253`).]
+  (`docs/operations/data-protection.md:254`).]
 - At the end of the services, the processor [deletes / returns and deletes] the data it holds,
   within [30] days, and certifies it, unless law requires storage (Art. 28(3)(g)).
 

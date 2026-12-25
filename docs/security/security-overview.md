@@ -60,7 +60,7 @@ test of the repository reads the proxy's outbound traffic.
 |---|---|---|
 | Token | An admin on the dashboard, or an operator with the host's command, issues an opaque 256-bit token. The server keeps its SHA-256 alone. A token is single-use for 15 minutes, or, issued by an admin, up to 1000 uses for up to 7 days, withdrawable. The database refuses a token beyond those bounds. | `docs/adr/0004-agent-server-protocol.md:207`; `services/ingest/src/db/migrations/0010_agent_certificates.ts:34-35`, `:89-93` |
 | Enrollment | Over TLS 1.3 only, trusting the configured anchor alone, never the public web roots. The agent generates its Ed25519 key pair on the endpoint and sends the public key; the private key never leaves the endpoint. The server checks the token's hash, scope, org, uses, withdrawal and expiry under a row lock before the CA signs anything. | `docs/adr/0004-agent-server-protocol.md:197`, `:207-208`; `docs/adr/0022-single-node-production-deployment.md:155` |
-| Rate limit | Once ten enrollments from one address have been refused for their tokens within 15 minutes, that address is refused for 15 minutes | `docs/operations/install.md:320`; `services/ingest/src/rate-limit.ts:9-11`; `services/ingest/src/routes/enroll.ts:52-61`, the one place a failure is counted |
+| Rate limit | Once ten enrollments from one address have been refused for their tokens within 15 minutes, that address is refused for 15 minutes | `docs/operations/install.md:341`; `services/ingest/src/rate-limit.ts:9-11`; `services/ingest/src/routes/enroll.ts:52-61`, the one place a failure is counted |
 | Certificate | X.509, `CN` = the agent's id, 90 days, never past the CA's end | `docs/adr/0004-agent-server-protocol.md:209` |
 | Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99` |
 | Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:17-20`, `:265-274`; `agent/cg-agent/src/canonical.rs:1-3` |
@@ -133,7 +133,7 @@ test of the repository reads the proxy's outbound traffic.
   common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
   are the operator's to change (`docs/operations/configuration.md:359-412`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
-  Disk encryption is the operator's (`docs/operations/data-protection.md:195-201`). The threat
+  Disk encryption is the operator's (`docs/operations/data-protection.md:196-202`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
@@ -153,7 +153,7 @@ test of the repository reads the proxy's outbound traffic.
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
-| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:94` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:95` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
 | Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-50`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
@@ -218,7 +218,7 @@ Three fixed roles, enforced by the api on every route
 | Read the audit log and the triage history | no | no | yes | `services/api/src/triage/routes.ts:60-70` |
 | Create a suppression, change its expiry, revoke it; disable or enable a rule for the org; read the detection controls' history | no | no | yes | `services/api/src/detection/routes.ts:60-62`, `:75-77`, `:87-89`, `:93-95`, `:107-109` |
 
-The first admin is created with a command on the server host (`docs/operations/install.md:279`).
+The first admin is created with a command on the server host (`docs/operations/install.md:300`).
 
 ## Audit
 
@@ -242,7 +242,7 @@ The first admin is created with a command on the server host (`docs/operations/i
   external mirror of the audit log (`docs/security/threat-model.md:309`). A read writes no row,
   except the audit view's, the triage history's, the detection controls' history's, the
   explorer's searches and the period report. A token issued with the host's command writes
-  none (`docs/operations/install.md:316`). The log has no retention period. Copy suspicion on an
+  none (`docs/operations/install.md:337`). The log has no retention period. Copy suspicion on an
   agent raises a flag, not an alert.
 - **Service logs** are each container's output, rotated at 10 MB, five files per container; a
   year's retention is the operator's log shipping (`docs/operations/configuration.md:457-463`).
