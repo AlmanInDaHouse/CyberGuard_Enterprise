@@ -314,10 +314,12 @@ export function createAuthService(
     let settled = false;
     try {
       const found = await pool.query<{ totp_secret: Buffer | null }>(
-        "SELECT totp_secret FROM users WHERE user_id = $1 AND org_id = $2",
+        `SELECT totp_secret FROM users
+          WHERE user_id = $1 AND org_id = $2 AND status = 'active' AND totp_enrolled`,
         [session.user_id, session.org_id],
       );
-      // A user a reset left with no secret has no code to give.
+      // A user disabled, or whom a reset left with no factor, has no code to give, even when a
+      // session of theirs outlived the change (SPEC-037 Amendment 2026-12-25).
       const sealed = found.rows[0]?.totp_secret;
       const accepted = sealed ? await takeCode(session.user_id, sealed, code, act.action) : false;
       settled = true;

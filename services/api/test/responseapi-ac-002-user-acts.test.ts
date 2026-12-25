@@ -661,6 +661,40 @@ describe("responseapi_ac_002 — a secret that does not open", () => {
     ]);
   });
 
+  test("nor does a session whose user is disabled act, whatever the act", async () => {
+    // A disable whose sessions Redis could not delete (SPEC-008 Amendment 2026-10-15 item 9).
+    for (const { name, action, prepare } of ACTS) {
+      const admin = await signedIn();
+      await pool.query("UPDATE users SET status = 'disabled' WHERE user_id = $1", [admin.userId]);
+      const act = await prepare();
+      const before = await snapshot();
+      const code = currentTotp();
+      const res = await post(admin, act.url, { ...act.body, totp_code: code });
+      expect(res.statusCode, name).toBe(403);
+      expect(res.json(), name).toEqual({ error: "totp_rejected" });
+      expect(await snapshot(), name).toBe(before);
+      expect((await rowsOf(admin.userId)).map((r) => [r.action, r.outcome])).toEqual([
+        [action, "denied"],
+      ]);
+      expect(await isUsed(admin.userId, code), name).toBe(false);
+    }
+  });
+
+  test("a change to the role a user already has asks for a code too", async () => {
+    const admin = await signedIn();
+    const act = await (ACTS.find((a) => a.action === "role.change") as Act).prepare();
+    const target = act.target as string;
+    const { rows } = await pool.query<{ role: string }>(
+      "SELECT role FROM users WHERE user_id = $1",
+      [target],
+    );
+    const same = { role: rows[0]?.role };
+    expect((await post(admin, act.url, same)).statusCode).toBe(400);
+    const res = await post(admin, act.url, { ...same, totp_code: WRONG });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "totp_rejected" });
+  });
+
   test("nor does a session whose user has no secret left act", async () => {
     const admin = await signedIn();
     // A reset whose sessions Redis could not delete (SPEC-008 Amendment 2026-10-15 item 9).
