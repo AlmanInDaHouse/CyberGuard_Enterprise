@@ -143,6 +143,8 @@ docker compose exec -T ingest node dist/cli/export-ca.js
 docker compose exec -T api node dist/cli/forensic-key.js
 ```
 
+The database holds the command key too, unless the older release had none: the api then generates it at its first start after the upgrade. Print it and record it as [install.md](install.md#record-the-command-key) says.
+
 The older directory is no longer used. It still holds a copy of `.env` and, in `provided` mode, the TLS key: remove it, or keep it as you keep `.env`.
 
 ### When a lock wait runs out
@@ -368,7 +370,7 @@ Ingest and the api read each integer variable they check, the ports, `INGEST_SMT
 Code from before SPEC-023 created its Postgres tables in the schema `public`. The services now keep theirs in the schemas `ingest` and `api`, each connection's search path naming its own (SPEC-023 §Operational §4). On such a database, the first run of SPEC-023's migrations creates the services' tables again in those schemas, empty, beside the old ones, which are no longer read. What the old tables hold is then lost to the services, whether or not the database is recreated afterwards; among it:
 
 - the agents and their enrollment tokens, the alerts, the incidents, the playbook records, the users and the audit log are no longer read;
-- the CA and the forensic key are no longer read either: ingest generates a new CA at its next start, and the api a new forensic key, whose fingerprint is recorded as [forensic-verification.md](forensic-verification.md#recording-the-fingerprint-at-installation) says; the agents must enroll again (*Agents*, below);
+- the CA and the forensic key are no longer read either: ingest generates a new CA at its next start, and the api a new forensic key, whose fingerprint is recorded as [forensic-verification.md](forensic-verification.md#recording-the-fingerprint-at-installation) says, and a command key ([install.md](install.md#record-the-command-key)); the agents must enroll again (*Agents*, below);
 - the detection cursor starts again: once an agent of an org has enrolled again, the rules read that org's process events (class 1007) again from the first one ClickHouse keeps and write their alerts and incidents again, and for each incident created again ingest sends its notification, when notification is set up, and runs its playbooks, when playbooks are loaded.
 
 There is no automatic import from `public`. Preserve the old database and keys for access to the old records; starting new tables is not a migration of that evidence. For a non-development deployment, plan and validate the data transition separately before running the newer services. Do not delete its database on the strength of this runbook. The development stack's recreation step below is for its disposable data only.

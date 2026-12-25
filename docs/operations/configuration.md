@@ -235,7 +235,7 @@ The idle lifetime is not above the cap. The api reads both when it starts. From 
 | `CG_REDIS_API_PASSWORD` | generated | The key-value store's `cg_api`, which the api connects as. |
 | `CG_INGEST_CA_PASSPHRASE` | generated | Ingest seals with it, in its own process, the private key of the CA that signs the agents' certificates and ingest's own. Postgres holds the key sealed and never receives the passphrase (SPEC-028). |
 | `CG_API_DB_ENC_PASSPHRASE` | generated | The api seals with it, in its own process, the users' TOTP secrets and an open invitation's pending one. Postgres holds them sealed and never receives the passphrase (SPEC-028). |
-| `CG_API_FORENSIC_PASSPHRASE` | generated | The api seals with it, in its own process, the forensic signing key. Postgres holds the key sealed and never receives the passphrase (SPEC-028). |
+| `CG_API_FORENSIC_PASSPHRASE` | generated | The api seals with it, in its own process, the forensic signing key and the command key, which signs the orders to the agents. Postgres holds both sealed and never receives the passphrase (SPEC-028). |
 | `CG_BACKUP_PASSPHRASE` | generated | Encrypts the backup files. `backup.sh` and `restore.sh` read it; no container receives it. |
 
 ## The integers
@@ -252,7 +252,7 @@ Do not change a generated secret after the first `docker compose up`. The bundle
 - `CG_INGEST_CA_PASSPHRASE`, `CG_API_DB_ENC_PASSPHRASE` and `CG_API_FORENSIC_PASSPHRASE` seal keys and secrets stored in Postgres, which no command seals again under another passphrase;
 - a backup file decrypts only with the `CG_BACKUP_PASSPHRASE` it was written under, which `restore.sh` reads from `.env`.
 
-`.env` is the deployment's master secret: it holds the keys to the CA, the TOTP secrets and the forensic key, which the database holds sealed. Keep it owned by root with mode `0600`, and keep a copy of it apart from the backups ([backup-and-restore.md](backup-and-restore.md)): losing it with no copy loses all three.
+`.env` is the deployment's master secret: it holds the keys to the CA, the TOTP secrets, the forensic key and the command key, which the database holds sealed. Keep it owned by root with mode `0600`, and keep a copy of it apart from the backups ([backup-and-restore.md](backup-and-restore.md)): losing it with no copy loses all four.
 
 ## The project name
 

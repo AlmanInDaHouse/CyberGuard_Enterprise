@@ -46,8 +46,8 @@ const admin = { email: "admin@cg.example.test", password: strongPassword(), secr
 const usedCodes = new Set();
 const temps = [];
 // What deploy_ac_012 finds after a restore: the agent deploy_ac_009 enrolled, the incident
-// deploy_ac_010 seeded, and the fingerprints both printed.
-const prior = { agentHome: "", agentId: "", caFingerprint: "", forensicFingerprint: "", incident: "" };
+// deploy_ac_010 seeded, the fingerprints both printed and the command key.
+const prior = { agentHome: "", agentId: "", caFingerprint: "", commandKey: "", forensicFingerprint: "", incident: "" };
 
 const composeArgs = (args) => ["compose", "-p", project, "-f", "docker-compose.yml", "-f", "docker-compose.test.yml", ...args];
 const compose = (args, opts = {}) => run("docker", composeArgs(args), { cwd: dir, ...opts });
@@ -329,6 +329,14 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     assert.equal(asApi.stdout.trim().split("\n").join(","), "1007,3002,4001");
     const asIngest = clickhouse("cg_ingest", ingestPw, which);
     assert.equal(asIngest.stdout.trim().split("\n").join(","), "1007,3002,4001,6003");
+    // A start's kernel creation time, to the nanosecond, which the api signs an order with
+    // (SPEC-037 §Data contracts §5).
+    const start = crypto.randomUUID();
+    const started = clickhouse("cg_ingest", ingestPw, `INSERT INTO cyberguard.cges_events (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, time, process_kernel_created_time) VALUES (generateUUIDv4(), '${start}', 1007, 1, 1, 'u', 'n', now64(9), fromUnixTimestamp64Nano(1798192800123456789))`);
+    assert.equal(started.status, 0, started.stderr);
+    const created = clickhouse("cg_api", apiPw, `SELECT toString(toUnixTimestamp64Nano(process_kernel_created_time)) FROM cyberguard.cges_events WHERE toString(event_id) = '${start}'`);
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(created.stdout.trim(), "1798192800123456789");
     // The profile's ceiling: 300 s by default, and a query that sends more is refused.
     const ceiling = clickhouse("cg_api", apiPw, "SELECT getSetting('max_execution_time')");
     assert.equal(ceiling.status, 0, ceiling.stderr);
@@ -520,6 +528,17 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
         await agent.stop();
       }
     });
+  });
+
+  // SPEC-037 §Data contracts §6: the api made it at its first start, as cg_api.
+  test("command-key.js prints the key the command_key row holds and its id, the SHA-256 of its 32 bytes", () => {
+    const printed = ok("docker", composeArgs(["exec", "-T", "api", "node", "dist/cli/command-key.js"]), { cwd: dir });
+    const [key, id] = printed.split("\n");
+    assert.match(key, /^[A-Za-z0-9_-]{43}$/, "the key in base64url, unpadded");
+    const raw = Buffer.from(key, "base64url");
+    assert.equal(raw.toString("hex"), psql("SELECT encode(public_key, 'hex') FROM api.command_key"));
+    assert.equal(id, `sha256:${createHash("sha256").update(raw).digest("hex")}`);
+    prior.commandKey = printed;
   });
 
   describe("deploy_ac_010: the forensic anchor", () => {
@@ -785,6 +804,8 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
 
       const forensic = ok("docker", composeArgs(["exec", "-T", "api", "node", "dist/cli/forensic-key.js"]), { cwd: dir }).split("\n")[1];
       assert.equal(forensic, prior.forensicFingerprint);
+      const commandKey = ok("docker", composeArgs(["exec", "-T", "api", "node", "dist/cli/command-key.js"]), { cwd: dir });
+      assert.equal(commandKey, prior.commandKey);
       const ca = ok("docker", composeArgs(["exec", "-T", "ingest", "node", "dist/cli/export-ca.js"]), { cwd: dir }).split("\n").pop();
       assert.equal(ca, prior.caFingerprint);
 

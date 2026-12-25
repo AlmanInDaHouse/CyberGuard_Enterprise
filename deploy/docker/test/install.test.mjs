@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { IS_ROOT, REPO, copyBundle, freePort, makeDashboardTls, ok, run, setEnv, strongPassword, totp } from "./lib.mjs";
 
 const FILE = join(REPO, "docs/operations/install.md");
-const IDS = ["versions", "verify", "unpack", "setup-template", "routes", "setup-secrets", "start", "diagnostics", "addresses", "forensic-key", "admin", "ca", "token", "heartbeat-logs", "later-user", "confirm"];
+const IDS = ["versions", "verify", "unpack", "setup-template", "routes", "setup-secrets", "start", "diagnostics", "addresses", "forensic-key", "command-key", "admin", "ca", "token", "heartbeat-logs", "later-user", "confirm"];
 // The endpoint's PowerShell blocks, in the document's order: they run on Windows alone
 // (SPEC-024 install_ac_016), and a test below reads what SPEC-024 asks of them.
 const ENDPOINT = ["elevation", "directory", "copy", "checksum", "bootstrap", "setup", "cleanup", "wizard",
@@ -23,7 +23,7 @@ const REMOVAL = ["removal-setup", "uninstall", "purge", "purge-check", "purge-ev
 // silently treated as output or as an endpoint command: its classification needs review.
 const NON_SERVER = new Map([
   ["output-setup", "text"], ["config-hostnames", "dotenv"], ["config-network", "dotenv"],
-  ["output-secrets", "text"], ["config-daemon", "json"], ["output-fingerprint", "text"],
+  ["output-secrets", "text"], ["config-daemon", "json"], ["output-fingerprint", "text"], ["output-command-key", "text"],
   ...ENDPOINT.map((name) => [`endpoint-${name}`, "powershell"]),
 ]);
 
@@ -526,6 +526,11 @@ test("deploy_ac_021: install.md server commands execute, with interactive users 
     shell("addresses");
     const key = shell("forensic-key").trim().split("\n");
     assert.equal(key[1], `sha256:${createHash("sha256").update(Buffer.from(key[0], "base64url")).digest("hex")}`);
+    // The command key, made at the same start and another key (SPEC-037 §Data contracts §6).
+    const commandKey = shell("command-key").trim().split("\n");
+    assert.match(commandKey[0], /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(commandKey[1], `sha256:${createHash("sha256").update(Buffer.from(commandKey[0], "base64url")).digest("hex")}`);
+    assert.notEqual(commandKey[0], key[0]);
 
     async function create(id, email, role, confirm = true) {
       const password = strongPassword();
