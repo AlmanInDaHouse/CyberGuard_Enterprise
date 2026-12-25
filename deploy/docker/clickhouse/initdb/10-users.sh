@@ -15,8 +15,11 @@
 #              classes the drill, the export, the report and the event explorer return:
 #              SPEC-010, SPEC-012, SPEC-013, SPEC-032 §Data contracts §7), under the settings
 #              profile cg_api_limits: a query's time is 300 s unless the query sends less, and
-#              no query sends more (ADR-0015 Amendment 2026-12-15, item 2). An installed stack
-#              gets the grant, the policy and the profile by that document's steps.
+#              no query sends more (ADR-0015 Amendment 2026-12-15, item 2); and no query sends
+#              the two settings whose text ClickHouse adds to it as a condition without checking
+#              its columns against the grant, which would tell what a column it may not read
+#              holds. An installed stack gets the grant, the policy and the profile by that
+#              document's steps.
 #
 # A subshell: the image may source this file, and nothing here may leak into its shell.
 (
@@ -39,7 +42,7 @@ GRANT SELECT(
   auth_protocol, auth_protocol_id, src_hostname, elevated_token
 ) ON cyberguard.cges_events TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api;
-CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300, additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_every_row ON cyberguard.cges_events FOR SELECT USING 1 TO cg_ingest, cg_admin;
 SQL
 )

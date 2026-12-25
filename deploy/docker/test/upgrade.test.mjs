@@ -17,6 +17,8 @@ function command(id) {
 
 /** The bundle's grant to the api's ClickHouse user, whole, and the columns it names. */
 const API_GRANT = /GRANT SELECT\(([^)]*)\) ON cyberguard\.cges_events TO cg_api;/;
+/** The settings of cg_api's profile, as 10-users.sh creates it. */
+const API_PROFILE = /^CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS ([^;]*) TO cg_api;$/m;
 const users = readFileSync(join(REPO, "deploy/docker/clickhouse/initdb/10-users.sh"), "utf8").replaceAll("\r", "");
 const columnsOf = (list) => list.split(",").map((column) => column.trim());
 
@@ -231,7 +233,9 @@ test("cmdline_ac_013: the upgrade's step takes the old grant away and gives the 
   assert.equal(users.match(/^GRANT [^;]* TO cg_api;$/gm).length, 1);
   const statements = /<<'SQL'\n([\s\S]*)SQL\n$/.exec(command("clickhouse-api-columns"));
   assert.ok(statements, "the step's statements");
-  assert.equal(statements[1], `REVOKE SELECT ON cyberguard.cges_events FROM cg_api;\n${granted[0]}\n`);
+  const profile = API_PROFILE.exec(users)?.[1];
+  assert.match(String(profile), /additional_table_filters CONST, parallel_replicas_custom_key CONST$/);
+  assert.equal(statements[1], `ALTER SETTINGS PROFILE cg_api_limits SETTINGS ${profile};\nREVOKE SELECT ON cyberguard.cges_events FROM cg_api;\n${granted[0]}\n`);
   // What the check prints: ClickHouse sorts the columns.
   assert.ok(document.replaceAll("\r", "").includes(`\nGRANT SELECT(${[...columns].sort().join(", ")}) ON cyberguard.cges_events TO cg_api\n`));
 });
@@ -246,11 +250,13 @@ test("upgrade: both migration commands finish before writers restart, and a fail
   for (const dir of [older, newer]) {
     renameSync(join(dir, "docker-compose.test.yml"), join(dir, "docker-compose.override.yml"));
   }
-  // The older bundle's grant to cg_api: the whole table, as every bundle before SPEC-021's.
+  // The older bundle's grant to cg_api, the whole table, and its profile, as in every bundle before SPEC-021's.
   const usersFile = join(older, "clickhouse/initdb/10-users.sh");
   const wholeTable = users.replace(API_GRANT, "GRANT SELECT ON cyberguard.cges_events TO cg_api;");
   assert.notEqual(wholeTable, users);
-  writeFileSync(usersFile, wholeTable);
+  const olderProfile = "CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;";
+  assert.match(wholeTable, API_PROFILE);
+  writeFileSync(usersFile, wholeTable.replace(API_PROFILE, olderProfile));
   assert.equal(run("sh", ["setup.sh"], { cwd: older }).status, 1);
   setEnv(older, {
     COMPOSE_PROJECT_NAME: project, CG_DASHBOARD_HOSTNAME: "upgrade.example.test",
@@ -339,6 +345,8 @@ test("upgrade: both migration commands finish before writers restart, and a fail
         assert.notEqual(after.status, 0, column);
         assert.match(after.stderr, /ACCESS_DENIED/, after.stderr);
       }
+      const asked = asApi("SELECT count() FROM cges_events SETTINGS additional_table_filters = {'cges_events': 'process_command_line = 1'}");
+      assert.match(asked.stderr, /SETTING_CONSTRAINT_VIOLATION/, asked.stderr);
       const read = asApi(`SELECT ${API_GRANT.exec(users)[1]} FROM cges_events FINAL`);
       assert.equal(read.status, 0, read.stderr);
     }

@@ -573,13 +573,16 @@ Once this SPEC is `Accepted`, each is amended by scope where it differs; its tex
 3. **A cut line with a typed mark.** The rules that hide what stands at a cut (a line of 1024 units) count a mark as one unit. A line of 1024 delivered units in which somebody typed `<redacted>` counts fewer, so those rules do not run on it, while `cg_cmd_line_possibly_truncated` is true. A secret whose key would have come after the cut can then stay, as in the last form of *What is not hidden*. The rule stays: the proof that a second application changes nothing rests on it.
 4. **Figures.** "235 of which come out unchanged" are vectors with nothing hidden; one of them loses half of a surrogate pair at its end. The most units read for each unit was 9.0 in a later run, against the bound of 56. The slowest line took about 6 ms in a release build and the median 0.17 ms, so a batch of 1024 lines written to be slow would hold the delivery loop for about 6 seconds, which whoever can start 1024 processes can cause.
 
-**§Data contracts §2 to §4.**
+**§Data contracts §2 to §6.**
 
 - "Stores nothing of it", of an older agent's `subject_user_sid` and of the other members of `user`, is of `cges_events`. An element ClickHouse refuses is kept whole in `cges_quarantine`, those members in it, for at most the 365 days of §4.
+- §6's five fields are read by the forward read alone. The window read of a correlation leaves them out and gives a normalized event their defaults: no correlation is over class 1007 (SPEC-034 §Data contracts §2), and the change that allows one adds them to that read.
 - `process_user_uid` gets its time-to-live by the `MODIFY COLUMN` of `process_command_line` too, where a table has the column without it.
 - **A change of the retention's periods no longer waits for the stored parts to be rewritten** (`alter_sync = 0` on the bootstrap's `MODIFY TTL`; SPEC-023 §Operational §9 by scope). The rewrite starts as before. A request's time is 30 seconds, and on a large table the one-shot failed at it, which a restore whose archive has other periods than `.env` now meets.
 
 **§Data contracts §7.** Neither `FINAL` nor the row policy needs a column that its query does not name. The grant names the 31 columns that the api's queries read.
+
+**A grant by columns was not enough, so the settings profile changes, against §7's words.** ClickHouse adds the text of two settings to a query as a condition, `additional_table_filters` and `parallel_replicas_custom_key`, and does not check the columns they name against the grant. `readonly = 2` lets a user send settings. So a compromised api could ask whether a command line equals a text, or begins with one, and read it by asking again. The first review of the code supposed it, and a test confirmed both. The profile `cg_api_limits` now fixes the two (`CONST`), in a new installation and in the upgrade's step. cmdline_ac_013 also gives every setting that takes a text, 54 of 1091 in the pinned version, a condition over an excluded column, and asks that no answer depends on it, so that a later version's third is seen. `readonly = 2` stays (ADR-0015's Amendment 2026-12-15). Discarded: `readonly = 1` with a list of the settings the api may send, which is firmer and changes that amendment.
 
 **§Operational §1 to §3.**
 
@@ -590,7 +593,7 @@ Once this SPEC is `Accepted`, each is amended by scope where it differs; its tex
 
 **§Operational §5, and *Open questions* 4, which this answers.** Measured on the bundle's ClickHouse with 36 refused inserts: settings do keep the row's text out, so nothing is left for Manuel to accept. Both are needed. Two `query_masking_rules` clean the two messages that quote a row, a constraint's and a value's that does not parse, in the server's own log, `system.errors`, `system.query_log` and the answer. `system.text_log` keeps a message's arguments in columns no rule reaches (`value1` to `value10`), so it takes fatal lines alone; the errors stay, masked, in the server's log at `warning`. Another version of ClickHouse is to be measured again.
 
-**§Operational §6.** `MATERIALIZE TTL` rewrote every part, with or without expired values in it. The restore takes longer by that, and needs free disk of about the size of the two tables. A mutation counts as failed after six readings in a row, five seconds apart, that show a failure. When the script cannot delete the clear archive it still applies the 365 days, names the archive and starts nothing.
+**§Operational §6.** `MATERIALIZE TTL` rewrote every part, with or without expired values in it. The restore takes longer by that, and needs free disk of about the size of the two tables. A mutation counts as failed after six readings in a row, five seconds apart, that show a failure. Its reason can quote a stored row, so `restore.sh` prints the error's number and name alone. When the script cannot delete the clear archive it still applies the 365 days, names the archive and starts nothing.
 
 **Acceptance criteria.** cmdline_ac_001's generator makes 100 000 lines of hostile text, 100 000 scripts and 25 000 known forms; the two bounds cmdline_ac_002 asks of those lines are asserted there. cmdline_ac_007 logs at `trace` through the agent's own `log.level`, since the agent reads no `RUST_LOG`. cmdline_ac_012's bundle case reads `system.text_log`'s `value` columns too.
 

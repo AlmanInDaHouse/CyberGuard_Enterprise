@@ -224,12 +224,13 @@ Stop if it prints anything else, and keep the writers stopped: the installation'
 
 #### The api's ClickHouse user reads no command line
 
-A bundle whose `clickhouse/initdb/10-users.sh` names the columns of its grant to `cg_api` lets the api read those columns of `cges_events` alone, the ones its queries read. A process's command line and user, and the marks beside them, are not among them (SPEC-021 §Data contracts §7). An earlier bundle granted the whole table, those columns with it once the migrations add them. On an upgrade to such a bundle, these statements take the old grant away and give the new one:
+A bundle whose `clickhouse/initdb/10-users.sh` names the columns of its grant to `cg_api` lets the api read those columns of `cges_events` alone, the ones its queries read. A process's command line and user, and the marks beside them, are not among them (SPEC-021 §Data contracts §7). An earlier bundle granted the whole table, those columns with it once the migrations add them. Nor does it let the api send the two ClickHouse settings through which a query could ask what those columns hold without reading them, `additional_table_filters` and `parallel_replicas_custom_key`. On an upgrade to such a bundle, these statements close the two settings, take the old grant away and give the new one. They need the profile `cg_api_limits`, which [the step above](#the-apis-clickhouse-user-reads-connections-and-logons) creates:
 
 <!-- upgrade: clickhouse-api-columns -->
 
 ```sh
 docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+ALTER SETTINGS PROFILE cg_api_limits SETTINGS max_execution_time = 300 MAX 300, additional_table_filters CONST, parallel_replicas_custom_key CONST;
 REVOKE SELECT ON cyberguard.cges_events FROM cg_api;
 GRANT SELECT(
   org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
@@ -247,16 +248,17 @@ It prints nothing. Then check the user's rights:
 <!-- upgrade: clickhouse-api-columns-check -->
 
 ```sh
-docker compose exec -T clickhouse clickhouse-client -q "SHOW GRANTS FOR cg_api"
+docker compose exec -T clickhouse clickhouse-client --multiquery -q "SHOW GRANTS FOR cg_api; SHOW CREATE SETTINGS PROFILE cg_api_limits"
 ```
 
-It prints one line, with the columns in alphabetical order:
+It prints two lines, the first with the columns in alphabetical order:
 
 ```text
 GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api
+CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300., additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api
 ```
 
-Stop if it prints anything else, and keep the writers stopped. If the first block failed between its two statements, `cg_api` can read nothing: run it again. An installation upgraded without this step goes on, with no error, with an api whose ClickHouse credentials read every command line. From this bundle on, a release whose api reads a column more has a step here that adds it; without that step the api's queries are refused.
+Stop if it prints anything else, and keep the writers stopped. If the first block failed after its second statement, `cg_api` can read nothing: run it again. An installation upgraded without this step goes on, with no error, with an api whose ClickHouse credentials read every command line. From this bundle on, a release whose api reads a column more has a step here that adds it; without that step the api's queries are refused.
 
 ## Upgrading the agent on an endpoint
 

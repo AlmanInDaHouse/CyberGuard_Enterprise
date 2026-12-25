@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import pg from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
@@ -45,7 +45,8 @@ import {
 // cmdline_ac_013 — SPEC-021 §Data contracts §7: the `SELECT` is the bundle's own, taken from its
 // `10-users.sh`, on the columns the api's queries read, named one by one. As that user every query
 // of the api succeeds, and a `SELECT` of a process's command line, of its user or of a marker is
-// refused.
+// refused. The profile is the bundle's too, and no setting the user may send tells what one of
+// those columns holds.
 
 const SUFFIX = globalThis.crypto.randomUUID().slice(0, 8);
 const ORG = `explore-010-${SUFFIX}`;
@@ -57,15 +58,20 @@ const EVERY_ROW = `t_every_row_${SUFFIX}`;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-/** What the bundle's grant to the api's user names after `SELECT`: its columns, in brackets. */
-function bundleGrant(): string {
+/** What `statement` finds in the bundle's 10-users.sh, its first group. */
+function inBundle(statement: RegExp): string {
   const file = path.join(HERE, "../../../deploy/docker/clickhouse/initdb/10-users.sh");
-  const grant = /^GRANT SELECT([^;]*) ON cyberguard\.cges_events TO cg_api;$/m.exec(
-    readFileSync(file, "utf8"),
-  );
-  if (grant === null) throw new Error("no grant to cg_api in the bundle's 10-users.sh");
-  return String(grant[1]);
+  const found = statement.exec(readFileSync(file, "utf8"))?.[1];
+  if (found === undefined) throw new Error(`not in the bundle's 10-users.sh: ${statement.source}`);
+  return found;
 }
+
+/** What the bundle's grant to the api's user names after `SELECT`: its columns, in brackets. */
+const bundleGrant = () => inBundle(/^GRANT SELECT([^;]*) ON cyberguard\.cges_events TO cg_api;$/m);
+
+/** The settings of the bundle's profile for the api's user, with their limits. */
+const bundleProfile = () =>
+  inBundle(/^CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS ([^;]*) TO cg_api;$/m);
 
 /** SPEC-021 §Data contracts §7: the columns the api's user does not read. */
 const EXCLUDED = [
@@ -102,7 +108,7 @@ beforeAll(async () => {
   config = inject("apiConfig");
   admin = chClient(config);
   for (const query of [
-    `CREATE SETTINGS PROFILE ${PROFILE} SETTINGS max_execution_time = 300 MAX 300`,
+    `CREATE SETTINGS PROFILE ${PROFILE} SETTINGS ${bundleProfile()}`,
     `CREATE USER ${USER} IDENTIFIED WITH plaintext_password BY '${PASSWORD}'
        DEFAULT DATABASE ${config.API_CH_DB} SETTINGS readonly = 2, PROFILE '${PROFILE}'`,
     `GRANT SELECT${bundleGrant()} ON ${config.API_CH_DB}.cges_events TO ${USER}`,
@@ -236,6 +242,67 @@ test("cmdline_ac_013: a SELECT of each excluded column is refused, in the answer
     await user.close();
   }
 });
+
+// Some settings carry an expression that ClickHouse adds to a query after it has checked the
+// query's own columns against the grant. One that names an excluded column makes the count depend on
+// what the column holds, so each setting that takes a text is given such an expression, true and then
+// false of the column: the two answers must be the same.
+test("cmdline_ac_013: no setting the user may send tells what an excluded column holds", async () => {
+  const user = createClient({
+    url: config.API_CH_URL,
+    username: USER,
+    password: PASSWORD,
+    database: config.API_CH_DB,
+    // Most of these statements are refused: a line for each would say nothing.
+    log: { level: ClickHouseLogLevel.OFF },
+  });
+  const answer = async (setting: string, mode: string): Promise<string> => {
+    const query = `SELECT count() AS n FROM cges_events WHERE org_id = '${ORG}' SETTINGS ${mode}, ${setting}`;
+    try {
+      const rs = await user.query({ query, format: "JSONEachRow" });
+      return JSON.stringify(await rs.json());
+    } catch (e) {
+      return String((e as { code?: unknown }).code);
+    }
+  };
+  // As one server, and as each of two that share a query's rows out between them.
+  const shared = "parallel_replicas_count = 2, max_parallel_replicas = 2";
+  const modes = [0, 1].flatMap((analyzer) => [
+    `allow_experimental_analyzer = ${analyzer}`,
+    `allow_experimental_analyzer = ${analyzer}, ${shared}, parallel_replica_offset = 0`,
+    `allow_experimental_analyzer = ${analyzer}, ${shared}, parallel_replica_offset = 1`,
+  ]);
+  try {
+    const rs = await admin.query({
+      query: "SELECT name, type FROM system.settings WHERE type = 'String' OR type LIKE '%Map%'",
+      format: "JSONEachRow",
+    });
+    const settings = await rs.json<{ name: string; type: string }>();
+    expect(settings.map((s) => s.name)).toContain("additional_table_filters");
+    const tells: string[] = [];
+    const probe = async ({ name, type }: { name: string; type: string }) => {
+      for (const mode of modes) {
+        const [held, other] = await Promise.all(
+          ["", "x"].map((value) => {
+            const expression = `process_command_line = \\'${value}\\'`;
+            const text =
+              type === "String"
+                ? `'${expression}'`
+                : `{'${config.API_CH_DB}.cges_events': '${expression}'}`;
+            return answer(`${name} = ${text}`, mode);
+          }),
+        );
+        if (held !== other) tells.push(`${name}, ${mode}: ${held} and ${other}`);
+      }
+    };
+    for (let i = 0; i < settings.length; i += 8) {
+      await Promise.all(settings.slice(i, i + 8).map(probe));
+    }
+    expect(tells).toEqual([]);
+  } finally {
+    await user.close();
+  }
+}, 60_000);
 
 test("cmdline_ac_013: the explorer's query under each filter, in both orders, with a logon's user and without", async () => {
   const parent = globalThis.crypto.randomUUID();

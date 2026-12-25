@@ -744,6 +744,17 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       }
     });
 
+    // The settings whose text ClickHouse adds to a query without checking its columns against the
+    // grant. explore-ac-010 (services/api) looks through every setting for another.
+    test("as cg_api, a query sends neither of the two settings that would tell what such a column holds", () => {
+      const column = "process_command_line = 1";
+      for (const setting of [`additional_table_filters = {'cyberguard.cges_events': '${column}'}`, `parallel_replicas_custom_key = '${column}'`]) {
+        const r = clickhouse("cg_api", env.get("CG_CH_API_PASSWORD"), `SELECT count() FROM cyberguard.cges_events SETTINGS ${setting}`);
+        assert.notEqual(r.status, 0, setting);
+        assert.match(r.stderr, /SETTING_CONSTRAINT_VIOLATION/, `${setting}: ${r.stderr}`);
+      }
+    });
+
     // The export and the report read as the drill does, and ran under the same grant above.
     test("every query of the api succeeds as cg_api: the drill's, an alert's logon name, the explorer's and a kill's", async () => {
       const agent = randomUUID();
