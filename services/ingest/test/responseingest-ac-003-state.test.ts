@@ -276,6 +276,32 @@ describe("responseingest_ac_003 — a refusal for the signature", () => {
     expect((await channelRow(pool, other.agentId)).command_signature_refused_at).toBeNull();
   });
 
+  test("counts beside the report of the order whose id it copies, in the same body", async () => {
+    const identity = await enrolled(harness, config);
+    const order = await insertOrder(pool, { agentId: identity.agentId, sequence: 1 });
+    const from = harness.logs.length;
+    const answer = await heartbeat(harness, identity, {
+      body: {
+        command_state: commandState({ last_sequence: 1 }),
+        command_results: [
+          commandResult(order.command_id),
+          commandResult(order.command_id, { ...FORGED, at: "2026-12-25T10:00:02.000Z" }),
+        ],
+      },
+    });
+    expect(answer).toEqual({ status: 200, body: { status: "ok" } });
+    expect((await orderRow(pool, order.command_id)).outcome).toBe("done");
+    const row = await channelRow(pool, identity.agentId);
+    expect(row.command_signature_refused_at).not.toBeNull();
+    expect(errors(from)).toEqual([
+      expect.objectContaining({
+        level: 50,
+        agent_id: identity.agentId,
+        command_id: order.command_id,
+      }),
+    ]);
+  });
+
   test("no other refusal, and no other outcome, sets it", async () => {
     const identity = await enrolled(harness, config);
     const from = harness.logs.length;
