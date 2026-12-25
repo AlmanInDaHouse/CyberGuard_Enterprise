@@ -19,7 +19,8 @@
 //!   enqueued (the batching latency trigger of SPEC-017 §Operational §2
 //!   reads the oldest one).
 //! - `AtomicU64` for the drop counter (monotonic; no lock acquisition
-//!   needed for read, per AC-008 assertion iii).
+//!   needed for read, per AC-008 assertion iii), and another for its part
+//!   dropped for the server's rejections.
 //!
 //! AC-006 (strict normative + log-and-drop): the empty-`image_file_name`
 //! filter lives INSIDE `enqueue_or_drop` because the AC-006 test
@@ -43,6 +44,7 @@ pub struct EventRing {
     capacity: usize,
     events: Mutex<VecDeque<(Instant, RingEvent)>>,
     dropped_total: AtomicU64,
+    rejected_total: AtomicU64,
 }
 
 impl EventRing {
@@ -53,6 +55,7 @@ impl EventRing {
             capacity,
             events: Mutex::new(VecDeque::with_capacity(capacity)),
             dropped_total: AtomicU64::new(0),
+            rejected_total: AtomicU64::new(0),
         }
     }
 
@@ -92,18 +95,24 @@ impl EventRing {
         events.push_back((now, event));
     }
 
-    /// Returns the monotonically-increasing count of events dropped by
-    /// the ring across overflow cycles. Per AC-008 assertion iii: never
-    /// resets within an agent lifetime.
+    /// Returns the monotonically-increasing count of events dropped: by
+    /// the ring across overflow cycles, and by `add_dropped`. Per AC-008
+    /// assertion iii: never resets within an agent lifetime.
     pub fn events_dropped_total(&self) -> u64 {
         self.dropped_total.load(Ordering::Relaxed)
     }
 
+    /// The part of the dropped total that `add_dropped` counted.
+    pub fn events_rejected_total(&self) -> u64 {
+        self.rejected_total.load(Ordering::Relaxed)
+    }
+
     /// Add `n` events dropped outside the ring — a batch dropped after
     /// repeated rejections (SPEC-017 §Operational §3) — to the dropped
-    /// total.
+    /// total and to its rejected part.
     pub fn add_dropped(&self, n: u64) {
         self.dropped_total.fetch_add(n, Ordering::Relaxed);
+        self.rejected_total.fetch_add(n, Ordering::Relaxed);
     }
 
     /// Test-only accessor: returns a snapshot of currently retained
@@ -163,8 +172,9 @@ impl EventRing {
 
 /// The throttled overflow warning of SPEC-017 §Operational §6 (SPEC-005
 /// §Failure modes): when the dropped total has grown, one `warn` line
-/// with the total, at most once per `INTERVAL`. Checked by the delivery
-/// loop, never by the dispatch callback.
+/// with the total and its rejected part (SPEC-017 Amendment 2026-12-24),
+/// at most once per `INTERVAL`. Checked by the delivery loop, never by the
+/// dispatch callback.
 #[derive(Debug, Default)]
 pub struct OverflowWarning {
     reported_total: u64,
@@ -195,6 +205,7 @@ impl OverflowWarning {
         tracing::warn!(
             target: "cg_agent::etw::ring",
             events_dropped_total = total,
+            events_rejected_total = ring.events_rejected_total(),
             delta_since_last_log = total - self.reported_total,
             ring_size_current = ring.len(),
             "captured events dropped",

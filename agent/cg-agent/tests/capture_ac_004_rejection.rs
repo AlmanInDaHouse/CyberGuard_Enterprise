@@ -107,6 +107,7 @@ async fn capture_ac_004_rejected_batch_is_dropped_counted_and_logged() {
         3,
         "the rejected batch's events join the dropped total"
     );
+    assert_eq!(ring.events_rejected_total(), 3, "and its rejected part");
 
     let log_text = String::from_utf8_lossy(&logs.lock().unwrap()).to_string();
     let dropped_line = log_text

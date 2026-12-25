@@ -2,9 +2,10 @@
 
 **Status:** written at commit `39e98c4` (`main`, 2026-12-15) and true of the code and the accepted
 ADRs and SPECs at that commit, its lines on the api's reads restated when the api's ClickHouse user
-widened to connections and logons (SPEC-032 §Data contracts §7), and its lines on detection, the
+widened to connections and logons (SPEC-032 §Data contracts §7), its lines on detection, the
 alerts, the suppressions, the explorer, the period report and the webhook restated with v1's code
-(SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15); a later commit can make a line untrue, and the commit that changes
+(SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15), and its lines on a process's name and
+image restated for an end (SPEC-017's second Amendment 2026-12-24); a later commit can make a line untrue, and the commit that changes
 what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
 advice, and nothing here is a contractual commitment until counsel has turned it into one.
@@ -105,8 +106,8 @@ Every row of `cges_events` carries, beside its class's fields:
 | `activity_id` | `activity_id` | The event id | 1 a start, 2 an end |
 | `process.pid` | `process_pid` | `ProcessID` | |
 | `process.uid` | `process_uid` | Built by the agent | `<agent_id>:<pid>:<creation time>` (`agent/cg-agent/src/etw/uid.rs:13-15`) |
-| `process.name` | `process_name` | The last segment of the image path | (`agent/cg-agent/src/cges/emit.rs:339-345`) |
-| `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone (`agent/cg-agent/src/etw/types.rs:52-56`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
+| `process.name` | `process_name` | The last segment of the image path | (`agent/cg-agent/src/paths.rs:127-129`) |
+| `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone, which Windows cuts to 14 characters and the agent restores whole when it saw the start and the cut name begins that start's (`agent/cg-agent/src/etw/types.rs:52-57`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
 | `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty |
 | `process.parent_pid` | `process_parent_pid` | `ParentProcessID` | Empty when Windows gives 0 |
 | `process.exit_code` | `process_exit_code` | `ExitCode` | On an end only |

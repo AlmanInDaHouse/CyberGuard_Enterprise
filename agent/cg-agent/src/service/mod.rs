@@ -18,14 +18,16 @@
 //! (SPEC-024 Amendment 2026-11-20, point 2).
 //!
 //! This module holds what is portable: the codes, the lines, the outcome
-//! and its entry, and the enrollment rounds. The SCM, the Application log
-//! and the file log are in `windows`.
+//! and its entry, the stop's cause, and the enrollment rounds. The SCM, the
+//! Application log and the file log are in `windows`.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::time::Duration;
+
+use tokio::sync::watch;
 
 use crate::config::AgentConfig;
 use crate::errors::{ConfigError, EnrollmentError};
@@ -452,6 +454,42 @@ where
             other => return Some(other),
         }
     }
+}
+
+/// What stops the service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopCause {
+    /// The SCM's `STOP`.
+    Stop,
+    /// The SCM's `SHUTDOWN`.
+    Shutdown,
+    /// The service's file log keeps failing to write (code 13).
+    LogFailure,
+}
+
+/// Stop the service for `cause`; the first cause given stands.
+pub fn request_stop(stop: &watch::Sender<Option<StopCause>>, cause: StopCause) {
+    stop.send_if_modified(|given| {
+        let first = given.is_none();
+        given.get_or_insert(cause);
+        first
+    });
+}
+
+/// Resolves once the service is to stop, for the task that ends its work,
+/// and logs the control that stopped it (SPEC-024 Amendment 2026-12-24,
+/// point 1): here, since the control handler only signals.
+pub async fn stop_requested(mut stop: watch::Receiver<Option<StopCause>>) {
+    let cause = match stop.wait_for(Option::is_some).await {
+        Ok(cause) => *cause,
+        Err(_) => None,
+    };
+    let control = match cause {
+        Some(StopCause::Stop) => "stop",
+        Some(StopCause::Shutdown) => "shutdown",
+        Some(StopCause::LogFailure) | None => return,
+    };
+    tracing::info!(control, "service stop requested");
 }
 
 /// Run as the Windows service: hand the process to the SCM's dispatcher.

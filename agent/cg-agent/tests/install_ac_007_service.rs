@@ -650,7 +650,9 @@ async fn install_ac_007_an_untrusted_data_directory_stops_the_service_with_code_
 /// line of it valid JSON, and its "agent starting" line carries SPEC-001's
 /// fields (debt #137). Its identity line and then its heartbeat line are the
 /// two lines configure's observer reads (SPEC-024 Amendment 2026-11-10, item
-/// 8): each a JSON line whose `fields.message` is that text.
+/// 8): each a JSON line whose `fields.message` is that text. The `STOP`
+/// leaves install_ac_018's line, once, before the run's own (SPEC-024
+/// Amendment 2026-12-24).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn install_ac_010_the_service_log_is_protected_json_lines() {
     let pki = common::generate_test_pki(common::TEST_AGENT_ID);
@@ -732,5 +734,21 @@ async fn install_ac_010_the_service_log_is_protected_json_lines() {
             .as_u64()
             .is_some_and(|status| (200..300).contains(&status)),
         "a heartbeat the server accepted: {sent}"
+    );
+    let places = |message: &str| -> Vec<usize> {
+        (0..lines.len())
+            .filter(|&i| lines[i]["fields"]["message"] == message)
+            .collect()
+    };
+    let requested = places("service stop requested");
+    assert_eq!(
+        requested.len(),
+        1,
+        "one \"service stop requested\" line: {text:.6000}"
+    );
+    assert_eq!(lines[requested[0]]["fields"]["control"], "stop");
+    assert!(
+        matches!(places("shutdown signal received")[..], [received] if requested[0] < received),
+        "before \"shutdown signal received\": {text:.6000}"
     );
 }

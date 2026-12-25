@@ -555,6 +555,7 @@ pub struct TlsMockServer {
     attempts: Arc<Mutex<Vec<MockAttempt>>>,
     connections: Arc<AtomicUsize>,
     dropped: Arc<Mutex<Vec<DroppedRequest>>>,
+    refusal_reason: Arc<Mutex<Option<String>>>,
     _task: JoinHandle<()>,
 }
 
@@ -617,6 +618,9 @@ struct TlsMockState {
     plan: Option<AnswerPlan>,
     requests_seen: AtomicUsize,
     dropped: Arc<Mutex<Vec<DroppedRequest>>>,
+    /// When set, a 4xx answer's body names this reason, as ingest's does;
+    /// otherwise the body is empty.
+    refusal_reason: Arc<Mutex<Option<String>>>,
 }
 
 fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
@@ -818,6 +822,7 @@ impl TlsMockServer {
         let attempts: Arc<Mutex<Vec<MockAttempt>>> = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
         let dropped: Arc<Mutex<Vec<DroppedRequest>>> = Arc::new(Mutex::new(Vec::new()));
+        let refusal_reason: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let acceptor = TlsAcceptor::from(Arc::new(build_server_config(pki, mode)));
         let listener = TcpListener::bind(("127.0.0.1", port))
             .await
@@ -835,6 +840,7 @@ impl TlsMockServer {
             plan,
             requests_seen: AtomicUsize::new(0),
             dropped: dropped.clone(),
+            refusal_reason: refusal_reason.clone(),
         });
 
         let accepted = connections.clone();
@@ -866,8 +872,14 @@ impl TlsMockServer {
             attempts,
             connections,
             dropped,
+            refusal_reason,
             _task: task,
         }
+    }
+
+    /// From now on, name `reason` in the body of every 4xx answer.
+    pub fn set_refusal_reason(&self, reason: &str) {
+        *self.refusal_reason.lock().expect("refusal reason lock") = Some(reason.to_string());
     }
 
     /// The TLS connections whose handshake completed.
@@ -942,18 +954,23 @@ async fn handle_tls_conn(
             std::future::pending::<()>().await;
         }
         let text = status_text(status);
+        let body = match &*state.refusal_reason.lock().expect("refusal reason lock") {
+            Some(reason) if (400..500).contains(&status) => json!({ "error": reason }).to_string(),
+            _ => String::new(),
+        };
+        let length = body.len();
         let resp = match style {
             AnswerStyle::KeepAlive(Some(timeout)) => format!(
-                "HTTP/1.1 {status} {text}\r\ncontent-length: 0\r\nconnection: keep-alive\r\nkeep-alive: timeout={timeout}\r\n\r\n"
+                "HTTP/1.1 {status} {text}\r\ncontent-length: {length}\r\nconnection: keep-alive\r\nkeep-alive: timeout={timeout}\r\n\r\n{body}"
             ),
             AnswerStyle::KeepAlive(None) => format!(
-                "HTTP/1.1 {status} {text}\r\ncontent-length: 0\r\nconnection: keep-alive\r\n\r\n"
+                "HTTP/1.1 {status} {text}\r\ncontent-length: {length}\r\nconnection: keep-alive\r\n\r\n{body}"
             ),
             AnswerStyle::NoContentLength => {
-                format!("HTTP/1.1 {status} {text}\r\nconnection: keep-alive\r\n\r\n")
+                format!("HTTP/1.1 {status} {text}\r\nconnection: keep-alive\r\n\r\n{body}")
             }
             AnswerStyle::Close | AnswerStyle::Drop => format!(
-                "HTTP/1.1 {status} {text}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                "HTTP/1.1 {status} {text}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
             ),
         };
         tls.write_all(resp.as_bytes()).await?;

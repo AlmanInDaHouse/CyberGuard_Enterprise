@@ -26,6 +26,10 @@ use super::cache::CreatedTimeCache;
 use super::network::{connection_direction, decode_connection, decode_pid};
 use super::ring::EventRing;
 use super::types::{ActivityId, CapturedEvent, NetworkEvent};
+use crate::paths::base_name;
+
+/// The characters ETW's ProcessStop keeps of the image's base name.
+const ETW_STOP_NAME_CHARS: usize = 14;
 
 /// The fields the dispatch callback reads from one Kernel-Process record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +39,7 @@ pub struct RawProcessRecord {
     pub parent_pid: u32,
     /// ETW `ImageName`: on Launch (ProcessStart) the kernel device path
     /// (`\Device\HarddiskVolumeN\...`); on Terminate (ProcessStop) only
-    /// the image's base name.
+    /// the image's base name, cut to 14 characters.
     pub image_file_name: String,
     pub command_line: String,
     pub subject_user_sid: String,
@@ -49,8 +53,10 @@ pub struct RawProcessRecord {
 ///
 /// The Terminate's `created_time_nanos` is resolved here, at dispatch,
 /// so a PID reused before the next batch cannot change it (SPEC-017
-/// capture_ac_007). A pre-1970 timestamp is a capture-time anomaly: the
-/// event is logged at `error` and dropped (SPEC-005 §Operational §1).
+/// capture_ac_007), and so is its name, when ETW cut it and the cache
+/// holds the Launch's whole one (capture_ac_027). A pre-1970 timestamp is
+/// a capture-time anomaly: the event is logged at `error` and dropped
+/// (SPEC-005 §Operational §1).
 pub fn dispatch_record(raw: RawProcessRecord, cache: &CreatedTimeCache, ring: &EventRing) {
     let Some(etw_timestamp_nanos) = filetime_to_unix_nanos(raw.filetime_100ns) else {
         tracing::error!(
@@ -63,19 +69,27 @@ pub fn dispatch_record(raw: RawProcessRecord, cache: &CreatedTimeCache, ring: &E
         return;
     };
 
+    let mut image_file_name = raw.image_file_name;
     let created_time_nanos = match raw.activity_id {
         ActivityId::Launch => {
-            cache.insert(raw.pid, etw_timestamp_nanos);
+            cache.insert(raw.pid, etw_timestamp_nanos, base_name(&image_file_name));
             Some(etw_timestamp_nanos)
         }
-        ActivityId::Terminate => cache.consult_and_purge(raw.pid),
+        ActivityId::Terminate => cache.consult_and_purge(raw.pid).map(|launch| {
+            if image_file_name.chars().count() == ETW_STOP_NAME_CHARS
+                && launch.image_name.starts_with(&image_file_name)
+            {
+                image_file_name = launch.image_name;
+            }
+            launch.created_time_nanos
+        }),
     };
 
     ring.enqueue_or_drop(CapturedEvent {
         pid: raw.pid,
         event_id: Uuid::now_v7().to_string(),
         activity_id: raw.activity_id,
-        image_file_name: raw.image_file_name,
+        image_file_name,
         parent_pid: raw.parent_pid,
         command_line: raw.command_line,
         subject_user_sid: raw.subject_user_sid,
