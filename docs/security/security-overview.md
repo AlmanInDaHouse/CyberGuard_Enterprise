@@ -3,7 +3,7 @@
 **Status:** written at commit `39e98c4` (`main`, 2026-12-15) and true of the code and the accepted
 ADRs, SPECs and threat model at that commit, its lines on detection, the suppressions, the
 explorer, the overview and the webhook restated with v1's code (SPEC-030 to SPEC-033, SPEC-014's
-Amendment 2026-12-15); a later commit can make a line untrue. No release has
+Amendment 2026-12-15), and its lines on the orders to an agent with SPEC-037's; a later commit can make a line untrue. No release has
 been published: the release-tag freeze is active (`docs/security/release-protection.md:9-39`).
 Lines marked **[Owner]** wait for Manuel's decision, and lines marked **[Counsel]** for his
 lawyer's reading. It is a summary for a buyer's security lead: the authority is the
@@ -17,15 +17,16 @@ CyberGuard is a self-hosted SOC/XDR platform with two parts:
 - **The agent**, `cg-agent`, a Rust program that runs on Windows endpoints as the service
   `CyberGuardAgent`, under LocalSystem (`docs/specs/SPEC-024-agent-installer-service.md:144-152`),
   installed by a setup, `cyberguard-agent-<version>-x64-setup.exe`, that carries an MSI and the
-  setup's own elevated helper, `cg-setup` (`docs/operations/install.md:71-82`).
+  setup's own elevated helper, `cg-setup` (`docs/operations/install.md:72-83`).
 - **The server**, a Docker Compose bundle on one Linux host
   (`docs/adr/0022-single-node-production-deployment.md:27-29`): a TLS reverse proxy (Caddy), the
   Next.js dashboard, the `api` and `ingest` services (TypeScript), PostgreSQL, ClickHouse and
   Valkey. Ingest holds the agents' listeners, the internal CA, detection over processes,
-  connections and logons, incidents, email and webhook notification and the SOAR playbook runner;
+  connections and logons, incidents, email and webhook notification and the SOAR playbook runner,
+  and hands each agent the orders meant for it;
   the api holds human authentication, the read API, the event explorer, the triage and user
   management, the rules' states and the alerts' suppressions, the overview and its period report,
-  and the forensic export and report (`docs/security/threat-model.md:280-286`).
+  the forensic export and report, and the orders to the agents with the key that signs them (`docs/security/threat-model.md:280-286`).
 
 The data the agent collects and the server keeps is in [data-inventory.md](data-inventory.md).
 
@@ -33,7 +34,7 @@ The data the agent collects and the server keeps is in [data-inventory.md](data-
 
 | Boundary | Who is on each side | What protects it |
 |---|---|---|
-| Endpoint to server | The agent on a client endpoint; ingest's two published ports, enrollment (8444) and heartbeats (8443) | TLS 1.3 with the agent's configured trust anchor; mutual TLS with a per-agent certificate for heartbeats; an Ed25519 signature on each envelope; replay protection (below) |
+| Endpoint to server | The agent on a client endpoint; ingest's two published ports, enrollment (8444) and heartbeats (8443) | TLS 1.3 with the agent's configured trust anchor; mutual TLS with a per-agent certificate for heartbeats; an Ed25519 signature on each envelope; replay protection (below); on each order an answer carries, the signature of the api's command key, which the agent checks for itself |
 | Browser to server | Users' browsers; the proxy on 443, with 80 redirecting | HTTPS with the operator's certificate and HSTS; the proxy forwards to the dashboard alone (`docs/adr/0022-single-node-production-deployment.md:35-38`) |
 | Dashboard to api | Two containers on the internal `app` network | Plain HTTP on a network no packet leaves the host by (open risk R13, below) |
 | Services to stores | Ingest and the api; Postgres, ClickHouse and Valkey on the internal `data` network | A credential per service, scoped to what its code uses (below); no TLS on the host's internal networks (`docs/adr/0022-single-node-production-deployment.md:44`) |
@@ -44,7 +45,7 @@ The data the agent collects and the server keeps is in [data-inventory.md](data-
 The production compose publishes only the proxy's ports and ingest's agent ports
 (`docs/adr/0022-single-node-production-deployment.md:150`).
 
-The bundle does not filter egress: it sets no firewall rule (`docs/operations/install.md:53`),
+The bundle does not filter egress: it sets no firewall rule (`docs/operations/install.md:54`),
 and the `agents` and `public` networks let ingest's and the proxy's containers open any
 connection the host routes. Limiting ingest to the relay and the webhook's receiver, and the proxy to nothing or to its
 certificate's OCSP responder, is the host's firewall. The proxy runs Caddy, a third-party
@@ -60,17 +61,17 @@ test of the repository reads the proxy's outbound traffic.
 |---|---|---|
 | Token | An admin on the dashboard, or an operator with the host's command, issues an opaque 256-bit token. The server keeps its SHA-256 alone. A token is single-use for 15 minutes, or, issued by an admin, up to 1000 uses for up to 7 days, withdrawable. The database refuses a token beyond those bounds. | `docs/adr/0004-agent-server-protocol.md:207`; `services/ingest/src/db/migrations/0010_agent_certificates.ts:34-35`, `:89-93` |
 | Enrollment | Over TLS 1.3 only, trusting the configured anchor alone, never the public web roots. The agent generates its Ed25519 key pair on the endpoint and sends the public key; the private key never leaves the endpoint. The server checks the token's hash, scope, org, uses, withdrawal and expiry under a row lock before the CA signs anything. | `docs/adr/0004-agent-server-protocol.md:197`, `:207-208`; `docs/adr/0022-single-node-production-deployment.md:155` |
-| Rate limit | Once ten enrollments from one address have been refused for their tokens within 15 minutes, that address is refused for 15 minutes | `docs/operations/install.md:341`; `services/ingest/src/rate-limit.ts:9-11`; `services/ingest/src/routes/enroll.ts:52-61`, the one place a failure is counted |
+| Rate limit | Once ten enrollments from one address have been refused for their tokens within 15 minutes, that address is refused for 15 minutes | `docs/operations/install.md:342`; `services/ingest/src/rate-limit.ts:9-11`; `services/ingest/src/routes/enroll.ts:52-61`, the one place a failure is counted |
 | Certificate | X.509, `CN` = the agent's id, 90 days, never past the CA's end | `docs/adr/0004-agent-server-protocol.md:209` |
 | Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99` |
-| Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:17-20`, `:265-274`; `agent/cg-agent/src/canonical.rs:1-3` |
+| Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:17-20`, `:271-280`; `agent/cg-agent/src/canonical.rs:1-3` |
 | Renewal | From 45 days before the end, the agent sends a new public key, signed by its current key and by the new one. The old certificate stops being accepted at the first accepted request under the new one. | `docs/adr/0004-agent-server-protocol.md:208`, `:210`; `agent/cg-agent/src/renewal.rs:31` |
 | Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:38-48` |
 | A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:54-63` |
 
 - The TLS listeners and the agent both restrict TLS to version 1.3 and the two suites
-  `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` (`agent/cg-agent/src/tls.rs:27-47`,
-  `:72-73`; `services/ingest/src/server.ts:20`, `:140-141`). The heartbeat listener requires and
+  `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` (`agent/cg-agent/src/tls.rs:30-50`,
+  `:75-76`; `services/ingest/src/server.ts:20`, `:140-141`). The heartbeat listener requires and
   verifies a client certificate (`services/ingest/src/server.ts:166-167`).
 - A signature is verified and not stored, and the sequence number is informational only, so a
   stored event is not evidence non-repudiable against the agent's key
@@ -83,11 +84,27 @@ test of the repository reads the proxy's outbound traffic.
   because opening its kernel ETW sessions needs an elevated token
   (`docs/adr/0010-agent-privilege-model-mvp.md:22-26`). Only SYSTEM and elevated Administrators may
   change, start, stop or delete the service.
-- **The agent receives no commands.** It sends to the server and takes nothing back but answers:
-  agents are sink-only (`docs/adr/0004-agent-server-protocol.md:97`). The playbook's isolation
-  step runs in dry-run only; containment is not performed
-  (`docs/security/threat-model.md:269`). There is no remote shell, file retrieval or script
-  execution.
+- **The agent takes three orders and no other**: isolate its host, release it, end one process
+  (`agent/cg-agent/src/response/command.rs`; [ADR-0023](../adr/0023-response-channel-v1-1.md)). It
+  opens every connection itself and nothing listens on the endpoint: an order comes in the answer to
+  its own request. An order holds typed values, never a command line, a path to run or code: there is
+  no remote shell, file retrieval or script execution.
+  - **Off by default.** An agent takes orders only once its endpoint's administrator gives it the
+    server's public command key, with the setup. No message from the server changes that key.
+  - **A person gives each one**, an admin or an analyst, with a fresh code of their authenticator. A
+    playbook gives none: its isolation step runs in dry-run only.
+  - **Each is signed by the api's command key** and checked on the endpoint: the signature, the agent
+    it is for, its 15 minutes of life, a sequence that only grows, and its form. Neither ingest nor
+    whoever holds the CA's key can make one. The agent records it before it acts, so it acts once.
+  - **An isolation** blocks the host's traffic with Windows' own filtering but for the agent's
+    connection to its server, and lasts through a restart. The agent undoes it when no answer of the
+    server comes in its first 5 minutes; after that, only an order or an administrator of the host
+    lifts it, with `cg-agent.exe --release-isolation`. It is not a physical disconnection (R21, below).
+  - **An end of a process** checks the process's creation time and image first, and refuses one that
+    Windows marks critical, `lsass.exe` and the agent itself; Windows refuses a protected one, such as
+    an antivirus.
+  - What an analyst does with them, and what they do not do, is in
+    [response.md](../operations/response.md).
 - **The setup's helper, `cg-setup`,** runs elevated and enables no privilege
   (`docs/security/threat-model.md:401`). The setup and the MSI never take the token on a command
   line, in an MSI property or in the environment
@@ -112,7 +129,7 @@ test of the repository reads the proxy's outbound traffic.
 
 - **The server's secrets** (every store password and the four passphrases) are generated by
   `setup.sh`, 32 bytes from `/dev/urandom` each, into `.env`, mode `0600`, owned by root. The
-  bundle carries no secret and no default for one (`docs/operations/configuration.md:195`;
+  bundle carries no secret and no default for one (`docs/operations/configuration.md:247`;
   `docs/adr/0022-single-node-production-deployment.md:54-56`, `:153`).
 - **Keys at rest in Postgres**: the CA's private key, the forensic signing key, the command key
   and the users' TOTP
@@ -126,19 +143,20 @@ test of the repository reads the proxy's outbound traffic.
 - **`.env` is the master secret**: whoever holds it with a backup can decrypt the backup and the
   keys inside it (`docs/operations/backup-and-restore.md:24-30`).
 - **No rotation of generated secrets.** The bundle has no procedure that rotates a store password
-  or a passphrase after the first start (`docs/operations/configuration.md:197-202`). The remedy
+  or a passphrase after the first start (`docs/operations/configuration.md:249-254`). The remedy
   for a leaked `.env` is a new installation
   ([product-incident-response.md](product-incident-response.md)).
   The secrets that come from outside, the SMTP password, the webhook's URL, a credential since the
   common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
-  are the operator's to change (`docs/operations/configuration.md:359-412`).
+  are the operator's to change (`docs/operations/configuration.md:415-468`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
   Disk encryption is the operator's (`docs/operations/data-protection.md:196-202`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
   system volume unseals it; the system volume's encryption, such as BitLocker, is the deployment's
-  control (R18, `docs/security/threat-model.md:643-653`).
+  control (R18, `docs/security/threat-model.md:643-653`). The server's public command key, which
+  decides whose orders the agent takes, is in `response.json`, which SYSTEM alone reads and writes.
 - **[Owner]** No vault or HSM integration exists; the threat model reserves it for a later SPEC
   (`docs/security/threat-model.md:200`), and an HSM-backed CA is deferred
   (`docs/security/threat-model.md:215`).
@@ -148,8 +166,9 @@ test of the repository reads the proxy's outbound traffic.
 | Use | Algorithm | Where |
 |---|---|---|
 | Agent identity, envelope signatures, renewal proofs | Ed25519 | `agent/cg-agent/src/crypto.rs:1-5`; `agent/cg-agent/src/signing.rs:3`, `:10` |
+| Orders to an agent | Ed25519 by the api's command key, over the order's JCS form, against the public key the endpoint's administrator gave the agent | `services/api/src/response/command.ts`; `agent/cg-agent/src/response/command.rs` |
 | Internal CA, agent certificates, ingest's own server certificate | Ed25519 X.509, the CA a 10-year root with no intermediate and no scheduled rotation | `services/ingest/src/ca.ts:20-23`; `docs/adr/0004-agent-server-protocol.md:213` |
-| Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:27-47`; `services/ingest/src/server.ts:20` |
+| Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:30-50`; `services/ingest/src/server.ts:20` |
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
@@ -182,7 +201,7 @@ test of the repository reads the proxy's outbound traffic.
   Each order to an endpoint's agent, an isolation, a release or the end of a process, takes a code
   of whoever orders it, on the same count of refused codes.
 - **Sessions** are opaque tokens in Valkey: 480 minutes idle and 24 hours at most, both settable
-  lower (`services/api/src/auth/session.ts:21-22`; `docs/operations/configuration.md:148-155`). A
+  lower (`services/api/src/auth/session.ts:21-22`; `docs/operations/configuration.md:200-207`). A
   role change, a disable, a reset or a password change deletes the user's sessions
   (`services/api/src/auth/service.ts:351-377`).
 - **Cookies** `__Host-cgsess` and `__Host-cgcsrf`, `HttpOnly`, `Secure`, `SameSite=Strict`; every
@@ -211,14 +230,14 @@ Three fixed roles, enforced by the api on every route
 | Forensic export and PDF report | no | yes | yes | `services/api/src/read/routes.ts:40`, `:121-168` |
 | Change an incident's status or assignee, an alert's status | no | yes | yes | `services/api/src/triage/routes.ts:34`, `:48-58` |
 | Read agents, their host names and revocations | no | yes | yes | `services/api/src/fleet/routes.ts:31`, `:65-75` |
-| Order an isolation, a release or the end of a process, each submission with a fresh code; read the orders | no | yes | yes | `services/api/src/response/routes.ts:27`, `:36-63` |
+| Order an isolation, a release or the end of a process, each submission with a fresh code; read the orders | no | yes | yes | `services/api/src/response/routes.ts:28`, `:37-67` |
 | Revoke an agent | no | no | yes | `services/api/src/fleet/routes.ts:77-84` |
 | Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:40-62` |
 | Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:118-217` |
 | Read the audit log and the triage history | no | no | yes | `services/api/src/triage/routes.ts:60-70` |
 | Create a suppression, change its expiry, revoke it; disable or enable a rule for the org; read the detection controls' history | no | no | yes | `services/api/src/detection/routes.ts:60-62`, `:75-77`, `:87-89`, `:93-95`, `:107-109` |
 
-The first admin is created with a command on the server host (`docs/operations/install.md:300`).
+The first admin is created with a command on the server host (`docs/operations/install.md:301`).
 
 ## Audit
 
@@ -242,10 +261,10 @@ The first admin is created with a command on the server host (`docs/operations/i
   external mirror of the audit log (`docs/security/threat-model.md:309`). A read writes no row,
   except the audit view's, the triage history's, the detection controls' history's, the
   explorer's searches and the period report. A token issued with the host's command writes
-  none (`docs/operations/install.md:337`). The log has no retention period. Copy suspicion on an
+  none (`docs/operations/install.md:338`). The log has no retention period. Copy suspicion on an
   agent raises a flag, not an alert.
 - **Service logs** are each container's output, rotated at 10 MB, five files per container; a
-  year's retention is the operator's log shipping (`docs/operations/configuration.md:457-463`).
+  year's retention is the operator's log shipping (`docs/operations/configuration.md:513-519`).
   The product ships no SIEM forwarding of its own audit events. **[Owner]** whether to add one.
 
 ## Forensic evidence
@@ -277,7 +296,7 @@ The first admin is created with a command on the server host (`docs/operations/i
 | WiX | The tool and its packages pinned at one release and checked against recorded SHA-512 hashes before use | `docs/security/threat-model.md:463`, `:468`; `docs/security/dependency-review.md:104` |
 | Third-party notices and corresponding source | In each image, in the MSI and the setup, and as release assets | SPEC-029 |
 | Release guard | A repository ruleset freezes version tags until the owner approves a release | `docs/security/release-protection.md:9-39` |
-| Verification by the operator | `sha256sum` and `gh attestation verify` before installation | `docs/operations/install.md:91-106` |
+| Verification by the operator | `sha256sum` and `gh attestation verify` before installation | `docs/operations/install.md:92-107` |
 | Code signing | **None.** The setup, the MSI and the executables are not Authenticode-signed; SmartScreen may warn, and the elevation prompt names no verified publisher | `docs/adr/0022-single-node-production-deployment.md:67`, `:167` |
 | SBOM of the Windows assets | **None published** | `docs/specs/SPEC-029-third-party-notices-and-sources.md:54` |
 | Protection of `main` | **None**: no branch protection or ruleset; the CI gate before `main` is a written procedure | debt #181 (`docs/debts.md:78`) |
@@ -293,7 +312,7 @@ amendments). The main ones for a buyer:
 | One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:76-92` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
-| What a compromised api can do through its rights: enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253` |
+| What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1418-1421` |
 | An admin silences detection within the record: a suppression keeps the alerts it applies to out of incidents, notifications and playbooks for up to 90 days, and a new one after it; a disabled rule evaluates nothing until enabled again; the alerts stay stored, listed and counted | `docs/security/threat-model.md:1234-1239` |
 | A user reads, within their role, every row the explorer reaches, page by page; each search is recorded after the fact | `docs/security/threat-model.md:1231-1233` |
 | The webhook's receiver is a third party: each post's incident fields reach the receiver the operator chose and its provider | `docs/security/threat-model.md:1254-1255` |
@@ -302,7 +321,9 @@ amendments). The main ones for a buyer:
 | Network-layer DDoS, dashboard phishing, at-rest encryption of the stores: the deployment's | `docs/security/threat-model.md:216-219` |
 | The setup's interactive route: its engine before elevation and its dialog on the administrator's desktop | `docs/security/threat-model.md:431`, `:449` |
 | A WiX release compromised upstream at its pinned version, or an unpublished vulnerability of it | `docs/security/threat-model.md:359`, `:432` |
-| Containment is not performed; SOAR can delay detection by up to 30 s per run | `docs/security/threat-model.md:269-270` |
+| Containment is a person's act: a playbook records the isolation it would do, and an admin or an analyst orders it. An order can harm the business: the product does not know which host others depend on | `docs/security/threat-model.md:1416-1417`, `:1428-1429` |
+| An administrator of a host lifts its isolation, and so does an attacker who is one there; a confirmed isolation holds while the server is silent, and then needs someone at the host; whoever blocks the agent on the network in an isolation's first 5 minutes undoes it | `docs/security/threat-model.md:1422-1427`, `:1430-1431` |
+| SOAR can delay detection by up to 30 s per run | `docs/security/threat-model.md:270` |
 | An ordinary user can keep the setup or the service from running until an administrator repairs the directory (R17's residual) | `docs/security/threat-model.md:852-856` |
 
 ## Open risks and open work
@@ -311,7 +332,9 @@ amendments). The main ones for a buyer:
 |---|---|
 | R9, the agent sets each event's time | Open: no bound against arrival (`docs/security/threat-model.md:324`) |
 | R11, logons and connections are personal data | Open: kept 365 days by default; detection, the explorer, the drill, the forensic export and report, and an alert's page read them, a logon's user name and domain shown to an admin or an analyst alone (`docs/security/threat-model.md:326`) |
-| R19, data about people kept in Postgres without a period | Open: an alert's matched attributes, a suppression's conditions and an explorer search's audit row outlive the event; a period is roadmap step 9's (`docs/security/threat-model.md:1221-1229`) |
+| R19, data about people kept in Postgres without a period | Open: an alert's matched attributes, a suppression's conditions, an explorer search's audit row, and an order's reason and the image path of a process ordered ended outlive the event; a period is roadmap step 9's (`docs/security/threat-model.md:1221-1229`) |
+| R20, what the dashboard says of a response passes through ingest | Open: a compromised ingest can show a host as isolated that is not, or hide the warning of a forged order, which the agent's own log keeps; with R6's destination, debt #99 (`docs/security/threat-model.md:1403-1408`) |
+| R21, an isolation is not a physical disconnection | Open: names asked of the host's resolvers, a virtual machine bridged to the network, a kernel driver and another product's filters can still carry traffic; what the start of Windows lets through is to be read on a real machine (`docs/security/threat-model.md:1409-1414`) |
 | R12, not every dependency is audited to the same bar | Open: development dependencies fail only on critical; one allowed `cargo audit` warning (`docs/security/threat-model.md:327`; debts #110, #159) |
 | R13, the dashboard–api leg is plain HTTP | Open, on an internal single-host network; TLS when a deployment spans hosts (`docs/security/threat-model.md:328`) |
 | R18, an imaged or cloned enrolled endpoint carries its identity | Open: detected by the copy flag, not prevented; to be read on the isolated machines (`docs/security/threat-model.md:643-653`, `:708`) |

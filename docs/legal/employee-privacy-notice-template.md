@@ -2,7 +2,8 @@
 
 **Status:** DRAFT template for the customer and its counsel. Not legal advice and not a decision
 of the owner. Written at commit `63cab32` (`main`, 2026-12-18); the description of what CyberGuard
-collects cites the repository at that commit, and a later release can change it: the customer
+collects cites the repository at that commit, and what it says of the orders to a device is restated
+with SPEC-037's code; a later release can change it: the customer
 re-reads [`docs/security/data-inventory.md`](../security/data-inventory.md) at the release it
 installs. The customer is the controller and issues this notice in its own name
 (`docs/operations/data-protection.md:3`); the vendor supplies the product facts only. Text in
@@ -42,13 +43,14 @@ Also for each customer's counsel.
 cyber attacks on its Windows computers and servers. A program, the CyberGuard agent, runs on
 [the devices listed in §3] and sends security events to a server that [Customer] operates on its
 own infrastructure. The supplier of the software does not receive these events
-(`docs/adr/0004-agent-server-protocol.md:98`; `docs/security/data-inventory.md:21-40`).
+(`docs/adr/0004-agent-server-protocol.md:98`; `docs/security/data-inventory.md:23-42`).
 
 ### 2. Purposes
 
 - Detecting attacks and misuse: rules raise alerts on suspicious combinations of programs,
   network connections and sign-ins.
-- Investigating and responding to security incidents, including preserving evidence.
+- Investigating and responding to security incidents, including preserving evidence and, where it is
+  enabled, cutting an attacked device off the network or ending a harmful program on it (§4).
 - [Complying with [legal or sector obligation].]
 
 [Customer] does not use this system to measure productivity or performance, [to monitor the
@@ -69,35 +71,42 @@ When you use a monitored device, the agent records:
   address and computer name. Successful sign-ins by system and service accounts are left out, and when a
   sign-in fails for an account that does not exist, the typed name is not kept, in case it was a
   password (`agent/cg-agent/src/logon/mod.rs:155-158`, `:194-206`). Whether sign-ins are recorded
-  at all depends on the device's Windows audit settings (`docs/security/data-inventory.md:77-79`).
+  at all depends on the device's Windows audit settings (`docs/security/data-inventory.md:82-84`).
 - **Programs started and stopped**: the program's name and its location on disk, which can include
   your user name (for example a profile folder), its parent program, times and exit code. The
   command line and the account a program runs as are not collected
-  (`docs/security/data-inventory.md:101-127`).
+  (`docs/security/data-inventory.md:106-132`).
 - **Network connections** the device opens or accepts: the two IP addresses and ports, the
   direction and the program that made it. Not the content, the amount of data, the websites or
-  addresses visited by name, or DNS queries (`docs/security/data-inventory.md:129-154`).
+  addresses visited by name, or DNS queries (`docs/security/data-inventory.md:134-159`).
 - **The device's name**, which may include your name if the device is named after you
-  (`docs/security/data-inventory.md:205-213`).
+  (`docs/security/data-inventory.md:210-219`).
 
-**Not collected** (`docs/security/data-inventory.md:264-287`): the content of files, documents,
+**Not collected** (`docs/security/data-inventory.md:272-297`): the content of files, documents,
 email or chat; browser history or web addresses; keystrokes, clipboard, screenshots, screen,
 camera or microphone recordings; location; file activity; installed software or settings. The
-system cannot take control of your device or run commands on it in this version
-(`docs/security/threat-model.md:269`). [Update this sentence if a later release adds response
-actions; one is planned (`docs/adr/0023-response-channel-v1-1.md:1-3`).]
+system cannot open your files, see your screen, or run programs or commands on your device
+(`docs/security/security-overview.md`, *Privilege model*).
+
+**What the security staff can do on your device.** [Keep this paragraph only if [Customer] enables it
+on the devices of §3: an endpoint takes no order until its administrator gives the agent the server's
+key (`docs/operations/response.md`).] In a security incident, an authorised member of [Customer]'s
+security staff can cut your device off the network until they restore it, which stops your calls,
+remote sessions and shared files, and can end a program that is running, so that what you had not
+saved in it is lost. The system does neither by itself. Each order is recorded with who gave it, when
+and why, and nobody can delete that record in the current version.
 
 ### 5. Who can see it
 
 - [Customer]'s security staff with an account on the system, in three roles; a viewer does not see
-  sign-in user names (`docs/security/data-inventory.md:251-262`). Each search is recorded in an
+  sign-in user names (`docs/security/data-inventory.md:258-270`). Each search is recorded in an
   audit log.
 - [Customer]'s server administrators, who can read all stored data.
 - Evidence packages and reports that authorised staff export for an investigation, which may be
   given to [legal advisers, insurers, law enforcement, courts] where needed.
 - Notifications of incidents sent by email to [recipient] and to [a messaging or ticketing
   service]: in their supplied form these carry the incident's title, severity and device identifier, not your name,
-  addresses or program paths (`docs/security/data-inventory.md:313-314`).
+  addresses or program paths (`docs/security/data-inventory.md:324-325`).
 - [Service providers that operate or support the system for [Customer], under a data-processing
   agreement.]
 
@@ -108,9 +117,9 @@ actions; one is planned (`docs/adr/0023-response-channel-v1-1.md:1-3`).]
 - Sign-ins, programs and connections: [365 days] after they reach the server, then deleted
   automatically (default 365 days, settable from 7 to 3650 by [Customer];
   `services/ingest/src/db/clickhouse-bootstrap.ts:11-21`).
-- Alerts and investigation records that cite an event keep some of its details (for example an
-  address or a program path) after the event itself is deleted, with no automatic deletion in the
-  current version (`docs/security/data-inventory.md:238-244`). [Customer's period and how it is
+- Alerts and investigation records that cite an event, and an order to end a program, keep some of its
+  details (for example an address or a program path) after the event itself is deleted, with no automatic deletion in the
+  current version (`docs/security/data-inventory.md:244-251`). [Customer's period and how it is
   applied.]
 - Backups: [period set by [Customer]].
 

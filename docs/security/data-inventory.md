@@ -4,8 +4,9 @@
 ADRs and SPECs at that commit, its lines on the api's reads restated when the api's ClickHouse user
 widened to connections and logons (SPEC-032 §Data contracts §7), its lines on detection, the
 alerts, the suppressions, the explorer, the period report and the webhook restated with v1's code
-(SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15), and its lines on a process's name and
-image restated for an end (SPEC-017's second Amendment 2026-12-24); a later commit can make a line untrue, and the commit that changes
+(SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15), its lines on a process's name and
+image restated for an end (SPEC-017's second Amendment 2026-12-24), and its lines on the orders to
+an agent written with SPEC-037's code; a later commit can make a line untrue, and the commit that changes
 what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
 advice, and nothing here is a contractual commitment until counsel has turned it into one.
@@ -31,7 +32,7 @@ be corrected.
   certificate the operator provides (`docs/adr/0022-single-node-production-deployment.md:42-43`;
   `deploy/docker/docker-compose.yml:318-335`;
   [security-overview.md](security-overview.md#trust-boundaries)). The bundle sets no firewall
-  rule, so limiting that egress is the host's firewall (`docs/operations/install.md:53`). The
+  rule, so limiting that egress is the host's firewall (`docs/operations/install.md:54`). The
   dashboard's image turns Next.js's telemetry off (`dashboard/Dockerfile:22`, `:77`), and the
   product writes, collects and sends no crash dump (`docs/security/threat-model.md:355`; the
   host's own dump policy is another matter, below). The sources of ingest, the api, the
@@ -49,21 +50,24 @@ be corrected.
 ## How the data moves
 
 1. On the endpoint, the agent reads three Windows sources (below) and keeps what it captures in
-   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:537`), sent in
-   batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:62`). It writes no event to
+   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:588`), sent in
+   batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:72`). It writes no event to
    disk (`docs/operations/data-protection.md:44`): ADR-0004's encrypted disk buffer is superseded
    by the in-memory ring of ADR-0009 and not built (`docs/adr/0004-agent-server-protocol.md:167`).
    An event still in memory when the agent stops is lost. When the ring is full, as while the
    server is unreachable, each new event drops the oldest (`agent/cg-agent/src/etw/ring.rs:88-91`),
-   and a batch the server refuses repeatedly is dropped (`agent/cg-agent/src/delivery.rs:808-822`);
+   and a batch the server refuses repeatedly is dropped (`agent/cg-agent/src/delivery.rs:890-904`);
    the agent counts what it dropped in its own memory and tells the server nothing of it.
 2. Each batch travels inside an envelope signed with the agent's Ed25519 key, over TLS 1.3 with
    mutual authentication, to ingest ([security-overview.md](security-overview.md)).
 3. Ingest writes each event as one row of ClickHouse's `cges_events` table, with the agent's id,
-   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:83-152`).
+   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:84-157`).
    Detection reads those rows and writes alerts and incidents to Postgres.
 4. People reach the data through the dashboard, which calls the api; the api reads Postgres and,
    from ClickHouse, the events of classes 1007, 4001 and 3002 (below).
+5. The other way, an answer of ingest's to the agent can carry an order a person gave from the
+   dashboard: to isolate the host, to release it or to end a process. In what it sends next the agent
+   reports how the order ended and the state of its host's isolation ([below](#orders-to-the-agents)).
 
 ## What the agent reads on the endpoint
 
@@ -83,7 +87,7 @@ The agent opens three sources and no other:
   (`docs/adr/0019-cges-authentication-v0-1.md:89`).
 - **[Owner]** The agent has no setting that turns one of the three sources off: its configuration
   holds the server, the identity, the heartbeat, the log, enrollment, TLS and envelope sections
-  alone (`agent/cg-agent/src/config.rs:8-28`). A buyer who wants processes without logons or
+  alone (`agent/cg-agent/src/config.rs:8-42`). A buyer who wants processes without logons or
   connections cannot have it today.
 
 ## The events, field by field
@@ -108,7 +112,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.uid` | `process_uid` | Built by the agent | `<agent_id>:<pid>:<creation time>` (`agent/cg-agent/src/etw/uid.rs:13-15`) |
 | `process.name` | `process_name` | The last segment of the image path | (`agent/cg-agent/src/paths.rs:127-129`) |
 | `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone, which Windows cuts to 14 characters and the agent restores whole when it saw the start and the cut name begins that start's (`agent/cg-agent/src/etw/types.rs:52-57`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
-| `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty. A start also carries `process.cg_kernel_created_time` (column `process_kernel_created_time`), from `CreateTime`: the process's creation time as Windows records it, a fraction of a millisecond earlier, by which an order to end the process finds it (SPEC-037) |
+| `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty. A start also carries `process.cg_kernel_created_time` (column `process_kernel_created_time`), from `CreateTime`: the process's creation time as Windows records it, a fraction of a millisecond earlier, by which an order to end the process finds it (SPEC-037). No page and no export shows it |
 | `process.parent_pid` | `process_parent_pid` | `ParentProcessID` | Empty when Windows gives 0 |
 | `process.exit_code` | `process_exit_code` | `ExitCode` | On an end only |
 | `process.command_line` | `process_command_line` | None | **Always empty.** The agent asks the provider for `CommandLine` (`agent/cg-agent/src/etw/session.rs:439`), which this provider does not have (`docs/adr/0020-process-command-line-and-user.md:12`, `:14`). |
@@ -125,7 +129,7 @@ Every row of `cges_events` carries, beside its class's fields:
   is parked (`docs/security/threat-model.md:297`). A release that captures them changes this
   document, the threat model and `data-protection.md` first. Until then the guarantee rests on the
   provider not having those fields: neither the agent nor ingest refuses a non-empty value
-  (`services/ingest/src/schemas.ts:65-66`).
+  (`services/ingest/src/schemas.ts:67-68`).
 
 ### Network activity (class 4001)
 
@@ -139,7 +143,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `actor.process.pid` | `process_pid` | `PID` | The local process the connection belongs to |
 | `actor.process.uid` | `process_uid` | Built by the agent | Only when the agent knew the process's creation time |
 
-- The agent does not report its own connections (`agent/cg-agent/src/lib.rs:490`;
+- The agent does not report its own connections (`agent/cg-agent/src/lib.rs:541`;
   `docs/adr/0018-cges-network-activity-v0-1.md:71-76`).
 - Not kept: the payload, the byte counts, the connection's end, TCP options, UDP and DNS
   (`docs/adr/0018-cges-network-activity-v0-1.md:67-69`, `:105-111`).
@@ -208,8 +212,9 @@ What the agent leaves out before anything leaves the endpoint
 | Datum | Where it is stored | Retention |
 |---|---|---|
 | Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:38-50`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
-| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:352-359`) | No period |
+| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:389-396`) | No period |
 | The start of the agent's process, from its last heartbeats, for the copy signal | The agent's row in Postgres | No period |
+| What the agent says of the orders it takes: the id of the command key it was given (`command_key_id`), the last order it accepted (`command_sequence`), whether its host is isolated (`isolation`) and since when (`isolation_since`); with the time the server last recorded a change of these (`command_state_at`), and when the agent last refused an order for its signature (`command_signature_refused_at`) | The agent's row in Postgres, the last values only | No period |
 
 A host name can name a person (`docs/operations/data-protection.md:32`).
 
@@ -217,8 +222,8 @@ A host name can name a person (`docs/operations/data-protection.md:32`).
 
 An event that ClickHouse refused to store is kept apart, whole, as its JSON text in base64, with
 its agent, org, sequence number, id, class and the error
-(`services/ingest/src/db/clickhouse-bootstrap.ts:151-167`). It is kept as long as its class's
-events are (`:202-204`), and only the server's administrator reads it.
+(`services/ingest/src/db/clickhouse-bootstrap.ts:161-177`). It is kept as long as its class's
+events are (`:212-214`), and only the server's administrator reads it.
 
 ## Retention as implemented
 
@@ -232,17 +237,18 @@ events are (`:202-204`), and only the server's administrator reads it.
 
 - The defaults and the bounds, 7 to 3650 days, are
   `services/ingest/src/db/clickhouse-bootstrap.ts:12-21`; the rules are ClickHouse time-to-live
-  rules per class (`:186-206`), applied to rows already stored when a period changes
-  (`:216-233`).
+  rules per class (`:196-216`), applied to rows already stored when a period changes
+  (`:226-243`).
 - ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
   (`docs/operations/data-protection.md:142`).
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
   incidents, the triage history, playbook records, agents, enrollment tokens, the rule catalog,
-  the rules' states, the suppressions and the detection controls' history); nothing in the
-  product deletes a Postgres row (`docs/operations/data-protection.md:132`, `:145`). An alert keeps
+  the rules' states, the suppressions, the detection controls' history and the orders to the
+  agents); nothing in the product deletes a Postgres row (`docs/operations/data-protection.md:132`, `:145`). An alert keeps
   the ids of the events it cites and its matched attributes, a logon's SID and source address or a
   connection's addresses among them, after the events are deleted; a suppression keeps its
-  conditions, and an explorer search's audit row the values searched for (threat model R19).
+  conditions, an explorer search's audit row the values searched for, and an order its reason and,
+  for the end of a process, the image path (threat model R19).
 - The backups have no period of their own: removing them is the operator's
   (`docs/operations/data-protection.md:225`).
 - **[Owner] [Counsel]** Whether 365 days is the right default for each class, and whether Postgres
@@ -256,6 +262,7 @@ events are (`:202-204`), and only the server's administrator reads it.
 | Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions | `services/ingest/src/detect/read-model.ts:158-165` |
 | A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:119` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
+| The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
 | The api's ClickHouse user | Rows of classes 1007, 4001 and 3002 of `cges_events` alone, each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:29-32` |
 | Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:23`, `:27` |
 | The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:121` |
@@ -265,12 +272,12 @@ No product role reads heartbeats or events kept apart.
 ## What the agent does not collect
 
 Based on the three sources above and the fields the agent renders
-(`agent/cg-agent/src/cges/emit.rs:44-50`, `:193-249`):
+(`agent/cg-agent/src/cges/emit.rs:47-53`, `:202-258`):
 
 - command lines and the user a process runs as (the fields exist and are empty, above);
 - file activity: the schema has a file class (`schemas/cges/v0.1/classes/1001_filesystem_activity.json`),
   the agent emits none, and ingest accepts the three classes above and no other
-  (`services/ingest/src/schemas.ts:175-180`);
+  (`services/ingest/src/schemas.ts:177-182`);
 - network content: payloads, byte counts, DNS queries, UDP, URLs, TLS contents;
 - file contents, documents, email, browser history or other application data;
 - keystrokes, clipboard, screenshots, screen or camera recordings;
@@ -283,9 +290,11 @@ Based on the three sources above and the fields the agent renders
 - any Security log event other than 4624 and 4625, and the fields of those two listed above as
   left out.
 
-The agent has no channel through which the server can ask it for more: agents are sink-only
-(`docs/adr/0004-agent-server-protocol.md:97`), and containment is recorded in dry-run, never
-performed (`docs/security/threat-model.md:269`).
+The server cannot ask the agent for more. Since SPEC-037 it can order it three things, to isolate its
+host, to release it and to end a process, each given by a person, and none of them collects anything:
+the agent answers with how the order ended and with the state of the isolation, in words of a closed
+list, and with no path, name or address (`docs/specs/SPEC-037-response-channel.md`, §Data contracts §2).
+It takes no order until its endpoint's administrator gives it the server's command key.
 
 ## Data the agent keeps on the endpoint
 
@@ -293,8 +302,8 @@ performed (`docs/security/threat-model.md:269`).
 |---|---|---|
 | The agent's private key (Ed25519), sealed with DPAPI at machine scope, its certificate and identity file | `%ProgramData%\CyberGuard\agent\identity\` | SYSTEM alone (`docs/specs/SPEC-024-agent-installer-service.md:94-100`) |
 | The configuration, and the enrollment token until the agent has enrolled and removed it | `%ProgramData%\CyberGuard\agent\agent.toml` | SYSTEM and Administrators |
-| What the response channel remembers: the server's public command key; the last orders the agent took, by id and sequence, with how each ended; the host's isolation, with the server's addresses and the host's resolvers; no process, path or account | `%ProgramData%\CyberGuard\agent\response.json` | SYSTEM alone (`docs/specs/SPEC-037-response-channel.md`, §Operational §7) |
-| The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes; no user, SID, domain, workstation or logon address | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:44`) |
+| What the response channel remembers: the server's public command key; the last orders the agent took, by id and sequence, with how each ended; the host's isolation, with the server's addresses and the host's resolvers; no process, path or account | `%ProgramData%\CyberGuard\agent\response.json` | SYSTEM alone (`docs/specs/SPEC-037-response-channel.md`, §Operational §7). An agent run from a console, for development and tests, keeps it in the file that the `[response]` table of its own configuration names (`state_path`, beside `command_key`), with the access that file's directory gives it; the service refuses a configuration with that table |
+| The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes, and each order taken or refused, by its id, with what it asked and how it ended; no process or path of an order; no user, SID, domain, workstation or logon address | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:44`) |
 | The service's starts and stops | The Application event log, source `CyberGuardAgent` | The host's interactive users |
 
 What a default uninstallation and the purge leave behind is in
@@ -311,12 +320,25 @@ not*.
 | Suppressions | Their rule and conditions, each optional: an agent, an image path or its parent's, a source or destination address or network, a logon's user name, which a viewer never reads; a reason, free text every role reads; the admins who created and revoked them, as user ids | Postgres `ingest.alert_suppressions`, no period; each applies at most 90 days after its creation |
 | Rules' states | A rule disabled or enabled again for the org, with the last change's reason and the admin, as a user id | Postgres `ingest.rule_states`, no period |
 | Detection controls' history | Each change of a rule's state, with its reason, and each creation, change of expiry and revocation of a suppression, with the Postgres role that made it; no condition's value | Postgres `ingest.detection_control_history`, no period; the database refuses to change or delete a row |
-| Playbook records | Each step's outcome; a dry-run email step stores its rendered subject | Postgres `ingest.playbook_executions`, no period |
+| Playbook records | Each step's outcome, an isolation's always in dry run; a dry-run email step stores its rendered subject | Postgres `ingest.playbook_executions`, no period |
 | Notification emails | An incident's id, severity, title and agent id, sent to `CG_NOTIFY_RECIPIENT` through the operator's relay; never for an alert a suppression marks | Leaves the server; the supplied templates hold no account name, address or event body |
 | Webhook posts | An incident's id, org, title, severity, rule id, agent id and the time of the event that raised it, and, from a playbook's step, its rendered text, posted to `CG_NOTIFY_WEBHOOK_URL`; never for an alert a suppression marks | Leaves the server for the receiver the operator chose, often a third party's service; no field an endpoint writes: no host name, user name, process name, image path or address |
 | Period reports | None: an org's figures over a range of days, its top rules, its high-severity incidents with their titles, its coverage, its agents' and playbook executions' counts; no requester, assignee, email, user name or host name | Leaves the server with the user who downloaded it, any role; CyberGuard keeps no copy and records each in the audit log with its dates and SHA-256 |
 
-Sources: `docs/operations/data-protection.md:80-85`, `:119`, `:169-185`.
+### Orders to the agents
+
+What a person orders an endpoint's agent (SPEC-037), and what the agent answers:
+
+| Record | What can be personal in it | Store and retention |
+|---|---|---|
+| The order: its id, org and agent, what it asks, the signed command as sent, the reason, who gave it, its times, and the outcome the agent reported, with when | The reason, free text every admin and analyst reads; the person who gave it, as a user id, shown by email; for the end of a process, the event it was ordered from and, in the command, the process's id, its creation time and its image path, which can hold a user name | Postgres `ingest.response_orders`, no period; the database refuses to change an order or its first outcome, and to delete one |
+| The order's audit row | The person, their address, the agent, the order's id and, for a process, its event's id; no reason and no path | Postgres `api.audit_log`, no period |
+| The command key, which signs the orders | Nothing | Postgres `api.command_key`, its private half sealed by the api (SPEC-028); no route returns it, and `command-key.js` on the server prints the public half |
+
+An analyst or an admin reads the orders, on the dashboard's **Response** page and on a host's; a viewer
+reads none (`services/api/src/response/routes.ts:28`, `:57-67`).
+
+Sources: `docs/operations/data-protection.md:80-85`, `:87`, `:119`, `:169-185`.
 
 ## Data about CyberGuard's own users and the people who reach it
 
@@ -326,7 +348,7 @@ Sources: `docs/operations/data-protection.md:80-85`, `:119`, `:169-185`.
 | Password | `api.users`, as an Argon2id hash (`services/api/src/auth/password.ts:9-11`) | As the user | No route returns it |
 | TOTP secret | `api.users`, sealed by the api with AES-256-GCM (SPEC-028) | As the user | No route returns it |
 | Invitations and resets | `api.invitations`: the token's SHA-256 only, at most 72 hours valid, and the pending TOTP secret sealed | No period | The api |
-| The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters, an explorer search's range and filters, which can hold an address, a path or a logon's user name and domain, a suppression's rule and the names of its conditions, a period report's dates and SHA-256...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
+| The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters, an explorer search's range and filters, which can hold an address, a path or a logon's user name and domain, a suppression's rule and the names of its conditions, an order's id, a period report's dates and SHA-256...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
 | Sessions: user id, org, role, CSRF token, sign-in and last-use times | Valkey `cgsess:*` | 480 minutes idle and 24 hours at most, both configurable lower | The api |
 | Sign-in counters by email address and by client IP address; each user's counters of TOTP confirmations, password changes and refused codes, by user id | Valkey `rl:*` | 15 minutes, restarted by each failure | The api |
 | Accepted TOTP codes | Valkey `totp:replay:*` | 90 seconds | The api |
@@ -357,8 +379,8 @@ operator's.
 - An endpoint's events leave ClickHouse at the end of their period. The one lever that removes
   them sooner is a shorter period for the whole class, 7 days at the least, which applies to every
   person alike (`docs/operations/data-protection.md:254`). What Postgres keeps of an endpoint's
-  people, an alert's matched attributes, a suppression's `user_name` condition and an explorer
-  search's audit row, stays without a period (above).
+  people, an alert's matched attributes, a suppression's `user_name` condition, an explorer
+  search's audit row and the image path of a process ordered ended, stays without a period (above).
 - The whole installation is erased with `docker compose down -v` and the removal of the backups,
   `.env` and shipped logs (`docs/operations/data-protection.md:231-246`); that is logical
   deletion, not a secure erasure of the media.
