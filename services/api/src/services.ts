@@ -19,7 +19,7 @@ import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
  * SPEC-008 implementation backed by both. `ch` is the read-only ClickHouse reader
  * (ADR-0015 / SPEC-010) the forensic event drill uses to read cges_events; it is a
  * singleton built once per process (the request-path pattern,
- * services/ingest/src/services.ts:46-51 + routes/heartbeat.ts:151). It is lazy
+ * services/ingest/src/services.ts:46-51 + routes/heartbeat.ts:202). It is lazy
  * (no connection until the first query), so the Postgres read routes do not depend
  * on ClickHouse availability. `forensicKey` is the dedicated Ed25519 evidence-signing
  * key (SPEC-012 / ADR-0016 §5) — the api's FIRST signing key, bootstrapped + opened

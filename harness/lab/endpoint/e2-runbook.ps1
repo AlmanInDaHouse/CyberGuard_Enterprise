@@ -1,14 +1,14 @@
 # E2: the endpoint runbook on V-2019, V-10, V-11 and PE (docs/product/validation-plan.md
 # :506-548), for install_ac_016 (SPEC-024 :348), #59's platforms (SPEC-024 :371-374), Open
-# questions 4 and 5's readings (install.md :703-740; SPEC-024 :629-668, :2661-2663) and the
+# questions 4 and 5's readings (install.md :726-763; SPEC-024 :629-668, :2661-2663) and the
 # records install_ac_001 and install_ac_004 read on the installed service (:545-548). Each step
 # runs the runbook's own blocks, in an elevated Windows PowerShell, on a lab endpoint:
 #
-#   install    install.md :322-441: the inputs' directory (:345-353), the setup and the anchor
-#              copied and checked (:359-372), bootstrap.toml with the token read without echo
-#              (:384-407), the setup (:422-426), the bootstrap file removed (:434-436), Burn's
-#              lines (:633-641), then `check`.
-#   check      install.md :643-701 and :742-752: the executable's SHA-256, sc.exe's five
+#   install    install.md :344-463: the inputs' directory (:367-375), the setup and the anchor
+#              copied and checked (:381-394), bootstrap.toml with the token read without echo
+#              (:406-429), the setup (:444-448), the bootstrap file removed (:456-458), Burn's
+#              lines (:656-664), then `check`.
+#   check      install.md :666-724 and :765-775: the executable's SHA-256, sc.exe's five
 #              readings (saved raw; their values read from CIM, the registry and the SDDL), the
 #              Application entries, the agent's identity and heartbeat lines, the data directory
 #              read as SYSTEM (identity\ SYSTEM's alone; agent.toml and server-ca.pem SYSTEM's,
@@ -16,21 +16,21 @@
 #              one event of each capture class (a process, a TCP connection to -ProbeHost, a
 #              failed network logon of an account that does not exist) and writes what to look
 #              for on the dashboard's pages, which the operator reads (*Check that the agent
-#              reports*, :645).
-#   audit      install.md :703-740: auditpol by the two GUIDs, each subcategory's success and
+#              reports*, :668).
+#   audit      install.md :726-763: auditpol by the two GUIDs, each subcategory's success and
 #              failure read apart from auditpol /backup's numeric setting (coverage absent, or
 #              unknown on a nonzero exit), the per-user policies counted, the dump, page-file,
 #              hibernation and Windows Error Reporting keys, LocalDumps for cg-agent.exe and
 #              cg-setup.exe among them.
 #   rerun      the setup run again on an enrolled endpoint, without CG_BOOTSTRAP (0, no new
 #              enrollment), or with -WithBootstrap (30, before anything changes).
-#   upgrade    upgrade.md :184-278, from -OlderVersion to -Version.
-#   downgrade  upgrade.md :294-296: -OlderVersion's setup after the upgrade (1638, the agent
+#   upgrade    upgrade.md :225-319, from -OlderVersion to -Version.
+#   downgrade  upgrade.md :335-337: -OlderVersion's setup after the upgrade (1638, the agent
 #              not stopped).
-#   uninstall  install.md :783-824: the default uninstallation, the data kept.
+#   uninstall  install.md :807-849: the default uninstallation, the data kept.
 #   reinstall  install_ac_012: the setup without CG_BOOTSTRAP after it, the same agent.
-#   purge      install.md :826-847, the agent revoked on the dashboard first (-RevokedOnDashboard).
-#   custody    install.md :502-604, on a healthy endpoint: the verb's directory and executable,
+#   purge      install.md :851-872, the agent revoked on the dashboard first (-RevokedOnDashboard).
+#   custody    install.md :525-627, on a healthy endpoint: the verb's directory and executable,
 #              the service stopped, show, the dry run of the mode show names, the service
 #              started again. Never the act.
 #   import-probe  copies e2-access-probe.ps1's output (-ProbeFile) into the evidence and records
@@ -153,7 +153,7 @@ function Invoke-Check {
     $enrolled = @(Select-LabAgentLine -Lines $lines -Message 'enrollment response received')
     $ready = Get-LabLast (Select-LabAgentLine -Lines $lines -Message 'agent identity ready')
     $beat = Get-LabLast (Select-LabAgentLine -Lines $lines -Message 'signed heartbeat sent')
-    Add-LabResult -Name "$Name enrollment response lines in the log" -Observed $enrolled.Count -Expected 1 -Note 'the log rotates and may have dropped the line (install.md :687)'
+    Add-LabResult -Name "$Name enrollment response lines in the log" -Observed $enrolled.Count -Expected 1 -Note 'the log rotates and may have dropped the line (install.md :710)'
     Add-LabResult -Name "$Name enrolled agent_id; latest identity ready agent.id" -Observed ('{0}; {1}' -f (Get-LabField (Get-LabFirst $enrolled) 'agent_id'), (Get-LabField $ready 'agent.id'))
     Add-LabResult -Name "$Name certificate end (expires_at)" -Observed (Get-LabField (Get-LabFirst $enrolled) 'expires_at')
     Add-LabResult -Name "$Name latest signed heartbeat response status" -Observed (Get-LabField $beat 'response_status') -Expected 200 -Note "at $(Format-LabUtc (Get-LabProp $beat 'Time'))"
@@ -368,7 +368,7 @@ function Invoke-Downgrade {
 
 function Invoke-Uninstall {
     Save-LabMachine -TimeServer $TimeServer
-    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :794)" }
+    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :818)" }
     $setup = Get-SetupPath $Version
     Copy-LabInput -Source $SetupSource -Destination $setup -Sha256 $SetupSha256
     Remove-LabBootstrap -Path (Join-Path $Dir 'bootstrap.toml')
@@ -389,7 +389,7 @@ function Invoke-Uninstall {
 
 function Invoke-Purge {
     Save-LabMachine -TimeServer $TimeServer
-    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :794)" }
+    if (-not (Test-LabInputsDirectory -Path $Dir)) { Exit-Lab -Code 1 -Message "the runbook stops: $Dir failed its check; use a new directory (install.md :818)" }
     $setup = Get-SetupPath $Version
     Copy-LabInput -Source $SetupSource -Destination $setup -Sha256 $SetupSha256
     Remove-LabBootstrap -Path (Join-Path $Dir 'bootstrap.toml')
@@ -415,7 +415,7 @@ function Invoke-Custody {
     }
     $exe = Install-LabCustodyVerb -Directory $CustodyDir -Source $CgSetupSource -Sha256 $CgSetupSha256
     [void](Invoke-LabNative -Name 'whoami-user' -FilePath 'whoami.exe' -Arguments '/user')
-    Add-LabNote -Text 'install.md :553: the reading runs after a restart, signed in as an administrator other than any that owned what the verb reads; compare the owners show prints with whoami /user'
+    Add-LabNote -Text 'install.md :576: the reading runs after a restart, signed in as an administrator other than any that owned what the verb reads; compare the owners show prints with whoami /user'
     [void](Stop-LabService)
     try {
         $show = Invoke-LabCustodyRead -Exe $exe
@@ -424,7 +424,7 @@ function Invoke-Custody {
         Add-LabResult -Name 'show mode line' -Observed $mode -Note 'a healthy endpoint'
         if ($mode -eq 'in-place' -or $mode -eq 'aside') {
             $room = Get-LabFreeBytes -Drive (Split-Path -Qualifier $CustodyDir)
-            Add-LabResult -Name 'free GiB on the verb''s volume' -Observed ([math]::Round($room / 1GB, 1)) -Note 'install.md :577-581: 1 GiB or more'
+            Add-LabResult -Name 'free GiB on the verb''s volume' -Observed ([math]::Round($room / 1GB, 1)) -Note 'install.md :600-604: 1 GiB or more'
             $dry = Invoke-LabCustodyRead -Exe $exe -Mode $mode
             if ($dry) { Add-LabResult -Name 'dry run not-repaired, identity or may-hold-identity lines' -Observed @($dry.Flagged | Where-Object { $_ -notmatch '^plan ' }).Count -Expected 0 }
         } elseif (Test-LabDry) {

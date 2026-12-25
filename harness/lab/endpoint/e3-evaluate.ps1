@@ -14,7 +14,7 @@
 #                the service; Burn's log, the endpoint's local time, to the second, converted
 #                with the endpoint's UTC offset recorded in machine.json) and before the agent's
 #                first `agent starting` line (the file log opens after the adoption,
-#                agent/cg-agent/src/service/windows.rs:333-401; the agent's log, UTC, endpoint's
+#                agent/cg-agent/src/service/windows.rs:350-428; the agent's log, UTC, endpoint's
 #                clock).
 #   heartbeat    the first `heartbeat accepted` line for the agent in ingest's log (pino's `time`,
 #                S's clock; docker's own timestamp is kept beside it); and the agent's first

@@ -262,8 +262,8 @@ order for this lab (*The order of the campaign in this lab*, step 5), with this 
    stopped (the setup ends 44, the agent enrolling with no identity), then `e6-ladder.ps1 -Mode
    Arm -Steps shutdown-enrollment`, whose readings after the boot find no identity. In this lab
    the agent is purged before ingest starts again, so that it never enrolls and S never lists it;
-   its token, never spent, expires (one use, 15 minutes: install.md :380) or, issued for several
-   uses, is withdrawn on the dashboard's tokens page (:318). The ladder's own line, that one
+   its token, never spent, expires (one use, 15 minutes: install.md :402) or, issued for several
+   uses, is withdrawn on the dashboard's tokens page (:340). The ladder's own line, that one
    enrollment follows once ingest starts, is the plan's lab's.
 10. **E4** (`e4-wizard.ps1`) from a clean, unenrolled PE, ingest running. Each of its
     installations that enrolls gives PE a new agent ID, its own; `-Step collect` reads it, and

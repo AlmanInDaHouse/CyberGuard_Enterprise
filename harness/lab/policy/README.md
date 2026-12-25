@@ -196,13 +196,13 @@ installed `cg-agent.exe`) and the machine (edition, build and UBR, Defender's pr
 real-time protection, `whoami /groups` and the integrity level, `w32tm /query /source`). The logs
 come back to the development host on a removable drive (`:465-467`). The agent's log lines are
 read by opening each file and closing it at once: a reader that keeps `agent.jsonl` open stops its
-rotation (`docs/operations/install.md:691`).
+rotation (`docs/operations/install.md:714`).
 
 ## E2's audit policy
 
 On DC, before E2's installations: `e2-dc-audit-gpo.ps1 -Action Create`, a GPO named "CG-Lab E2
 Audit Policy" whose only setting is the advanced audit policy of Logon and Account Lockout,
-success and failure, the subcategories `install.md:711-716` reads, linked to
+success and failure, the subcategories `install.md:734-739` reads, linked to
 `e2AuditLinkTarget`; then `gpupdate /target:computer /force` on each member, and E2's audit
 reading (`../endpoint/e2-runbook.ps1`), which records what each machine applies. `-Action Report`
 saves the GPO's report; `-Action Remove` removes the lab's GPO alone, and what each member keeps
@@ -265,8 +265,8 @@ GPO is removed, and V-10 goes back to its checkpoint after the experiment
    its code, the setup's result on a rerun, the custody verb's show and dry run (`:675-678`), from
    `C:\CyberGuardCustodyE10`, the `cg-setup` asset copied there only when its SHA-256 is
    `cgSetupSha256`.
-5. After a restart and a sign-in as another administrator (`install.md:553`): `-Phase Act -Mode
-   <mode> -Plan <plan>`, as many times as the dry run names acts left (`install.md:606`); then
+5. After a restart and a sign-in as another administrator (`install.md:576`): `-Phase Act -Mode
+   <mode> -Plan <plan>`, as many times as the dry run names acts left (`install.md:629`); then
    `-Phase Recover`, with `-WithBootstrap` where the dry run named an identity. Its result is
    whether the runbook brings the endpoint back (`:679`).
 6. With the GPO still linked, `-Phase Apply` then `-Phase Readings` again read the repair against
@@ -275,7 +275,7 @@ GPO is removed, and V-10 goes back to its checkpoint after the experiment
 
 The owners and DACLs are read with `Get-Acl`, through Windows' MARTA, which can recompute a
 DACL against its parent's; the custody verb's show reads the stored descriptor
-(`install.md:571`), and both are kept. A *Replace* policy is not applied by `secedit` here: the
+(`install.md:594`), and both are kept. A *Replace* policy is not applied by `secedit` here: the
 plan puts it in a Group Policy object on DC (`:671-672`).
 
 The state it leaves: `%ProgramData%`'s permissions as the policy wrote them, the custody
@@ -289,7 +289,7 @@ On V-10, enrolled, from a checkpoint:
 1. `e11-service-account.ps1 -Phase Before`.
 2. `-Phase Change`: `sc.exe config CyberGuardAgent obj= e11Account` (`:685-686`), the service
    stopped and started, its codes and its log, then the setup's rerun, whose result
-   `install.md:483` gives as 26. No account with a password is taken.
+   `install.md:505` gives as 26. No account with a password is taken.
 3. `-Phase Back`, with `setupSource` the installed version's setup: the repair before and after an
    administrator's `sc.exe config CyberGuardAgent obj= LocalSystem`, then whether the identity is
    used again without a new enrollment (`:691-692`): the agent's id before and after, the

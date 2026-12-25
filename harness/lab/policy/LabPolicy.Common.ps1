@@ -54,7 +54,7 @@ function New-LabObject {
   New-Object -TypeName PSObject -Property $Property
 }
 
-# [CLM] The agent's data directory and executable, as install.md:746-750 gives them.
+# [CLM] The agent's data directory and executable, as install.md:769-773 gives them.
 function Get-LabAgentDir { Join-Path $env:ProgramData 'CyberGuard\agent' }
 function Get-LabAgentExe { Join-Path $env:ProgramFiles 'CyberGuard\Agent\cg-agent.exe' }
 
@@ -362,7 +362,7 @@ function Assert-LabElevated {
 }
 
 # The SDDL of an evidence root made here: ../endpoint/common.ps1's $CgDirectorySddl, the runbook's
-# protected directory (install.md :345-351), owned by Administrators, or by SYSTEM when SYSTEM
+# protected directory (install.md :367-373), owned by Administrators, or by SYSTEM when SYSTEM
 # makes it.
 $CgLabEvidenceRootSddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $CgLabEvidenceRootSddlSystem = 'O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
@@ -579,7 +579,7 @@ function Get-LabBootUtc {
 }
 
 # [CLM] The service, as Win32_Service gives it: state, account, command line, process, and the
-# Win32 and service-specific exit codes (install.md:781: 1066 and the agent's code).
+# Win32 and service-specific exit codes (install.md:805: 1066 and the agent's code).
 function Get-LabServiceReading {
   param([string]$Name = 'CyberGuardAgent')
   $s = Get-CimInstance -ClassName Win32_Service -Filter "Name='$Name'"
@@ -629,7 +629,7 @@ function Wait-LabServiceSettled {
 }
 
 # [CLM] The agent's log files, oldest first: agent.5.jsonl to agent.1.jsonl, then agent.jsonl
-# (install.md:781).
+# (install.md:805).
 function Get-LabAgentLogFiles {
   $logs = Join-Path (Get-LabAgentDir) 'logs'
   foreach ($n in @('agent.5.jsonl', 'agent.4.jsonl', 'agent.3.jsonl', 'agent.2.jsonl',
@@ -641,7 +641,7 @@ function Get-LabAgentLogFiles {
 
 # [CLM] The agent's log lines whose timestamp falls in the window, all of them with -All. Each
 # file is read whole and closed at once: a reader that keeps agent.jsonl open stops its
-# rotation (install.md:691).
+# rotation (install.md:714).
 function Get-LabAgentLogLines {
   param([datetime]$FromUtc, [datetime]$ToUtc, [switch]$All)
   $from = $FromUtc.ToUniversalTime()
@@ -659,7 +659,7 @@ function Get-LabAgentLogLines {
 }
 
 # [CLM] The agent's identity lines, "agent identity ready" at each start of the service
-# (install.md:688), with the id under fields."agent.id"; and its enrollment lines.
+# (install.md:711), with the id under fields."agent.id"; and its enrollment lines.
 function Get-LabAgentIdentityLines {
   param([datetime]$FromUtc, [datetime]$ToUtc, [switch]$All)
   foreach ($line in @(Get-LabAgentLogLines -FromUtc $FromUtc -ToUtc $ToUtc -All:$All)) {
@@ -718,7 +718,7 @@ function Get-LabEvents {
   }
 }
 
-# [CLM] The agent's Application-log entries (1000 to 1003, install.md:675, :781) and the
+# [CLM] The agent's Application-log entries (1000 to 1003, install.md:698, :805) and the
 # service control manager's System-log entries that name the service, in a window.
 function Get-LabServiceEvents {
   param([datetime]$FromUtc, [datetime]$ToUtc)
@@ -841,7 +841,7 @@ function Get-LabOtherTrustees {
 }
 
 # [CLM] The paths of the agent's custody whose owner and DACL the experiments read
-# (install.md:746-750, :484), from %ProgramData% down.
+# (install.md:769-773, :506), from %ProgramData% down.
 function Get-LabCustodyPaths {
   $agent = Get-LabAgentDir
   @(
@@ -862,7 +862,7 @@ function Get-LabCustodyPaths {
 
 # [CLM] Each custody path's owner and DACL as Get-Acl reads them, and the entries that open it to
 # another account. Get-Acl reads through MARTA, which can recompute a DACL against its parent;
-# the custody verb's show reads the stored descriptor (install.md:571).
+# the custody verb's show reads the stored descriptor (install.md:594).
 function Get-LabAclReading {
   foreach ($path in @(Get-LabCustodyPaths)) {
     $exists = Test-Path -LiteralPath $path
@@ -881,7 +881,7 @@ function Get-LabAclReading {
 }
 
 # [CLM] Where Burn writes a setup run's log: outside the evidence, beside the bootstrap file when
-# the run gives one (the runbook's inputs' directory, install.md:345-351, which only SYSTEM and
+# the run gives one (the runbook's inputs' directory, install.md:367-373, which only SYSTEM and
 # Administrators can change, where ../endpoint/common.ps1's Start-LabSetup writes it) and beside
 # the setup otherwise (Start-LabSetup's default), named cg-lab-<experiment>-<label>-<UTC
 # stamp>.log so that no run's log takes another's name. $null when that path lies in the
@@ -900,10 +900,10 @@ function Get-LabSetupLogPath {
 }
 
 # [CLM] The enrollment token of a bootstrap file, read as ../endpoint/common.ps1's
-# Read-LabBootstrapToken reads it (the line token = "..." that install.md:384-406 writes), so that
+# Read-LabBootstrapToken reads it (the line token = "..." that install.md:406-428 writes), so that
 # a setup's logs can be read for it before they are copied into the evidence: '' when the file
 # holds no such line, $null when it cannot be read. The token stays in this process, as the
-# runbook's PowerShell holds it (install.md :430): it is never printed, logged or written.
+# runbook's PowerShell holds it (install.md :452): it is never printed, logged or written.
 function Get-LabBootstrapToken {
   param([string]$Path)
   $text = $null
@@ -931,12 +931,12 @@ function Test-LabLogHoldsToken {
 # [CLM] Copies a setup run's logs into the run's burn\ folder, as ../endpoint/common.ps1's
 # Copy-LabSetupLogs does: Burn's log and the package logs Burn writes beside it
 # (<name>_NNN_<package>.log). When the run gave a bootstrap file, each log is first read for its
-# token (install.md:641 says no log holds it; P1.6 keeps no enrollment token in the evidence): a
+# token (install.md:664 says no log holds it; P1.6 keeps no enrollment token in the evidence): a
 # log that holds it, or cannot be read for it, is withheld and left where Burn wrote it, and when
 # no token line can be read from the bootstrap file every log is withheld. What was copied and
 # what was withheld, with the reason, goes to summary.json's setupLogs and, for a withheld log, to
 # run.log. Prints a line per log, then the result lines of Burn's log when it was copied
-# (install.md:633-641).
+# (install.md:656-664).
 function Save-LabSetupLogs {
   param($Run, [string]$Log, [string]$Bootstrap, [string]$Label)
   $leaf = Split-Path -Leaf $Log
@@ -984,11 +984,11 @@ function Save-LabSetupLogs {
   }
 }
 
-# [CLM] Runs the setup as install.md:422-426 does, with Start-Process -Wait -PassThru, Burn's log
+# [CLM] Runs the setup as install.md:444-448 does, with Start-Process -Wait -PassThru, Burn's log
 # written outside the evidence (Get-LabSetupLogPath) and then copied into burn\ unless it holds
 # the bootstrap file's token, which CG_BOOTSTRAP=<path> among the arguments names
 # (Save-LabSetupLogs); prints its exit code, each log copied or withheld, and the result lines of
-# Burn's log (install.md:633-641). Returns the exit code, or $null when it did not run or start.
+# Burn's log (install.md:656-664). Returns the exit code, or $null when it did not run or start.
 function Invoke-LabSetup {
   param($Run, [string]$SetupPath, [string[]]$Arguments, [string]$Label)
   $bootstrap = $null
@@ -1019,12 +1019,12 @@ function Invoke-LabSetup {
   $outcome.exitCode
 }
 
-# FullLanguage. The custody verb's inputs' directory and its executable, as install.md:521-547
+# FullLanguage. The custody verb's inputs' directory and its executable, as install.md:544-570
 # creates and checks them, or the ones already there, checked the same way; the asset is copied
 # only when its SHA-256 is SHA256SUMS' line. True when both print what the runbook expects.
 function Initialize-LabCustodyDirectory {
   param($Run, [string]$Dir, [string]$Asset, [string]$Sha256)
-  $raw = Invoke-LabStep $Run 'custody-directory' "the custody verb's directory $Dir (install.md:521-547)" {
+  $raw = Invoke-LabStep $Run 'custody-directory' "the custody verb's directory $Dir (install.md:544-570)" {
     if (Test-Path -LiteralPath $Dir) {
       "$Dir exists: read as it is"
     } else {
@@ -1073,13 +1073,13 @@ function Initialize-LabCustodyDirectory {
     if ($s -ceq $CgLabCustodyPrintsExecutable) { $exeOk = $true }
   }
   if (-not ($dirOk -and $exeOk)) {
-    Write-LabNote $Run ('the custody directory or its executable does not print what install.md:532 and ' +
-      ':549 expect; the verb is not run')
+    Write-LabNote $Run ('the custody directory or its executable does not print what install.md:555 and ' +
+      ':572 expect; the verb is not run')
   }
   $dirOk -and $exeOk
 }
 
-# [CLM] The custody verb (install.md:566-602): show without -Mode, a dry run with -Mode, the act
+# [CLM] The custody verb (install.md:589-625): show without -Mode, a dry run with -Mode, the act
 # with -Mode and -Plan. Returns its lines; its exit code is the step's last line.
 function Invoke-LabCustody {
   param($Run, [string]$Exe, [string]$Mode, [string]$Plan, [string]$Label)
@@ -1094,7 +1094,7 @@ function Invoke-LabCustody {
 }
 
 # [CLM] The word after a keyword at the start of one of the verb's lines: `mode` gives the
-# endpoint's mode, `plan` the dry run's 32 digits (install.md:571, :590).
+# endpoint's mode, `plan` the dry run's 32 digits (install.md:594, :613).
 function Get-LabCustodyWord {
   param($Lines, [string]$Keyword)
   foreach ($line in @($Lines)) {
@@ -1104,7 +1104,7 @@ function Get-LabCustodyWord {
   $null
 }
 
-# [CLM] The verb's lines that the runbook says to read before acting (install.md:592-593).
+# [CLM] The verb's lines that the runbook says to read before acting (install.md:615-616).
 function Get-LabCustodyFlags {
   param($Lines)
   foreach ($line in @($Lines)) {

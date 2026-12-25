@@ -8,8 +8,8 @@
 #   -Case stall      a stalled final request: with ingest's container paused on S (docker pause;
 #                    -ServerPaused says it is), the service is stopped (sc.exe stop) and timed
 #                    from CIM: the stop's 60-second deadline expiring and its diagnostics, the
-#                    service's code (12 when it expires, install.md :772) and entry 1003, which
-#                    names the work pending and counts the events not delivered (:781); the
+#                    service's code (12 when it expires, install.md :795) and entry 1003, which
+#                    names the work pending and counts the events not delivered (:805); the
 #                    agent's stop lines. The deadline expires only when the final request may
 #                    outlast it: [heartbeat] request_timeout_seconds at 58 or more (the agent
 #                    keeps 2 of the 60 seconds, service/mod.rs; the capture's teardown takes
@@ -17,25 +17,25 @@
 #                    default, 10, that request ends first, and the stop is a normal one, 0 and
 #                    entry 1001, about 10 s long. The run reads the key in agent.toml and
 #                    expects what follows from it. For the expiry, set the key to 90 before the
-#                    run, as configuration.md :617-658 changes one, and take it out after it.
+#                    run, as configuration.md :618-659 changes one, and take it out after it.
 #                    -Phase restart, once ingest runs again (docker unpause): the service
 #                    starts and reports, as a normal stop permits (:339).
 #   -Case log-fill   a persistent log failure under the SCM: the log's volume filled with files of
 #                    its own (fsutil file createnew, under C:\cg-lab-fill) on a disposable
-#                    checkpoint (-Disposable): the service stops with 13 (:773) and a bounded
+#                    checkpoint (-Disposable): the service stops with 13 (:796) and a bounded
 #                    entry 1002 (SPEC-024 :268-270), and is not restarted; the fillers are then
 #                    removed and the service starts again.
 #   -Case rotation   a rotated production archive: the agent's [log] level raised (-Level, debug
-#                    by default) as configuration.md :617-658 changes a key, the agent run until
+#                    by default) as configuration.md :618-659 changes a key, the agent run until
 #                    agent.5.jsonl exists and one more rotation followed, then the readings: one
 #                    active file and five archives, each at most 10 MiB, every line valid JSON
 #                    under 64 KiB, and each file's owner and DACL, read as SYSTEM, as they were
-#                    (install_ac_010; install.md :781). The former agent.toml is written back
+#                    (install_ac_010; install.md :805). The former agent.toml is written back
 #                    after it, on every exit once the change was made, a failure's included.
 #                    Before the change its text is kept in the run's folder as
 #                    agent.toml.former, the way back by hand when that write fails (on PE, which
 #                    has no checkpoint): an agent.toml that still holds a token line (install.md
-#                    :752, a removal after the enrollment that failed) is refused before any
+#                    :775, a removal after the enrollment that failed) is refused before any
 #                    change, so that no token reaches the evidence, which leaves the machine.
 #                    An idle endpoint does not get there in the default 240 minutes: at debug
 #                    PE wrote about 72 KiB an hour in the lab of 2026-12-20: some 142 hours
@@ -241,13 +241,13 @@ function Invoke-Rotation {
     if (-not (Test-LabDry)) {
         $current = [System.IO.File]::ReadAllText((Join-Path $script:CgAgentDir 'agent.toml'))
         if ($current -match '(?m)^\[log\]') {
-            Exit-Lab -Code 1 -Message 'agent.toml has a [log] table already: set the level by hand, as configuration.md :617-658 says'
+            Exit-Lab -Code 1 -Message 'agent.toml has a [log] table already: set the level by hand, as configuration.md :618-659 says'
         }
         # The run's folder keeps the former text, and the evidence leaves the machine: an
         # agent.toml that still holds a token line, whose removal after the enrollment failed
-        # (install.md :752), is refused before any change.
+        # (install.md :775), is refused before any change.
         if ($current -match '(?m)(^|[{,])\s*(["'']?enrollment["'']?\s*\.\s*)?["'']?token["'']?\s*=') {
-            Exit-Lab -Code 1 -Message 'agent.toml still holds a token line (install.md :752): rotation starts from an enrolled endpoint whose agent.toml holds none, since the run keeps its text in the evidence'
+            Exit-Lab -Code 1 -Message 'agent.toml still holds a token line (install.md :775): rotation starts from an enrolled endpoint whose agent.toml holds none, since the run keeps its text in the evidence'
         }
         if (-not $formerCopy) { Exit-Lab -Code 1 -Message 'the run has no evidence folder to keep the former agent.toml in' }
         Write-LabFile -Path $formerCopy -Text $current
@@ -268,11 +268,11 @@ function Invoke-Rotation {
         Invoke-RotationReadings -Before $before
     } finally {
         # Every exit once agent.toml changed, a failure's or a timeout's included: the former text
-        # written back as configuration.md :617-658 writes a change, and the service started.
+        # written back as configuration.md :618-659 writes a change, and the service started.
         if ($null -ne $script:RotationFormer) {
             # The way back by hand, logged first: Set-LabAgentConfig ends the run itself (Exit-Lab)
             # when agent.toml changed since its copy, which no catch below sees.
-            $way = "on PE, which has no checkpoint, write the text of $formerCopy back into agent.toml as configuration.md :617-658 changes a key (the copy's text written into the existing file while the service is stopped), then start the service (sc.exe start $($script:CgService)) and check that it reports; on a virtual machine, revert the checkpoint"
+            $way = "on PE, which has no checkpoint, write the text of $formerCopy back into agent.toml as configuration.md :618-659 changes a key (the copy's text written into the existing file while the service is stopped), then start the service (sc.exe start $($script:CgService)) and check that it reports; on a virtual machine, revert the checkpoint"
             Write-LabLog "writing the former agent.toml back; should it not be written, $way"
             try {
                 $former = $script:RotationFormer
@@ -283,7 +283,7 @@ function Invoke-Rotation {
                 Add-LabNote -Text "the former agent.toml was not written back, or the service did not start: $($_.Exception.Message); $way"
             }
         } elseif (Test-LabDry) {
-            Write-LabLog 'DRY-RUN: on every exit, write the former agent.toml back as configuration.md :617-658 writes a change, and start the service'
+            Write-LabLog 'DRY-RUN: on every exit, write the former agent.toml back as configuration.md :618-659 writes a change, and start the service'
         }
     }
     [void](Save-LabState -Label 'after' -SinceUtc $since)

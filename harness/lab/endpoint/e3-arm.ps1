@@ -1,11 +1,11 @@
 # E3: the first heartbeat within 60 s (install_ac_003; docs/product/validation-plan.md, E3), its
 # preparation on the endpoint. On V-11, V-10 and V-2019 from a clean checkpoint, on PE as its
 # first installation (from which E2 goes on), and on DC as E13's endpoint, the setup runs as
-# SYSTEM with no user signed in, as a deployment tool runs it (SPEC-024 :2434; install.md :326):
+# SYSTEM with no user signed in, as a deployment tool runs it (SPEC-024 :2434; install.md :348):
 # by a computer-startup script a Group Policy object assigns (-Trigger gpo, the domain members),
 # or by a startup task that runs as SYSTEM (-Trigger task, a workgroup PE: the plan's *Licences*).
 #
-# It prepares what install.md :338-407 prepares, as an administrator, elevated: the inputs'
+# It prepares what install.md :360-429 prepares, as an administrator, elevated: the inputs'
 # directory, the setup and the anchor checked, bootstrap.toml with the token, which it reads
 # before its first action at the runbook's prompt. It copies e3-system-run.ps1, common.ps1 and the
 # parameter file (as e3-params.json) into that directory, which SYSTEM and Administrators alone
@@ -23,8 +23,8 @@
 # bootstrap file left (a run that never fired).
 #
 # The token must still be valid at the startup: a token for one use lasts 15 minutes from its
-# issue (install.md :316); a token for several uses from the dashboard lasts the hours chosen
-# (:318). -BurnLog default runs the setup without -log, so that Burn writes its log where it
+# issue (install.md :338); a token for several uses from the dashboard lasts the hours chosen
+# (:340). -BurnLog default runs the setup without -log, so that Burn writes its log where it
 # does when started as SYSTEM: V-2019's reading (SPEC-024 :2438-2441).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e3-arm.ps1 -ParameterFile <file>

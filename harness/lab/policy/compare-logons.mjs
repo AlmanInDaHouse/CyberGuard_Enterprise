@@ -11,7 +11,7 @@
 // lab-server-reading.sh's `logons` reading of the same window. A record and a row are the same
 // logon when the record's TimeCreated (the agent's `time`, to 100 ns), its TargetUserSid (the
 // row's user_uid) and its outcome (4624 or 4625, the row's status_id 1 or 2,
-// agent/cg-agent/src/cges/emit.rs:201) agree. No name is compared, so a domain account and a
+// agent/cg-agent/src/cges/emit.rs:210) agree. No name is compared, so a domain account and a
 // local one match alike: on PE, a workgroup computer (:123), the logon E7 causes is a local
 // user's, whose TargetDomainName is the computer's name and whose SID is the machine's
 // S-1-5-21-... one. It prints one JSON line: the counts, the expected records with no row, the

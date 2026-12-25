@@ -92,7 +92,7 @@ M, H3, DC, V-2019, V-10 and V-11 are not in this lab.
     distribution, `cg-ci` included, takes H1's interfaces, and inbound connections pass Hyper-V's
     firewall for WSL. It changes the runner's environment, which debt #200 concerns.
 - **Names.** No DNS server: PE's `hosts` file maps `cyberguard.cglab.internal` (S, for
-  `CG_DASHBOARD_HOSTNAME` and `CG_AGENT_SERVER_NAMES`, `install.md:41-42`) and
+  `CG_DASHBOARD_HOSTNAME` and `CG_AGENT_SERVER_NAMES`, `install.md:42-43`) and
   `downloads.cglab.internal` (the lab's web server) to H1's hotspot address, set again when the
   phone changes the subnet. The dotted name keeps the download in the Internet zone, as *The build
   under test* asks.
@@ -100,7 +100,7 @@ M, H3, DC, V-2019, V-10 and V-11 are not in this lab.
   E3 compares a time on PE with one on S, so each E3 run records, before and after, both machines'
   offsets from one source (`w32tm /stripchart /computer:time.windows.com /samples:3 /dataonly` on H1
   and on PE) and `cg-lab`'s clock against H1's.
-- **The dashboard's certificate.** `CG_TLS_MODE=provided` (`install.md:145`), with a certificate for
+- **The dashboard's certificate.** `CG_TLS_MODE=provided` (`install.md:146`), with a certificate for
   `cyberguard.cglab.internal` from a lab CA created on S with `openssl`, its key kept with the
   evidence and its root installed in PE's local machine trust store. The dashboard is read from PE's
   browser; no root is installed on H1.
@@ -190,7 +190,7 @@ A change through a branch and a pull request, under P1.5 to P1.7, before the cam
 | install_ac_003 | A fresh installation against a real ingest: one enrollment, the identity under SYSTEM, the first secure heartbeat with capture active within 60 s of the configuration's commit, with no interactive session | `docs/specs/SPEC-024-agent-installer-service.md:335`, `:608-613` | E3 |
 | install_ac_016 | The endpoint runbook's commands against the packaged artifact, its failure and recovery paths and its read-only audit and dump readings included, on Windows 11, Windows 10 and Server 2019 apart | SPEC-024 `:348`, `:371-374` | E2 |
 | #59 | Execution evidence on Windows 10 and Windows Server 2019, editions and builds recorded | `docs/debts.md` #59; SPEC-024 `:371-374` | E2 to E8 on those platforms |
-| SPEC-024 Open questions 4 and 5 | The readings of `install.md`'s *Record the endpoint's audit and dump settings*, `LocalDumps` for `cg-setup.exe` too | SPEC-024 `:629-668`, `:2661-2663`; `docs/operations/install.md:703` | E2 |
+| SPEC-024 Open questions 4 and 5 | The readings of `install.md`'s *Record the endpoint's audit and dump settings*, `LocalDumps` for `cg-setup.exe` too | SPEC-024 `:629-668`, `:2661-2663`; `docs/operations/install.md:726` | E2 |
 | #167 | install_ac_016's run of the setup on an endpoint: its 27 "when the agent never enrolled there" | `docs/debts.md` #167 | E2 |
 | install_ac_006, install_ac_007 | A real reboot and a real OS shutdown: the identity kept, `SHUTDOWN` within the 60 s deadline during delivery, enrollment and retry waits | SPEC-024 `:338-339`, `:359-363`, `:608-613` | E6 |
 | install_ac_008 | Crash recovery at 60, 120 and 300 s and the reset policy; a deliberate stop not restarted; permanent failures neither loop nor enroll again | SPEC-024 `:340` | E5 |
@@ -209,13 +209,13 @@ Not in the lab:
 
 - **The legacy migration** of SPEC-024 `:1099` and `:1334`: since SPEC-024's Amendment 2026-11-20 the
   setup refuses a console installation with 28, a development layout the product does not adopt
-  (`install.md:485`, `:511`).
+  (`install.md:507`, `:534`).
 - **The setup's code 20**, a Windows 10 build below 17763: no machine of the lab runs one. A Windows
   10 1803 image would read it.
 - **#51**, the S4U success on a domain-joined host: it concerns the elevated gate's tests, which need
   the repository's toolchain on the host, not the product on an endpoint.
 - **deploy_ac_020 and the published assets' verification** (*Download the release*, *Verify the
-  files*, `install.md:67`, `:91`): step 8's, from the published release.
+  files*, `install.md:68`, `:92`): step 8's, from the published release.
 
 ## The lab
 
@@ -228,7 +228,7 @@ the WSL2 distribution `cg-lab`, and PE on H2. DC, V-2019, V-10 and V-11 are not 
 |---|---|---|
 | S, the server | Ubuntu Server 24.04 LTS on H3, bare metal, rootful Docker Engine 29.1.2 or later, Compose 2.40.3 or later | SPEC-023's supported baseline (`docs/specs/SPEC-023-production-deployment.md:585`); deploy-ci's runner is `ubuntu-24.04`. The real ingest of E3, and step 6's release sizing (#187, #188) |
 | DC | Windows Server 2019 Standard evaluation, Desktop Experience, a KVM guest on H3: domain controller, DNS, an enterprise certification authority | The domain: Group Policy's audit policy (SPEC-024 `:641`), E10's policy, the dashboard's certificate; the agent on a controller (E13) |
-| V-2019 | Windows Server 2019 Standard evaluation, Desktop Experience, member server, a KVM guest on H3 | #59's Server 2019; build 17763, the setup's floor (`install.md:57`) |
+| V-2019 | Windows Server 2019 Standard evaluation, Desktop Experience, member server, a KVM guest on H3 | #59's Server 2019; build 17763, the setup's floor (`install.md:58`) |
 | V-10 | A Windows 10 Enterprise evaluation, 22H2 (build 19045) or LTSC 2021 (19044), whichever Microsoft's Evaluation Center offers; member; a KVM guest on H3 | #59's Windows 10, disposable. Without an evaluation, *Licences* gives the rule |
 | V-11 | A Windows 11 Enterprise evaluation, 24H2 or later, member, a KVM guest on H3 with a virtual TPM 2.0 (swtpm) and Secure Boot (OVMF) | The disposable Windows 11 |
 | PE, the physical endpoint | Windows 11 or Windows 10 on H2 (*Licences*), a member when its edition joins a domain | Real hardware: E12's numbers, the volume's encryption for E9, a real power loss, a low-memory endpoint (8 GB) |
@@ -342,12 +342,12 @@ phone's Wi-Fi hotspot once the domain exists.
   the virtual endpoints, with DNS pointing at DC.
 - **Names.** The domain is `cglab.internal` (`.internal` is reserved for private use). S is
   `cyberguard.cglab.internal` in DC's zone, both for `CG_DASHBOARD_HOSTNAME` and in
-  `CG_AGENT_SERVER_NAMES` (`install.md:41-42`).
+  `CG_AGENT_SERVER_NAMES` (`install.md:42-43`).
 - **Time.** DC takes NTP from the internet; the members take it from DC, and S's NTP client points
-  at DC too, so that E3 compares two clocks of one source (`install.md:59`).
+  at DC too, so that E3 compares two clocks of one source (`install.md:60`).
 - **The dashboard's certificate.** `CG_TLS_MODE=provided` with a certificate DC's enterprise CA
   issues, whose root the members trust through the domain. Production uses `provided`; `internal`
-  is for an evaluation (`install.md:145-146`).
+  is for an evaluation (`install.md:146-147`).
 - **Step 9's penetration test** needs a network separated from any personal device, the phone's
   included. The choice is reopened then.
 
@@ -423,7 +423,7 @@ back.
   release, so step 8's release can upgrade the lab's endpoints. Claude Code builds them on the
   development host, as `deploy/windows/README.md`'s *The release* gives it, once per version, and
   records each asset's SHA-256. The newer one serves install_ac_011's adjacent-version upgrade
-  (`docs/operations/upgrade.md:184`) and *No downgrade* (`:294`). The assets are unsigned until the
+  (`docs/operations/upgrade.md:225`) and *No downgrade* (`:335`). The assets are unsigned until the
   Authenticode certificate exists (D-signing).
 - **The server's images,** built on S from that commit's `git archive`, so S needs no repository
   credential:
@@ -509,9 +509,9 @@ On V-2019, V-10, V-11 and PE, each from a clean state.
 
 **The installation:**
 
-- with a bootstrap file (`install.md:378`), then its result (`:464`) and Burn's log (`:627`);
-- *Check that the agent reports* (`:643`): each of the three capture classes seen on the dashboard;
-- *Record the endpoint's audit and dump settings* (`:703`), with `LocalDumps` for `cg-setup.exe`
+- with a bootstrap file (`install.md:400`), then its result (`:486`) and Burn's log (`:650`);
+- *Check that the agent reports* (`:666`): each of the three capture classes seen on the dashboard;
+- *Record the endpoint's audit and dump settings* (`:726`), with `LocalDumps` for `cg-setup.exe`
   too (SPEC-024 `:2661-2663`). It records each subcategory's success and failure apart, and
   coverage absent or unknown. DC's policy is the one Group Policy applies; on a workgroup PE, the
   local policy.
@@ -520,13 +520,13 @@ On V-2019, V-10, V-11 and PE, each from a clean state.
 
 - *The agent's service* (`:742`) and *The agent's exit codes* (`:754`);
 - the setup run again on an enrolled endpoint;
-- the upgrade from `0.9.0` to `0.9.1` (`upgrade.md:184` to `:307`), then `0.9.0` refused (`:294`).
+- the upgrade from `0.9.0` to `0.9.1` (`upgrade.md:225` to `:348`), then `0.9.0` refused (`:335`).
 
 **Uninstallation and purge:**
 
-- *The default uninstallation* (`install.md:805`), then a reinstallation that reuses the identity
+- *The default uninstallation* (`install.md:829`), then a reinstallation that reuses the identity
   (install_ac_012);
-- *The purge* (`:826`) with the agent revoked first, and an installation with a new token.
+- *The purge* (`:851`) with the agent revoked first, and an installation with a new token.
 
 **Repair:** the custody verb's `show` and dry run on a healthy endpoint (`:502`).
 
@@ -535,7 +535,7 @@ On V-2019, V-10, V-11 and PE, each from a clean state.
 - a wrong anchor fingerprint;
 - an `http://` URL;
 - a bootstrap file another account can write;
-- a pre-created `C:\CyberGuardSetup` (`install.md:338`);
+- a pre-created `C:\CyberGuardSetup` (`install.md:360`);
 
 and a token another endpoint has used, which the server refuses at the enrollment itself.
 
@@ -578,7 +578,7 @@ On PE and V-2019, from an administrator's desktop, the setup downloaded with the
 - **Closing the setup's window** while the dialog shows.
 - **Cancellations.**
   - A cancellation during preflight.
-  - A declined elevation prompt: the code read, against `install.md:473`'s 1602 and SPEC-024
+  - A declined elevation prompt: the code read, against `install.md:495`'s 1602 and SPEC-024
     `:2381`'s 1223, which differ.
 - **The unelevated start's duration** while the dialog waits (`:2645-2646`).
 - **The wizard's first heartbeat** within 60 s of the configuration's commit, timed as E3 times it
@@ -602,7 +602,7 @@ On V-10 and V-2019, each from a checkpoint:
   - the agent revoked on the dashboard.
 
   Each must end without a loop of restarts and without a new enrollment, its code as *The agent's
-  exit codes* (`install.md:754`) gives it.
+  exit codes* (`install.md:777`) gives it.
 
 ### E6: reboot, shutdown and the service's limits (install_ac_006, install_ac_007, #145)
 
@@ -679,7 +679,7 @@ On V-10, enrolled:
    - `C:\ProgramData\CyberGuard`'s owner and DACL after the policy;
    - the service's start and its code;
    - the setup's result on a rerun;
-   - the custody verb's `show` and dry run (`install.md:502`);
+   - the custody verb's `show` and dry run (`install.md:525`);
    - whether the runbook brings the endpoint back.
 
 ### E11: a changed service account
@@ -690,7 +690,7 @@ On V-10, enrolled:
    obj=`), then restarts the service.
 2. The readings:
    - the service's code and log;
-   - the setup's 26 on a rerun (`install.md:483`);
+   - the setup's 26 on a rerun (`install.md:505`);
    - the runbook's way back to LocalSystem;
    - whether the identity, sealed in machine scope, is still used without a new enrollment
      (`docs/specs/SPEC-002-agent-enrollment.md:260`).
@@ -907,9 +907,9 @@ load and the same arithmetic:
   - It refuses to start unless it is elevated, the service `CyberGuardAgent` is running and its
     session `CGAgent-KernelProcess` exists.
   - It reads `logman query CGAgent-KernelProcess -ets` before and after each step.
-  - It copies the lines of the agent's log (`install.md:677`) and its archives that fall in its
+  - It copies the lines of the agent's log (`install.md:700`) and its archives that fall in its
     window, after the run, opening each file and closing it: a reader that holds `agent.jsonl` open
-    stops its rotation (`install.md:691`).
+    stops its rotation (`install.md:714`).
   - It changes nothing of the agent.
 - **P2.4 The server's part** reads S's `cges_events` for that agent and window alone, every class,
   as the bundle's ClickHouse administrator `cg_admin`, which reads every row (`:33`), in a read-only session (`readonly = 1`).
@@ -920,7 +920,7 @@ load and the same arithmetic:
   (`10-users.sh:24-25`): no password appears in a process's arguments on S.
 - **P2.5 r's mode,** for E12's P: an hour's window and the same per-class rates as
   `measure-r.test.ts`, the agent's own connections to S counted apart, as that test counts the
-  harness's: by S's ports in `agent.toml`, 8444 and 8443 by default (`install.md:50-51`). A port
+  harness's: by S's ports in `agent.toml`, 8444 and 8443 by default (`install.md:51-52`). A port
   that web traffic shares, 80 or 443, is not set apart, and the result says so.
 - **P2.6 Nothing stays on the endpoint.** Node.js and the instrument sit in one folder of their own,
   which the run's script removes after the run. The record gives Node.js's version and SHA-256,

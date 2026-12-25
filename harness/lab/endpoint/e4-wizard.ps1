@@ -13,9 +13,9 @@
 #                  (-Launch operator, the default, which SmartScreen meets as a client's start) or
 #                  by this script (-Launch script, Start-Process, ShellExecute's own path). It
 #                  waits for the setup's process, records its start, end and exit code against the
-#                  -Scenario's (install 0; decline-elevation 1602, install.md :473, or 1223,
+#                  -Scenario's (install 0; decline-elevation 1602, install.md :495, or 1223,
 #                  SPEC-024 :2381, which differ and which the reading decides; cancel-dialog 22;
-#                  close-window 1602, install.md :456; cancel-preflight recorded), and each second
+#                  close-window 1602, install.md :478; cancel-preflight recorded), and each second
 #                  the setup's and cg-setup's processes, their start and the last second each was
 #                  seen: the unelevated start's duration while the dialog waits (:2645-2646).
 #                  Burn's logs the run wrote in %TEMP% are copied. The token is typed into the
