@@ -116,8 +116,10 @@ tokio = { version = "1.42", features = ["full", "macros", "test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
 
 # The tests' standard user (NetUserAdd), the message table FormatMessageW
-# renders, the MSI's tables read through msi.dll, and the clipboard's
-# sequence number the dialog's test reads; and the lab's key observer's
+# renders, the MSI's tables read through msi.dll, the clipboard's sequence
+# number the dialog's test reads, and the filtering platform's transaction the
+# bundle's test holds so that a removal of the isolation's filters is refused
+# (its functions take Win32_System_Rpc's types); and the lab's key observer's
 # window, keyboard hook, raw input, key state, console handles and mandatory
 # label (examples/lab_key_observer.rs, step 7's plan, P3). Features of the
 # existing binding; a dev-dependency's features reach no release build.
@@ -125,11 +127,13 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_NetManagement",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
     "Win32_Security_Authorization",
     "Win32_System_ApplicationInstallationAndServicing",
     "Win32_System_Console",
     "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Debug",
+    "Win32_System_Rpc",
     "Win32_System_SystemServices",
     "Win32_UI_Input",
     "Win32_UI_Input_KeyboardAndMouse",
