@@ -112,6 +112,21 @@ describe("silent_ac_011 — together", () => {
     },
   );
 
+  test("silences judged apart are not grouped later, when fewer agents are left to compare with", async () => {
+    // A Friday evening: 6 laptops of 200 lose the network at once, and by Saturday the rest are off.
+    await insertAgents(pool, [...falling(6, minutes(16), 7), ...reporting(194)]);
+    await scanHarness(pool).scan();
+    expect(await silencesOf(pool)).toHaveLength(6);
+    await pool.query(
+      `UPDATE agents SET last_seen = last_seen - interval '26 hours',
+              leaving = CASE WHEN last_seen > now() - interval '1 minute' THEN 'shutdown' END`,
+    );
+    await pool.query("UPDATE agent_silences SET silent_since = silent_since - interval '26 hours'");
+    await scanHarness(pool).scan();
+    expect(await incidentsOf(pool)).toEqual([]);
+    expect(await silencesOf(pool)).toHaveLength(6);
+  });
+
   test("a tenth of those heard from in the last day: 5 of 50, the revoked and the long gone apart", async () => {
     await insertAgents(pool, [
       ...falling(5, minutes(16), 7),

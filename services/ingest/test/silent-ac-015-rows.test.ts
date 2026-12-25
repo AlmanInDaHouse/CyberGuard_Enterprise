@@ -133,8 +133,10 @@ describe("silent_ac_015 — their life", () => {
     await ended(alerted as string, days(39));
     await h.scan();
     expect(await left()).toEqual([plain, alerted, still].sort());
+    expect(h.logged("agent_silences_expired")).toEqual([]);
     await ended(plain as string, days(30) + 1);
     await h.scan();
+    expect(h.logged("agent_silences_expired").map((l) => l.fields)).toEqual([{ rows: 1 }]);
     expect(await left()).toEqual([alerted, still].sort());
     expect(await builtInAlerts(pool)).toHaveLength(1);
   });

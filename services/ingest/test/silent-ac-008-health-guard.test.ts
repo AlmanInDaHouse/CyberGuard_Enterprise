@@ -335,7 +335,13 @@ describe("silent_ac_008 — a store's fault is nobody's silence", () => {
     during(body: () => Promise<void>): Promise<unknown>;
   }
 
-  async function simulate(fault: Fault, scanFault = false): Promise<void> {
+  /** A fault of the scan's own read: how old the guard may grow between two, and whether one came. */
+  interface ScanFault {
+    maxMs: number;
+    failed: boolean;
+  }
+
+  async function simulate(fault: Fault, scanFault?: ScanFault): Promise<void> {
     await pool.query("DELETE FROM agent_silences");
     await pool.query(
       "UPDATE agents SET last_seen = NULL, last_silence_since = NULL, last_silence_until = NULL, last_silence_ended = NULL, last_silence_taken = NULL",
@@ -385,9 +391,13 @@ describe("silent_ac_008 — a store's fault is nobody's silence", () => {
           await step(fault.answer);
           if (i % 2 === 1) await h.scan();
         });
-        lastFailure = h.clock.mono - (scanFault ? 0 : STEP_MS);
+        if (scanFault === undefined) lastFailure = h.clock.mono - STEP_MS;
+        else if (scanFault.failed) lastFailure = h.clock.mono;
+        if (scanFault !== undefined) scanFault.failed = false;
         // The scans fail from the first one on, at the second step.
-        if (!scanFault || i > 0) expect(h.health.healthyMs()).toBeLessThanOrEqual(2 * STEP_MS);
+        if (scanFault === undefined || i > 0) {
+          expect(h.health.healthyMs()).toBeLessThanOrEqual(scanFault?.maxMs ?? 2 * STEP_MS);
+        }
       }
       expect(await raised()).toEqual([]);
       // The recovery: nothing until 15 minutes after the last failure, then A alone.
@@ -474,22 +484,26 @@ describe("silent_ac_008 — a store's fault is nobody's silence", () => {
     await simulate(fault);
   });
 
-  test("the scan's own read", async () => {
+  test.each([
+    ["the returns'", "last_silence_taken = true", 2 * STEP_MS],
+    // Read from a guard of 5 minutes on, the first line's time.
+    ["the candidates'", "WITH judged AS", 5 * 60_000],
+  ])("the scan's own read, %s", async (_name, statement, maxMs) => {
+    const scanFault: ScanFault = { maxMs, failed: false };
     // The scan reads on a pool of its own; the route's works.
     const fault: Fault = {
       answer: 200,
       during: async (body) => {
-        const spy = vi
-          .spyOn(pool, "query")
-          .mockImplementation(((...args: unknown[]) =>
-            String(args[0]).includes("last_silence_taken = true")
-              ? Promise.reject(new Error("a test's injected Postgres failure"))
-              : query(...args)) as never);
+        const spy = vi.spyOn(pool, "query").mockImplementation(((...args: unknown[]) => {
+          if (!String(args[0]).includes(statement)) return query(...args);
+          scanFault.failed = true;
+          return Promise.reject(new Error("a test's injected Postgres failure"));
+        }) as never);
         await body().finally(() => spy.mockRestore());
       },
     };
     const query = pool.query.bind(pool) as (...args: unknown[]) => unknown;
-    await simulate(fault, true);
+    await simulate(fault, scanFault);
   });
 });
 

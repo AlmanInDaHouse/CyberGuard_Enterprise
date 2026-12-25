@@ -323,6 +323,32 @@ describe("silent_ac_006 — failures", () => {
   });
 });
 
+describe("silent_ac_006 — a group that fails", () => {
+  test("its workstations are not grouped again without the first, and the guard stays as it was", async () => {
+    await insertAgents(
+      pool,
+      Array.from({ length: 7 }, (_, i) => ({ kind: "workstation", ago: minutes(16) + i }) as const),
+    );
+    await pool.query(
+      "ALTER TABLE agent_silences ADD CONSTRAINT test_refuse CHECK (org_id <> 'default')",
+    );
+    const h = scanHarness(pool);
+    try {
+      for (let i = 0; i < 6; i += 1) await h.scan();
+      // Three tries of the 7, and none of a smaller group.
+      expect(h.logged("silence_scan_agent_failed").map((l) => l.fields.agents)).toEqual([7, 7, 7]);
+      // Their rows, which raise nothing, fail by a step of their own.
+      expect(new Set(h.logged("silence_scan_failed").map((l) => l.fields.step))).toEqual(
+        new Set(["rows"]),
+      );
+      expect(h.health.healthyMs()).toBe(3_600_000);
+      expect(await builtInAlerts(pool)).toEqual([]);
+    } finally {
+      await pool.query("ALTER TABLE agent_silences DROP CONSTRAINT test_refuse");
+    }
+  });
+});
+
 describe("silent_ac_006 — a stop", () => {
   test("a stop during a scan of 100 agents ends it with the agent in flight, and starts no other send", async () => {
     await insertAgents(pool, apart(100));

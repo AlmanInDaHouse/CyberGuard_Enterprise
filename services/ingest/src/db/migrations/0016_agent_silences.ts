@@ -100,6 +100,24 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       WHERE incident_id IS NOT NULL
   `.execute(db);
 
+  // A silence's alert, once written, stays: the deletion below spares the rows that have one.
+  await sql`
+    CREATE OR REPLACE FUNCTION agent_silences_write_once() RETURNS trigger
+      LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+    BEGIN
+      IF OLD.alert_id IS NOT NULL
+         AND (NEW.alert_id, NEW.incident_id) IS DISTINCT FROM (OLD.alert_id, OLD.incident_id) THEN
+        RAISE EXCEPTION 'a silence''s alert is write-once' USING ERRCODE = 'P0001';
+      END IF;
+      RETURN NEW;
+    END
+    $$
+  `.execute(db);
+  await sql`
+    CREATE OR REPLACE TRIGGER agent_silences_write_once BEFORE UPDATE ON agent_silences
+      FOR EACH ROW EXECUTE FUNCTION agent_silences_write_once()
+  `.execute(db);
+
   await sql`
     CREATE TABLE IF NOT EXISTS silence_summaries (
       org_id     text        NOT NULL,
@@ -115,7 +133,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   `.execute(db);
 
   // §3's closing, and nothing else: an incident of cg.agent_silent that nobody took, whose agents
-  // all came back with the process they had and none after an alert of a rule file. The row is
+  // all came back 15 minutes ago or more with the process they had, none after an alert of a rule
+  // file nor with one of while it could not be heard. The row is
   // locked before it is judged, so that a person's change of it is seen. The key and the alert's
   // time, which no runtime role can change, tie the incident to its alert: ingest may write
   // alert_ids, and with them alone could close another incident.
@@ -146,13 +165,15 @@ export async function up(db: Kysely<unknown>): Promise<void> {
                SELECT 1 FROM agent_silences s
                 WHERE s.incident_id = i.incident_id
                   AND (s.ended IS DISTINCT FROM 'reached_again'
+                       OR s.resumed_at > now() - interval '15 minutes'
                        OR s.after_alert
                        OR EXISTS (SELECT 1 FROM alerts r
                                    WHERE r.agent_id = s.agent_id
                                      AND r.rule_id ~ '^rule[.]'
                                      AND r.severity_id >= 3 AND r.suppression_id IS NULL
                                      AND r.event_time BETWEEN s.silent_since - interval '1 hour'
-                                                          AND s.silent_since + interval '5 minutes')))
+                                         AND GREATEST(s.resumed_at,
+                                                      s.silent_since + interval '5 minutes'))))
       RETURNING a.alert_id INTO raised_by;
       IF raised_by IS NULL THEN
         RETURN false;
@@ -163,7 +184,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     END
     $$
   `.execute(db);
-  // §3's deletion, and nothing else: how many rows went.
+  // §3's deletion, and nothing else: how many rows went. Ingest may not write when a silence began,
+  // which its end follows, nor take its alert off: no more than those of §3 go whatever it writes.
   await sql`
     CREATE OR REPLACE FUNCTION agent_silences_expire() RETURNS bigint
       LANGUAGE plpgsql SECURITY DEFINER SET search_path = ingest, pg_temp AS $$
@@ -180,7 +202,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     $$
   `.execute(db);
   await sql`
-    REVOKE EXECUTE ON FUNCTION agent_silences_resolve(uuid), agent_silences_expire() FROM PUBLIC
+    REVOKE EXECUTE ON FUNCTION agent_silences_resolve(uuid), agent_silences_expire(),
+      agent_silences_write_once() FROM PUBLIC
   `.execute(db);
 
   // The grants, when the runtime roles exist (SPEC-023 §Operational §4). `cg_ingest` reads every
@@ -200,7 +223,10 @@ export async function up(db: Kysely<unknown>): Promise<void> {
                       last_silence_leaving, last_silence_ended, last_silence_taken,
                       summary_silent_since, summary_announced_since, summary_unheard_since)
           ON agents TO cg_ingest;
-        GRANT SELECT, INSERT, UPDATE ON agent_silences, silence_summaries TO cg_ingest;
+        GRANT SELECT, INSERT ON agent_silences, silence_summaries TO cg_ingest;
+        GRANT UPDATE (after_alert, alert_id, incident_id, resumed_at, ended)
+          ON agent_silences TO cg_ingest;
+        GRANT UPDATE (outcome, outcome_at) ON silence_summaries TO cg_ingest;
         GRANT EXECUTE ON FUNCTION agent_silences_resolve(uuid), agent_silences_expire()
           TO cg_ingest;
       END IF;

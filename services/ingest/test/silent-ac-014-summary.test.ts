@@ -224,6 +224,22 @@ describe("silent_ac_014 — what it lists", () => {
     expect((await scan()).emails).toEqual([]);
   });
 
+  test("one that raised an alert, for what was detected before it, is in the first part too", async () => {
+    const agentId = await insertAgent(owner, laptop(HOUR));
+    await owner.query(
+      `INSERT INTO alerts (alert_id, agent_id, title, severity_id, cg_detection_source, rule_id,
+         source_events, heuristic_score, final_score, dedup_key, event_time)
+       SELECT gen_random_uuid(), agent_id, 't', 3, 'rule', 'rule.x', ARRAY[gen_random_uuid()], 0.6,
+              0.6, 'k', last_seen - interval '10 minutes' FROM agents WHERE agent_id = $1`,
+      [agentId],
+    );
+    const sent = await scan();
+    expect((await builtInAlerts(owner)).map((a) => a.agent_id)).toEqual([agentId]);
+    const [summary] = summariesOf(sent);
+    expect(listedIn(summary)).toEqual([agentId]);
+    expect(summary?.text).toContain("Silent for an hour or more without a goodbye");
+  });
+
   test("nothing to list: no email, and the org is not looked at again that day", async () => {
     await insertAgents(owner, [laptop(60), laptop(2 * HOUR, { leaving: "suspend" })]);
     const quiet = await insertAgent(owner, laptop(HOUR - 60));

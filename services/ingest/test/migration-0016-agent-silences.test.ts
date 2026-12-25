@@ -231,13 +231,30 @@ test("a summary's row: one per org and day, its outcome with its time", async ()
   });
 });
 
+/** When an agent came back, for its incident to close: 15 minutes ago. */
+const BACK = "now() - interval '15 minutes'";
+
+/** An alert of a rule file on the agent. */
+async function ruleAlert(agentId: string, at: string, severity = 3): Promise<void> {
+  await client.query(
+    `INSERT INTO alerts (alert_id, org_id, agent_id, title, severity_id, cg_detection_source,
+       rule_id, source_events, heuristic_score, final_score, dedup_key, event_time)
+     VALUES (gen_random_uuid(), $1, $2, 't', $3, 'rule', 'rule.x', ARRAY[gen_random_uuid()], 0.6,
+             0.6, gen_random_uuid()::text, ${at})`,
+    [ORG, agentId, severity],
+  );
+}
+
 test("agent_silences_resolve closes an incident of cg.agent_silent that a network explains, and its alert", async () => {
   await rolledBack(async () => {
     const agentId = await agent();
     const other = await agent();
     const ids = await raised(agentId);
-    await insertSilence({ agentId, ...ids, resumed: "now()", ended: "reached_again" });
-    await insertSilence({ agentId: other, ...ids, resumed: "now()", ended: "reached_again" });
+    await insertSilence({ agentId, ...ids, resumed: BACK, ended: "reached_again" });
+    await insertSilence({ agentId: other, ...ids, resumed: BACK, ended: "reached_again" });
+    // What came after its return, or is below Medium, keeps nothing open.
+    await ruleAlert(agentId, "now() - interval '14 minutes'");
+    await ruleAlert(agentId, "now() - interval '30 minutes'", 2);
     expect(await resolve(ids.incidentId)).toBe(true);
     expect(await statuses(ids)).toEqual(["resolved", "resolved"]);
     const history = await client.query(
@@ -256,7 +273,7 @@ test("agent_silences_resolve closes an incident of cg.agent_silent that a networ
 });
 
 test("agent_silences_resolve checks the whole condition itself", async () => {
-  const ended = { resumed: "now()", ended: "reached_again" };
+  const ended = { resumed: BACK, ended: "reached_again" };
   const cases: [string, (agentId: string) => Promise<{ alertId: string; incidentId: string }>][] = [
     [
       "an agent still away",
@@ -275,7 +292,7 @@ test("agent_silences_resolve checks the whole condition itself", async () => {
         await insertSilence({
           agentId: await agent(),
           ...ids,
-          resumed: "now()",
+          resumed: BACK,
           ended: reading,
         });
         return ids;
@@ -290,18 +307,34 @@ test("agent_silences_resolve checks the whole condition itself", async () => {
       },
     ],
     [
+      "one of a group back for less than 15 minutes",
+      async (agentId) => {
+        const ids = await raised(agentId);
+        await insertSilence({ agentId, ...ids, ...ended });
+        await insertSilence({
+          agentId: await agent(),
+          ...ids,
+          ...ended,
+          resumed: "now() - interval '14 minutes 59 seconds'",
+        });
+        return ids;
+      },
+    ],
+    [
+      "something detected on the computer while it was away",
+      async (agentId) => {
+        const ids = await raised(agentId);
+        await insertSilence({ agentId, ...ids, ...ended });
+        await ruleAlert(agentId, "now() - interval '15 minutes'");
+        return ids;
+      },
+    ],
+    [
       "one whose alert before it came late",
       async (agentId) => {
         const ids = await raised(agentId);
         await insertSilence({ agentId, ...ids, ...ended });
-        await client.query(
-          `INSERT INTO alerts (alert_id, org_id, agent_id, title, severity_id, cg_detection_source,
-             rule_id, source_events, heuristic_score, final_score, dedup_key, event_time)
-           VALUES (gen_random_uuid(), $1, $2, 't', 3, 'rule', 'rule.x',
-                   ARRAY[gen_random_uuid()], 0.6, 0.6, gen_random_uuid()::text,
-                   now() - interval '90 minutes')`,
-          [ORG, agentId],
-        );
+        await ruleAlert(agentId, "now() - interval '90 minutes'");
         return ids;
       },
     ],
@@ -367,12 +400,30 @@ test("agent_silences_resolve leaves an alert that someone triaged as it is", asy
   await rolledBack(async () => {
     const agentId = await agent();
     const ids = await raised(agentId);
-    await insertSilence({ agentId, ...ids, resumed: "now()", ended: "reached_again" });
+    await insertSilence({ agentId, ...ids, resumed: BACK, ended: "reached_again" });
     await client.query("UPDATE alerts SET status = 'acknowledged' WHERE alert_id = $1", [
       ids.alertId,
     ]);
     expect(await resolve(ids.incidentId)).toBe(true);
     expect(await statuses(ids)).toEqual(["resolved", "acknowledged"]);
+  });
+});
+
+test("a silence's alert and incident, once written, are not changed; its end and its reading are", async () => {
+  await rolledBack(async () => {
+    const agentId = await agent();
+    const ids = await raised(agentId);
+    const others = await raised(await agent());
+    await insertSilence({ agentId });
+    const set = (text: string, values: unknown[] = []) =>
+      failure(`UPDATE agent_silences SET ${text} WHERE org_id = $1`, [ORG, ...values]);
+    const link = "alert_id = $2, incident_id = $3";
+    expect(await set(link, [ids.alertId, ids.incidentId])).toBeNull();
+    expect(await set(link, [ids.alertId, ids.incidentId])).toBeNull();
+    expect(await set("alert_id = NULL, incident_id = NULL")).toBe("P0001");
+    expect(await set(link, [others.alertId, ids.incidentId])).toBe("P0001");
+    expect(await set(link, [ids.alertId, others.incidentId])).toBe("P0001");
+    expect(await set("resumed_at = now(), ended = 'unknown'")).toBeNull();
   });
 });
 
@@ -451,7 +502,7 @@ async function structure(): Promise<Record<string, Record<string, unknown>[]>> {
 
 test("the two functions run as their owner, resolve names in ingest's schema first, and are closed to PUBLIC", async () => {
   const { functions } = await structure();
-  expect(functions?.map(({ src: _src, ...f }) => f)).toEqual(
+  expect(functions?.filter((f) => f.prosecdef).map(({ src: _src, ...f }) => f)).toEqual(
     ["agent_silences_expire", "agent_silences_resolve"].map((proname) => ({
       proname,
       prosecdef: true,

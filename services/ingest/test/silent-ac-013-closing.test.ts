@@ -93,11 +93,38 @@ async function alertBefore(agentId: string, before = "10 minutes"): Promise<void
   );
 }
 
+/** Lets `seconds` go by since the agents came back, as the scan read it. */
+async function back(seconds: number): Promise<void> {
+  await owner.query(
+    `UPDATE agent_silences SET resumed_at = resumed_at - make_interval(secs => $1),
+            silent_since = silent_since - make_interval(secs => $1) WHERE resumed_at IS NOT NULL`,
+    [seconds],
+  );
+}
+
+/** The scan that reads the returns, and one 15 minutes later. */
+async function settled(): Promise<ReturnType<typeof scanHarness>> {
+  await scan();
+  await back(minutes(15));
+  return scan();
+}
+
+/** An alert of a rule file on the agent, at a time told from its one silence. */
+async function ruleAlert(agentId: string, at: string, severity = 3): Promise<void> {
+  await owner.query(
+    `INSERT INTO alerts (alert_id, agent_id, title, severity_id, cg_detection_source, rule_id,
+       source_events, heuristic_score, final_score, dedup_key, event_time)
+     SELECT gen_random_uuid(), agent_id, 't', $2, 'rule', 'rule.x', ARRAY[gen_random_uuid()], 0.6, 0.6,
+            gen_random_uuid()::text, ${at} FROM agent_silences WHERE agent_id = $1`,
+    [agentId, severity],
+  );
+}
+
 describe("silent_ac_013 — closing", () => {
   test("an agent that comes back the same: its incident and its alert are resolved, by ingest's role", async () => {
     const [agent] = await silent(servers(1));
     await report(agent as AgentIdentity, SAME);
-    const h = await scan();
+    const h = await settled();
     expect(await statuses()).toEqual(CLOSED);
     const [incident] = await incidentsOf(owner);
     expect(h.logged("agent_silence_incident_resolved").map((l) => l.fields)).toEqual([
@@ -124,7 +151,7 @@ describe("silent_ac_013 — closing", () => {
   ])("not on %s", async (ended, state) => {
     const [agent] = await silent(servers(1));
     await report(agent as AgentIdentity, state);
-    await scan();
+    await settled();
     expect((await silencesOf(owner)).map((s) => s.ended)).toEqual([ended]);
     expect(await statuses()).toEqual(OPEN);
   });
@@ -136,7 +163,7 @@ describe("silent_ac_013 — closing", () => {
       await owner.query(`UPDATE incidents SET ${set}`);
       const before = await statuses();
       await report(agent as AgentIdentity, SAME);
-      await scan();
+      await settled();
       expect(await statuses(), set).toEqual(before);
     }
   });
@@ -145,24 +172,24 @@ describe("silent_ac_013 — closing", () => {
     const [agent] = await silent(servers(1));
     await owner.query("UPDATE alerts SET status = 'acknowledged'");
     await report(agent as AgentIdentity, SAME);
-    await scan();
+    await settled();
     expect(await statuses()).toEqual({ incidents: ["resolved"], alerts: ["acknowledged"] });
   });
 
   test("a group: not while one agent is still away, and once all are back", async () => {
     const agents = await silent(servers(5));
     for (const agent of agents.slice(1)) await report(agent, SAME);
-    await scan();
+    await settled();
     expect(await statuses()).toEqual(OPEN);
     await report(agents[0] as AgentIdentity, SAME);
-    await scan();
+    await settled();
     expect(await statuses()).toEqual(CLOSED);
   });
 
   test("a group: not when one of its agents ended otherwise", async () => {
     const agents = await silent(servers(5));
     for (const [i, agent] of agents.entries()) await report(agent, i === 3 ? REBOOTED : SAME);
-    await scan();
+    await settled();
     expect(await statuses()).toEqual(OPEN);
   });
 
@@ -182,7 +209,7 @@ describe("silent_ac_013 — closing", () => {
       expect(await incidentsOf(owner)).toHaveLength(1);
       if (late) await alertBefore(first.agentId);
       for (const agent of agents) await report(agent, SAME);
-      await scan();
+      await settled();
       expect((await incidentsOf(owner)).map((i) => i.status)).toEqual(["open"]);
       expect((await silencesOf(owner)).filter((s) => s.after_alert)).toEqual([
         expect.objectContaining({ agent_id: first.agentId }),
@@ -194,6 +221,46 @@ describe("silent_ac_013 — closing", () => {
     await seen([SAME, ...Array.from({ length: 4 }, () => hostState())], true);
   });
 
+  test("not before 15 minutes after the return, when what the agent kept has been read", async () => {
+    const [agent] = await silent(servers(1));
+    await report(agent as AgentIdentity, SAME);
+    await scan();
+    expect((await silencesOf(owner)).map((s) => s.ended)).toEqual(["reached_again"]);
+    expect(await statuses()).toEqual(OPEN);
+    await back(minutes(15) - 30);
+    await scan();
+    expect(await statuses()).toEqual(OPEN);
+    await back(30);
+    await scan();
+    expect(await statuses()).toEqual(CLOSED);
+  });
+
+  test("not when an alert of before the silence comes with what the agent kept", async () => {
+    const [agent] = await silent(servers(1));
+    await report(agent as AgentIdentity, SAME);
+    await scan();
+    await back(minutes(15));
+    await ruleAlert(agent?.agentId as string, "silent_since - interval '10 minutes'");
+    await scan();
+    expect(await statuses()).toEqual(OPEN);
+  });
+
+  test("not when something was detected on the computer while its agent could not be heard", async () => {
+    const [agent] = await silent(servers(1));
+    await report(agent as AgentIdentity, SAME);
+    await scan();
+    await back(minutes(15));
+    await ruleAlert(agent?.agentId as string, "silent_since + interval '10 minutes'");
+    await scan();
+    expect(await statuses()).toEqual(OPEN);
+    // Nor does an alert of after its return keep it open, nor one below Medium.
+    await owner.query("DELETE FROM alerts WHERE rule_id = 'rule.x'");
+    await ruleAlert(agent?.agentId as string, "resumed_at + interval '1 minute'");
+    await ruleAlert(agent?.agentId as string, "silent_since + interval '10 minutes'", 2);
+    await scan();
+    expect(await statuses()).toEqual(CLOSED);
+  });
+
   test("a cg.agent_stopped never closes", async () => {
     const identity = await enrolled(harness, stack.owner);
     await report(identity, { ...SAME, leaving: "stop" });
@@ -201,7 +268,7 @@ describe("silent_ac_013 — closing", () => {
     await scan();
     expect((await builtInAlerts(owner)).map((a) => a.rule_id)).toEqual(["cg.agent_stopped"]);
     await report(identity, SAME);
-    await scan();
+    await settled();
     expect((await silencesOf(owner)).map((s) => s.ended)).toEqual(["reached_again"]);
     expect(await statuses()).toEqual(OPEN);
   });
@@ -224,6 +291,9 @@ describe("silent_ac_013 — the role goes no further", () => {
       "UPDATE alerts SET status = 'resolved'",
       "UPDATE agents SET always_on = false",
       "DELETE FROM agent_silences",
+      "UPDATE agent_silences SET silent_since = now()",
+      "UPDATE agent_silences SET detected_at = now()",
+      "UPDATE silence_summaries SET claimed_at = now()",
       "DELETE FROM incidents",
       "DELETE FROM alerts",
       "TRUNCATE agent_silences",
@@ -237,6 +307,8 @@ describe("silent_ac_013 — the role goes no further", () => {
   test("without its two functions the scan says so, and its alerts go on", async () => {
     const [agent] = await silent(servers(1));
     await report(agent as AgentIdentity, SAME);
+    await scan();
+    await back(minutes(15));
     const functions = "agent_silences_resolve(uuid), agent_silences_expire()";
     await owner.query(`REVOKE EXECUTE ON FUNCTION ${functions} FROM cg_ingest`);
     const h = scanHarness(runtime);
@@ -280,8 +352,10 @@ describe("silent_ac_013 — the role goes no further", () => {
       silence?.alert_id,
     ]);
     await runtime.query(
-      `UPDATE agent_silences SET incident_id = $1, resumed_at = now(), ended = 'reached_again',
-              after_alert = false`,
+      `INSERT INTO agent_silences (agent_id, silent_since, org_id, alert_id, incident_id, resumed_at,
+         ended)
+       SELECT agent_id, silent_since - interval '2 hours', org_id, alert_id, $1,
+              silent_since - interval '1 hour', 'reached_again' FROM agent_silences`,
       [incidentId],
     );
     expect(await attempt()).toBe(false);
@@ -289,5 +363,23 @@ describe("silent_ac_013 — the role goes no further", () => {
       incidentId,
     ]);
     expect(status.rows).toEqual([{ status: "open" }]);
+  });
+
+  test("a silence that raised an alert is not the deletion's, whatever the role writes", async () => {
+    await silent(servers(1));
+    await owner.query("UPDATE agent_silences SET silent_since = silent_since - interval '40 days'");
+    const err = await runtime
+      .query("UPDATE agent_silences SET alert_id = NULL, incident_id = NULL")
+      .then(
+        () => null,
+        (e: unknown) => e as { code?: string },
+      );
+    expect(err?.code).toBe("P0001");
+    await runtime.query(
+      "UPDATE agent_silences SET ended = 'unknown', resumed_at = silent_since + interval '1 hour'",
+    );
+    const gone = await runtime.query("SELECT agent_silences_expire() AS rows");
+    expect(gone.rows).toEqual([{ rows: "0" }]);
+    expect(await silencesOf(owner)).toHaveLength(1);
   });
 });

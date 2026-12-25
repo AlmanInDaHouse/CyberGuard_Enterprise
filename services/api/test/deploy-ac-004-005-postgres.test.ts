@@ -1074,7 +1074,7 @@ describe("deploy_ac_004 — the roles", () => {
     );
   });
 
-  test("agent_silences: cg_api's SELECT, cg_ingest's SELECT, INSERT and UPDATE; silence_summaries: cg_ingest's alone; no DELETE", async () => {
+  test("agent_silences: cg_api's SELECT, cg_ingest's SELECT, INSERT and UPDATE of what it learns later; silence_summaries: cg_ingest's alone; no DELETE", async () => {
     const api = as("cg_api", "api");
     const ingest = as("cg_ingest", "ingest");
     const agentId = await seedOrderAgent();
@@ -1095,6 +1095,9 @@ describe("deploy_ac_004 — the roles", () => {
       ingest,
       "UPDATE silence_summaries SET outcome = 'sent', outcome_at = now() WHERE org_id = 'deploy-004'",
     );
+    await refused(ingest, "UPDATE agent_silences SET silent_since = now()");
+    await refused(ingest, "UPDATE agent_silences SET org_id = 'other'");
+    await refused(ingest, "UPDATE silence_summaries SET claimed_at = now()");
     await allowed(ingest, "SELECT * FROM agent_silences, silence_summaries");
     await allowed(api, "SELECT * FROM ingest.agent_silences");
     await refused(api, "SELECT 1 FROM ingest.silence_summaries");
@@ -1315,7 +1318,7 @@ describe("deploy_ac_004 — the roles", () => {
       before.filter((r) => r.c === null && /^(agent_silences|silence_summaries)/.test(r.t)),
     ).toEqual([
       { g: "cg_incident_reader", t: "agent_silences", c: null, p: "SELECT" },
-      ...["INSERT", "SELECT", "UPDATE"].map((p) => ({
+      ...["INSERT", "SELECT"].map((p) => ({
         g: "cg_ingest",
         t: "agent_silences",
         c: null,
@@ -1323,12 +1326,26 @@ describe("deploy_ac_004 — the roles", () => {
       })),
       { g: "cg_ingest", t: "agent_silences_expire", c: null, p: "EXECUTE" },
       { g: "cg_ingest", t: "agent_silences_resolve", c: null, p: "EXECUTE" },
-      ...["INSERT", "SELECT", "UPDATE"].map((p) => ({
+      ...["INSERT", "SELECT"].map((p) => ({
         g: "cg_ingest",
         t: "silence_summaries",
         c: null,
         p,
       })),
+    ]);
+    expect(
+      before
+        .filter(
+          (r) =>
+            r.c !== null && r.p === "UPDATE" && /^(agent_silences|silence_summaries)$/.test(r.t),
+        )
+        .map((r) => `${r.g} ${r.p} ${r.t}.${r.c}`),
+    ).toEqual([
+      ...["after_alert", "alert_id", "ended", "incident_id", "resumed_at"].map(
+        (c) => `cg_ingest UPDATE agent_silences.${c}`,
+      ),
+      "cg_ingest UPDATE silence_summaries.outcome",
+      "cg_ingest UPDATE silence_summaries.outcome_at",
     ]);
     expect(before.filter((r) => r.c === "always_on" && r.p === "UPDATE")).toEqual([
       { g: "cg_api", t: "agents", c: "always_on", p: "UPDATE" },

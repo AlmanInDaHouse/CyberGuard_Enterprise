@@ -225,6 +225,8 @@ export function createSilenceScan(deps: SilenceScanDeps): SilenceScan {
   const now = deps.now ?? Date.now;
   /** The scans in a row in which the transaction of a silence, or of a group's, has failed. */
   const failures = new Map<string, number>();
+  /** The silences of a group given up: judged one by one for as long as they last. */
+  const apart = new Set<string>();
   let lastEndedAt: number | null = null;
 
   /** A silence's key there: another silence of the agent starts its own count. */
@@ -454,27 +456,28 @@ export function createSilenceScan(deps: SilenceScanDeps): SilenceScan {
     );
 
     // The groups: each agent whose time has come and that no earlier group took, with those silent
-    // within 2 minutes of it, which follow it in the read's order.
+    // within 2 minutes of it, which follow it in the read's order. A silence is judged as part of a
+    // group once: one that has its row already raised nothing with the others, and would otherwise
+    // be grouped a night later, when fewer agents are left to compare with.
+    const groups = (c: Candidate) => !c.recorded && !apart.has(keyOf(c));
     const alone: Candidate[] = [];
     for (let i = 0; i < candidates.length; ) {
       const first = candidates[i] as Candidate;
-      const group = candidates.slice(i, i + first.together);
-      if (
-        !first.due ||
-        !enoughTogether(first.together, first.heard) ||
-        skipped(groupKeyOf(first))
-      ) {
+      const near = candidates.slice(i, i + first.together);
+      const group = near.filter(groups);
+      if (!first.due || !groups(first) || !enoughTogether(group.length, first.heard)) {
         alone.push(first);
         i += 1;
         continue;
       }
       if (stopped()) return;
-      i += group.length;
+      i += near.length;
+      alone.push(...near.filter((c) => !groups(c)));
       const outcome = await raiseGroup(group);
       // One that fails is tried again whole in the next scan, and agent by agent once it is given up.
-      if (outcome === "apart" || (outcome === "failed" && skipped(groupKeyOf(first)))) {
-        alone.push(...group);
-      }
+      const givenUp = outcome === "failed" && skipped(groupKeyOf(first));
+      if (givenUp) for (const c of group) apart.add(keyOf(c));
+      if (outcome === "apart" || givenUp) alone.push(...group);
     }
 
     const due = alone.filter((c) => c.due).sort((a, b) => a.recency - b.recency);
@@ -503,14 +506,18 @@ export function createSilenceScan(deps: SilenceScanDeps): SilenceScan {
     );
   }
 
-  /** §3: a network's incidents, through the function that checks each one's whole condition. */
+  /**
+   * §3: a network's incidents, through the function that checks each one's whole condition; 15 minutes
+   * after the last return, when what the agents kept has been delivered and detection has read it.
+   */
   async function resolveIncidents(): Promise<void> {
     const back = await pool.query<{ incident_id: string; org_id: string }>(
       `SELECT i.incident_id, i.org_id
          FROM agent_silences s JOIN incidents i USING (incident_id) JOIN alerts a USING (alert_id)
         WHERE i.status = 'open' AND i.assigned_to IS NULL AND a.rule_id = '${AGENT_SILENT.id}'
         GROUP BY i.incident_id
-       HAVING bool_and(s.ended IS NOT DISTINCT FROM 'reached_again' AND NOT s.after_alert)`,
+       HAVING bool_and(s.ended IS NOT DISTINCT FROM 'reached_again' AND NOT s.after_alert)
+          AND max(s.resumed_at) <= now() - interval '15 minutes'`,
     );
     for (const row of back.rows) {
       const closed = await pool.query<{ done: boolean }>(
