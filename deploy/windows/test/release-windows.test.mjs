@@ -136,14 +136,18 @@ test("an import outside the system DLLs and the API sets other than the C runtim
 // The Amendment 2026-11-19, point 11: cg-setup.exe's imports name only DLLs every supported Windows
 // ships. Its dialog imports user32.dll and its reading of the installed agent's version
 // version.dll, both beside the agent's list.
-test("cg-setup.exe's import allowlist is the agent's with user32.dll and version.dll, and names the file it refuses", () => {
-  assert.deepEqual([...SETUP_SYSTEM_DLLS], [...SYSTEM_DLLS, "user32.dll", "version.dll"].sort());
+test("cg-setup.exe's import allowlist is the agent's with version.dll and without powrprof.dll, and names the file it refuses", () => {
+  const agents = SYSTEM_DLLS.filter((dll) => dll !== "powrprof.dll");
+  assert.equal(agents.length, SYSTEM_DLLS.length - 1);
+  assert.deepEqual([...SETUP_SYSTEM_DLLS], [...agents, "version.dll"].sort());
+  assert.ok(SETUP_SYSTEM_DLLS.includes("user32.dll"));
+  assert.deepEqual(foreignImports(["powrprof.dll"], SETUP_SYSTEM_DLLS), ["powrprof.dll"]);
   const setup = { allowed: SETUP_SYSTEM_DLLS, file: "cg-setup.exe" };
   assert.deepEqual(foreignImports(["USER32.dll", "VERSION.dll", "kernel32.dll"], SETUP_SYSTEM_DLLS), []);
   assert.deepEqual(importProblems(["kernel32.dll", "user32.dll", "version.dll", "api-ms-win-core-synch-l1-2-0.dll"], setup), []);
-  // The agent's list stays its own: user32.dll is foreign to the agent.
-  assert.deepEqual(foreignImports(["kernel32.dll", "user32.dll"]), ["user32.dll"]);
-  assert.match(importProblems(["kernel32.dll", "user32.dll"])[0] ?? "", /^cg-agent\.exe needs a DLL the endpoint may not have: user32\.dll$/);
+  // The agent's list stays its own: version.dll is foreign to the agent.
+  assert.deepEqual(foreignImports(["kernel32.dll", "user32.dll", "powrprof.dll", "version.dll"]), ["version.dll"]);
+  assert.match(importProblems(["kernel32.dll", "version.dll"])[0] ?? "", /^cg-agent\.exe needs a DLL the endpoint may not have: version\.dll$/);
   assert.match(importProblems(["kernel32.dll", "foreign.dll", "VCRUNTIME140.dll"], setup)[0] ?? "", /^cg-setup\.exe needs a DLL the endpoint may not have: foreign\.dll, VCRUNTIME140\.dll$/);
   assert.match(importProblems([], setup)[0] ?? "", /no import/);
 });

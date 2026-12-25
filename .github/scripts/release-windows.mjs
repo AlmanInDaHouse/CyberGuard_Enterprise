@@ -99,18 +99,23 @@ export const SYSTEM_DLLS = Object.freeze([
   "ntdll.dll",
   "ole32.dll",
   "oleaut32.dll",
+  "powrprof.dll",
   "shell32.dll",
   "tdh.dll",
+  "user32.dll",
   "wevtapi.dll",
   "ws2_32.dll",
 ]);
 
 /**
- * The DLLs cg-setup.exe may import (the Amendment 2026-11-19, point 11): the agent's list, with
- * user32.dll, which its dialog imports, and version.dll, which its reading of the installed agent's
- * version imports, each one part of every supported Windows.
+ * The DLLs cg-setup.exe may import (the Amendment 2026-11-19, point 11): the agent's list, whose
+ * user32.dll its dialog imports too, with version.dll, which its reading of the installed agent's
+ * version imports, and without powrprof.dll, which the agent alone needs (SPEC-036 Amendment
+ * 2026-12-25), each one part of every supported Windows.
  */
-export const SETUP_SYSTEM_DLLS = Object.freeze([...SYSTEM_DLLS, "user32.dll", "version.dll"].sort());
+export const SETUP_SYSTEM_DLLS = Object.freeze(
+  [...SYSTEM_DLLS.filter((dll) => dll !== "powrprof.dll"), "version.dll"].sort(),
+);
 
 /** The agent's message table entries (the Amendment 2026-11-09, item 4). */
 export const MESSAGE_IDS = Object.freeze([1000, 1001, 1002, 1003]);
