@@ -128,13 +128,17 @@ pub enum Condition {
     /// The other end's hardware address is of the range Microsoft gives
     /// virtual machines, [`VIRTUAL_MACHINES`].
     VirtualMachine,
+    /// This end's is: the frame meets the host at an adapter Windows made for
+    /// its virtual machines, whatever address the machine itself was given.
+    VirtualAdapter,
     /// The host's adapter, by its LUID, which stays across restarts.
     Adapter(u64),
 }
 
 /// The first and the last hardware address of the range Hyper-V takes those of
-/// its machines from: a WSL 2 distribution's, a container's with a kernel of
-/// its own, a sandbox's.
+/// its machines from, a WSL 2 distribution's, a container's with a kernel of
+/// its own, a sandbox's, and those of the adapters it gives the host toward
+/// them.
 pub const VIRTUAL_MACHINES: ([u8; 6], [u8; 6]) = (
     [0x00, 0x15, 0x5d, 0x00, 0x00, 0x00],
     [0x00, 0x15, 0x5d, 0xff, 0xff, 0xff],
@@ -214,14 +218,16 @@ impl Mark {
 /// that reaches its server through the `adapters`.
 pub fn set(plan: &Plan, executable: &[u8], adapters: &[u64]) -> Vec<Filter> {
     let mut frame = always(Life::Persistent);
-    for layer in Layer::FRAMES {
-        frame.push(filter(
-            "CyberGuard isolation: block the virtual machines behind this host",
-            layer,
-            Life::Persistent,
-            Action::Block,
-            vec![Condition::VirtualMachine],
-        ));
+    for end in [Condition::VirtualMachine, Condition::VirtualAdapter] {
+        for layer in Layer::FRAMES {
+            frame.push(filter(
+                "CyberGuard isolation: block the virtual machines behind this host",
+                layer,
+                Life::Persistent,
+                Action::Block,
+                vec![end.clone()],
+            ));
+        }
     }
     for resolver in distinct(plan.resolvers.iter().copied()) {
         for protocol in [UDP, TCP] {
@@ -408,6 +414,7 @@ fn key(layer: Layer, life: Life, action: Action, conditions: &[Condition]) -> u1
             Condition::LocalPort(port) => format!("local-port={port}"),
             Condition::IcmpType(number) => format!("icmp-type={number}"),
             Condition::VirtualMachine => "virtual-machine".to_string(),
+            Condition::VirtualAdapter => "virtual-adapter".to_string(),
             Condition::Adapter(luid) => format!("adapter={luid}"),
         });
     }

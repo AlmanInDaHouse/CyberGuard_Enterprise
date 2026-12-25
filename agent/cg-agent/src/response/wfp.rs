@@ -574,7 +574,7 @@ fn native(condition: &Condition, values: *mut Values) -> FWPM_FILTER_CONDITION0 
             FWP_UINT16,
             FWP_CONDITION_VALUE0_0 { uint16: *number },
         ),
-        Condition::VirtualMachine => {
+        Condition::VirtualMachine | Condition::VirtualAdapter => {
             let (first, last) = VIRTUAL_MACHINES;
             // SAFETY: the caller's values, among them the two ends the range
             // points to.
@@ -588,7 +588,10 @@ fn native(condition: &Condition, values: *mut Values) -> FWPM_FILTER_CONDITION0 
                 &raw mut (*values).range
             };
             (
-                FWPM_CONDITION_MAC_REMOTE_ADDRESS,
+                match condition {
+                    Condition::VirtualAdapter => FWPM_CONDITION_MAC_LOCAL_ADDRESS,
+                    _ => FWPM_CONDITION_MAC_REMOTE_ADDRESS,
+                },
                 FWP_MATCH_RANGE,
                 FWP_RANGE_TYPE,
                 FWP_CONDITION_VALUE0_0 { rangeValue: range },

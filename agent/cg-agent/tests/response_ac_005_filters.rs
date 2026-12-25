@@ -77,6 +77,7 @@ fn words(filter: &Filter) -> String {
             Condition::LocalPort(port) => format!("from port {port}"),
             Condition::IcmpType(number) => format!("type {number}"),
             Condition::VirtualMachine => "a virtual machine's".to_string(),
+            Condition::VirtualAdapter => "at a virtual machine's adapter".to_string(),
             Condition::Adapter(luid) => format!("adapter {luid}"),
         });
     }
@@ -112,9 +113,11 @@ const ALWAYS: [&str; 22] = [
 
 /// What the running set has beside them whatever its server is. Windows takes
 /// no boot-time filter at the layers of the frames.
-const RUNNING: [&str; 4] = [
+const RUNNING: [&str; 6] = [
     "FrameIn, block, a virtual machine's",
     "FrameOut, block, a virtual machine's",
+    "FrameIn, block, at a virtual machine's adapter",
+    "FrameOut, block, at a virtual machine's adapter",
     "FrameIn, permit, adapter 7",
     "FrameOut, permit, adapter 7",
 ];
@@ -324,9 +327,12 @@ fn response_ac_005_no_adapter_is_no_permit_of_one() {
         .all(|filter| !matches!(filter.conditions[..], [Condition::Adapter(_)])));
     assert_eq!(
         set.iter()
-            .filter(|filter| filter.conditions == [Condition::VirtualMachine])
+            .filter(|filter| {
+                filter.conditions == [Condition::VirtualMachine]
+                    || filter.conditions == [Condition::VirtualAdapter]
+            })
             .count(),
-        2
+        4
     );
 }
 
