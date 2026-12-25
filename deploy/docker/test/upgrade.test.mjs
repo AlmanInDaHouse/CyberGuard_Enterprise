@@ -20,7 +20,7 @@ const configuration = readFileSync(join(REPO, "docs/operations/configuration.md"
 // The agent's upgrade on an endpoint (SPEC-024 §Operational §4, the Amendment 2026-11-12
 // (second), points 3, 4 and 9): its PowerShell blocks, in the document's order. They run on
 // Windows alone (install_ac_016); these tests read what the contract asks of them.
-const AGENT = ["directory", "copy", "setup", "log", "repair"];
+const AGENT = ["directory", "copy", "setup", "setup-key", "log", "repair", "repair-key"];
 
 /** The section under `heading`, up to the next heading of its level or a higher one. */
 function section(text, heading) {
@@ -101,6 +101,11 @@ test("SPEC-024: the agent's upgrade runs the newer setup as the installation doe
   for (const block of [setup, blocks.get("endpoint-repair")]) {
     assert.doesNotMatch(block, /CG_BOOTSTRAP|CG_PURGE|-uninstall|unsafeuninstall|-passive|CG_MIGRATE|CG_TRUST/);
   }
+  // Either with the server's command key is the same command, the variable last (SPEC-024's second
+  // Amendment 2026-12-25, point 1); without it the endpoint keeps the key it has.
+  const keyed = (block) => block.replace(" -Wait -PassThru", ", 'CG_COMMAND_KEY=<command key>' -Wait -PassThru");
+  assert.equal(blocks.get("endpoint-setup-key"), keyed(setup));
+  assert.equal(blocks.get("endpoint-repair-key"), keyed(blocks.get("endpoint-repair")));
   // Burn's log on an upgrade: the installation's lines, and the restore's (the third Amendment
   // 2026-11-12, point 1: "Applied rollback package", or "Applied non-vital package" when it fails).
   const log = blocks.get("endpoint-log");
@@ -109,6 +114,19 @@ test("SPEC-024: the agent's upgrade runs the newer setup as the installation doe
   }
   assert.ok(log.includes("'Applied rollback package'") && log.includes("'Applied non-vital package'"), log);
   assert.match(log, /^Select-String -Path \$log -Pattern /);
+});
+
+test("SPEC-024 install_ac_021: an endpoint of an earlier release takes the command key with its upgrade, the server first", () => {
+  const text = document.replaceAll("\r", "");
+  const key = section(text, "### The server's command key with the upgrade");
+  const steps = ["[Upgrading to a newer release](#upgrading-to-a-newer-release)", "(install.md#record-the-command-key)", "<!-- upgrade: endpoint-setup-key -->", "(install.md#check-that-the-agent-reports)"];
+  const at = steps.map((step) => key.indexOf(step));
+  assert.ok(at.every((i) => i >= 0), JSON.stringify(at));
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "the server, its key, the endpoint, the check");
+  // Point 3: Configure passes the key, when one was given, as the service's start argument.
+  assert.match(section(text, "### Run the newer setup"), /^5\. `Configure` [^\n]*starts the service, with the command key when one was given/m);
+  // Point 6: no route of the upgrade ends an isolation.
+  assert.match(section(text, "### Run the newer setup"), /An isolated endpoint stays isolated/);
 });
 
 test("SPEC-024: the upgrade's result lists every code an upgrade ends with, as install.md's table writes it", () => {

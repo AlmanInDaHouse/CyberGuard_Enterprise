@@ -13,10 +13,10 @@ const FILE = join(REPO, "docs/operations/install.md");
 const IDS = ["versions", "verify", "unpack", "setup-template", "routes", "setup-secrets", "start", "diagnostics", "addresses", "forensic-key", "command-key", "admin", "ca", "token", "heartbeat-logs", "later-user", "confirm"];
 // The endpoint's PowerShell blocks, in the document's order: they run on Windows alone
 // (SPEC-024 install_ac_016), and a test below reads what SPEC-024 asks of them.
-const ENDPOINT = ["elevation", "directory", "copy", "checksum", "bootstrap", "setup", "cleanup", "wizard",
+const ENDPOINT = ["elevation", "directory", "copy", "checksum", "bootstrap", "setup", "setup-key", "cleanup", "wizard",
   // The custody verb's repair (SPEC-024 Amendment 2026-12-03, J).
   "custody-directory", "custody-copy", "custody-service", "custody-show", "custody-room", "custody-dry-run", "custody-act", "log",
-  "binary", "service", "events", "agent-log", "audit", "dumps", "removal-setup", "uninstall", "purge", "purge-check", "purge-events"];
+  "binary", "service", "events", "agent-log", "audit", "dumps", "release", "removal-setup", "uninstall", "purge", "purge-check", "purge-events"];
 // The removal's blocks (SPEC-024 Amendments 2026-11-15 and 2026-11-16), under their own section.
 const REMOVAL = ["removal-setup", "uninstall", "purge", "purge-check", "purge-events"];
 // Explicitly classify every other fence. A new text or PowerShell fence is not
@@ -181,6 +181,44 @@ test("SPEC-024: the setup's result lists every code cg-setup exits with, and Bur
   assert.ok(row46.includes(`(${before})`), row46);
 });
 
+test("SPEC-024 install_ac_021: the runbook gives the server's command key on each route, and what each value does", () => {
+  const text = readFileSync(FILE, "utf8").replaceAll("\r", "");
+  // The second Amendment 2026-12-25, points 1 and 2: the variable, from command-key.js's first
+  // line, its values, its refusal, and the wizard's field.
+  const key = section(text, "#### The server's command key");
+  for (const phrase of ["`command-key.js`", "`CG_COMMAND_KEY`", "`none`", "(24)", "(upgrade.md#the-servers-command-key-with-the-upgrade)", "(upgrade.md#a-repair)", "*Command key (optional, CG_COMMAND_KEY)*"]) {
+    assert.ok(key.includes(phrase), `the key's section says ${phrase}`);
+  }
+  // It comes from the server, by the record: the server's section says how it got there.
+  assert.ok(key.includes("in the installation's change record ([Record the command key](install.md#record-the-command-key))"), key);
+  // The installation's command with the key is the command without it, the variable last.
+  const endpoint = endpointBlocks(text);
+  assert.equal(endpoint.get("setup-key"), endpoint.get("setup").replace(" -Wait -PassThru", ", 'CG_COMMAND_KEY=<command key>' -Wait -PassThru"));
+  assert.doesNotMatch(endpoint.get("setup"), /CG_COMMAND_KEY/, "the key is the operator's choice");
+  // Point 3: the change is a line of the agent's log, which the runbook reads.
+  const line = "the command key changed";
+  assert.ok(readFileSync(join(REPO, "agent/cg-agent/src/service/command_key.rs"), "utf8").includes(`"${line}"`), "the agent's line");
+  assert.ok(endpoint.get("agent-log").includes(`'"${line}"'`), endpoint.get("agent-log"));
+  // The dialog's label, as the wizard shows it.
+  assert.ok(readFileSync(join(REPO, "agent/cg-setup/src/dialog.rs"), "utf8").includes("\"Command key (optional, CG_COMMAND_KEY)"), "the dialog's field");
+});
+
+test("SPEC-024 install_ac_022: the runbook gives the local release step by step, with the verb's own line and codes", () => {
+  const text = readFileSync(FILE, "utf8").replaceAll("\r", "");
+  const release = section(text, "### Release an isolated endpoint on the host");
+  // Point 5: the verb alone on its command line, from an elevated terminal, and its codes.
+  assert.equal(endpointBlocks(text).get("release"), '& "$env:ProgramFiles\\CyberGuard\\Agent\\cg-agent.exe" --release-isolation\n$LASTEXITCODE\n');
+  assert.ok(release.includes("<!-- deploy_ac_021: endpoint-release -->") && release.includes("*Run as administrator*"), release);
+  const source = readFileSync(join(REPO, "agent/cg-agent/src/response/release.rs"), "utf8");
+  const line = /^pub const RELEASED: &str = "([^"]+)";/m.exec(source)[1];
+  assert.ok(release.includes(`\`${line}\``), line);
+  const codes = readFileSync(join(REPO, "agent/cg-agent/src/service/mod.rs"), "utf8");
+  const code = (name) => new RegExp(`^pub const ${name}: u8 = (\\d+);`, "m").exec(codes)[1];
+  for (const value of ["0", code("EXIT_NOT_ELEVATED"), code("EXIT_RELEASE_REFUSED")]) {
+    assert.match(release, new RegExp(`^- ${value}[:,]`, "m"), value);
+  }
+});
+
 test("SPEC-024 install_ac_023: the runbook says what an uninstallation does with an isolation, and gives the local release", () => {
   const text = readFileSync(FILE, "utf8").replaceAll("\r", "");
   const row = section(text, "### The uninstallation's result").split("\n").find((line) => line.startsWith("| 50 |"));
@@ -189,7 +227,15 @@ test("SPEC-024 install_ac_023: the runbook says what an uninstallation does with
   assert.ok(row.includes("cg-agent.exe\" --release-isolation"), row);
   assert.ok(section(text, "### The purge").includes("1. removes the filters of an isolation of this endpoint, if there are any, before it reads or changes anything else (50 when Windows refuses);"));
   // Point 7: what runs none of the step leaves the filters until the next start.
-  assert.ok(section(text, "#### What the purge is not").includes("Release the endpoint first, from the dashboard or with `cg-agent.exe --release-isolation`, or restart it afterwards"));
+  const isolated = section(text, "### An endpoint that is isolated");
+  assert.ok(isolated.includes("Release the endpoint first, from the dashboard or [on the host](#release-an-isolated-endpoint-on-the-host), or restart it afterwards"), isolated);
+  for (const route of ["`msiexec`", "`-unsafeuninstall`"]) {
+    assert.match(isolated, new RegExp(`^- [^\n]*${route}`, "m"), route);
+  }
+  // Every other mention of the case leads there: the default uninstallation's and the purge's.
+  for (const heading of ["### The default uninstallation", "#### What the purge is not"]) {
+    assert.ok(section(text, heading).includes("(#an-endpoint-that-is-isolated)"), heading);
+  }
 });
 
 test("#167: a retry that runs a registered setup again without -repair is marked unread, the uninstallation checks the inputs' directory, and a C:\\CyberGuardSetup that existed before is not removed", () => {
