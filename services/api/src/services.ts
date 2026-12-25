@@ -25,7 +25,8 @@ import { type StoreLog, watchPool, watchRedis } from "./store-events.js";
  * key (SPEC-012 / ADR-0016 §5) — the api's FIRST signing key, bootstrapped + opened
  * once per process, sealed in it (SPEC-028; mirrors how ingest exposes its `ca`);
  * it is NOT the ingest CA. `commandKey` is the Ed25519 key of the orders to the agents
- * (SPEC-037 / ADR-0023 §2), made, sealed and opened as the forensic one is. `trustedProxies` is `API_TRUSTED_PROXIES`, read once (SPEC-008's
+ * (SPEC-037 / ADR-0023 §2), made, sealed and opened as the forensic one is.
+ * `trustedProxies` is `API_TRUSTED_PROXIES`, read once (SPEC-008's
  * second Amendment 2026-10-15); `null` when it lists nothing. `releaseVersion` is the release
  * version file's, read at the start (SPEC-033 §Data contracts §1), `null` when it is absent; a
  * test passes its own.

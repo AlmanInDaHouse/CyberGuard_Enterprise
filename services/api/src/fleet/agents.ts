@@ -4,6 +4,7 @@ import { appendAudit } from "../auth/audit.js";
 import type { RequestContext } from "../auth/service.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../errors.js";
 import { type ChannelColumns, type ChannelStatus, channelStatus } from "../response/channel.js";
+import type { CommandKey } from "../response/key.js";
 import { asStore, fromStore, inTransaction } from "../stores.js";
 import {
   UUID,
@@ -83,7 +84,7 @@ type AgentRow = Omit<
     command_signature_refused_at: Date | null;
   };
 
-function agentItem(row: AgentRow, commandKeyId: string): AgentItem {
+function agentItem(row: AgentRow, commandKey: CommandKey): AgentItem {
   return {
     agent_id: row.agent_id,
     enrolled_at: row.enrolled_at.toISOString(),
@@ -98,7 +99,7 @@ function agentItem(row: AgentRow, commandKeyId: string): AgentItem {
     duplicate_signal: row.duplicate_signal,
     duplicate_signal_at: iso(row.duplicate_signal_at),
     response: {
-      status: channelStatus(row, commandKeyId),
+      status: channelStatus(row, commandKey.id),
       isolation: row.isolation,
       isolation_since: iso(row.isolation_since),
       state_changed_at: iso(row.command_state_at),
@@ -107,8 +108,8 @@ function agentItem(row: AgentRow, commandKeyId: string): AgentItem {
   };
 }
 
-/** `commandKeyId` is the api's own command key's, which an agent takes orders of. */
-export function createAgentsService(rawPool: Pool, commandKeyId: string) {
+/** `commandKey` is the api's own, against which an agent takes orders or not. */
+export function createAgentsService(rawPool: Pool, commandKey: CommandKey) {
   const pool = asStore(rawPool);
 
   return {
@@ -156,7 +157,7 @@ export function createAgentsService(rawPool: Pool, commandKeyId: string) {
       const rows = r.rows.slice(0, limit);
       const last = rows.at(-1);
       return {
-        items: rows.map((row) => agentItem(row, commandKeyId)),
+        items: rows.map((row) => agentItem(row, commandKey)),
         next_cursor:
           r.rows.length > limit && last ? encodeCursor(last.micros, last.agent_id) : null,
       };
@@ -173,7 +174,7 @@ export function createAgentsService(rawPool: Pool, commandKeyId: string) {
       );
       const row = r.rows[0];
       if (!row) throw new NotFoundError();
-      return agentItem(row, commandKeyId);
+      return agentItem(row, commandKey);
     },
 
     /** `POST /v1/agents/:id/revoke`: 404 for an agent of no org's or another's, 409

@@ -7,7 +7,7 @@ export function isServerAnswer(err: unknown): boolean {
 }
 
 /** An integrity violation (SQLSTATE class 23): the connection is sound. */
-function isIntegrityViolation(err: unknown): boolean {
+export function isIntegrityViolation(err: unknown): boolean {
   return isServerAnswer(err) && String((err as { code?: unknown }).code).startsWith("23");
 }
 

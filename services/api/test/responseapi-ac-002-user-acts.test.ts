@@ -24,7 +24,7 @@ import { allowAudit, refuseAudit } from "./helpers/triage.js";
 // totp_rejected`, change nothing and write one row of the act's own action, outcome `denied`; the
 // sixth in 15 minutes answers `429`; the session stands. An accepted code is used up for the login
 // and the password change too, and gives its slot back, as a store failure does. Disabling a user
-// and withdrawing an invitation ask for none. (The orders' half comes with their routes.)
+// and withdrawing an invitation ask for none. (The orders' half: responseapi-ac-002-order-code.test.ts.)
 
 const PREFIX = globalThis.crypto.randomUUID().slice(0, 8);
 const ORG = `responseapi-002-${PREFIX}`;
