@@ -93,6 +93,8 @@ export const SYSTEM_DLLS = Object.freeze([
   "bcryptprimitives.dll",
   "combase.dll",
   "crypt32.dll",
+  "fwpuclnt.dll",
+  "iphlpapi.dll",
   "kernel32.dll",
   "ntdll.dll",
   "ole32.dll",

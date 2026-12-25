@@ -23,12 +23,16 @@ const LANGUAGE: u32 = 0x0409;
 
 /// The DLLs the agent may import, each one part of every supported Windows.
 /// Beyond these, an API set other than the C runtime's is the system's too.
-const SYSTEM_DLLS: [&str; 13] = [
+const SYSTEM_DLLS: [&str; 15] = [
     "advapi32.dll",
     "bcrypt.dll",
     "bcryptprimitives.dll",
     "combase.dll",
     "crypt32.dll",
+    // SPEC-037 §Effect on other documents: the isolation's filters, and the
+    // host's resolvers.
+    "fwpuclnt.dll",
+    "iphlpapi.dll",
     "kernel32.dll",
     "ntdll.dll",
     "ole32.dll",

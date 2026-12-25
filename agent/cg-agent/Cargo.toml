@@ -22,6 +22,12 @@ path = "src/lib.rs"
 # them. No code of the library or the executable reads this feature.
 [features]
 scm-tests = []
+# Test-only (SPEC-037 §Acceptance criteria, [R]): enables the test targets
+# that isolate the host they run on, for at most 60 seconds. They run only in
+# a rust-ci job of their own, on a disposable GitHub-hosted runner, never on a
+# development host and never in the elevated gate. No code of the library or
+# the executable reads this feature.
+response-tests = []
 
 [[test]]
 name = "install_ac_007_service"
@@ -38,6 +44,18 @@ required-features = ["scm-tests"]
 [[test]]
 name = "package_adoption_service"
 required-features = ["scm-tests"]
+
+[[test]]
+name = "response_ac_006_isolated_host"
+required-features = ["response-tests"]
+
+[[test]]
+name = "response_ac_007_on_a_runner"
+required-features = ["response-tests"]
+
+[[test]]
+name = "response_ac_009_local_release"
+required-features = ["response-tests"]
 
 # --- Runtime dependencies ---
 #
@@ -164,9 +182,18 @@ serde_jcs = "0.1"
 # (SPEC-024 §Data contracts §2). Win32_System_IO: cancelling a wait on another
 # process's opportunistic lock, and Win32_System_SystemInformation: the host
 # name, in the legacy migration (SPEC-024 Amendment 2026-11-05).
+# Win32_NetworkManagement_WindowsFilteringPlatform, with Win32_System_Rpc,
+# which gates the call that opens its engine: an isolation's filters
+# (ADR-0023 and its Amendment 2026-12-25, item 9); and
+# Win32_NetworkManagement_IpHelper with the Ndis and WinSock features that
+# gate GetAdaptersAddresses: the host's resolvers (SPEC-037 §Operational §5).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
@@ -175,6 +202,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Com",
     "Win32_System_EventLog",
     "Win32_System_IO",
+    "Win32_System_Rpc",
     "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

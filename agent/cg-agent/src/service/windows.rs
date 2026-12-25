@@ -52,8 +52,9 @@ use crate::custody::{self, Kind, Policy};
 use crate::errors::{ConfigError, TlsError};
 use crate::identity::installed::{self as installed_identity, InstalledCustody};
 use crate::instance_lock::{self, stderr_lock_failed, LockOutcome};
+use crate::response::acts::InstalledActs;
 use crate::response::state::{State, StateFile};
-use crate::response::{NotInstalled, Setup};
+use crate::response::Setup;
 use crate::{Capture, StopOutcome};
 
 /// How often a pending state's checkpoint advances.
@@ -457,7 +458,7 @@ async fn serve(
     let response = tokio::task::block_in_place(|| {
         Setup::service(
             State::open(StateFile::installed(&paths)),
-            Arc::new(NotInstalled),
+            Arc::new(InstalledActs::new()),
         )
     });
     let options = crate::SecureOptions {

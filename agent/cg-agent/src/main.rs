@@ -7,7 +7,9 @@
 //! since SPEC-023), the secure path (SPEC-003 + SPEC-017, when
 //! `server.trust_anchor_path` is set, as it always is with
 //! `[enrollment]`), and graceful shutdown on `Ctrl+C`. With `--service` it
-//! runs as the Windows service instead (SPEC-024, `cg_agent::service`).
+//! runs as the Windows service instead (SPEC-024, `cg_agent::service`), and
+//! with `--release-isolation` it lifts an isolation of this host and ends
+//! (SPEC-037 §Operational §9, `cg_agent::response::release`).
 
 use cg_agent::errors::AgentError;
 use cg_agent::instance_lock::{self, LockOutcome};
@@ -31,10 +33,18 @@ struct Cli {
     /// it (SPEC-024 §Data contracts §3).
     #[arg(long)]
     service: bool,
+
+    /// Lift an isolation of this host, as administrator, and exit. It takes
+    /// no other option and needs neither the service nor the server.
+    #[arg(long, exclusive = true)]
+    release_isolation: bool,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if cli.release_isolation {
+        return cg_agent::response::release::run();
+    }
     // SPEC-024 second Amendment 2026-11-01, item 2: `--service` runs only
     // under the SCM, which is checked before the configuration.
     if cli.service {

@@ -49,6 +49,9 @@ pub mod rotation;
 #[cfg(windows)]
 mod windows;
 
+/// Without the elevation a start or a verb needs (SPEC-005 §Failure modes;
+/// SPEC-037 §Operational §9).
+pub const EXIT_NOT_ELEVATED: u8 = 9;
 /// `--service` without a start by the SCM (item 2).
 pub const EXIT_NOT_STARTED_BY_SCM: u8 = 11;
 /// The stop deadline expired (item 3).
@@ -60,6 +63,9 @@ pub const EXIT_SERVICE_LOG: u8 = 13;
 pub const EXIT_PURGE_REFUSED: u8 = 14;
 /// A purge start left a name, ran out of time or ended abnormally (point 4).
 pub const EXIT_PURGE_LEFT: u8 = 15;
+/// Windows refused `--release-isolation` (SPEC-024's second Amendment
+/// 2026-12-25, point 5).
+pub const EXIT_RELEASE_REFUSED: u8 = 16;
 
 /// Item 2's line for `--service` without a start by the SCM.
 pub const STDERR_NOT_STARTED_BY_SCM: &str =
