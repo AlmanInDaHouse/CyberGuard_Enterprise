@@ -83,7 +83,11 @@ impl<'a> Reader<'a> {
             self.find_breaks();
             let is_first = self.words.last().is_none_or(Word::ends_command);
             let mut draft = Draft {
-                word: Word::new(self.command, self.shells.last, is_script),
+                word: Word {
+                    is_data: self.t.is_data
+                        && (self.t.shell != Shell::None || self.breaks.is_none()),
+                    ..Word::new(self.command, self.shells.last, is_script)
+                },
                 in_double: false,
                 single: None,
                 after_mark: None,

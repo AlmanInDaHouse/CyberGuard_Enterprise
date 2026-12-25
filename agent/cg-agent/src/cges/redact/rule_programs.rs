@@ -71,6 +71,11 @@ impl Pass<'_> {
             }
             if program == "identified" && is_new(Row::Sql) {
                 // SQL: IDENTIFIED BY 'X'.
+                let arguments = if w.is_data {
+                    &words[k + 1..]
+                } else {
+                    arguments
+                };
                 if let Some(by) = arguments.iter().take(4).position(|w| w.lower() == "by") {
                     self.hide_word(words, next_word(words, k + 1 + by));
                 }

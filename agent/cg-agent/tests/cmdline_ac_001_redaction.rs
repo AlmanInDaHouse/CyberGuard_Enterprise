@@ -71,8 +71,8 @@ fn cmdline_ac_001_the_vectors() {
         vectors.len(),
         wrong.join("\n")
     );
-    assert!(vectors.len() >= 1083, "only {} vectors", vectors.len());
-    assert!(plain >= 421, "only {plain} with nothing to hide");
+    assert!(vectors.len() >= 1107, "only {} vectors", vectors.len());
+    assert!(plain >= 428, "only {plain} with nothing to hide");
 }
 
 // --- The generator -------------------------------------------------------------------------
@@ -580,6 +580,11 @@ const DATA: &[&str] = &[
     r#"winscp.com /command "open sftp://u:@@h.example/" exit"#,
     r#"sqlcmd -S h -Q "ALTER LOGIN sa WITH PASSWORD = '@'""#,
     r#"mysql -e "CREATE USER 'a' IDENTIFIED BY '@'""#,
+    // The same over lines.
+    "curl -d \"{\n \\\"user\\\": \\\"u\\\",\n \\\"password\\\":\n  \\\"@\\\"\n}\" https://h.example/",
+    "sqlcmd -S h -Q \"ALTER LOGIN sa\r\n WITH PASSWORD =\r\n '@'\"",
+    "mysql -e \"CREATE USER 'a'\n IDENTIFIED BY\n '@'\"",
+    "python -c \"import x\nx.login('u', password=\n '@')\"",
 ];
 /// Statements of PowerShell with a secret at `#`.
 const STATEMENTS: &[&str] = &[
@@ -723,6 +728,15 @@ const WRAPS: &[Wrap] = &[
     Wrap::Service,
     Wrap::Wmic,
 ];
+/// Those of a form over lines: cmd reads the first line of its script alone.
+const LINES_WRAPS: &[Wrap] = &[
+    Wrap::Alone,
+    Wrap::PowerShell,
+    Wrap::Ssh,
+    Wrap::Bash,
+    Wrap::Encoded,
+    Wrap::Task,
+];
 const STATEMENT_WRAPS: &[Wrap] = &[
     Wrap::AfterPowerShell,
     Wrap::PowerShell,
@@ -843,6 +857,7 @@ fn cmdline_ac_001_no_piece_of_a_secret() {
         let mut form = Form::any(random);
         let wrap = random.pick(match form.kind {
             Kind::Statement => STATEMENT_WRAPS,
+            _ if form.template.contains('\n') => LINES_WRAPS,
             _ => WRAPS,
         });
         let mut signs = form.signs();
@@ -925,11 +940,13 @@ const BREAKS: &[&str] = &["\n", "\r\n"];
 /// result.
 fn script(random: &mut Random) -> (String, String, Vec<String>) {
     let form = Form::any(random);
-    let by_line = random.one_in(3);
+    let has_lines = form.template.contains('\n');
+    let by_line = has_lines || random.one_in(3);
     let (wraps, operators): (&[Wrap], &[&str]) = match form.kind {
         _ if by_line => (
             match form.kind {
                 Kind::Statement => &[Wrap::PowerShell],
+                _ if has_lines => &[Wrap::PowerShell, Wrap::Bash, Wrap::Ssh],
                 _ => &[
                     Wrap::Alone,
                     Wrap::CmdRaw,

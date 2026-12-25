@@ -43,6 +43,7 @@ impl Line {
             u: &self.u,
             places: &self.places,
             shell: self.shell,
+            is_data: false,
         }
     }
 }
@@ -155,7 +156,7 @@ fn launch_of(words: &[Word], a: usize, b: usize) -> Option<Launch> {
     let name = last_segment(program);
     let end = list_end(words, k, b);
     let has_items = has_comma(arguments) || words[k + 1..end].iter().any(has_comma);
-    if has_items || (arguments.is_item && is(&arguments.u, 0, b'@')) {
+    if has_items || (is(&arguments.u, 0, b'@') && (arguments.is_item || end > k + 1)) {
         let rest = words[k + 1..end].iter().flat_map(items);
         let line = std::iter::once(name).chain(items(arguments)).chain(rest);
         return Some(Launch {
@@ -320,8 +321,15 @@ fn quoted_list_end(words: &[Word], k: usize, stop: usize) -> usize {
     // @( 'a' , 'b' ), with blanks beside its brackets and commas.
     let mut n = k + 1;
     let mut has_comma = false;
+    // Between the brackets of @( ) a line break parts the items too.
+    let in_brackets = is(&words[k].u, 0, b'@') && !words[k].held(0);
+    let bracket = if in_brackets {
+        brackets_end(words, (k, 0), stop)
+    } else {
+        k
+    };
     while n < stop && is_list_part(&words[n - 1]) && is_list_part(&words[n]) {
-        let is_joined = ends_in_comma(&words[n - 1]) || begins_with_comma(&words[n]);
+        let is_joined = ends_in_comma(&words[n - 1]) || begins_with_comma(&words[n]) || n < bracket;
         let is_edge = is_bracket(&words[n - 1], b'(') || is_bracket(&words[n], b')');
         if !is_joined && !is_edge {
             break;
@@ -342,8 +350,9 @@ fn is_list_part(w: &Word) -> bool {
 }
 
 /// Brackets alone, `(` and `@(` or `)`.
-fn is_bracket(w: &Word, c: u8) -> bool {
-    (0..w.len()).all(|i| !w.held(i) && (is(&w.u, i, c) || (c == b'(' && is(&w.u, i, b'@'))))
+pub(super) fn is_bracket(w: &Word, c: u8) -> bool {
+    w.len() > 0
+        && (0..w.len()).all(|i| !w.held(i) && (is(&w.u, i, c) || (c == b'(' && is(&w.u, i, b'@'))))
 }
 
 /// Every list of the command at once, each item a word.

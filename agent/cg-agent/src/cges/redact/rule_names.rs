@@ -5,6 +5,7 @@
 use super::names::{
     is_asking, is_bare, is_key, is_verb, plain, secret_kind, tail_of, takes_user, Kind,
 };
+use super::parts::is_bracket;
 use super::parts::quoted_parts;
 use super::pass::{is_whole_address, Pass};
 use super::shapes::{is_harmless, is_key_place, is_path, switch_name};
@@ -14,7 +15,7 @@ use super::units::{
     starts_at, value_lines_end, within, MARK,
 };
 use super::values::{is_scheme, OpenQuotes, Value, Walked};
-use super::words::{is_script, next_word, previous_word, Place, Word};
+use super::words::{is_script, is_value_below, next_word, previous_word, Place, Word};
 
 /// A `=` or a `:` that stands alone as a word, and what counts as one.
 const SIGNS: &[&str] = &["=", ":", ":=", "=>", "==", "+=", "??="];
@@ -310,7 +311,8 @@ impl Pass<'_> {
     /// The name ends its word: the value may stand in the words after it.
     fn in_next_word(&mut self, name: &Name<'_>, walked: &mut Walked) {
         let (words, k, kind) = (name.words, name.k, name.kind);
-        let Some(next) = words.get(k + 1).filter(|_| !name.w.ends_command()) else {
+        let goes_on = !name.w.ends_command() || is_value_below(words, k);
+        let Some(next) = words.get(k + 1).filter(|_| goes_on) else {
             return;
         };
         let is_sign_name = kind == Kind::Sign;
@@ -410,6 +412,10 @@ impl Pass<'_> {
                 break;
             }
         }
+        if m > name.k + 1 && is_value_below(words, m - 1) {
+            // SET PASSWORD FOR bob =, and the text in the next line.
+            plain_words.push(m);
+        }
         if plain_words.len() <= kept && is_named {
             return;
         }
@@ -422,7 +428,11 @@ impl Pass<'_> {
     }
 
     /// What `name = ` gives, in word `m`.
-    fn assigned(&mut self, words: &[Word], m: usize, kind: Kind, is_variable: bool) {
+    fn assigned(&mut self, words: &[Word], mut m: usize, kind: Kind, is_variable: bool) {
+        // $password = ( 'X' )
+        while words.get(m).is_some_and(|w| is_bracket(w, b'(')) {
+            m = next_word(words, m);
+        }
         let from = if is_variable {
             literal_from(words, m, 0)
         } else {

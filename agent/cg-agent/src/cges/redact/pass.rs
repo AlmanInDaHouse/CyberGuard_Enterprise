@@ -8,7 +8,7 @@ use super::shapes::{is_address, is_encoded_switch, is_harmless, is_plain_path, i
 use super::units::{
     before, count, holds, is, is_backslash, is_blank, is_quote, skip, starts_at, MARK,
 };
-use super::words::{is_script, Place, Shell, Text, Word};
+use super::words::{is_program_text, is_script, Place, Shell, Text, Word};
 
 /// Times a part of the line is read again, one inside another.
 const DEPTH: usize = 6;
@@ -44,6 +44,7 @@ impl<'a> Pass<'a> {
             u: line,
             places: &places,
             shell: Shell::None,
+            is_data: false,
         };
         pass.private_keys(text);
         pass.read(text, 0);
@@ -183,7 +184,9 @@ impl<'a> Pass<'a> {
                 Shell::None
             };
             for (from, to) in quoted_parts(words, k) {
-                self.read(w.text().part(from, to, shell), depth);
+                let mut text = w.text().part(from, to, shell);
+                text.is_data |= is_program_text(words, k);
+                self.read(text, depth);
             }
         }
     }

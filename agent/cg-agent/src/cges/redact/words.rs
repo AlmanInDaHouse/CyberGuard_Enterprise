@@ -34,6 +34,9 @@ pub(super) struct Text<'a> {
     pub u: &'a [u16],
     pub places: &'a [Place],
     pub shell: Shell,
+    /// It stood in quotes and is no shell's script: SQL, JSON, a program of
+    /// Python.
+    pub is_data: bool,
 }
 
 impl<'a> Text<'a> {
@@ -43,6 +46,7 @@ impl<'a> Text<'a> {
             u: self.u.get(from..to).unwrap_or_default(),
             places: self.places.get(from..to).unwrap_or_default(),
             shell,
+            is_data: shell == Shell::None,
         }
     }
 }
@@ -73,6 +77,8 @@ pub(super) struct Word {
     /// second, since what an operator ends may go on in the same word.
     pub command: usize,
     pub next_command: usize,
+    /// No shell reads the text it is of ([`Text::is_data`]).
+    pub is_data: bool,
     /// The program that it names, if it is one.
     pub program: String,
 }
@@ -93,6 +99,7 @@ impl Word {
             shell,
             command,
             next_command: command,
+            is_data: false,
             program: String::new(),
         }
     }
@@ -126,6 +133,7 @@ impl Word {
             u: &self.u,
             places: &self.places,
             shell: self.shell,
+            is_data: false,
         }
     }
 
@@ -326,14 +334,24 @@ pub(super) fn command_end(words: &[Word], a: usize) -> usize {
     a + 1 + rest.windows(2).take_while(|pair| goes_on(pair)).count()
 }
 
-/// The word after word `k`, or none when the line breaks between them.
+/// The word after word `k`, or none when the line breaks between them. In a
+/// text that no shell reads a line break ends no command, so a word in quotes,
+/// or a sign alone, is still the next one: it is no second command.
 pub(super) fn next_word(words: &[Word], k: usize) -> usize {
-    let goes_on = |next: &Word| next.command == words[k].next_command;
+    let goes_on = |next: &Word| next.command == words[k].next_command || is_value_below(words, k);
     if words.get(k + 1).is_some_and(goes_on) {
         k + 1
     } else {
         words.len()
     }
+}
+
+/// Whether a line break stands after word `k` of a text that no shell reads,
+/// and a word in quotes, or a sign alone, after it.
+pub(super) fn is_value_below(words: &[Word], k: usize) -> bool {
+    let is_value = |w: &Word| w.is_item || (w.len() == 1 && one_of(&w.u, 0, b"=:"));
+    let is_below = |w: &Word| w.is_data && is_value(w) && w.command > words[k].next_command;
+    words.get(k + 1).is_some_and(is_below)
 }
 
 /// The word before word `k` in its command.
@@ -346,6 +364,15 @@ pub(super) fn arguments_stop(words: &[Word], k: usize) -> usize {
     let rest = words.get(k + 1..).unwrap_or_default();
     let command = words[k].next_command;
     k + 1 + rest.iter().take_while(|w| w.command == command).count()
+}
+
+/// Whether word `k` is what `python -c` or `psql -c` runs, whose switch is as
+/// a shell's.
+pub(super) fn is_program_text(words: &[Word], k: usize) -> bool {
+    let runs = |w: &Word| w.program.starts_with("py") || w.program == "psql";
+    let before = words[..k].iter().rev();
+    let mut same = before.take_while(|w| w.command == words[k].command && !w.ends_command());
+    same.any(runs)
 }
 
 /// Whether word `k` is a shell's script: after cmd's `/c`, a `-c` or a

@@ -6420,6 +6420,36 @@
     "redacted": false
   },
   {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList @(\n'user'\n'bob'\n'Hunter2'\n)\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList @(\n'user'\n'bob'\n'<redacted>'\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"& net @(\n'user'\n'bob'\n'Hunter2'\n)\nsecond.exe run\"",
+    "expected": "powershell -c \"& net @(\n'user'\n'bob'\n'<redacted>'\n)\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"$password = (\n'Hunter2'\n)\"",
+    "expected": "powershell -c \"$password = (\n'<redacted>'\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"$password = ( 'Hunter2' ); second.exe run\"",
+    "expected": "powershell -c \"$password = ( '<redacted>' ); second.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"$password = ( irm http://h.example/t )\"",
+    "expected": "powershell -c \"$password = ( irm http://h.example/t )\"",
+    "redacted": false
+  },
+  {
     "group": "an operator ends the command",
     "line": "cmd /c \"tool.exe --authorization Basic& second.exe h.example/x run it now\"",
     "expected": "cmd /c \"tool.exe --authorization Basic& second.exe h.example/x run it now\"",
@@ -6496,5 +6526,119 @@
     "line": "powershell -c \"net user bob Hunter2 2>&1# ,\nsecond.exe run\"",
     "expected": "powershell -c \"net user bob <redacted> 2>&1# ,\n<redacted> <redacted>\"",
     "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "curl h.example -d '{\n \"password\":\n \"Hunter2\"\n}'",
+    "expected": "curl h.example -d '{\n \"password\":\n \"<redacted>\"\n}'",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "curl h.example -d \"{\r\n \\\"password\\\":\r\n \\\"Hunter2\\\",\r\n \\\"user\\\": \\\"bob\\\"\r\n}\"",
+    "expected": "curl h.example -d \"{\r\n \\\"password\\\":\r\n \\\"<redacted>\\\",\r\n \\\"user\\\": \\\"bob\\\"\r\n}\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "python -c \"cfg = {\n 'password':\n 'Hunter2',\n}\"",
+    "expected": "python -c \"cfg = {\n 'password':\n '<redacted>',\n}\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "python -c \"x.login('bob', password=\n'Hunter2')\"",
+    "expected": "python -c \"x.login('bob', password=\n'<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "node -e \"const password =\n 'Hunter2';\"",
+    "expected": "node -e \"const password =\n '<redacted>';\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "mysql -h h -e \"CREATE USER a IDENTIFIED BY\n 'Hunter2';\"",
+    "expected": "mysql -h h -e \"CREATE USER a IDENTIFIED BY\n '<redacted>';\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "mysql -h h -e \"CREATE USER a IDENTIFIED\n BY 'Hunter2';\"",
+    "expected": "mysql -h h -e \"CREATE USER a IDENTIFIED\n BY '<redacted>';\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "sqlcmd -S h -Q \"ALTER LOGIN sa WITH PASSWORD =\n 'Hunter2'\"",
+    "expected": "sqlcmd -S h -Q \"ALTER LOGIN sa WITH PASSWORD =\n '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "sqlcmd -S h -Q \"ALTER LOGIN sa WITH PASSWORD\n =\n 'Hunter2'\"",
+    "expected": "sqlcmd -S h -Q \"ALTER LOGIN sa WITH PASSWORD\n =\n '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "psql -c \"ALTER USER a WITH PASSWORD\r\n 'Hunter2';\"",
+    "expected": "psql -c \"ALTER USER a WITH PASSWORD\r\n '<redacted>';\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "mysql -e \"SET PASSWORD FOR a =\n 'Hunter2';\"",
+    "expected": "mysql -e \"SET PASSWORD <redacted> <redacted> <redacted>\n '<redacted>';\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "powershell -c \"Invoke-Sqlcmd -Query 'CREATE LOGIN a WITH PASSWORD =\n ''Hunter2'''\"",
+    "expected": "powershell -c \"Invoke-Sqlcmd -Query 'CREATE LOGIN a WITH PASSWORD =\n ''<redacted>'''\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "bash -c \"mysql -e 'CREATE USER a IDENTIFIED BY\n \\\"Hunter2\\\"'\nsecond.exe run\"",
+    "expected": "bash -c \"mysql -e 'CREATE USER a IDENTIFIED BY\n \\\"<redacted>\\\"'\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "schtasks /create /tn x /tr \"tool.exe --password\nsecond.exe run\"",
+    "expected": "schtasks /create /tn x /tr \"tool.exe --password\nsecond.exe run\"",
+    "redacted": false
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "python -c \"print('password')\nimport os\nos.system('second.exe')\"",
+    "expected": "python -c \"print('password')\nimport os\nos.system('second.exe')\"",
+    "redacted": false
+  },
+  {
+    "group": "a value in quotes in the line below its name, in a text that no shell reads",
+    "line": "tool.exe --password\n\"second.exe\" run",
+    "expected": "tool.exe --password\n\"second.exe\" run",
+    "redacted": false
+  },
+  {
+    "group": "a comment or a here-document between a name and its value",
+    "line": "powershell -c \"$password = # c\n'Hunter2'\"",
+    "expected": "powershell -c \"$password = # c\n'Hunter2'\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment or a here-document between a name and its value",
+    "line": "powershell -c \"Start-Process net -ArgumentList @( # c\n'user', 'bob', 'Hunter2')\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList @( # c\n'user', 'bob', 'Hunter2')\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment or a here-document between a name and its value",
+    "line": "bash -c \"mysql <<E\nCREATE USER a IDENTIFIED BY\n 'Hunter2';\nE\"",
+    "expected": "bash -c \"mysql <<E\nCREATE USER a IDENTIFIED BY\n 'Hunter2';\nE\"",
+    "redacted": false
   }
 ]
