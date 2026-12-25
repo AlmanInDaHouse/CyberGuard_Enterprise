@@ -915,10 +915,10 @@ load and the same arithmetic:
 - **P2.4 The server's part** reads S's `cges_events` for that agent and window alone, every class,
   as the bundle's ClickHouse administrator `cg_admin`, which reads every row (`:77`), in a read-only session (`readonly = 1`).
   The api's user `cg_api` does not serve it: its view gives classes 1007, 4001 and 3002
-  alone (`deploy/docker/clickhouse/initdb/10-users.sh:10-22`, `:46`), and the measurement reads
+  alone (`deploy/docker/clickhouse/initdb/10-users.sh:10-23`, `:47`), and the measurement reads
   every class. The administrator's name and password are the clickhouse container's
   environment, which `clickhouse-client` reads, as the bundle's own initialisation does
-  (`10-users.sh:38-39`): no password appears in a process's arguments on S.
+  (`10-users.sh:39-40`): no password appears in a process's arguments on S.
 - **P2.5 r's mode,** for E12's P: an hour's window and the same per-class rates as
   `measure-r.test.ts`, the agent's own connections to S counted apart, as that test counts the
   harness's: by S's ports in `agent.toml`, 8444 and 8443 by default (`install.md:51-52`). A port

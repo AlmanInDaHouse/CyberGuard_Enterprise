@@ -51,18 +51,18 @@ be corrected.
 ## How the data moves
 
 1. On the endpoint, the agent reads four Windows sources (below) and keeps what it captures in
-   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:625`), sent in
-   batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:89`). It writes no event to
+   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:642`), sent in
+   batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:93`). It writes no event to
    disk (`docs/operations/data-protection.md:44`): ADR-0004's encrypted disk buffer is superseded
    by the in-memory ring of ADR-0009 and not built (`docs/adr/0004-agent-server-protocol.md:167`).
    An event still in memory when the agent stops is lost. When the ring is full, as while the
-   server is unreachable, each new event drops the oldest (`agent/cg-agent/src/etw/ring.rs:88-91`),
-   and a batch the server refuses repeatedly is dropped (`agent/cg-agent/src/delivery.rs:948-962`);
+   server is unreachable, each new event drops the oldest (`agent/cg-agent/src/etw/ring.rs:117-120`),
+   and a batch the server refuses repeatedly is dropped (`agent/cg-agent/src/delivery.rs:974-988`);
    the agent counts what it dropped in its own memory and tells the server nothing of it.
 2. Each batch travels inside an envelope signed with the agent's Ed25519 key, over TLS 1.3 with
    mutual authentication, to ingest ([security-overview.md](security-overview.md)).
 3. Ingest writes each event as one row of ClickHouse's `cges_events` table, with the agent's id,
-   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:90-163`).
+   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:99-176`).
    Detection reads those rows and writes alerts and incidents to Postgres.
 4. People reach the data through the dashboard, which calls the api; the api reads Postgres and,
    from ClickHouse, the events of classes 1007, 4001 and 3002 (below).
@@ -76,9 +76,9 @@ The agent opens four sources and no other:
 
 | Source | What it delivers | Where the code opens it |
 |---|---|---|
-| ETW provider `Microsoft-Windows-Kernel-Process` | A process start (event 1) and a process end (event 2) | `agent/cg-agent/src/etw/session.rs:57`, `:180` |
+| ETW provider `Microsoft-Windows-Kernel-Process` | A process start (event 1) and a process end (event 2) | `agent/cg-agent/src/etw/session.rs:67`, `:218` |
 | The kernel's own process events, in a second ETW session, `CGAgent-KernelTrace` | The command line and the user's SID of a process start; every other record of theirs is dropped as it arrives | `agent/cg-agent/src/etw/` (SPEC-021 §Operational §1) |
-| ETW provider `Microsoft-Windows-Kernel-Network`, IPv4 and IPv6 keywords | A TCP connection the host opened or accepted | `agent/cg-agent/src/etw/session.rs:70-74`, `:202-203` |
+| ETW provider `Microsoft-Windows-Kernel-Network`, IPv4 and IPv6 keywords | A TCP connection the host opened or accepted | `agent/cg-agent/src/etw/session.rs:80-84`, `:230-231` |
 | The Windows `Security` event log, events 4624 and 4625, written after the agent subscribes | A successful or a failed logon | `agent/cg-agent/src/logon/subscription.rs:55-56` |
 
 - Whether 4624 and 4625 are written at all is the host's audit policy, which the product neither
@@ -117,7 +117,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.pid` | `process_pid` | `ProcessID` | |
 | `process.uid` | `process_uid` | Built by the agent | `<agent_id>:<pid>:<creation time>` (`agent/cg-agent/src/etw/uid.rs:13-15`) |
 | `process.name` | `process_name` | The last segment of the image path | (`agent/cg-agent/src/paths.rs:127-129`) |
-| `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone, which Windows cuts to 14 characters and the agent restores whole when it saw the start and the cut name begins that start's (`agent/cg-agent/src/etw/types.rs:52-57`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
+| `process.image_file_name` | `image_file_name` | `ImageName` | On a start, the full path, turned from the device form into the `C:\...` form; on an end, the base name alone, which Windows cuts to 14 characters and the agent restores whole when it saw the start and the cut name begins that start's (`agent/cg-agent/src/etw/types.rs:56-61`). A path can hold a user's name, such as a profile folder (`docs/operations/data-protection.md:36`). |
 | `process.created_time` | `process_created_time` | The start's timestamp | On an end, the start's time if the agent saw the start, else empty. A start also carries `process.cg_kernel_created_time` (column `process_kernel_created_time`), from `CreateTime`: the process's creation time as Windows records it, a fraction of a millisecond earlier, by which an order to end the process finds it (SPEC-037). No page and no export shows it |
 | `process.parent_pid` | `process_parent_pid` | `ParentProcessID` | Empty when Windows gives 0 |
 | `process.exit_code` | `process_exit_code` | `ExitCode` | On an end only |
@@ -127,7 +127,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.subject_user_sid` | `subject_user_sid` | None | **Always empty.** Only an older agent sends it, and the server stores nothing of it |
 
 - **Purpose.** Detection: 21 of the 26 rules read the process's name, its image path and its
-  parent's (`services/ingest/src/detect/read-model.ts:158-165`; `rules/windows/`), and an alert
+  parent's (`services/ingest/src/detect/read-model.ts:163-172`; `rules/windows/`), and an alert
   one raises keeps the process's image path and its parent's (below); the incident's timeline,
   forensic export and report, which show the events an incident's alerts cite; and the explorer,
   which searches the org's events for every role, each search recorded in the audit log
@@ -160,7 +160,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `actor.process.pid` | `process_pid` | `PID` | The local process the connection belongs to |
 | `actor.process.uid` | `process_uid` | Built by the agent | Only when the agent knew the process's creation time |
 
-- The agent does not report its own connections (`agent/cg-agent/src/lib.rs:578`;
+- The agent does not report its own connections (`agent/cg-agent/src/lib.rs:594`;
   `docs/adr/0018-cges-network-activity-v0-1.md:71-76`).
 - Not kept: the payload, the byte counts, the connection's end, TCP options, UDP and DNS
   (`docs/adr/0018-cges-network-activity-v0-1.md:67-69`, `:105-111`).
@@ -168,7 +168,7 @@ Every row of `cges_events` carries, beside its class's fields:
   administration port reached from a public address
   (`rules/windows/inbound_remote_admin_from_public_ip.yml`), and an alert it raises keeps the
   connection's two addresses (below). The api's ClickHouse user reads the rows of classes 1007,
-  4001 and 3002 (`deploy/docker/clickhouse/initdb/10-users.sh:46`), and the api returns a
+  4001 and 3002 (`deploy/docker/clickhouse/initdb/10-users.sh:47`), and the api returns a
   connection, to every role, where an incident's alert cites it and to the explorer's searches;
   the server's administrator reads it with `clickhouse-client`.
 - **[Owner] [Counsel]** Collecting every connection's addresses, which one rule and the explorer
@@ -215,7 +215,7 @@ What the agent leaves out before anything leaves the endpoint
   with new credentials (`rules/windows/`). No rule reads the account; an alert one raises keeps
   the logon's SID and source address, never its user name (below). Detection also reads the
   account's SID and name, outside the rules, to compare them with a suppression's conditions, and
-  keeps the name in memory alone (`services/ingest/src/detect/read-model.ts:161`). The api
+  keeps the name in memory alone (`services/ingest/src/detect/read-model.ts:169`). The api
   returns a logon where an incident's alert cites it and to the explorer's searches, the user's
   name and domain to an analyst or an admin alone and its SID to every role, and, on the page of
   an alert it raised, the user's name to an analyst or an admin alone; the server's administrator
@@ -228,8 +228,8 @@ What the agent leaves out before anything leaves the endpoint
 
 | Datum | Where it is stored | Retention |
 |---|---|---|
-| Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:38-50`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
-| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:416-423`) | No period |
+| Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:47-59`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
+| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:435-442`) | No period |
 | What the agent says of the computer with every heartbeat (`host_state`): whether it is a server or a workstation (`host_kind`), and, when it may not be heard again, why: a stop of its service, a shutdown of Windows or a suspend (`leaving`). The whole seconds since Windows and since the agent's process started come with them, are compared on arrival and are not kept | The agent's row in Postgres, the last values only (`services/ingest/src/silence/reading.ts`) | No period |
 | The agent's last silence of 5 minutes or more: when it began and ended, what the agent had said before it, how it ended (Windows had restarted, the agent had, neither, or not known), and whether the scan for silent agents took it (`last_silence_*`) | The agent's row in Postgres, the last one only | No period |
 | Whether an admin marked the computer as always on or not (`always_on`), and the silence last listed in each part of the daily summary (`summary_*_since`) | The agent's row in Postgres | No period |
@@ -246,8 +246,8 @@ silences below. The heartbeats show as much while they are kept
 
 An event that ClickHouse refused to store is kept apart, whole, as its JSON text in base64, with
 its agent, org, sequence number, id, class and the error
-(`services/ingest/src/db/clickhouse-bootstrap.ts:161-177`). It is kept as long as its class's
-events are (`:212-214`), and a process event, whose text holds its command line and its user, 365
+(`services/ingest/src/db/clickhouse-bootstrap.ts:186-202`). It is kept as long as its class's
+events are (`:265-268`), and a process event, whose text holds its command line and its user, 365
 days at the most; only the server's administrator reads it.
 
 ## Retention as implemented
@@ -263,8 +263,8 @@ days at the most; only the server's administrator reads it.
 
 - The defaults and the bounds, 7 to 3650 days, are
   `services/ingest/src/db/clickhouse-bootstrap.ts:12-21`; the rules are ClickHouse time-to-live
-  rules per class (`:196-216`), applied to rows already stored when a period changes
-  (`:226-243`).
+  rules per class (`:249-270`), applied to rows already stored when a period changes
+  (`:280-299`).
 - ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
   (`docs/operations/data-protection.md:209`).
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
@@ -288,12 +288,12 @@ days at the most; only the server's administrator reads it.
 
 | Reader | What it reads | Basis |
 |---|---|---|
-| Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions; of a process's start, also its command line and its user's SID, which no rule reads yet | `services/ingest/src/detect/read-model.ts:158-165` |
+| Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions; of a process's start, also its command line and its user's SID, which no rule reads yet | `services/ingest/src/detect/read-model.ts:163-172` |
 | A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:184` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
-| The api's ClickHouse user | A view of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:43-76` |
-| Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:42`, `:77` |
+| The api's ClickHouse user | A view of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:44-77` |
+| Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:43`, `:78` |
 | The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:186` |
 | Whoever holds a backup and its passphrase | Every record and every event the backup holds, the command lines and the users of processes among them | `docs/operations/data-protection.md:282-299` |
 
@@ -302,13 +302,13 @@ No product role reads heartbeats or events kept apart.
 ## What the agent does not collect
 
 Based on the four sources above and the fields the agent renders
-(`agent/cg-agent/src/cges/emit.rs:47-53`, `:202-258`):
+(`agent/cg-agent/src/cges/emit.rs:53-59`, `:261-317`):
 
 - the name and the domain of the account a process runs as, whose SID alone is sent, and the text of
   a command line past its first 1024 units;
 - file activity: the schema has a file class (`schemas/cges/v0.1/classes/1001_filesystem_activity.json`),
   the agent emits none, and ingest accepts the three classes above and no other
-  (`services/ingest/src/schemas.ts:177-182`);
+  (`services/ingest/src/schemas.ts:198-203`);
 - network content: payloads, byte counts, DNS queries, UDP, TLS contents, URLs (but one in a command line);
 - file contents, documents, email, browser history or other application data;
 - keystrokes, clipboard, screenshots, screen or camera recordings;
@@ -388,7 +388,7 @@ Sources: `docs/operations/data-protection.md:144-149`, `:152`, `:184`, `:238-255
 | Client IP addresses of refused enrollments | Ingest's memory, at most 100 000 addresses | 15 minutes, and never past a restart | Ingest |
 | The notification recipient's address | `.env` | As set | Root on the host |
 | Request lines: the proxy's (client IP address, URI), the api's (its peer is the dashboard), ingest's (each endpoint's IP address) | Docker's `json-file` container logs | Five files of 10 MB per container, unless the operator ships them elsewhere | Root on the host |
-| The text of the api's queries, an explorer search's values among them; not the row of an event ClickHouse refused, which ingest and the bundle's configuration keep out (SPEC-021 §Operational §5) | ClickHouse's `query_log`, `text_log` and related tables; the ClickHouse server's own log inside its container | 7 days for those system tables (`deploy/docker/clickhouse/config.d/cyberguard.xml:13-23`); the server log until its rotation by size or the container's removal | ClickHouse's administrator |
+| The text of the api's queries, an explorer search's values among them; not the row of an event ClickHouse refused, which ingest and the bundle's configuration keep out (SPEC-021 §Operational §5) | ClickHouse's `query_log`, `text_log` and related tables; the ClickHouse server's own log inside its container | 7 days for those system tables (`deploy/docker/clickhouse/config.d/cyberguard.xml:32-42`); the server log until its rotation by size or the container's removal | ClickHouse's administrator |
 | An email address quoted by a Postgres error (a duplicate user) | The Postgres container log | As the container logs | Root on the host |
 | Two cookies, `__Host-cgsess` and `__Host-cgcsrf` | The user's browser | Until the browser session ends or the user signs out | The browser |
 

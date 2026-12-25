@@ -92,7 +92,7 @@ On the server, as root in the bundle's directory, before any change:
   trigger that ingest's owner role holds
   (`docs/adr/0022-single-node-production-deployment.md:193`), which binds the running services,
   not whoever holds that role or the superuser; ClickHouse keeps its query logs 7 days
-  (`deploy/docker/clickhouse/config.d/cyberguard.xml:13-23`). A forensic export signed before the
+  (`deploy/docker/clickhouse/config.d/cyberguard.xml:32-42`). A forensic export signed before the
   compromise stays verifiable against the fingerprint recorded at installation
   (`docs/operations/forensic-verification.md:166-171`).
 

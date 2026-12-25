@@ -125,7 +125,7 @@ test of the repository reads the proxy's outbound traffic.
   SID (SPEC-021 §Data contracts §7), each query the api sends within 300 s, and writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
   (`docs/adr/0022-single-node-production-deployment.md:48-50`, `:189-196`;
-  `deploy/docker/clickhouse/initdb/10-users.sh:41-77`).
+  `deploy/docker/clickhouse/initdb/10-users.sh:42-78`).
 
 ## Secrets custody
 
