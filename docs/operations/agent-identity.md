@@ -11,7 +11,7 @@ An enrollment ([install.md](install.md#enroll-the-first-agent)) gives the endpoi
 - the host name, platform and agent version the endpoint last sent, which the endpoint chooses ([data-protection.md](data-protection.md#postgres));
 - a pending certificate: one ingest issued at a renewal and the agent has not yet used;
 - its revocation, with its time and reason, once it is revoked;
-- its copy flag ([A copied identity](#a-copied-identity)), and the start of its process as its last heartbeats gave it.
+- its copy flag ([A copied identity](#a-copied-identity)), and the start of its process as its last heartbeats gave it; and what the agent last said of the orders it takes: the id of the command key its endpoint was given, the last order it accepted, whether its host is isolated and since when, and when it last refused an order for its signature ([response.md](response.md)).
 
 Ingest accepts an agent's request only under the agent's certificate or its pending one, each compared with the row byte for byte. A certificate the CA signed that the row does not hold is refused, an older one of the agent's included. The first accepted request under the pending certificate makes it the agent's, and ingest logs `agent certificate promoted` with both certificates' serial numbers. A renewal is a request of the agent's, under its key and the new one, in the last 45 days of its certificate. The agent asks for one, at most once an hour, when the certificate it presents has 45 days left or fewer, and logs `agent certificate renewed` when it keeps the answer ([install.md](install.md#check-that-the-agent-reports)). It keeps its older certificate and key until a request under the new ones is accepted, and goes back to them, logging `the renewed certificate was refused; going on with the older one` with the reason, if the server's handshake refuses the new certificate or ingest refuses it as `agent_superseded` ([A restore of the server](#a-restore-of-the-server)).
 
@@ -37,7 +37,7 @@ The container logs keep five files of 10 MB for each container ([data-protection
 
 ## Revoking an agent
 
-A revocation is kept on the agent's row: its time, which the database sets, and a reason of 1 to 500 code points. Ingest refuses every heartbeat and renewal of a revoked agent with `403 agent_revoked`, and stores none of its events. The agent's row and the events it delivered before stay on the server. On the endpoint the agent keeps running, logs each refusal and drops its events after the retries. It cannot renew, so it stops at its certificate's end, with code 7. A revocation refuses every endpoint that holds the agent's key, the original included.
+A revocation is kept on the agent's row: its time, which the database sets, and a reason of 1 to 500 code points. Ingest refuses every heartbeat and renewal of a revoked agent with `403 agent_revoked`, and stores none of its events. The agent's row and the events it delivered before stay on the server. On the endpoint the agent keeps running, logs each refusal and drops its events after the retries. It cannot renew, so it stops at its certificate's end, with code 7. A revocation refuses every endpoint that holds the agent's key, the original included. A revoked agent takes no order either, and a host that was isolated stays isolated: release it from the dashboard before you revoke its agent, or afterwards on the host itself ([response.md](response.md#release-on-the-host-itself)).
 
 An admin revokes an agent on the dashboard's agents page, **Agents** in its navigation:
 
