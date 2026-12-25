@@ -91,7 +91,8 @@ impl Acts for InstalledActs {
 
     fn isolate(&self, plan: &Plan) -> Result<(), Detail> {
         let adapters = adapters::to(&plan.server);
-        for_this_program(|program| filters::set(plan, program, &adapters))
+        let own = adapters::own_addresses();
+        for_this_program(|program| filters::set(plan, program, &adapters, own))
             .and_then(|set| wfp::apply(&set))
             .map_err(refused)
     }

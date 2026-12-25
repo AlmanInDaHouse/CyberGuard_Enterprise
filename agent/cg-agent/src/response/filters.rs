@@ -214,11 +214,30 @@ impl Mark {
     }
 }
 
+/// Where the hardware addresses of the host's own network cards are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnAddresses {
+    /// Outside [`VIRTUAL_MACHINES`], as a computer's are.
+    Outside,
+    /// In it, one at least: the host is a Hyper-V machine itself, or that could
+    /// not be read.
+    InRange,
+}
+
 /// The exact set of `plan`, for the agent that Windows names `executable` and
 /// that reaches its server through the `adapters`.
-pub fn set(plan: &Plan, executable: &[u8], adapters: &[u64]) -> Vec<Filter> {
+///
+/// A host that is a Hyper-V machine itself has cards of the same range as its
+/// adapters toward machines of its own, so there the frames are not blocked by
+/// this end's address: a second card, with the resolvers or the way to the
+/// server once the first is gone, would be cut with them.
+pub fn set(plan: &Plan, executable: &[u8], adapters: &[u64], own: OwnAddresses) -> Vec<Filter> {
     let mut frame = always(Life::Persistent);
-    for end in [Condition::VirtualMachine, Condition::VirtualAdapter] {
+    let ends = match own {
+        OwnAddresses::Outside => vec![Condition::VirtualMachine, Condition::VirtualAdapter],
+        OwnAddresses::InRange => vec![Condition::VirtualMachine],
+    };
+    for end in ends {
         for layer in Layer::FRAMES {
             frame.push(filter(
                 "CyberGuard isolation: block the virtual machines behind this host",

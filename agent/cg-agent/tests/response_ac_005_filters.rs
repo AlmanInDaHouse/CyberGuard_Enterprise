@@ -18,7 +18,8 @@ use std::time::Duration;
 #[cfg(windows)]
 use cg_agent::response::adapters;
 use cg_agent::response::filters::{
-    self, reading, Action, Condition, Filter, Found, Life, Mark, BLOCK_WEIGHT, PERMIT_WEIGHT,
+    self, reading, Action, Condition, Filter, Found, Life, Mark, OwnAddresses, BLOCK_WEIGHT,
+    PERMIT_WEIGHT,
 };
 use cg_agent::response::{resolvers, Acts, Channel, Filters, Plan, Setup};
 use response::{Call, Host, AGENT_ID};
@@ -139,7 +140,7 @@ fn whole(server_and_resolvers: &[&str]) -> Vec<String> {
 }
 
 fn built(plan: &Plan) -> Vec<String> {
-    let mut built: Vec<String> = filters::set(plan, EXECUTABLE, &[UPLINK])
+    let mut built: Vec<String> = filters::set(plan, EXECUTABLE, &[UPLINK], OwnAddresses::Outside)
         .iter()
         .map(words)
         .collect();
@@ -242,7 +243,7 @@ fn some_plan() -> Plan {
 #[test]
 fn response_ac_005_every_permit_weighs_more_than_every_block() {
     const { assert!(PERMIT_WEIGHT > BLOCK_WEIGHT) };
-    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK]);
+    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK], OwnAddresses::Outside);
     for action in [Action::Permit, Action::Block] {
         assert!(set.iter().any(|filter| filter.action == action));
     }
@@ -263,15 +264,20 @@ fn response_ac_005_the_keys_are_fixed() {
     assert_eq!(filters::SUBLAYER, 0xf69bc73d_cf2d_4c63_ad21_20260cecee20);
     assert_eq!(filters::PROVIDER_SERVICE, "CyberGuardAgent");
 
-    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK]);
+    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK], OwnAddresses::Outside);
     let keys: HashSet<u128> = set.iter().map(|filter| filter.key).collect();
     assert_eq!(keys.len(), set.len(), "one key each");
     assert!(!keys.contains(&0), "Windows would choose a zero one");
     // The executable's path is not in them: it is no part of what a filter is.
-    let elsewhere: HashSet<u128> = filters::set(&some_plan(), b"another path", &[UPLINK])
-        .iter()
-        .map(|filter| filter.key)
-        .collect();
+    let elsewhere: HashSet<u128> = filters::set(
+        &some_plan(),
+        b"another path",
+        &[UPLINK],
+        OwnAddresses::Outside,
+    )
+    .iter()
+    .map(|filter| filter.key)
+    .collect();
     assert_eq!(keys, elsewhere);
     // A known answer for each set.
     let key = |wanted: &str| {
@@ -297,7 +303,7 @@ fn response_ac_005_the_keys_are_fixed() {
 /// The server's permits are the ones that follow its addresses, alone.
 #[test]
 fn response_ac_005_the_servers_permits_are_a_part_of_the_set() {
-    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK]);
+    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK], OwnAddresses::Outside);
     let server = filters::server(&some_plan().server, EXECUTABLE, &[UPLINK]);
     assert_eq!(server.len(), 6);
     for filter in &server {
@@ -317,10 +323,33 @@ fn response_ac_005_the_servers_permits_are_a_part_of_the_set() {
     }
 }
 
+/// A host that is a Hyper-V machine itself keeps its own cards, whose addresses
+/// are of the range: only the frames of a machine of it are blocked.
+#[test]
+fn response_ac_005_a_host_that_is_a_machine_keeps_its_own_cards() {
+    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK], OwnAddresses::InRange);
+    assert_eq!(reading(&found(&set)), Filters::Whole);
+    let whole = filters::set(&some_plan(), EXECUTABLE, &[UPLINK], OwnAddresses::Outside);
+    let mut missing: Vec<String> = whole
+        .iter()
+        .filter(|filter| !set.iter().any(|other| other.key == filter.key))
+        .map(words)
+        .collect();
+    missing.sort();
+    assert_eq!(
+        missing,
+        [
+            "persistent, FrameIn, block, at a virtual machine's adapter",
+            "persistent, FrameOut, block, at a virtual machine's adapter",
+        ]
+    );
+    assert_eq!(set.len(), whole.len() - 2);
+}
+
 /// A host whose way to the server cannot be read is isolated all the same.
 #[test]
 fn response_ac_005_no_adapter_is_no_permit_of_one() {
-    let set = filters::set(&some_plan(), EXECUTABLE, &[]);
+    let set = filters::set(&some_plan(), EXECUTABLE, &[], OwnAddresses::Outside);
     assert_eq!(reading(&found(&set)), Filters::Whole);
     assert!(set
         .iter()
@@ -496,7 +525,12 @@ fn response_ac_005_a_whole_set_is_read_as_whole_and_any_other_as_partial() {
             resolvers: Vec::new(),
         },
     ] {
-        let all = found(&filters::set(&plan, EXECUTABLE, &[UPLINK]));
+        let all = found(&filters::set(
+            &plan,
+            EXECUTABLE,
+            &[UPLINK],
+            OwnAddresses::Outside,
+        ));
         assert_eq!(reading(&all), Filters::Whole);
         // Whichever is missing, or is there and not enforced, the set is not
         // whole.
@@ -517,7 +551,12 @@ fn response_ac_005_a_whole_set_is_read_as_whole_and_any_other_as_partial() {
 /// isolated.
 #[test]
 fn response_ac_005_filters_that_are_all_disabled_are_no_isolation() {
-    let mut all = found(&filters::set(&some_plan(), EXECUTABLE, &[UPLINK]));
+    let mut all = found(&filters::set(
+        &some_plan(),
+        EXECUTABLE,
+        &[UPLINK],
+        OwnAddresses::Outside,
+    ));
     for filter in &mut all {
         filter.disabled = true;
     }
@@ -528,7 +567,7 @@ fn response_ac_005_filters_that_are_all_disabled_are_no_isolation() {
 /// many they are.
 #[test]
 fn response_ac_005_a_set_whose_server_moved_is_whole() {
-    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK]);
+    let set = filters::set(&some_plan(), EXECUTABLE, &[UPLINK], OwnAddresses::Outside);
     let old = filters::server(&some_plan().server, EXECUTABLE, &[UPLINK]);
     let new = filters::server(&[address("192.0.2.77:443")], EXECUTABLE, &[8, 9, 9]);
     assert_eq!(new.len(), 6, "each adapter once");
@@ -541,7 +580,7 @@ fn response_ac_005_a_set_whose_server_moved_is_whole() {
 /// agent does not know, makes no whole set.
 #[test]
 fn response_ac_005_a_mark_is_read_back_as_written() {
-    for filter in filters::set(&some_plan(), EXECUTABLE, &[UPLINK]) {
+    for filter in filters::set(&some_plan(), EXECUTABLE, &[UPLINK], OwnAddresses::Outside) {
         assert_eq!(Mark::parse(&filter.mark.bytes()), Some(filter.mark));
     }
     for bytes in [
@@ -553,7 +592,12 @@ fn response_ac_005_a_mark_is_read_back_as_written() {
     ] {
         assert_eq!(Mark::parse(bytes), None, "{bytes:?}");
     }
-    let mut all = found(&filters::set(&some_plan(), EXECUTABLE, &[UPLINK]));
+    let mut all = found(&filters::set(
+        &some_plan(),
+        EXECUTABLE,
+        &[UPLINK],
+        OwnAddresses::Outside,
+    ));
     all[0].mark = None;
     assert_eq!(reading(&all), Filters::Partial);
 }

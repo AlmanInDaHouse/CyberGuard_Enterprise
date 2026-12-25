@@ -77,7 +77,7 @@ fn response_ac_009_the_verb_removes_what_a_hand_left() {
     let _isolation = Isolation::allowed();
     let acts = InstalledActs::new();
     acts.isolate(&plan()).expect("isolate");
-    let set = filters::set(&plan(), &[], &[]);
+    let set = filters::set(&plan(), &[], &[], filters::OwnAddresses::Outside);
     ByHand::open().delete(set[0].key);
     assert_eq!(acts.filters(), Filters::Partial);
     assert_eq!(release(), released());
