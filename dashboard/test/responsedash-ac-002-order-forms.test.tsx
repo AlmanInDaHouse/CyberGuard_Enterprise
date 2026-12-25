@@ -94,6 +94,9 @@ describe("responsedash_ac_002 — the form of an isolation", () => {
     // The host keeps only its connection to CyberGuard, and what is open is lost.
     expect(says).toMatch(/keeps only its connection to CyberGuard/);
     expect(says).toMatch(/open over the network is lost/);
+    // What it does to a virtual machine, and the one it does not cut.
+    expect(says).toMatch(/virtual machines .* lose the network too/);
+    expect(says).toMatch(/address of its own on the network, .* is not cut/);
     // A server others depend on, and that the product does not know what the host is for.
     expect(says).toMatch(/other computers depend on .* stops serving them/);
     expect(says).toMatch(/CyberGuard does not know what .* for/);
@@ -314,6 +317,29 @@ describe("responsedash_ac_002 — a selection of hosts", () => {
     expect(of("WS-9")).not.toMatch(/Not ordered/);
     expect(screen.getByRole("region", { name: "Answer" })).toHaveTextContent(
       "1 of 7 hosts ordered",
+    );
+  });
+
+  test("a host whose order may not have been written is not said to have none", async () => {
+    table([
+      agentOf({ agent_id: id(1), hostname: "WS-1" }),
+      agentOf({ agent_id: id(2), hostname: "WS-2" }),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select every host of this page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Isolate" }));
+    answer(200, { items: [refused(1, "unavailable"), refused(2, "unavailable")] });
+    formOf("Isolate 2 hosts").give("Confirm isolation");
+    const rows = await screen.findAllByTestId("order-answer");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(text(row)).toMatch(/could not be recorded/);
+      expect(text(row)).toMatch(/Look at the orders/);
+      expect(text(row)).not.toMatch(/Not ordered/);
+    }
+    // The orders are a step away though none is known to be there.
+    expect(screen.getByRole("link", { name: "Follow the orders" })).toHaveAttribute(
+      "href",
+      "/response",
     );
   });
 

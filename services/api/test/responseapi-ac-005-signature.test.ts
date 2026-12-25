@@ -248,15 +248,17 @@ describe("responseapi_ac_005 — an order's command and its record", () => {
     const eventId = await seedLaunch(config, { orgId: ORG, agentId: agent });
     await refuseAudit(pool, { targetId: agent });
     try {
-      for (const [act, body] of [
-        ["isolate", { agent_ids: [other, agent] }],
-        ["release", { agent_ids: [agent] }],
-        ["kill", { event_id: eventId }],
+      for (const [act, agent_ids, refused] of [
+        ["isolate", [other, agent], [null, "unavailable"]],
+        ["release", [agent], ["unavailable"]],
       ] as const) {
-        const res = await submit(config, app, analyst, act, body);
-        expect(res.statusCode, res.body).toBe(503);
-        expect(res.json()).toEqual({ error: "unavailable" });
+        const res = await submit(config, app, analyst, act, { agent_ids });
+        expect(res.statusCode, res.body).toBe(200);
+        expect((res.json() as Submission).items.map((item) => item.refused)).toEqual(refused);
       }
+      const res = await submit(config, app, analyst, "kill", { event_id: eventId });
+      expect(res.statusCode, res.body).toBe(503);
+      expect(res.json()).toEqual({ error: "unavailable" });
     } finally {
       await allowAudit(pool, { targetId: agent });
     }

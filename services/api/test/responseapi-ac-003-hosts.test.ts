@@ -44,11 +44,13 @@ const sequencesOf = async (agentId: string) =>
   (await ordersOf(pool, agentId)).map((o) => Number(o.sequence));
 
 /** While `body` runs, the first `times` inserts of an order for `agentId` meet the constraint two
- *  orders at once meet, as if another had just taken the sequence. */
+ *  orders at once meet, as if another had just taken the sequence; with another `code`, that
+ *  failure of the store instead. */
 async function colliding(
   agentId: string,
   times: number,
   body: () => Promise<void>,
+  code = "23505",
 ): Promise<number> {
   const name = `test_collision_${globalThis.crypto.randomUUID().slice(0, 8)}`;
   await pool.query(`CREATE SEQUENCE public.${name}`);
@@ -57,7 +59,7 @@ async function colliding(
     BEGIN
       IF NEW.agent_id = '${agentId}' AND nextval('public.${name}') <= ${times} THEN
         RAISE EXCEPTION 'another order took the sequence'
-          USING ERRCODE = '23505', CONSTRAINT = 'response_orders_agent_sequence';
+          USING ERRCODE = '${code}', CONSTRAINT = 'response_orders_agent_sequence';
       END IF;
       RETURN NEW;
     END $f$`);
@@ -206,15 +208,13 @@ describe("responseapi_ac_003 — the sequence", () => {
     expect(await sequencesOf(agent)).toEqual([1]);
   });
 
-  test("then it is a 503 with no order of that host, and the other hosts are ordered", async () => {
+  test("then the host is unavailable, with no order, and the others are ordered", async () => {
     const agent = await ready();
     const [before, after] = [await ready(), await ready()];
     const tried = await colliding(agent, 99, async () => {
-      const res = await submit(config, app, analyst, "isolate", {
-        agent_ids: [before, agent, after],
-      });
-      expect(res.statusCode, res.body).toBe(503);
-      expect(res.json()).toEqual({ error: "unavailable" });
+      const items = await isolate([before, agent, after]);
+      expect(items.map((item) => item.refused)).toEqual([null, "unavailable", null]);
+      expect(items[1]).toEqual({ agent_id: agent, order: null, refused: "unavailable" });
     });
     expect(tried).toBe(3);
     expect(await sequencesOf(agent)).toEqual([]);
@@ -228,12 +228,30 @@ describe("responseapi_ac_003 — the sequence", () => {
     // Whoever is SYSTEM on a host can have its agent report any sequence.
     const spent = await ready({ sequence: Number.MAX_SAFE_INTEGER });
     const [before, after] = [await ready(), await ready()];
-    const res = await submit(config, app, analyst, "isolate", {
-      agent_ids: [before, spent, after],
-    });
-    expect(res.statusCode, res.body).toBe(503);
+    const items = await isolate([before, spent, after]);
+    expect(items.map((item) => item.refused)).toEqual([null, "unavailable", null]);
     expect(await sequencesOf(spent)).toEqual([]);
     expect(await sequencesOf(before)).toEqual([1]);
     expect(await sequencesOf(after)).toEqual([1]);
+  });
+
+  test("a store that fails leaves that host and the ones after it unavailable, untried", async () => {
+    const [before, agent, after] = [await ready(), await ready(), await ready()];
+    const tried = await colliding(
+      agent,
+      99,
+      async () => {
+        const items = await isolate([before, agent, after]);
+        expect(items.map((item) => item.agent_id)).toEqual([before, agent, after]);
+        expect(items.map((item) => item.refused)).toEqual([null, "unavailable", "unavailable"]);
+        expect(items[0]?.order?.agent_id).toBe(before);
+      },
+      // disk_full
+      "53100",
+    );
+    expect(tried).toBe(1);
+    expect(await sequencesOf(before)).toEqual([1]);
+    expect(await sequencesOf(agent)).toEqual([]);
+    expect(await sequencesOf(after)).toEqual([]);
   });
 });

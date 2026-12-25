@@ -8,6 +8,7 @@ import {
 } from "../auth/prehandlers.js";
 import { parseBody } from "../auth/schemas.js";
 import type { RequestContext } from "../auth/service.js";
+import { redactedError } from "../log-redaction.js";
 import type { Services } from "../services.js";
 import { HostsBody, KillBody, type ResponseService, createResponseService } from "./service.js";
 
@@ -37,7 +38,10 @@ export function registerResponseRoutes(
     app.post(
       `/v1/response/${action}`,
       { config, onRequest: [requireSession, requireOrderer, requireCsrf] },
-      async (req) => response.orderHosts(action, parseBody(HostsBody, req.body), ctxOf(req)),
+      async (req) =>
+        response.orderHosts(action, parseBody(HostsBody, req.body), ctxOf(req), (err) =>
+          req.log.error({ error: redactedError(err.cause) }, "store unavailable"),
+        ),
     );
   }
 

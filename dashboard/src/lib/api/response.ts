@@ -127,6 +127,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
   no_key: "It was installed without the server's command key.",
   other_key: "It has another command key than this server's.",
   too_many_pending: "16 orders already wait for it: let it carry them out, or let them expire.",
+  unavailable:
+    "The order could not be recorded, or the server does not know whether it was. Look at the orders before you order it again.",
 };
 
 export function refusalText(code: string): string {
