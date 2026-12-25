@@ -11,7 +11,8 @@ import type { Services } from "./services.js";
  * `agent_id`, the agent's row read once, its revocation, the certificate it presents compared
  * with the agent's and its pending one, and then SPEC-004 FR-010's timestamp, nonce and
  * signature, under the key the certificate check gave. And the two signals of a copied
- * identity (§6).
+ * identity (§6). A store that fails one of them fails every agent's heartbeats, whichever route
+ * met it, and starts the health guard again (SPEC-036 §Operational §2).
  */
 
 /** ±5 min skew window (SPEC-004 FR-010 step 3). */
@@ -229,6 +230,7 @@ export async function authenticateAgentRequest(args: {
     );
     row = found.rows[0];
   } catch (err) {
+    services.health.reset();
     req.log.error({ backend: "postgres", error: String(err) }, "backend unavailable");
     await reply.code(503).send({ error: "unavailable" });
     return null;
@@ -279,6 +281,7 @@ export async function authenticateAgentRequest(args: {
   try {
     nonceWasNew = await redis.set(`nonce:${args.nonce}`, "1", "EX", NONCE_TTL_SECONDS, "NX");
   } catch (err) {
+    services.health.reset();
     req.log.error({ backend: "redis", error: String(err) }, "backend unavailable");
     await reply.code(503).send({ error: "unavailable" });
     return null;
