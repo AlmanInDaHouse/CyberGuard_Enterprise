@@ -43,7 +43,7 @@ const PRESENCES: Readonly<Record<string, Words>> = {
   },
   stopped: {
     label: "Agent stopped",
-    note: "The agent's service was told to stop. If it is not back in 5 minutes, a High alert is raised.",
+    note: "The agent's service was told to stop, or ended itself. A High alert is raised for one that is not back in 5 minutes.",
   },
   silent: {
     label: "Silent without a goodbye",
@@ -60,10 +60,13 @@ export function presenceWords(presence: string): Words {
   return PRESENCES[presence] ?? { label: presence, note: null };
 }
 
+/** The server reads an end from two counts the agent sends (§3), so the words say what they show and
+ *  no more: a process that was suspended, or one ended and back within a minute, counts as one that
+ *  never stopped. */
 const ENDINGS: Readonly<Record<string, Words>> = {
   reached_again: {
-    label: "The same agent came back",
-    note: "It had been running all along: the computer was asleep or had no network.",
+    label: "Back, with no restart seen",
+    note: "By the agent's own count, neither it nor Windows had started again. The computer may have been asleep or without a network; an agent that was paused, or ended and started again within a minute of its last heartbeat, reads the same.",
   },
   windows_started: {
     label: "Back after Windows started",
@@ -119,6 +122,10 @@ export function alwaysOn(agent: Marked): boolean {
   return agent.always_on ?? agent.host_kind === "server";
 }
 
+/** Who is told of a silence that raises no alert (§4): nobody, where no email is configured. */
+export const SUMMARY_NOTE =
+  "The daily summary email, sent only when the server has email set up, lists it if it has gone on for an hour or more.";
+
 /** The same in words, with why, and what its silence then does. */
 export function alwaysOnWords(agent: Marked): { counts: string; note: string } {
   const on = alwaysOn(agent);
@@ -132,7 +139,7 @@ export function alwaysOnWords(agent: Marked): { counts: string; note: string } {
     counts: `${on ? "Counts" : "Does not count"} as always on: ${why}.`,
     note: on
       ? "If it goes silent for 15 minutes without giving a reason, an alert is raised."
-      : "If it goes silent without giving a reason, that alone raises no alert: the daily summary email lists it.",
+      : `If it goes silent without giving a reason, that alone raises no alert. ${SUMMARY_NOTE}`,
   };
 }
 
@@ -160,6 +167,15 @@ export function builtInTitle(ruleId: string): string {
   return BUILT_IN_TITLES[ruleId] ?? ruleId;
 }
 
-/** Why an alert of a built-in rule has no source event. */
-export const NO_EVENT_REASON =
-  "the server raised this alert itself, from the agent's silence, so there is no event of the computer's to show.";
+/** How many agents an alert or an incident of a built-in rule stands for: the number that ingest
+ *  writes first in the title of a group's (`services/ingest/src/silence/rules.ts`), or one. */
+export function agentsAtOnce(title: string): number {
+  const n = /^([0-9]+) agents /.exec(title)?.[1];
+  return n === undefined ? 1 : Number(n);
+}
+
+/** Why an alert of a built-in rule, for `agents` of them, has no source event. */
+export function noEventReason(agents: number): string {
+  const [agent, computer] = agents === 1 ? ["agent's", "computer's"] : ["agents'", "computers'"];
+  return `the server raised this alert itself, from the ${agent} silence, so there is no event of the ${computer} to show.`;
+}

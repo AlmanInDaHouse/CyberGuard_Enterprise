@@ -103,7 +103,10 @@ describe("silentdash_ac_001 — the presence, in words", () => {
   test.each([
     ["asleep", /going to sleep.*screen turns off/],
     ["shut_down", /Windows was shutting down or restarting/],
-    ["stopped", /told to stop.*5 minutes.*High alert/],
+    [
+      "stopped",
+      /^The agent's service was told to stop, or ended itself\. A High alert is raised for one that is not back in 5 minutes\.$/,
+    ],
     ["silent", /gave no reason.*power.*network.*ended the agent/],
     ["never", /enrolled/],
   ] as const)("the page explains %s", async (presence, words) => {
@@ -157,7 +160,10 @@ describe("silentdash_ac_001 — an agent's silences", () => {
   const rows = () => within(region("Silences")).getAllByTestId("silence-row");
 
   test.each<[SilenceItem["ended"], RegExp]>([
-    ["reached_again", /The same agent came back.*running all along.*asleep or had no network/],
+    [
+      "reached_again",
+      /Back, with no restart seen By the agent's own count, neither it nor Windows had started again\. The computer may have been asleep or without a network; an agent that was paused, or ended and started again within a minute of its last heartbeat, reads the same\./,
+    ],
     ["windows_started", /Back after Windows started.*had been off, or was restarted/],
     ["agent_started", /Back after the agent started again.*Windows had not stopped.*ended it/],
     ["unknown", /Back, not known how/],
@@ -209,14 +215,28 @@ describe("silentdash_ac_001 — an agent's silences", () => {
       "href",
       `/incidents/${INCIDENT}`,
     );
-    expect(text(raised)).toMatch(/another alert.*hour before/i);
+    expect(text(raised)).toContain(
+      "An alert of a detection rule, Medium or higher, came in the hour before.",
+    );
     expect(within(quiet).queryByRole("link")).toBeNull();
     expect(quiet).toHaveTextContent("No alert");
-    expect(text(quiet)).not.toMatch(/hour before/);
+    expect(text(quiet)).not.toMatch(/detection rule|hour before/);
   });
 
-  test("no silence: the page says so, and what is not kept", async () => {
+  // §3's rows: what is kept, the announced silence that ended agent_started included, and for how
+  // long, from the end or from the agent's revocation.
+  test("the page says which silences are kept and for how long, with none and with an announced one", async () => {
+    const kept =
+      "Kept here: a silence of 15 minutes or more that the agent gave no reason for, one of 5 or more after its service stopped, and any of 5 or more that ended with the agent started again while Windows had not, announced or not. No other shutdown or sleep that the agent announced is kept here. The last 20 are listed. One that raised no alert is deleted 30 days after it ended or the agent was revoked, whichever came first.";
     await agentPage({ silences: [] });
-    expect(text(region("Silences"))).toMatch(/No silences.*shutdown or a sleep.*not kept/);
+    expect(region("Silences")).toHaveTextContent("No silences.");
+    expect(text(screen.getByTestId("silences-kept"))).toBe(kept);
+    cleanup();
+    const announced = { leaving: "shutdown", ended: "agent_started" };
+    await agentPage({
+      silences: [silenceOf({ ...announced, resumed_at: "2026-12-24T10:01:00.000Z" })],
+    });
+    expect(rows()[0]).toHaveTextContent("Said Windows was shutting down");
+    expect(text(screen.getByTestId("silences-kept"))).toBe(kept);
   });
 });

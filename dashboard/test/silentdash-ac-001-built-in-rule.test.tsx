@@ -92,10 +92,11 @@ afterEach(() => {
 });
 
 describe("silentdash_ac_001 — an alert of a built-in rule", () => {
-  async function page(alert: AlertDetail, role = "admin") {
+  async function page(alert: AlertDetail, role = "admin", agent: Answer = [200, silentAgent()]) {
     answerByPath(fetchMock, {
       "/v1/auth/session": session(role),
       [`/v1/alerts/${ALERT}`]: [200, alert],
+      [`/v1/agents/${AGENT}`]: agent,
       // The api's answer for a rule its catalog does not hold.
       [`/v1/rules/${alert.rule_id}`]: [404, { error: "not_found" }],
     });
@@ -122,9 +123,9 @@ describe("silentdash_ac_001 — an alert of a built-in rule", () => {
   );
 
   test("it says why there is no source event", async () => {
-    await page(alertOf());
-    expect(text(screen.getByTestId("no-source-event"))).toMatch(
-      /^None: the server raised this alert itself, from the agent's silence/,
+    await page(alertOf(), "viewer");
+    expect(text(screen.getByTestId("no-source-event"))).toBe(
+      "None: the server raised this alert itself, from the agent's silence, so there is no event of the computer's to show.",
     );
   });
 
@@ -135,8 +136,77 @@ describe("silentdash_ac_001 — an alert of a built-in rule", () => {
       `/agents/${AGENT}`,
     );
     cleanup();
+    expect(screen.queryByTestId("stands-for")).toBeNull();
+    expect(paths()).not.toContain(`/v1/agents/${AGENT}`);
+    cleanup();
     await page(alertOf(), "viewer");
     expect(screen.queryByRole("link", { name: "the agent's page" })).toBeNull();
+  });
+
+  describe("of a group", () => {
+    const raised = silenceOf({ alert_id: ALERT, incident_id: INCIDENT });
+    const later = silenceOf({ silent_since: "2026-12-25T08:00:00.000Z" });
+    const carrier: Answer = [200, silentAgent({ silences: [later, raised] })];
+
+    test.each([
+      ["cg.agent_silent", "6 agents stopped reporting at once"],
+      ["cg.agent_stopped", "12 agents were stopped at once"],
+    ])(
+      "%s, %s: it stands for all of them, and links to the incident that lists them",
+      async (rule_id, title) => {
+        const n = title.split(" ")[0];
+        for (const role of ["admin", "analyst"]) {
+          await page(alertOf({ rule_id, title }), role, carrier);
+          expect(text(screen.getByTestId("stands-for"))).toBe(
+            `${n} computers, not one. Its incident lists them, each with how its silence ended.`,
+          );
+          expect(screen.getByRole("link", { name: "Its incident" })).toHaveAttribute(
+            "href",
+            `/incidents/${INCIDENT}`,
+          );
+          expect(text(screen.getByTestId("no-source-event"))).toBe(
+            "None: the server raised this alert itself, from the agents' silence, so there is no event of the computers' to show.",
+          );
+          // The one agent the alert names is not shown as the only one.
+          expect(screen.queryByRole("link", { name: "the agent's page" })).toBeNull();
+          expect(text(screen.getByTestId("matched-attributes"))).toBe(
+            `Agent${AGENT} One of the ${n}, the one the alert is kept under.`,
+          );
+          cleanup();
+        }
+      },
+    );
+
+    const title = "6 agents stopped reporting at once";
+
+    test("a viewer, who does not read the agents, is told it is several, and none is read", async () => {
+      await page(alertOf({ title }), "viewer", carrier);
+      expect(text(screen.getByTestId("stands-for"))).toBe(
+        "6 computers, not one. An admin or an analyst reads which in its incident.",
+      );
+      expect(within(screen.getByTestId("stands-for")).queryByRole("link")).toBeNull();
+      expect(paths()).not.toContain(`/v1/agents/${AGENT}`);
+    });
+
+    test.each<[string, Answer]>([
+      ["could not be read", [503, { error: "unavailable" }]],
+      ["has too many silences since", [200, silentAgent({ silences: [later] })]],
+    ])("whose agent %s, it says where the incident is", async (_why, agent) => {
+      await page(alertOf({ title }), "analyst", agent);
+      expect(text(screen.getByTestId("stands-for"))).toBe(
+        "6 computers, not one. Its incident, of the same title among the incidents, lists them, each with how its silence ended.",
+      );
+      expect(screen.getByRole("link", { name: "the incidents" })).toHaveAttribute(
+        "href",
+        "/incidents",
+      );
+    });
+
+    test("a rule file's alert whose title reads the same is of one agent", async () => {
+      await page(alertOf({ title, rule_id: "rule.x", source_events: [ALERT] }), "analyst");
+      expect(screen.queryByTestId("stands-for")).toBeNull();
+      expect(paths()).not.toContain(`/v1/agents/${AGENT}`);
+    });
   });
 
   test("an alert of a rule file keeps its link and its events", async () => {
@@ -154,9 +224,10 @@ describe("silentdash_ac_001 — an alert of a built-in rule", () => {
 });
 
 describe("silentdash_ac_001 — the incident of a silence", () => {
-  async function page(role: string, silences: Answer, incident = incidentOf()) {
+  async function page(role: string, silences: Answer, incident = incidentOf(), tab?: string) {
     answerByPath(fetchMock, {
       "/v1/auth/session": session(role),
+      "/v1/events/timeline": [200, { items: [], next_cursor: null }],
       [`/v1/incidents/${INCIDENT}`]: [200, incident],
       [`/v1/incidents/${INCIDENT}/events`]: [
         200,
@@ -170,7 +241,12 @@ describe("silentdash_ac_001 — the incident of a silence", () => {
       "/v1/users/assignable": [200, { items: [], next_cursor: null }],
       [`/v1/agents/${AGENT}`]: [200, silentAgent()],
     });
-    render(await IncidentDetailPage({ params: Promise.resolve({ id: INCIDENT }) }));
+    render(
+      await IncidentDetailPage({
+        params: Promise.resolve({ id: INCIDENT }),
+        searchParams: Promise.resolve({ tab }),
+      }),
+    );
   }
   const raised = { alert_id: ALERT, incident_id: INCIDENT };
   const GROUP = incidentSilences(INCIDENT, [
@@ -203,8 +279,13 @@ describe("silentdash_ac_001 — the incident of a silence", () => {
       expect(rows).toHaveLength(3);
       for (const [i, name, id, words] of [
         [0, agentId(3), agentId(3), /Still silent/],
-        [1, "SRV-1", agentId(1), /The same agent came back/],
-        [2, "WS-2", agentId(2), /Back after Windows started.*hour before/],
+        [1, "SRV-1", agentId(1), /Back, with no restart seen/],
+        [
+          2,
+          "WS-2",
+          agentId(2),
+          /Back after Windows started.*An alert of a detection rule, Medium or higher, came in the hour before\.$/,
+        ],
       ] as const) {
         const row = rows[i] as HTMLElement;
         expect(within(row).getByRole("link", { name })).toHaveAttribute("href", `/agents/${id}`);
@@ -213,10 +294,26 @@ describe("silentdash_ac_001 — the incident of a silence", () => {
     },
   );
 
-  test("of one agent, it says how that silence ended", async () => {
+  test.each([undefined, "timeline"])(
+    "a group's Host panel says its host is one of several (tab %s)",
+    async (tab) => {
+      const title = "3 agents stopped reporting at once";
+      await page("analyst", [200, GROUP], incidentOf({ title }), tab);
+      const host = screen.getByRole("region", { name: "Host" });
+      expect(within(host).getByRole("heading")).toHaveTextContent(/^One of 3 hosts$/);
+      expect(text(within(host).getByTestId("host-of-group"))).toBe(
+        "The one the alert is kept under. The Overview tab lists them under Agents.",
+      );
+    },
+  );
+
+  test("of one agent, it says how that silence ended, and its host is the only one", async () => {
     await page("analyst", [200, incidentSilences(INCIDENT, GROUP.silences.slice(1, 2))]);
     expect(within(agents()).getAllByTestId("silence-row")).toHaveLength(1);
-    expect(text(agents())).toMatch(/SRV-1.*The same agent came back/);
+    expect(text(agents())).toMatch(/SRV-1.*Back, with no restart seen/);
+    const host = screen.getByRole("region", { name: "Host" });
+    expect(within(host).getByRole("heading")).toHaveTextContent(/^Host$/);
+    expect(within(host).queryByTestId("host-of-group")).toBeNull();
   });
 
   test.each([
@@ -228,10 +325,13 @@ describe("silentdash_ac_001 — the incident of a silence", () => {
     expect(text(screen.getByTestId("silences-summary"))).toBe(words);
   });
 
-  test("it says why it has no events", async () => {
-    await page("analyst", [200, GROUP]);
-    expect(text(screen.getByRole("region", { name: "Events" }))).toMatch(
-      /No events: the server raised this alert itself, from the agent's silence/,
+  test.each([
+    ["Agent stopped reporting", "agent's", "computer's"],
+    ["3 agents stopped reporting at once", "agents'", "computers'"],
+  ])("%s: it says why it has no events", async (title, agent, computer) => {
+    await page("analyst", [200, GROUP], incidentOf({ title }));
+    expect(screen.getByRole("region", { name: "Events" })).toHaveTextContent(
+      `No events: the server raised this alert itself, from the ${agent} silence, so there is no event of the ${computer} to show.`,
     );
   });
 

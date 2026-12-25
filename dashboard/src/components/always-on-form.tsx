@@ -3,13 +3,15 @@
 import { FocusedTitle } from "@/components/order-form";
 import { Button } from "@/components/ui/button";
 import type { AgentItem } from "@/lib/api/agents";
+import { SUMMARY_NOTE } from "@/lib/api/silence";
 import { postJson } from "@/lib/client-post";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState } from "react";
 
 // SPEC-036 Amendment 2026-12-25 §5: an admin's mark on a computer, through the dashboard's handler
 // (dash_ac_009). It says what each choice does before anything is sent, and asks for no code of the
-// authenticator: the mark takes away the alert of one computer's own silence and no other.
+// authenticator: the mark takes away the alert of one computer's own silence and no other, and the
+// form names those it leaves.
 
 type Mark = AgentItem["always_on"];
 
@@ -19,6 +21,14 @@ function kindDecides(kind: string | null): string {
   if (kind === "workstation") return "It is a workstation, which does not count as always on.";
   return "Its agent has not said what it is: until it does, it does not count as always on.";
 }
+
+/** The alerts that come whatever the mark says: lines 1, 7, 5 and 3 of §2. */
+const LEAVES = [
+  "its agent is stopped and is not back in 5 minutes;",
+  "its agent comes back after 5 minutes or more and had started again while Windows had not, even if it had announced a shutdown or a sleep;",
+  "it goes silent for 15 minutes without giving a reason, in the hour after an alert of a detection rule, Medium or higher and not suppressed;",
+  "it goes silent for 15 minutes without giving a reason, within 2 minutes of others: 5 computers or more in all, and at least a tenth of those heard from in the last day.",
+];
 
 /** What the form says for a refusal of the handler, and whether the page reloads. */
 function refusal(status: number): { message: string; reload: boolean } {
@@ -97,7 +107,7 @@ export function AlwaysOnForm({ agent }: { agent: AgentItem }) {
     {
       mark: false,
       label: "Not always on",
-      does: "It is turned off, moved or disconnected on purpose. Its silence alone raises no alert: the daily summary email lists it.",
+      does: `It is turned off, moved or disconnected on purpose. Its silence alone raises no alert. ${SUMMARY_NOTE}`,
     },
     { mark: null, label: "As its kind says", does: kindDecides(agent.host_kind) },
   ];
@@ -109,7 +119,9 @@ export function AlwaysOnForm({ agent }: { agent: AgentItem }) {
     >
       <FocusedTitle>{name}</FocusedTitle>
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-ink-muted">Can this computer be off?</legend>
+        <legend className="mb-2 text-ink-muted">
+          Is this computer meant to be on all the time?
+        </legend>
         {choices.map(({ mark, label, does }) => (
           <div key={label} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
             <input
@@ -130,11 +142,18 @@ export function AlwaysOnForm({ agent }: { agent: AgentItem }) {
           </div>
         ))}
       </fieldset>
-      <p className="text-ink-muted">
-        Whatever you choose, a shutdown or a sleep that the agent announced raises no alert, and an
-        agent that was stopped, a silence right after another alert, and several computers silent at
-        once always raise theirs. The audit log keeps who made the change.
-      </p>
+      <div data-testid="mark-leaves" className="flex flex-col gap-1.5 text-ink-muted">
+        <p>Whatever you choose, an alert is raised when:</p>
+        <ul className="flex list-disc flex-col gap-1 pl-5">
+          {LEAVES.map((when) => (
+            <li key={when}>{when}</li>
+          ))}
+        </ul>
+        <p>
+          A shutdown or a sleep that the agent announced raises none by itself. The audit log keeps
+          who made the change.
+        </p>
+      </div>
       {message !== undefined && (
         <p role="alert" className="cg-refusal">
           {message}

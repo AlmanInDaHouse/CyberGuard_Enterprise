@@ -69,12 +69,22 @@ export function OrdersMark({ agent }: { agent: AgentItem }) {
 
 /**
  * An incident's host, an admin's and an analyst's (§Operational §10): its name, linked to its page,
- * and its state; `agent` is null when the api could not answer it.
+ * and its state; `agent` is null when the api could not answer it. `of` is how many hosts the
+ * incident stands for, more than one when their agents went silent together (SPEC-036).
  */
-export function IncidentHost({ agentId, agent }: { agentId: string; agent: AgentItem | null }) {
+export function IncidentHost({
+  agentId,
+  agent,
+  of = 1,
+}: { agentId: string; agent: AgentItem | null; of?: number }) {
   return (
     <section aria-label="Host" className="cg-panel flex flex-col gap-3 p-4">
-      <h2 className="cg-section-title">Host</h2>
+      <h2 className="cg-section-title">{of > 1 ? `One of ${of} hosts` : "Host"}</h2>
+      {of > 1 && (
+        <p data-testid="host-of-group" className="text-[12.5px] text-ink-muted">
+          The one the alert is kept under. The Overview tab lists them under Agents.
+        </p>
+      )}
       <div className="flex flex-wrap items-start gap-x-8 gap-y-2.5">
         <div className="flex min-w-0 flex-col gap-0.5">
           <Link

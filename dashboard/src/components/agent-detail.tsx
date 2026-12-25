@@ -123,14 +123,17 @@ export function HostPresence({ agent, canMark }: { agent: AgentItem; canMark: bo
 }
 
 /** The agent's last silences, and which are kept: a computer's shutdowns and sleeps say when its
- *  user works, so the server keeps none. */
+ *  user works, so the server keeps none but those that ended with the agent started again. */
 export function HostSilences({ agent }: { agent: AgentDetail }) {
   return (
     <Section title="Silences">
       <SilencesTable items={agent.silences} lastSeen={agent.last_seen} />
-      <p className="cg-quiet text-[12px]">
-        A shutdown or a sleep that the agent announced is not kept here. A silence that raised no
-        alert is deleted 30 days after it ends.
+      <p data-testid="silences-kept" className="cg-quiet max-w-[60rem] text-[12px]">
+        Kept here: a silence of 15 minutes or more that the agent gave no reason for, one of 5 or
+        more after its service stopped, and any of 5 or more that ended with the agent started again
+        while Windows had not, announced or not. No other shutdown or sleep that the agent announced
+        is kept here. The last 20 are listed. One that raised no alert is deleted 30 days after it
+        ended or the agent was revoked, whichever came first.
       </p>
     </Section>
   );

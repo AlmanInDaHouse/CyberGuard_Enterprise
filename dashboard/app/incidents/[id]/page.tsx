@@ -1,5 +1,5 @@
 import { AppShell } from "@/components/app-nav";
-import { IncidentDetailView, isSilenceIncident } from "@/components/incident-detail";
+import { IncidentDetailView, hostsOf, isSilenceIncident } from "@/components/incident-detail";
 import { type IncidentTab, IncidentTabs, IncidentTimeline } from "@/components/incident-timeline";
 import { IncidentHost } from "@/components/response-state";
 import { canReadAgents, getAgent } from "@/lib/api/agents";
@@ -110,7 +110,9 @@ export default async function IncidentDetailPage({
           </span>
         </header>
         <IncidentTabs incidentId={incident.incident_id} tab="timeline" />
-        {agent !== undefined && <IncidentHost agentId={incident.agent_id} agent={agent} />}
+        {agent !== undefined && (
+          <IncidentHost agentId={incident.agent_id} agent={agent} of={hostsOf(incident)} />
+        )}
         <IncidentTimeline
           {...timeline}
           canOrder={canOrder(user.role)}

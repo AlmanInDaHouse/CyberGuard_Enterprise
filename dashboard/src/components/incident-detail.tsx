@@ -17,7 +17,12 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import type { AgentItem } from "@/lib/api/agents";
 import { type KnownHost, isStart } from "@/lib/api/response";
-import { type IncidentSilences, NO_EVENT_REASON, isBuiltInRule } from "@/lib/api/silence";
+import {
+  type IncidentSilences,
+  agentsAtOnce,
+  isBuiltInRule,
+  noEventReason,
+} from "@/lib/api/silence";
 import type {
   EventTimeline,
   IncidentDetail,
@@ -39,6 +44,11 @@ export function assigneeText(incident: IncidentDetail): string {
  *  other. */
 export function isSilenceIncident(incident: IncidentDetail): boolean {
   return incident.alerts.length > 0 && incident.alerts.every((a) => isBuiltInRule(a.rule_id));
+}
+
+/** How many hosts the incident stands for: those of a group of agents silent together, or one. */
+export function hostsOf(incident: IncidentDetail): number {
+  return isSilenceIncident(incident) ? agentsAtOnce(incident.title) : 1;
 }
 
 /** A titled part of the page. */
@@ -216,6 +226,7 @@ export function IncidentDetailView({
   const techniques = incident.cg_mitre?.techniques ?? [];
   const id = incident.incident_id;
   const ofSilence = isSilenceIncident(incident);
+  const hosts = hostsOf(incident);
 
   return (
     <section data-testid="incident-detail" className="flex flex-col gap-8">
@@ -306,7 +317,7 @@ export function IncidentDetailView({
                 <>
                   {events.events.length === 0 ? (
                     <p className="cg-quiet">
-                      {ofSilence ? `No events: ${NO_EVENT_REASON}` : "No events."}
+                      {ofSilence ? `No events: ${noEventReason(hosts)}` : "No events."}
                     </p>
                   ) : (
                     <div className="cg-panel overflow-x-auto">
@@ -471,7 +482,9 @@ export function IncidentDetailView({
             </section>
           )}
 
-          {host !== undefined && <IncidentHost agentId={incident.agent_id} agent={host} />}
+          {host !== undefined && (
+            <IncidentHost agentId={incident.agent_id} agent={host} of={hosts} />
+          )}
 
           <div data-testid="incident-mitre" className="cg-panel flex flex-col gap-3 p-4">
             <h2 className="cg-section-title">MITRE ATT&amp;CK</h2>

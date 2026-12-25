@@ -4,12 +4,13 @@ import { getAgent, getAgents } from "../src/lib/api/agents";
 import type { ApiClient } from "../src/lib/api/client";
 import { getIncidentSilences } from "../src/lib/api/incidents";
 import { getOverview } from "../src/lib/api/overview";
+import { agentsAtOnce, builtInTitle } from "../src/lib/api/silence";
 import type { AuthApi } from "../src/lib/auth/api";
 import { MUTATIONS, handleMutation } from "../src/lib/auth/mutations";
 
 // silentdash_ac_001, against the real api in-process (as dash_ac_001 and responsedash_ac_004 run
 // it): the mark's handler takes true, false and null and nothing else, and the pages' reads hold
-// the shapes the components show.
+// the shapes the components show. The built-in rules' titles are held to ingest's own.
 
 const ORIGIN = "https://soc.example";
 const ORG = "silentdash-001";
@@ -148,6 +149,17 @@ describe("silentdash_ac_001 — the mark through the handler", () => {
 });
 
 describe("silentdash_ac_001 — what the pages read", () => {
+  test("a built-in rule's title, and the number a group's starts with, as ingest writes them", async () => {
+    const { AGENT_SILENT, AGENT_STOPPED } = await loadApi(
+      new URL("../../services/ingest/src/silence/rules.ts", import.meta.url).href,
+    );
+    for (const rule of [AGENT_SILENT, AGENT_STOPPED]) {
+      expect(builtInTitle(rule.id)).toBe(rule.title);
+      expect(agentsAtOnce(rule.title)).toBe(1);
+      for (const n of [5, 150]) expect(agentsAtOnce(rule.titleOf(n))).toBe(n);
+    }
+  });
+
   test("the list and an agent's page: presence, kind, and the silences on the page alone", async () => {
     const list = await getAgents(client, session("analyst"), {});
     const items = list.ok ? list.data.items : [];

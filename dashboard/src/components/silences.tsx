@@ -114,7 +114,7 @@ function SilenceCells({ silence, lastSeen }: { silence: SilenceItem; lastSeen?: 
         {silence.after_alert && (
           <span className="block text-[12px] text-ink-muted">
             {" "}
-            Another alert came in the hour before.
+            An alert of a detection rule, Medium or higher, came in the hour before.
           </span>
         )}
       </td>

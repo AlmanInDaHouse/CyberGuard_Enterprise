@@ -72,25 +72,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** What §2 and §4 do with a silence that no reason came before, on each kind of computer. */
+const RAISED = "If it goes silent for 15 minutes without giving a reason, an alert is raised.";
+const SUMMARY =
+  "The daily summary email, sent only when the server has email set up, lists it if it has gone on for an hour or more.";
+const NOT_RAISED = `If it goes silent without giving a reason, that alone raises no alert. ${SUMMARY}`;
+
 describe("silentdash_ac_001 — whether the computer counts as always on", () => {
-  test.each<[Pick<AgentDetail, "host_kind" | "always_on">, RegExp]>([
-    [{ host_kind: "server", always_on: null }, /Counts as always on: it is a server\..*15 minutes/],
+  test.each<[Pick<AgentDetail, "host_kind" | "always_on">, string]>([
+    [{ host_kind: "server", always_on: null }, `Counts as always on: it is a server. ${RAISED}`],
     [
       { host_kind: "workstation", always_on: null },
-      /Does not count as always on: it is a workstation\..*daily summary/,
+      `Does not count as always on: it is a workstation. ${NOT_RAISED}`,
     ],
     [
       { host_kind: null, always_on: null },
-      /Does not count as always on: its agent has not said what kind of computer it is\./,
+      `Does not count as always on: its agent has not said what kind of computer it is. ${NOT_RAISED}`,
     ],
-    [{ host_kind: "workstation", always_on: true }, /Counts as always on: an admin marked it so\./],
+    [
+      { host_kind: "workstation", always_on: true },
+      `Counts as always on: an admin marked it so. ${RAISED}`,
+    ],
     [
       { host_kind: "server", always_on: false },
-      /Does not count as always on: an admin marked it so/,
+      `Does not count as always on: an admin marked it so. ${NOT_RAISED}`,
     ],
   ])("%j reads why, and what its silence does", async (over, words) => {
     await page(over, "analyst");
-    expect(text(screen.getByTestId("always-on"))).toMatch(words);
+    expect(text(screen.getByTestId("always-on"))).toBe(words);
   });
 
   test("an analyst reads it and cannot change it", async () => {
@@ -101,18 +110,43 @@ describe("silentdash_ac_001 — whether the computer counts as always on", () =>
 });
 
 describe("silentdash_ac_001 — an admin's form", () => {
-  test("it says what each choice does and what none changes, and starts at the present one", async () => {
+  test("its question is answered by each choice, which says what it does, the present one first chosen", async () => {
     const form = await openForm({ host_kind: "server", always_on: null });
-    const radio = (name: string) => within(form).getByRole("radio", { name });
+    const question = within(form).getByRole("group", {
+      name: "Is this computer meant to be on all the time?",
+    });
+    const radio = (name: string) => within(question).getByRole("radio", { name });
     expect(radio("As its kind says")).toBeChecked();
-    expect(radio("As its kind says")).toHaveAccessibleDescription(/server.*counts as always on/i);
-    expect(radio("Always on")).toHaveAccessibleDescription(/15 minutes.*Medium alert/);
-    expect(radio("Not always on")).toHaveAccessibleDescription(/no alert.*daily summary/i);
-    expect(text(form)).toMatch(/agent that was stopped.*another alert.*several computers/i);
-    expect(text(form)).toMatch(/audit log/);
+    expect(radio("As its kind says")).toHaveAccessibleDescription(
+      "It is a server, which counts as always on.",
+    );
+    expect(radio("Always on")).toHaveAccessibleDescription(
+      "It should never be off: a server, or a workstation that works as one. 15 minutes of silence with no reason given raise a Medium alert.",
+    );
+    expect(radio("Not always on")).toHaveAccessibleDescription(
+      `It is turned off, moved or disconnected on purpose. Its silence alone raises no alert. ${SUMMARY}`,
+    );
     expect(within(form).queryByLabelText(/code/i)).toBeNull();
     expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // §2's lines 1, 7, 5 and 3, which the mark does not touch: line 7 raises whatever the agent had
+  // announced, line 5 asks for an alert of a rule file, and line 3 for 5 agents and a tenth.
+  test("it says which alerts come whatever the choice, each with its condition", async () => {
+    const form = await openForm();
+    expect(text(within(form).getByTestId("mark-leaves"))).toMatch(
+      /^Whatever you choose, an alert is raised when:/,
+    );
+    expect(within(form).getAllByRole("listitem").map(text)).toEqual([
+      "its agent is stopped and is not back in 5 minutes;",
+      "its agent comes back after 5 minutes or more and had started again while Windows had not, even if it had announced a shutdown or a sleep;",
+      "it goes silent for 15 minutes without giving a reason, in the hour after an alert of a detection rule, Medium or higher and not suppressed;",
+      "it goes silent for 15 minutes without giving a reason, within 2 minutes of others: 5 computers or more in all, and at least a tenth of those heard from in the last day.",
+    ]);
+    expect(text(form)).toContain(
+      "A shutdown or a sleep that the agent announced raises none by itself. The audit log keeps who made the change.",
+    );
   });
 
   test.each([
