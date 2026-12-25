@@ -78,15 +78,15 @@ function ReleaseNotes({ several }: { several: boolean }) {
   return (
     <ul className="flex list-disc flex-col gap-1.5 pl-5">
       <li>
-        {several ? "Each host gets its network back" : "The host gets its network back"}, as it was
-        before the isolation. Programs may have to connect again.
+        {several ? "Each host" : "The host"} gets its network back, as it was before the isolation.
+        Programs may have to connect again.
       </li>
       <li>A host that is not isolated is left as it is.</li>
     </ul>
   );
 }
 
-/** A list of hosts in one sentence, each with what is particular to it. */
+/** Hosts by their names, each with what is particular to it. */
 function Named({ hosts, say }: { hosts: AgentItem[]; say: (host: AgentItem) => ReactNode }) {
   return (
     <ul className="flex flex-col gap-0.5">
@@ -231,16 +231,19 @@ export function HostOrders({
         )}
         {notReady.length > 0 && (
           <div data-testid="hosts-not-ready" className="cg-notice">
-            <p className="font-semibold">These hosts take no orders, and will not be ordered:</p>
+            <p className="font-semibold">
+              {notReady.length === 1 ? "This host takes" : "These hosts take"} no orders, and will
+              not be ordered:
+            </p>
             <Named hosts={notReady} say={whyNoOrders} />
           </div>
         )}
         {away.length > 0 && (
           <div data-testid="hosts-away" className="cg-notice">
             <p className="font-semibold">
-              {several ? "These hosts have" : "The host has"} not been seen in the last 2 minutes.
-              The order expires in 15 minutes: a host that does not connect before then does not get
-              it.
+              {away.length === 1 ? "This host has" : "These hosts have"} not been seen in the last 2
+              minutes. The order expires in 15 minutes: a host that does not connect before then
+              does not get it.
             </p>
             <Named
               hosts={away}
