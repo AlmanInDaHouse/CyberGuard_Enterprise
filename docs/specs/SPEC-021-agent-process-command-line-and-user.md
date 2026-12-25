@@ -555,6 +555,49 @@ Once this SPEC is `Accepted`, each is amended by scope where it differs; its tex
 - **SPEC-036**'s request before a suspend and **SPEC-037**'s report carry, as every POST does, only the events before the first Launch that waits (§Operational §3). When they go does not change. **SPEC-024**'s first Amendment 2026-12-25 does not change.
 - **With the code**, each sentence that says the two fields are empty, not collected or parked: `docs/operations/data-protection.md`, `upgrade.md` and `backup-and-restore.md`, `docs/security/data-inventory.md`, the threat model (*Open questions* 5), `docs/legal/`'s drafts (the data-processing agreement, the staff privacy notice and the vulnerability handling), `docs/debts.md`'s destinations, `rules/windows/README.md`, `office_spawns_script_host.yml`'s comment, the comments of `read-model.ts` and `services/api/src/read/types.ts`, and the CGES READMEs.
 
+## Amendment 2026-12-25: what its code settled
+
+**What surfaced it.** The code, its tests, and a comparison of the agent's rules with the prototype of §Data contracts §1 on 717 500 generated lines. Nothing here changes what the list hides by its text, which Manuel ratified, nor any other answer of his. Each point says which sentence it reads or corrects.
+
+**§Data contracts §1, the rules.**
+
+1. **The text holds, and the prototype did not always follow it.** In seven places the agent does what the text says and the prototype did something else. 15 vectors hold them, 12 of which the prototype fails, so the fixture has 649 vectors, 239 with nothing hidden.
+   - An operator or a bracket is no word after a command whose name sets a secret, so the secret of `cmd /c "ngrok config add-authtoken Hunter2abc & second.exe"` goes.
+   - After a header's scheme in the next word, the credential goes for `Basic`, `Digest`, `NTLM` and `Negotiate` too: `tool --authorization Basic Hunter2`.
+   - `&&` and `||` end a command only when both characters are unquoted.
+   - The program that reads a pipe has a secret's switch only with two dashes and the name as written.
+   - Of two `-ArgumentList` in a command, the last one's value is read.
+   - A name whose first component says that there is no secret (`no`, `ask`, `get` and the others of its row) takes no next word in any form, `--no-key` among them. Here the agent hides less than the prototype did.
+   - A `'` opens quotes after a short switch with a slash or two dashes too.
+2. **Readings of the text.** The first word's path with blanks ends at a line break too, and a `'` may stand in it. A `'` and a curly quote open quotes after an unquoted wide blank too. "A command ends at a word whose last unquoted character is an operator" asks that the word's last character be an unquoted operator: `a&"b"` ends none. In PowerShell, the bracket that closes a block can go with the words after a command like `rabbitmqctl add_user`: one more thing hidden for nothing.
+3. **A cut line with a typed mark.** The rules that hide what stands at a cut (a line of 1024 units) count a mark as one unit. A line of 1024 delivered units in which somebody typed `<redacted>` counts fewer, so those rules do not run on it, while `cg_cmd_line_possibly_truncated` is true. A secret whose key would have come after the cut can then stay, as in the last form of *What is not hidden*. The rule stays: the proof that a second application changes nothing rests on it.
+4. **Figures.** "235 of which come out unchanged" are vectors with nothing hidden; one of them loses half of a surrogate pair at its end. The most units read for each unit was 9.0 in a later run, against the bound of 56. The slowest line took about 6 ms in a release build and the median 0.17 ms, so a batch of 1024 lines written to be slow would hold the delivery loop for about 6 seconds, which whoever can start 1024 processes can cause.
+
+**§Data contracts §2 to §4.**
+
+- "Stores nothing of it", of an older agent's `subject_user_sid` and of the other members of `user`, is of `cges_events`. An element ClickHouse refuses is kept whole in `cges_quarantine`, those members in it, for at most the 365 days of §4.
+- `process_user_uid` gets its time-to-live by the `MODIFY COLUMN` of `process_command_line` too, where a table has the column without it.
+- **A change of the retention's periods no longer waits for the stored parts to be rewritten** (`alter_sync = 0` on the bootstrap's `MODIFY TTL`; SPEC-023 §Operational §9 by scope). The rewrite starts as before. A request's time is 30 seconds, and on a large table the one-shot failed at it, which a restore whose archive has other periods than `.env` now meets.
+
+**§Data contracts §7.** Neither `FINAL` nor the row policy needs a column that its query does not name. The grant names the 31 columns that the api's queries read.
+
+**§Operational §1 to §3.**
+
+- A record of a process start that cannot be read, without its PID or its command line, is counted with the kernel records dropped, and its Launch goes as unknown.
+- The purge's thread stops before the sessions, as §1 orders, so during a stop an entry can outlive its 2000 ms by the time the stop takes. The table is emptied when both sessions have stopped.
+- "After any failed start no session the agent created is left" has one exception, without the instance lock alone: a session that Windows created and could not open for a reason other than privilege. ADR-0008's Amendment 2026-11-02 lets a start without the lock stop a session only after a privilege failure. An agent run that way is refused for privilege at its first session, before this can happen.
+- While more than 1024 events wait, each Launch at the ring's head that gets its record makes a POST due, so a backlog can leave in several small ones.
+
+**§Operational §5, and *Open questions* 4, which this answers.** Measured on the bundle's ClickHouse with 36 refused inserts: settings do keep the row's text out, so nothing is left for Manuel to accept. Both are needed. Two `query_masking_rules` clean the two messages that quote a row, a constraint's and a value's that does not parse, in the server's own log, `system.errors`, `system.query_log` and the answer. `system.text_log` keeps a message's arguments in columns no rule reaches (`value1` to `value10`), so it takes fatal lines alone; the errors stay, masked, in the server's log at `warning`. Another version of ClickHouse is to be measured again.
+
+**§Operational §6.** `MATERIALIZE TTL` rewrote every part, with or without expired values in it. The restore takes longer by that, and needs free disk of about the size of the two tables. A mutation counts as failed after six readings in a row, five seconds apart, that show a failure. When the script cannot delete the clear archive it still applies the 365 days, names the archive and starts nothing.
+
+**Acceptance criteria.** cmdline_ac_001's generator makes 100 000 lines of hostile text, 100 000 scripts and 25 000 known forms; the two bounds cmdline_ac_002 asks of those lines are asserted there. cmdline_ac_007 logs at `trace` through the agent's own `log.level`, since the agent reads no `RUST_LOG`. cmdline_ac_012's bundle case reads `system.text_log`'s `value` columns too.
+
+**Effect on other documents, added:** SPEC-030 and SPEC-035, where they say that the command line is not captured: it is captured, and no rule or correlation reads it. `docs/operations/install.md` (the messages of exit 9), `configuration.md` (the period of class 1007), `docs/product/sizing-note.md` and `validation-plan.md` (the second session), and `docs/engineering/agent-operations.md` (the elevated gate's tests).
+
+Status stays `Accepted`. Claude Code's, under CLAUDE.md, *Decision authority*.
+
 ## References
 
 - [ADR-0020](../adr/0020-process-command-line-and-user.md), [ADR-0006](../adr/0006-cges-ocsf-alignment.md), [ADR-0008](../adr/0008-etw-crate-selection.md), [ADR-0009](../adr/0009-event-delivery-and-buffer.md), [ADR-0010](../adr/0010-agent-privilege-model-mvp.md), [ADR-0011](../adr/0011-cges-process-activity-v0-1.md), [ADR-0012](../adr/0012-normalize-before-correlate-pipeline.md), [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md), [ADR-0019](../adr/0019-cges-authentication-v0-1.md).

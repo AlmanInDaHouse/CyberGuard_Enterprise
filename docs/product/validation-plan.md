@@ -705,7 +705,8 @@ On PE, if it has four or more logical processors, with P2's instrument:
    to S, with DC and no endpoint VM running on H3.
 3. **The comparison.**
    - What arrives in `cges_events` on S, against what the generators made.
-   - `logman query CGAgent-KernelProcess -ets` before and after each step.
+   - `logman query CGAgent-KernelProcess -ets`, and since SPEC-021 `CGAgent-KernelTrace`'s, before
+     and after each step.
    - The agent's "ETW reported lost events" line.
    - `events_dropped_total`.
 4. **The threshold** (`sizing-note.md:232-242`) decides the change, under a SPEC-017 amendment.
@@ -905,8 +906,8 @@ load and the same arithmetic:
 - **P2.3 The endpoint's part** runs with Node.js alone, no package installed, elevated, against the
   agent the setup installed.
   - It refuses to start unless it is elevated, the service `CyberGuardAgent` is running and its
-    session `CGAgent-KernelProcess` exists.
-  - It reads `logman query CGAgent-KernelProcess -ets` before and after each step.
+    sessions `CGAgent-KernelProcess` and, since SPEC-021, `CGAgent-KernelTrace` exist.
+  - It reads `logman query <name> -ets` of each before and after each step.
   - It copies the lines of the agent's log (`install.md:724`) and its archives that fall in its
     window, after the run, opening each file and closing it: a reader that holds `agent.jsonl` open
     stops its rotation (`install.md:740`).

@@ -294,7 +294,7 @@ The following threats are recognised and not mitigated in MVP. Each is accompani
   - There is no code signing (roadmap §F). SPEC-024's setup and MSI are built, and no release carries them: the release-tag freeze is active. The agent runs as a Windows service that the service control manager starts as LocalSystem with `--service` (SPEC-024 §Data contracts §3), not as a dedicated service account (ADR-0010 §Decision part 1). An MSI registers that service, with the security of SPEC-024's Amendment 2026-11-12, point 2; it admits an installation only with the property the setup passes, which an elevated administrator can pass too, or on an installed product (its point 1), and no release installs it yet. The service refuses a data directory an ordinary user created first, and fails closed (R17, Amendment 2026-11-03). Run by hand as an elevated administrator, the agent is a development surface, outside support on an endpoint (SPEC-024 Amendment 2026-11-20).
   - The signature of each batch is verified and not stored, and the sequence number restarts with the process and is informational only, by ADR-0004's Amendment 2026-05-23, so an accepted event is not kept as evidence non-repudiable against the agent's key.
   - Resource limits are fixed constants (the ring, the batch); there is no CPU or memory cap.
-  - Command lines and users (Amendment 2026-10-13) are not captured: roadmap §B2 is parked. That amendment describes ADR-0020's design, not what is built: `cges_events` has `process_command_line` and `subject_user_sid`, both empty, no `process_user_uid`, and no column time-to-live on either: they go with their row. The `image_file_name` of a process can hold a user name inside its path; a process event is deleted the period the operator sets after its arrival, 365 days by default (SPEC-023 §Operational §9).
+  - Command lines and users (Amendment 2026-10-13) are captured by an agent built from SPEC-021's code, which no release ships before a rule of roadmap §B3 or the AI's triage reads them (SPEC-021 §Operational §8). `cges_events` keeps them in `process_command_line` and `process_user_uid`, each with a column time-to-live of 365 days from arrival, beside the three markers; `subject_user_sid` stays empty and unread. The `image_file_name` of a process can hold a user name inside its path; a process event is deleted the period the operator sets after its arrival, 365 days by default (SPEC-023 §Operational §9).
 - **§2 cg-ingest.** No NATS: it writes ClickHouse, Postgres and Redis itself. Its event schemas are zod copies of the CGES shapes, not the JSON Schemas under `schemas/cges/`, and no fuzz test exists. They check an element's time and a process's creation time as decimal nanoseconds without a leading 0, below 2^63, and a process event's id, pids and exit code against their columns (SPEC-017 Amendment 2026-10-16). The nonce cache is built; the per-agent rate limits and the TLS-level connection caps are not, and the sequence-number defense was dropped by ADR-0004's Amendment 2026-05-23. The heartbeat table that records accepted envelopes is unsigned. The agent sets each event's `time`, with no bound against its arrival (R9). Ingest terminates the agents' TLS itself and reads the CN from its own socket, so the accepted trust in a reverse proxy that terminates mTLS (*Threats explicitly accepted in MVP*) does not apply as built. The same process runs detection, and holds the CA's private key and the SMTP credential that SPEC-014's notification and SOAR share (R6).
 - **§3 cg-api.** SPEC-008 Amendment 2026-10-15 brings these mitigations in line with this section: strict schemas, org-scoped user routes, the audit row's actor, target and correlation id, query timeouts, account disable. The authority for strict schemas is this section's Tampering line itself, not ADR-0002 Rule 4, which makes TypeScript the default for user-facing layers and locks no framework (debt #84, closed in Session 41). Still not as planned:
   - Sessions are opaque random tokens in Redis, not signed. One ends after 8 h without use, and 24 h after its login at the latest (SPEC-008's second Amendment 2026-10-16); neither is set per org (debt #20).
@@ -1478,6 +1478,59 @@ and no alert.
   - Manuel's ratification of this amendment is their acceptance.
 
 **Effect on other sections.** R19's data about people in Postgres without a period: rows of silences without an alert are deleted 30 days after the silence ends or the agent is revoked, and those with one stay as alerts do.
+
+## Amendment 2026-12-25, the third (SPEC-021): four sentences on the command lines and users of processes
+
+**Status.** Proposed by Claude Code on 2026-12-25 with SPEC-021 (its Open questions 5), and ratified by
+Manuel the same day, in chat: "si a las cinco y si expreso ala 4 y 5", the 5 being this amendment. It
+corrects three sentences of the Amendment 2026-10-13 and one of the Amendment 2026-10-15, and nothing
+else. What it states as built is what SPEC-021's code brings, and it lands with that code. The threat
+model remains `Accepted`.
+
+**Context.** The Amendment 2026-10-13 was written from ADR-0020's design, before its SPEC and before the
+production bundle. SPEC-021 now builds the capture of the two fields, takes them from what the api can
+read, and closes the list of what is hidden in a line. ADR-0020's Amendment 2026-12-25 says what its
+365 days mean for a backup.
+
+**The amendment.**
+
+- **§8, Information Disclosure, *A compromised api reads them, and more*** (Amendment 2026-10-13),
+  reads: *A compromised api reads neither.* In the bundle the api's ClickHouse user is read-only, so it
+  neither changes a row nor removes a time-to-live, and it may select only the columns the api's
+  queries read, named one by one. `process_command_line`, `process_user_uid`, `subject_user_sid` and
+  the three markers are not among them (SPEC-021 §Data contracts §7). Of a process
+  event it still reads the rest, the image path among it, which can hold a user name. An installation
+  from before SPEC-021's code keeps the wider right until its operator runs the step the upgrade adds,
+  before the new api starts. In the dev stack the api still logs in as the ingest's user, which reads,
+  writes and alters everything. No surface shows the two fields yet; the first that does states its
+  access rules in its SPEC (ADR-0020 §4).
+- **Threats explicitly accepted, *A secret in a form the closed list does not name leaves the
+  endpoint*** (Amendment 2026-10-13): "A positional password, or a token after a flag the list does not
+  know, travels as typed and is kept for 365 days" reads: The list, which Manuel ratified on 2026-12-25,
+  hides a password given by its position in the programs it names, `net use` and `net user` among them.
+  What still travels as typed, and is kept for 365 days, is what SPEC-021 §Data contracts §1 lists under
+  *What is not hidden*: a password by position, or after a short switch with no user beside it, in a
+  program the list does not name; a secret under a name that says nothing, or in the path of an address
+  the list does not name; the rest of a password with a blank typed without quotes; a
+  password that reads as something harmless; a name and its value apart in a form the list does not know;
+  a value a shell would still have to put together; an encoding other than PowerShell's
+  `-EncodedCommand`; a password written to a file or given to a stored procedure; and the few forms more
+  that it gives there. The list grows by amendment, as before.
+- **§8, Information Disclosure, *Command lines and SIDs kept longer than needed*** (Amendment
+  2026-10-13): "and by no copy that outlives it, a backup included (ADR-0020 §Compliance)" reads, for a
+  backup, as ADR-0020's Amendment 2026-12-25 has it. A backup is kept at most 365 days, whatever
+  retention the operator sets for the events, and a restore applies the 365 days to what it brings back,
+  the events kept apart included, before ingest or the api starts. A line can so stay in an encrypted
+  archive up to about 730 days after its arrival, and whoever holds the archive and its passphrase can
+  read it. Nothing in the bundle deletes a backup: that is the operator's. For every other copy the
+  sentence stands.
+- **§1 Agent, *Command lines and users*** (Amendment 2026-10-15), which says that they are not captured
+  and that roadmap §B2 is parked, is updated in place, as that amendment keeps itself current. Roadmap
+  §B2 was reopened on 2026-12-25, and an agent built from SPEC-021's code captures both. No release
+  ships that capture before something reads the two fields, a rule of roadmap §B3 or the AI's triage
+  (SPEC-021 §Operational §8; `docs/security/release-protection.md`).
+
+**Effect on other sections.** None is restated. The rest of both amendments stands.
 
 ## References
 

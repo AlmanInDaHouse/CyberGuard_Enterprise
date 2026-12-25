@@ -37,8 +37,7 @@ custody verb's runbook with the threat model's entries, and closed #166); 51 at 
 close.
 
 "Sweep" in a destination is the debt sweep of the latest handoff's *How
-Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-session-88-resumes`);
-"parked" is roadmap §B2, reopened on 2026-12-25, whose contract, SPEC-021, Manuel ratified that day.
+Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-session-88-resumes`).
 
 ## Open debts
 
@@ -52,13 +51,7 @@ Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-sessi
 | 32 | A 500 that is not connectivity is resent without bound | `handoff-session-33.md:160`; `handoff-session-41.md:761`; `handoff-session-48.md#debts`; `handoff-session-114.md#debts`; `handoff-session-115.md#debts` | F4 pre-release delivery hardening: contract first for permanent rejection versus retry, preserving evidence of dropped batches (S48 delegated). SPEC-017's Amendment 2026-12-08 (`d2d6ea8`, `97ab1ba`) refused or stored the heartbeat's cases the server can classify (its own fields, a lone surrogate, a spread over 100 days); its second Amendment 2026-12-08 (`49be128`, `7b04161`) keeps apart an element ClickHouse refuses and answers its POST `200`; what remains is a POST still answered `500` and resent (ADR-0009 §1): an element refused alone with an error outside ClickHouse's errors about its data and no stored row beside it (an element alone in its POST included), both halves of a split refused outside them, or an isolation past 128 inserts. |
 | 38 | The forensic evidence unit carries no `class_uid` | `handoff-session-34.md:310` | A precondition of any rule that cites an event other than a process event (ADR-0018 §9, SPEC-019 §Out of scope). |
 | 51 | The S4U success measured only on a local account in a workgroup | `handoff-session-35.md:607` | Watch on any other developer machine. |
-| 52 | The process callback writes a `trace` line per record | `handoff-session-36.md:289` | The next change under `agent/cg-agent/src/etw/` (B2's branch, parked). |
-| 53 | The AC-006 line lacks `activity_id` and `event_id` | `handoff-session-36.md:300` | With #52. |
-| 54 | Stale "roadmap §D" / "B2" destinations in the engine and `rules/windows/README.md` | `handoff-session-36.md:168` | B2's implementation branch (parked). |
-| 56 | `alert.json` says the agent's `event_id`s are UUIDv4 | `handoff-session-36.md:323` | B2's implementation branch (parked). |
-| 58 | The schemas require `schema_version`; the wire carries none | `handoff-session-37.md:469` | B2's implementation branch (parked). |
-| 62 | SPEC-005 names the wrong call for exit 9 | `handoff-session-37.md:511` | SPEC-021 (parked). |
-| 64 | ADR-0008's helper names differ from the code's | `handoff-session-38.md:1051`; `handoff-session-38.md:1197` | The code takes ADR-0008's names at the next change to `agent/cg-agent/src/etw/`, under the elevated gate. |
+| 58 | The schemas require `schema_version`; the wire carries none | `handoff-session-37.md:469`; `specs/SPEC-021-agent-process-command-line-and-user.md` (§Scope 8) | The first change that gives CGES a consumer outside the repository, or a version other than 0.1.0: the SPEC that makes it puts `schema_version` on the wire and has the consumers check it. Until then every element is 0.1.0 (ADR-0006 Amendment 2026-10-13). SPEC-021's code changed the schemas and left it open. |
 | 65 | An orphaned marquee agent can still leave its session | `handoff-session-38.md:1063` | Reopen if a gate leaves a session; a `try`/`finally` in each marquee. |
 | 66 | Gate output noise (`logman` text, a stop line with nothing stopped) | `handoff-session-38.md:1070` | The next change to either file. |
 | 73 | ADR-0021 §2 says `ajv-cli` reads JSON | `handoff-session-38.md:1127` | An ADR-0021 amendment, for Manuel's "sí". |
@@ -95,6 +88,12 @@ A debt whose condition is met returns to *Open debts*, recorded by the session t
 
 | # | Debt | Closed by | Entry |
 |---|---|---|---|
+| 52 | The process callback writes a `trace` line per record | SPEC-021's code: neither session's callback writes a line per record (its §Operational §1) | `specs/SPEC-021-agent-process-command-line-and-user.md` (§Scope 8) |
+| 53 | The AC-006 line lacks `activity_id` and `event_id` | SPEC-021's code: the line of an event dropped for an empty name carries both, as SPEC-005 AC-006 asks | `specs/SPEC-021-agent-process-command-line-and-user.md` (§Scope 8) |
+| 54 | Stale "roadmap §D" / "B2" destinations in the engine and `rules/windows/README.md` | SPEC-021's code: the engine's message and comments and that README name roadmap §B3 (its §Data contracts §6) | `specs/SPEC-021-agent-process-command-line-and-user.md` (§Scope 8) |
+| 56 | `alert.json` says the agent's `event_id`s are UUIDv4 | SPEC-021's code: `alert.json` says UUIDv7, which the agent generates; its pattern still takes any version, as SPEC-006 §Operational §5 leaves it | `specs/SPEC-021-agent-process-command-line-and-user.md` (§Scope 8) |
+| 62 | SPEC-005 names the wrong call for exit 9 | SPEC-021's code: SPEC-005's row amended by scope in SPEC-021's *Effect on other documents*: the refusal can come at `StartTraceW` or at `EnableTraceEx2` | `specs/SPEC-021-agent-process-command-line-and-user.md` (§Scope 8) |
+| 64 | ADR-0008's helper names differ from the code's | SPEC-021's code: the helper takes ADR-0008's names, `stop_zombie` and its `StopOutcome` | `specs/SPEC-021-agent-process-command-line-and-user.md` (§Scope 8) |
 | 29 | The Terminate carries no path | `234e227`: an end carries its image's whole name, from its start (capture_ac_027). Its path is decided against: ADR-0011's Amendment 2026-12-24, accepted by Manuel that day. In the lab of 2026-12-20, 6,384 of 49,190 ends carried the cut name | `handoff-session-124.md#debts` |
 | 61 | The sessions buffer in the mode Microsoft advises against at high rates | no commit: no change is due. In the lab of 2026-12-20 (E12) the session lost no event at any step, up to about 4,880 a second, with PE's peak at 27 (`product/sizing-note.md`, *#61*; `product/validation-plan.md`, *Results of the lab of 2026-12-20*) | `handoff-session-124.md#debts` |
 | 50 | A dead subscription that answered 4317 would not be found | no commit: read on PE, Windows 11, in the lab of 2026-12-20 (E7). After the Event Log service restarted, the read ended with 1818, not 4317, the subscription was reopened, and the four logons after it reached the server (`product/validation-plan.md`, *Results of the lab of 2026-12-20*) | `handoff-session-124.md#debts` |

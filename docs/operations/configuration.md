@@ -188,7 +188,7 @@ One attempt is made, with no retry. A failure is logged at `warn` by ingest, `in
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CG_RETENTION_PROCESS_DAYS` | `365` | Days a process event (class 1007) is kept after its arrival. |
+| `CG_RETENTION_PROCESS_DAYS` | `365` | Days a process event (class 1007) is kept after its arrival. Its command line and its user's SID are kept 365 days at most, whatever this says ([data-protection.md](data-protection.md)). |
 | `CG_RETENTION_NETWORK_DAYS` | `365` | Days a network connection event (class 4001) is kept after its arrival. |
 | `CG_RETENTION_LOGON_DAYS` | `365` | Days a logon event (class 3002) is kept after its arrival. |
 | `CG_RETENTION_HEARTBEAT_DAYS` | `30` | Days an agent's heartbeat is kept after its arrival. |

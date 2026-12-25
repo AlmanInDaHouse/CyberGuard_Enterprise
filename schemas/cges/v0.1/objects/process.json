@@ -38,7 +38,20 @@
       "description": "Process exit status from Windows ExitStatus (signed int32). NTSTATUS codes appearing as large positives in unsigned-hex Windows convention will appear as negative integers here. Only meaningful for activity_id=2 (Terminate); see SPEC-005 for the v0.1 emission contract on conditional presence. See ADR-0011 §4 amendment 2026-05-23 part (b)."
     },
     "cmd_line": {
-      "type": "string"
+      "type": "string",
+      "description": "The command line, which the wire carries as process.command_line (ADR-0011 Amendment 2026-10-04). The source cuts it at 1024 UTF-16 code units. Before it leaves the host, the agent puts <redacted> in place of each value that the closed list of SPEC-021 §Data contracts §1 takes for a secret, which can lengthen it to 3328 units at most. Empty on activity_id=2 (Terminate), and on a Launch sent without its kernel record (cg_kernel_record_unavailable)."
+    },
+    "cg_cmd_line_redacted": {
+      "type": "boolean",
+      "description": "Whether the agent put <redacted> in place of something in the command line (SPEC-021 §Data contracts §1). Only on the process of a class 1007 event; absent from parent_process and from an actor's process. False on activity_id=2 (Terminate)."
+    },
+    "cg_cmd_line_possibly_truncated": {
+      "type": "boolean",
+      "description": "Whether the command line, as the source delivered it, had 1024 UTF-16 code units or more, the source's limit, so that its end may be missing. Only on the process of a class 1007 event; absent from parent_process and from an actor's process. False on activity_id=2 (Terminate). See SPEC-021 §Data contracts §2."
+    },
+    "cg_kernel_record_unavailable": {
+      "type": "boolean",
+      "description": "Whether a Launch was sent without its kernel record, which holds the command line and the user: both are then unknown, not empty. Only on the process of a class 1007 event; absent from parent_process and from an actor's process. False on activity_id=2 (Terminate). A Launch of an agent that sends no marker reads as unknown too. See ADR-0020 §2 and SPEC-021 §Data contracts §2."
     },
     "file": {
       "$ref": "file.json"

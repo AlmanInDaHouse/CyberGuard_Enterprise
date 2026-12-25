@@ -40,7 +40,9 @@ schemas/cges/v0.1/
 │   ├── 04_alert_rule_source.json        alert with detection_source = "rule"
 │   ├── 05_alert_ml_source.json          alert with detection_source = "ml" + cg_raw_ref
 │   ├── 06_incident_grouped.json         incident grouping alerts 04 and 05
-│   └── 07_alert_built_in_rule.json      alert of a built-in rule (cg.agent_silent), with no source event
+│   ├── 07_alert_built_in_rule.json      alert of a built-in rule (cg.agent_silent), with no source event
+│   ├── 08_process_start_command_line.json  class 1007, with its command line, its user's SID and the markers
+│   └── 09_auth_login_name_only.json     class 3002, whose user has a name and no uid
 └── examples-invalid/                    events the schema must refuse; CI fails if one validates
 ```
 

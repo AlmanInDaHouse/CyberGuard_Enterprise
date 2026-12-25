@@ -273,9 +273,12 @@ This dependency-ordered document supersedes both for planning.
   written again after a review found everyday lines whose password the
   first one left in clear, and closed with one last pass ("1- si
   hazlo"); what it does not hide is disclosed in SPEC-021 §Data
-  contracts §1. **Next: its code**, on one branch with one elevated
-  gate. No release ships the capture before a rule of §B3 or the AI's
-  triage reads the two fields (SPEC-021 §Operational §8).
+  contracts §1. **Its code landed:** the agent captures both fields, and
+  they reach detection's read-model. No release ships the capture before
+  a rule of §B3 or the AI's triage reads them (SPEC-021 §Operational §8;
+  [the release-protection rule](../security/release-protection.md)).
+  **Left:** the parent at the edge (below), with its own contract, and,
+  before that release, SPEC-021 *Risks*' readings on a real machine.
 - Source measured and decided by Manuel (2026-10-11) and recorded in
   ADR-0020, Accepted on 2026-10-13 with its six co-located amendments:
   the kernel's process events, in a second session of the agent's,
@@ -306,14 +309,11 @@ This dependency-ordered document supersedes both for planning.
   SPEC-006 §Operational §2 names). That removes both the pre-agent false
   negative and the need for the server-side look-back.
 - Blocked by: B1, G and D.
-- Why a separate phase (S27 verification): the wired Kernel-Process
-  provider (keyword 0x10, `agent/cg-agent/src/etw/session.rs:162`) does
-  NOT expose CommandLine or a usable UserSID in ProcessStart. The agent
-  already TRIES both (`session.rs:413-414`, each `unwrap_or_default()`)
-  but the manifest carries neither property, so both resolve to EMPTY —
-  absent, not present-but-empty (documented:
-  `rules/windows/office_spawns_script_host.yml:8-9`;
-  `read-model.ts:114-115`; SPEC-006 §Operational §4).
+- Why a separate phase (S27 verification): Kernel-Process's ProcessStart
+  (keyword 0x10) does NOT expose CommandLine or a usable UserSID. Until
+  SPEC-021's code the agent tried both, and since the manifest carries
+  neither property, both resolved to EMPTY — absent, not
+  present-but-empty (SPEC-006 §Operational §4).
 - Capture options, as listed before ADR-0020 decided between them: (1), in
   a second session joined to Kernel-Process, because the kernel's events
   carry no path (ADR-0020 §Context 5); (2) and (3) are its A2 and A3:
@@ -339,9 +339,9 @@ This dependency-ordered document supersedes both for planning.
   lineage because the command line was empty (SPEC-006 §Operational §4).
 - Owner-STOP before its SPEC is accepted: which rules, that is which
   threats they cover (Part (b) §9).
-- **Status:** parked with B2 from S38 (2026-10-14); since B2 was reopened
-  (S125, 2026-12-25) it waits for B2 and for the rule set, Manuel's.
-- Blocked by: B2.
+- **Status:** parked with B2 from S38 (2026-10-14) to S125; since SPEC-021's
+  code, which carries both fields to the read-model, it waits for the rule set.
+- Blocked by: the owner-STOP above, and no longer by B2.
 - Sequencing: right after B2, as a phase of its own — owner decision,
   S36 (2026-10-12). B2 delivers the fields and no rule, as D delivered
   its classes and no rule.

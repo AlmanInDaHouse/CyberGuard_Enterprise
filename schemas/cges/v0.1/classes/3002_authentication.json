@@ -19,7 +19,12 @@
       "description": "0=Unknown, 1=Logon, 2=Logoff, 3=Authentication Ticket, 4=Service Ticket Request, 5=Service Ticket Renew, 6=Preauth, 99=Other."
     },
     "user": {
-      "$ref": "../objects/user.json"
+      "$ref": "../objects/user.json",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 }
+      },
+      "required": ["name"],
+      "description": "The account of the logon. The class requires its name, which the object itself does not when it has a uid (ADR-0020 §3)."
     },
     "auth_factor": {
       "$ref": "../objects/authentication_factor.json"
