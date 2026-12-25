@@ -1,6 +1,6 @@
 # Agent identities
 
-This document is for the operator of the server. It covers what the server holds of each enrolled agent, how ingest's log shows that it refuses one, an agent's revocation and what undoing one means, an agent's identity copied to another endpoint, a restore's effect on the agents, and the compromise of ingest's CA (SPEC-025). A command runs as root in the bundle's directory ([README.md](README.md)).
+This document is for the operator of the server. It covers what the server holds of each enrolled agent, how ingest's log shows that it refuses one, the alerts for an agent that stops, an agent's revocation and what undoing one means, an agent's identity copied to another endpoint, a restore's effect on the agents, and the compromise of ingest's CA (SPEC-025). A command runs as root in the bundle's directory ([README.md](README.md)).
 
 ## What the server holds of an agent
 
@@ -11,7 +11,8 @@ An enrollment ([install.md](install.md#enroll-the-first-agent)) gives the endpoi
 - the host name, platform and agent version the endpoint last sent, which the endpoint chooses ([data-protection.md](data-protection.md#postgres));
 - a pending certificate: one ingest issued at a renewal and the agent has not yet used;
 - its revocation, with its time and reason, once it is revoked;
-- its copy flag ([A copied identity](#a-copied-identity)), and the start of its process as its last heartbeats gave it; and what the agent last said of the orders it takes: the id of the command key its endpoint was given, the last order it accepted, whether its host is isolated and since when, and when it last refused an order for its signature ([response.md](response.md)).
+- its copy flag ([A copied identity](#a-copied-identity)), and the start of its process as its last heartbeats gave it; and what the agent last said of the orders it takes: the id of the command key its endpoint was given, the last order it accepted, whether its host is isolated and since when, and when it last refused an order for its signature ([response.md](response.md));
+- what the endpoint last said of itself, a server or a workstation, and of the agent's leaving: a stop of the service, a shutdown or a suspend; and how its last silence of 5 minutes or more ended ([An agent that stops reporting](#an-agent-that-stops-reporting)).
 
 Ingest accepts an agent's request only under the agent's certificate or its pending one, each compared with the row byte for byte. A certificate the CA signed that the row does not hold is refused, an older one of the agent's included. The first accepted request under the pending certificate makes it the agent's, and ingest logs `agent certificate promoted` with both certificates' serial numbers. A renewal is a request of the agent's, under its key and the new one, in the last 45 days of its certificate. The agent asks for one, at most once an hour, when the certificate it presents has 45 days left or fewer, and logs `agent certificate renewed` when it keeps the answer ([install.md](install.md#check-that-the-agent-reports)). It keeps its older certificate and key until a request under the new ones is accepted, and goes back to them, logging `the renewed certificate was refused; going on with the older one` with the reason, if the server's handshake refuses the new certificate or ingest refuses it as `agent_superseded` ([A restore of the server](#a-restore-of-the-server)).
 
@@ -34,6 +35,25 @@ docker compose logs --no-color ingest | grep -F -e 'heartbeat rejected' -e 'rene
 ```
 
 The container logs keep five files of 10 MB for each container ([data-protection.md](data-protection.md#container-logs)); a longer record is the installation's log shipping ([configuration.md](configuration.md#logs)).
+
+## An agent that stops reporting
+
+Ingest raises two alerts of its own when an agent goes silent (SPEC-036). Each opens an incident, announced by the email and the webhook as any other is. No rule file holds them, so neither can be turned off or suppressed.
+
+| Alert | What it means | What to do |
+|---|---|---|
+| `cg.agent_stopped`, High: *Agent stopped while the computer was on* | The agent's service was told to stop and was not back in 5 minutes; or the agent came back after 5 minutes or more as another process, on a Windows that had not restarted. | Ask who stopped it: maintenance, an uninstallation, an upgrade that took more than 5 minutes. If nobody did, treat the computer as attacked: stopping the agent takes administrative rights on it. Read what the agent sent before its silence, and start the service again. |
+| `cg.agent_silent`, Medium: *Agent stopped reporting* | The agent said nothing for 15 minutes and gave no reason, on a server, on a computer marked as always on, or on any computer with an alert of Medium or higher in the hour before. | Check that the computer is on and reaches the server, then its service with `sc.exe query CyberGuardAgent` and the agent's log ([install.md](install.md#check-that-the-agent-reports)). When the computer is on, reaches the server and has no agent running, its process was ended: treat it as a stopped one. |
+
+- **Several at once** give one alert and one incident for all, with their number in the title: at least 5 agents, and a tenth of those heard from in the last day, silent within 2 minutes of each other. Look first at what they share: a site's network or power for *stopped reporting at once*, and a deployment tool, or an attacker with rights on all of them, for *were stopped at once*.
+- **A computer that is shut down, restarted or put to sleep** says so and raises nothing. A workstation that goes silent alone, with no alert in the hour before, raises nothing either.
+- **An incident of `cg.agent_silent` closes itself**, as `resolved`, once each of its agents is back and had been running all along, as after a network failure, if nobody had taken it. It stays open when a computer restarted, when an agent did, and when an alert had come before the silence: find out why.
+- **Revoke an agent before you uninstall it**, and before you retire its computer ([Revoking an agent](#revoking-an-agent)). An uninstallation stops the service, which raises `cg.agent_stopped` 5 minutes later. A revoked agent raises nothing.
+
+Ingest raises neither for a while after it starts, or after a store it needs has failed, 5 minutes for a stopped agent and 15 for a silent one, since every agent looks silent then. An alert for an agent that came back does not wait. While ingest is down it raises nothing, and nothing says that it is down: watch the server itself. Two lines of its log say that a silence may go unseen:
+
+- `silence_scan_failed`: a scan could not read or write Postgres, with the error's `code`. The next one runs a minute later.
+- `silence_scan_agent_skipped`: an agent's alert could not be written in three scans in a row, and is not tried again until ingest restarts. The lines `silence_scan_agent_failed` before it give the code.
 
 ## Revoking an agent
 

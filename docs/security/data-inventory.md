@@ -5,8 +5,9 @@ ADRs and SPECs at that commit, its lines on the api's reads restated when the ap
 widened to connections and logons (SPEC-032 §Data contracts §7), its lines on detection, the
 alerts, the suppressions, the explorer, the period report and the webhook restated with v1's code
 (SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15), its lines on a process's name and
-image restated for an end (SPEC-017's second Amendment 2026-12-24), and its lines on the orders to
-an agent written with SPEC-037's code; a later commit can make a line untrue, and the commit that changes
+image restated for an end (SPEC-017's second Amendment 2026-12-24), its lines on the orders to
+an agent written with SPEC-037's code, and its lines on the silent agents with SPEC-036's; a later
+commit can make a line untrue, and the commit that changes
 what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
 advice, and nothing here is a contractual commitment until counsel has turned it into one.
@@ -61,7 +62,7 @@ be corrected.
 2. Each batch travels inside an envelope signed with the agent's Ed25519 key, over TLS 1.3 with
    mutual authentication, to ingest ([security-overview.md](security-overview.md)).
 3. Ingest writes each event as one row of ClickHouse's `cges_events` table, with the agent's id,
-   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:84-157`).
+   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:90-163`).
    Detection reads those rows and writes alerts and incidents to Postgres.
 4. People reach the data through the dashboard, which calls the api; the api reads Postgres and,
    from ClickHouse, the events of classes 1007, 4001 and 3002 (below).
@@ -216,12 +217,19 @@ What the agent leaves out before anything leaves the endpoint
 | Datum | Where it is stored | Retention |
 |---|---|---|
 | Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:38-50`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
-| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:389-396`) | No period |
+| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:416-423`) | No period |
+| What the endpoint says of itself with every heartbeat (`host_state`): whether it is a server or a workstation (`host_kind`), and, when the agent leaves, why: a stop of its service, a shutdown of Windows or a suspend (`leaving`). The whole seconds since Windows and since the agent's process started come with them, are compared and are not kept | The agent's row in Postgres, the last values only (`services/ingest/src/silence/reading.ts`) | No period |
+| The agent's last silence of 5 minutes or more: when it began and ended, what the agent had said before it, how it ended (Windows had restarted, the agent had, neither, or not known), and whether the scan for silent agents took it (`last_silence_*`) | The agent's row in Postgres, the last one only | No period |
+| Whether an admin marked the computer as always on or not (`always_on`), and the silence last listed in each part of the daily summary (`summary_*_since`) | The agent's row in Postgres | No period |
 | The start of the agent's process, from its last heartbeats, for the copy signal | The agent's row in Postgres | No period |
 | What the agent says of the computer with every heartbeat: whether it is a server or a workstation, how many seconds Windows and the agent's process have been running, and, when it may not be heard again, why: the service stopped, Windows shutting down, or the computer going to sleep. When a computer sleeps can say when its user works. Not sent: how long it slept, who is at it, its lid or its battery | The kind and the last reason in the agent's row in Postgres, the last values only; the two counts are compared on arrival (SPEC-036's Amendment 2026-12-25, §3) | No period |
 | What the agent says of the orders it takes: the id of the command key it was given (`command_key_id`), the last order it accepted (`command_sequence`), whether its host is isolated (`isolation`) and since when (`isolation_since`); with the time the server last recorded a change of these (`command_state_at`), and when the agent last refused an order for its signature (`command_signature_refused_at`) | The agent's row in Postgres, the last values only | No period |
 
-A host name can name a person (`docs/operations/data-protection.md:32`).
+A host name can name a person (`docs/operations/data-protection.md:32`). When a computer sleeps and
+wakes says when its user works: the agent sends the reason of a suspend and no more, not the time
+asleep, the lid, the battery or who is there, and the server keeps the last one alone, but for the
+silences below. The heartbeats show as much while they are kept
+(`docs/security/threat-model.md`, its second Amendment 2026-12-25).
 
 ### Events kept apart (`cges_quarantine`)
 
@@ -245,17 +253,18 @@ events are (`:212-214`), and only the server's administrator reads it.
   rules per class (`:196-216`), applied to rows already stored when a period changes
   (`:226-243`).
 - ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
-  (`docs/operations/data-protection.md:142`).
+  (`docs/operations/data-protection.md:144`).
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
   incidents, the triage history, playbook records, agents, enrollment tokens, the rule catalog,
   the rules' states, the suppressions, the detection controls' history and the orders to the
-  agents); nothing in the product deletes a Postgres row (`docs/operations/data-protection.md:132`, `:145`). An alert keeps
+  agents), but for an agent's silence that raised no alert, 30 days after it ended; nothing in the
+  product deletes any other Postgres row (`docs/operations/data-protection.md:133`, `:147`). An alert keeps
   the ids of the events it cites and its matched attributes, a logon's SID and source address or a
   connection's addresses among them, after the events are deleted; a suppression keeps its
   conditions, an explorer search's audit row the values searched for, and an order its reason and,
   for the end of a process, the image path (threat model R19).
 - The backups have no period of their own: removing them is the operator's
-  (`docs/operations/data-protection.md:225`).
+  (`docs/operations/data-protection.md:227`).
 - **[Owner] [Counsel]** Whether 365 days is the right default for each class, and whether Postgres
   records about people (the audit log, users) need a period, is the buyer's decision with counsel;
   the product offers no period for them.
@@ -265,12 +274,12 @@ events are (`:212-214`), and only the server's administrator reads it.
 | Reader | What it reads | Basis |
 |---|---|---|
 | Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions | `services/ingest/src/detect/read-model.ts:158-165` |
-| A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:119` |
+| A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:120` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
 | The api's ClickHouse user | Rows of classes 1007, 4001 and 3002 of `cges_events` alone, each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:29-32` |
 | Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:23`, `:27` |
-| The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:121` |
+| The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:122` |
 
 No product role reads heartbeats or events kept apart.
 
@@ -319,12 +328,14 @@ not*.
 
 | Record | What can be personal in it | Store and retention |
 |---|---|---|
-| Alerts | The ids of the events they cite; a deduplication key that names a process, or a connection's direction and port, or a logon's type and status; the agent; the matched attributes: a process's image path and its parent's, which can hold a user name, a connection's two addresses, a logon's SID and source address, never a user name; the suppression that marked it, if any | Postgres `ingest.alerts`, no period |
+| Alerts | The ids of the events they cite, none for an alert of ingest's own that an agent stopped or went silent (SPEC-036), whose key names the agent and the time; a deduplication key that names a process, or a connection's direction and port, or a logon's type and status; the agent; the matched attributes: a process's image path and its parent's, which can hold a user name, a connection's two addresses, a logon's SID and source address, never a user name; the suppression that marked it, if any | Postgres `ingest.alerts`, no period |
 | Incidents | The agent; the assignee, as a user id | Postgres `ingest.incidents`, no period |
 | Triage history | Each change of an incident's status or assignee, or an alert's status, with old and new values and the Postgres role that made it | Postgres `ingest.triage_history`, no period; the database refuses to change or delete a row |
 | Suppressions | Their rule and conditions, each optional: an agent, an image path or its parent's, a source or destination address or network, a logon's user name, which a viewer never reads; a reason, free text every role reads; the admins who created and revoked them, as user ids | Postgres `ingest.alert_suppressions`, no period; each applies at most 90 days after its creation |
 | Rules' states | A rule disabled or enabled again for the org, with the last change's reason and the admin, as a user id | Postgres `ingest.rule_states`, no period |
 | Detection controls' history | Each change of a rule's state, with its reason, and each creation, change of expiry and revocation of a suppression, with the Postgres role that made it; no condition's value | Postgres `ingest.detection_control_history`, no period; the database refuses to change or delete a row |
+| Agents' silences (SPEC-036) | When a computer stopped being heard and when it came back, which can say when its user was at it: each silence of 15 minutes the agent had not announced, each of 5 after its service was told to stop, and each that ended with the agent started again while Windows had not restarted; with what the agent had said, how it ended, whether an alert came before it, and the alert and the incident it raised. An announced shutdown or suspend has none otherwise | Postgres `ingest.agent_silences`: without an alert, deleted 30 days after it ended or the agent was revoked; with one, no period |
+| The daily summary's record | Nothing: the org, the day and whether it was sent | Postgres `ingest.silence_summaries`, no period |
 | Playbook records | Each step's outcome, an isolation's always in dry run; a dry-run email step stores its rendered subject | Postgres `ingest.playbook_executions`, no period |
 | Notification emails | An incident's id, severity, title and agent id, sent to `CG_NOTIFY_RECIPIENT` through the operator's relay; never for an alert a suppression marks | Leaves the server; the supplied templates hold no account name, address or event body |
 | Webhook posts | An incident's id, org, title, severity, rule id, agent id and the time of the event that raised it, and, from a playbook's step, its rendered text, posted to `CG_NOTIFY_WEBHOOK_URL`; never for an alert a suppression marks | Leaves the server for the receiver the operator chose, often a third party's service; no field an endpoint writes: no host name, user name, process name, image path or address |
@@ -343,7 +354,7 @@ What a person orders an endpoint's agent (SPEC-037), and what the agent answers:
 An analyst or an admin reads the orders, on the dashboard's **Response** page and on a host's; a viewer
 reads none (`services/api/src/response/routes.ts:28`, `:57-67`).
 
-Sources: `docs/operations/data-protection.md:80-85`, `:87`, `:119`, `:169-185`.
+Sources: `docs/operations/data-protection.md:80-85`, `:88`, `:120`, `:171-187`.
 
 ## Data about CyberGuard's own users and the people who reach it
 
@@ -364,7 +375,7 @@ Sources: `docs/operations/data-protection.md:80-85`, `:87`, `:119`, `:169-185`.
 | An email address quoted by a Postgres error (a duplicate user) | The Postgres container log | As the container logs | Root on the host |
 | Two cookies, `__Host-cgsess` and `__Host-cgcsrf` | The user's browser | Until the browser session ends or the user signs out | The browser |
 
-Sources: `docs/operations/data-protection.md:21`, `:71-100`, `:147-167`. The audit log holds no
+Sources: `docs/operations/data-protection.md:21`, `:71-101`, `:149-169`. The audit log holds no
 email address, password, TOTP code, invitation link or enrollment token
 (`docs/operations/data-protection.md:78`).
 
@@ -373,21 +384,21 @@ email address, password, TOTP code, invitation link or enrollment token
 `backup.sh` writes two files, both encrypted with `gpg` (AES256) under `CG_BACKUP_PASSPHRASE`
 (`deploy/docker/backup.sh:58-59`): a dump of Postgres, with every record above, and an archive of
 ClickHouse's database, with every event of every class. They do not hold Valkey, the logs or
-`.env` (`docs/operations/data-protection.md:212-227`). Keeping and deleting them is the
+`.env` (`docs/operations/data-protection.md:214-229`). Keeping and deleting them is the
 operator's.
 
 ## Erasure and data-subject requests
 
 - The bundle has no command or route that exports or deletes one person's data
-  (`docs/operations/data-protection.md:252`). A user of CyberGuard is disabled, which ends their
+  (`docs/operations/data-protection.md:254`). A user of CyberGuard is disabled, which ends their
   sessions and keeps their rows.
 - An endpoint's events leave ClickHouse at the end of their period. The one lever that removes
   them sooner is a shorter period for the whole class, 7 days at the least, which applies to every
-  person alike (`docs/operations/data-protection.md:254`). What Postgres keeps of an endpoint's
+  person alike (`docs/operations/data-protection.md:256`). What Postgres keeps of an endpoint's
   people, an alert's matched attributes, a suppression's `user_name` condition, an explorer
   search's audit row and the image path of a process ordered ended, stays without a period (above).
 - The whole installation is erased with `docker compose down -v` and the removal of the backups,
-  `.env` and shipped logs (`docs/operations/data-protection.md:231-246`); that is logical
+  `.env` and shipped logs (`docs/operations/data-protection.md:233-248`); that is logical
   deletion, not a secure erasure of the media.
 - **[Owner] [Counsel]** How a client answers a request of access or erasure by an employee whose
   logons or processes are stored, given that the product can neither export nor delete one

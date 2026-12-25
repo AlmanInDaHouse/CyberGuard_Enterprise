@@ -865,7 +865,7 @@ The agent's setup removes what it installed in one of two ways, each an uninstal
 - the **default uninstallation** removes the service and the agent's executable, and keeps the agent's data, its identity included, for a later installation;
 - the **purge**, an uninstallation with `CG_PURGE=yes`, first removes the agent's data on the endpoint, then the service and the executable.
 
-Neither removes anything from the server: the agent stays there with the events it sent, and its certificate is not revoked. Like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016).
+Neither removes anything from the server: the agent stays there with the events it sent, and its certificate is not revoked. Revoke the agent first when it is not to come back: the service's stop otherwise raises a High alert 5 minutes later ([agent-identity.md](agent-identity.md#an-agent-that-stops-reporting)). Like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016).
 
 ### The setup to uninstall with
 

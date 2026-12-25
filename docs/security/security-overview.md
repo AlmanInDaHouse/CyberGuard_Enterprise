@@ -66,8 +66,8 @@ test of the repository reads the proxy's outbound traffic.
 | Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99` |
 | Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:17-20`, `:271-280`; `agent/cg-agent/src/canonical.rs:1-3` |
 | Renewal | From 45 days before the end, the agent sends a new public key, signed by its current key and by the new one. The old certificate stops being accepted at the first accepted request under the new one. | `docs/adr/0004-agent-server-protocol.md:208`, `:210`; `agent/cg-agent/src/renewal.rs:31` |
-| Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:38-48` |
-| A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:54-63` |
+| Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:58-68` |
+| A copied identity | Ingest flags an agent whose requests present another of its certificates, or whose heartbeats come from two processes in turn; it writes no alert and revokes nothing; the operator decides | `docs/adr/0004-agent-server-protocol.md:214`; `docs/operations/agent-identity.md:74-83` |
 
 - The TLS listeners and the agent both restrict TLS to version 1.3 and the two suites
   `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` (`agent/cg-agent/src/tls.rs:30-50`,
@@ -118,7 +118,7 @@ test of the repository reads the proxy's outbound traffic.
   log and in the owner's history.
 - **The stores**: each service has its own credential in each store. In Postgres an owner role
   migrates and a runtime role holds, table by table and column by column, the rights its code
-  uses; neither runtime role deletes a row; the api's runtime role cannot change or delete an
+  uses; neither runtime role may delete a row; the api's runtime role cannot change or delete an
   audit row; in ClickHouse the api's user reads only the rows of process, connection and logon
   events, each query within 300 s, and writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
@@ -150,7 +150,7 @@ test of the repository reads the proxy's outbound traffic.
   common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
   are the operator's to change (`docs/operations/configuration.md:415-468`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
-  Disk encryption is the operator's (`docs/operations/data-protection.md:196-202`). The threat
+  Disk encryption is the operator's (`docs/operations/data-protection.md:198-204`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
@@ -172,7 +172,7 @@ test of the repository reads the proxy's outbound traffic.
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
-| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:95` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:96` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
 | Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-50`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
@@ -309,7 +309,7 @@ amendments). The main ones for a buyer:
 | Risk | Where |
 |---|---|
 | Root, or an elevated administrator, on an endpoint defeats the agent's key custody | `docs/security/threat-model.md:214`, `:655-674` |
-| One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:76-92` |
+| One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:96-112` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
 | What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1423-1426` |
