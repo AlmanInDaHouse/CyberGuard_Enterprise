@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-123.md](../handoff-session-123.md)).
+([handoff-session-124.md](../handoff-session-124.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -807,7 +807,11 @@ recommended option:
    (validation-plan.md, *The lab of 2026-12-20*); its kit P6 and E14's
    simulator landed (`089b24d`, `1a7dbd8`), the WSL2 distribution `cg-lab`
    and the Windows assets 0.9.0 and 0.9.1 made ready; the campaign waits on
-   Manuel (`docs/handoff-session-123.md`).
+   Manuel (`docs/handoff-session-123.md`). S124: the campaign run from 2026-12-20
+   to 2026-12-24, with its results in validation-plan.md (*Results of the lab
+   of 2026-12-20*); #50 and #61 closed by it and #29 by its fixes; what it did
+   not read is in #59, #145, #167, #170, #203, #204 and #206
+   (`docs/handoff-session-124.md`).
 8. **Manuel's approval, the freeze lifted** as
    `docs/security/release-protection.md` says, the first release,
    deploy_ac_019's release half and deploy_ac_020 from the published
@@ -816,6 +820,62 @@ recommended option:
    documents** (a data-processing statement, an incident-response runbook
    for CyberGuard itself, a security overview from the threat model, the
    erasure and retention position), then the sale.
+
+### The order to the AI-native SOC (S124, 2026-12-25)
+
+Manuel's order of 2026-12-25 ("acepto ese orden"), for what the Blueprint promises and the
+repository does not hold yet: no AI and no UEBA exists (`services/ml/` is a README), SOAR's
+containment runs in dry-run only, and the only source of events is the Windows agent. The
+Blueprint's §15 leaves UEBA and AI for its Phase 6; this order brings the AI analyst forward,
+since it works on the data the product already has.
+
+1. **The v1.1 response** (ADR-0023): isolate a host and kill a process, under a human's
+   confirmation. Steps 7 to 9 above, the validation and the first release, go on in parallel.
+2. **The AI analyst:** it summarises an incident, explains it citing its events, proposes the next
+   steps and answers questions over the org's events, with read-only access. **The session that
+   opens it first asks Manuel how he wants its architecture**, at his request ("que me haga
+   preguntas"), before any draft; the questions are below.
+3. **More data:** the command line (SPEC-021, §B2), files, and a first source that is not the agent.
+4. **UEBA:** baselines per user, host and process (Blueprint §11), with its 14-day warm-up.
+5. **XDR and SOAR complete:** endpoint, network, identity and mail correlated; live playbooks; the AI
+   investigates each alert and leaves the response prepared for a human to approve.
+
+What holds in every step: ADR-0005, so no AI output isolates, kills or deletes on its own; an
+evaluation over test incidents before each release of an AI function; the events the AI reads are
+attacker-controlled text (a file's name can carry an instruction), so it holds no right to act; and
+the product is not described as XDR, UEBA or AI before the step that makes it true has landed.
+
+**The models: Manuel's choice of 2026-12-25,** hosted APIs, Mistral's and Jev's, for zero data
+retention (ZDR) and European rules ("lo vamos a hacer por api de mistral y jev"). It replaces the
+local model of Blueprint §1 and of ADR-0002, whose A4 rejects hosted AI APIs, so it needs an ADR of
+its own with that amendment, his to ratify, and the threat model's. What the vendors' pages said that
+day, to be read again when the step opens:
+
+- **Mistral.** The EU endpoint, `api.eu.mistral.ai`, costs 10 % more and serves chat with function
+  calling; its Agents, Batch and Files features are not regional. The default endpoint promises no
+  location. ZDR is requested per account, on pay-as-you-go, for stateless calls, and Mistral may
+  refuse it (<https://docs.mistral.ai/inference/regional-inference>,
+  <https://docs.mistral.ai/admin/monitor-comply/zero-data-retention>).
+- **Jev** (TypeSafe) answers typed questions with probabilities and writes no text, which fits triage
+  and not summaries. ZDR is on request. Its privacy policy says it is hosted primarily in the United
+  States, and no EU region was found (<https://typesafe.ai/legal/privacy-policy>,
+  <https://docs.typesafe.ai/introduction>). **That conflicts with the reason for the choice:** until
+  TypeSafe confirms EU processing in writing, or Manuel accepts the transfer, no customer data goes
+  to it.
+
+The questions for Manuel, at least:
+
+1. Whose account and key: each client's own, or ours, which makes us a processor with a
+   sub-processor and pays the calls.
+2. What may leave the server: whole events, or events with user, host and path names replaced by
+   tokens that the server turns back.
+3. Whether the AI is off until an admin of the client turns it on, and what a client that allows no
+   egress gets (nothing, or a local model behind the same interface).
+4. Jev: wait for an EU region, accept the transfer, or let Mistral do the triage too.
+5. When it runs: on each incident, or when an analyst asks; and the spending ceiling per client.
+6. What it may read, who may see its answers, and how long questions and answers are kept.
+7. Where it lives: the Python service of ADR-0002, or a module of the api, now that no model runs
+   locally.
 
 ## Out of this plan (post-MVP deferrals — not phases)
 

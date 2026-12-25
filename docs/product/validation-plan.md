@@ -26,7 +26,7 @@ lab is H1, the development host, as the server, and H2 as the one endpoint, with
 network, licences and preparation checks, the experiments' machines and the order of the campaign.
 What it leaves out is debts #203 and #204, and E1's sizing waits for a host of SPEC-023's baseline
 (#187, #188). The text from before is kept; each section it supersedes carries a note dated
-2026-12-20.
+2026-12-20. The verdicts are at the end, in *Results of the lab of 2026-12-20*.
 
 ## The lab of 2026-12-20
 
@@ -573,7 +573,8 @@ On PE and V-2019, from an administrator's desktop, the setup downloaded with the
   - Does the dialog show above the setup's window and take the keyboard at once, or after one click
     on it or its taskbar button (SPEC-024 `:2665-2672`)?
   - If it does not, item 1's choice reopens for the wizard.
-- **Scaling.** The display at 100 %, 150 % and 200 %.
+- **Scaling.** The display at 100 %, 150 % and 200 %; on a screen that offers no 200 %, 175 % stands
+  for it (Manuel, 2026-12-24).
 - **Closing the setup's window** while the dialog shows.
 - **Cancellations.**
   - A cancellation during preflight.
@@ -619,8 +620,8 @@ On V-10, V-11 and V-2019, each from a checkpoint:
 - **A persistent log failure under the SCM.** The log's volume is filled on a disposable
   checkpoint.
 - **A rotated production archive.** The agent runs until its log rotates: one active file and five
-  archives of 10 MiB (install_ac_010). PE's log grew about 72 KiB an hour in the lab of 2026-12-20:
-  at that rate the first rotation takes about six days and the six files about five weeks.
+  archives of 10 MiB (install_ac_010). PE's log grew about 39 KiB an hour in the lab of 2026-12-20:
+  at that rate the first rotation takes about eleven days and the six files about nine weeks.
 
 On PE the same reboot and shutdown, and a power loss: its power cut (the battery removed too, on a
 laptop), then the identity and the buffered events' outcome read.
@@ -1090,3 +1091,92 @@ Waiting on Manuel:
   evaluation's window on its page;
 - the phone's data allowance, and the hotspot's check between PE and H3;
 - the ISOs, downloaded on the home network.
+
+## Results of the lab of 2026-12-20
+
+The campaign ran in Session 124 on the machines of *The lab of 2026-12-20*: S in `cg-lab` on H1,
+which is not the supported deployment, installed on 2026-12-20; and PE, H2 with Windows 11 Home
+build 26300 and 4 logical processors, from 2026-12-21 to 2026-12-24. The build was `089b24d`,
+unsigned: the server's images as 0.9.0, and on PE 0.9.1, but for E2's reinstallation with 0.9.0,
+made to upgrade it. Manuel ran every step on PE. The evidence is on H1, outside this repository:
+window titles and account names of the operator's are in it.
+
+| Experiment | Verdict | What it showed | Not read |
+|---|---|---|---|
+| E1 | Pass, installation only | The bundle installed on S by the runbook, and served the campaign | The sizing (#187, #188) |
+| E2 | Pass, with findings | The failure paths before enrollment, the service, the rerun, the upgrade to 0.9.1, the older setup refused (1638), the uninstallation and the reinstallation with the identity kept, the purge, a used token; `labuser` read and wrote nothing under the protected directories; #167's subject, below; the audit and dump settings, below | What the dashboard showed of the three capture classes rests on the operator's note; the server holds their rows |
+| E3 | Pass, with findings | The setup as SYSTEM from a startup task, nobody signed in: enrolled, and the first heartbeat sent 4.6 s after the setup started | A Group Policy startup script (#203). The first attempt ended with 24, before any request to the server, and left no reason |
+| E4 | Pass, with findings | The elevation asked when *Install* is pressed; its refusal, 1602; the dialog's *Cancel*, 22; the setup's window closed with the dialog open, 1602; the dialog in front and with the keyboard in five starts of five; readable at 100, 150 and 175 %; the keys typed in the dialog seen by no observer at medium or at low integrity; SmartScreen, below | An observer with UIAccess, an elevated one, the clipboard |
+| E5 | Pass, with findings | Restarts at 60, 120 and 300 s, the reset period, a deliberate stop not restarted, a revoked agent that neither restarted nor enrolled again and dropped its refused batches | The other three permanent failures (#204) |
+| E6 | Pass, with findings | The identity kept across a reboot, three shutdowns and a power loss, and none left by a shutdown during enrollment; the loss counted at the shutdown during delivery, during enrollment and, in its second run, during a retry wait, and the stop's order read in the first and the last; the 58 s deadline expired by a final request that got no answer (1066, code 12, entry 1003) | The expiry in the capture teardown and at the watchdog, a filled log volume, the rotated archive (#145, #204) |
+| E7 | Pass | After the Event Log service restarted, the read ended with 1818, not 4317; the subscription was reopened, and the four logons after it reached the server, none missing (#50) | Windows 10 and Server 2019 |
+| E9 | Not applicable | PE is a Home edition | R18's control, the volume's encryption (#170) |
+| E12 | Pass | P was 27 events a second. The session lost no event at any step, up to about 4,880 made a second: no change is due (#61). The agent's ring dropped 56,638 events: at the step of about 4,880 a second, and at the one of about 2,530 that opened 200 processes and 2,000 connections a second; none up to 2,400. The server's detection reached its ceiling | The detection delay under that load |
+| E13 | Pass | Sleep and resume; the pre-created `C:\CyberGuardSetup` in E2 | A domain controller (#203), WDAC (#204) |
+| E14 | Pass, with findings | An hour of ordinary use, 1,613 events, with no alert; 31 of the build's 46 rules triggered, each by its own trigger and no other; an alert 11 to 19 s after its event | The other 15 rules, which no trigger of the kit simulates |
+| E8, E10, E11 | Not in this lab | | All of them (#203, #204) |
+
+The clocks of PE and S were up to about 3 s apart, so a time between the two carries that error.
+
+### What the audit and dump readings say (SPEC-024, Open questions 4 and 5)
+
+On PE, a Windows 11 Home whose audit and dump settings nobody had changed:
+
+- successful and failed logons are both audited; for account lockouts only the successes, so
+  the failures of the locked-out accounts are coverage the agent does not have there; no account has a
+  policy of its own;
+- a system crash leaves a small dump, five kept; no `LocalDumps` key exists, for the agent, the
+  setup or any program, so Windows is not set to keep a local dump of either. The queue of Windows
+  Error Reporting was not read;
+- the page file is not cleared at a shutdown, hibernation is on and fast startup available: memory of
+  the agent's can reach the disk through the page file and the hibernation file, which leaves R18's
+  control to the volume's encryption.
+
+### What #167's readings say
+
+- **The setup's 27.** A hand-made `C:\ProgramData\CyberGuard` with the inherited access list, and one
+  protected but with a read entry for the users, are refused with 27. One protected, with SYSTEM and
+  the Administrators alone, is accepted, and the setup goes on.
+- **The rerun** of the registered setup on an enrolled, running endpoint ends with 0: no enrollment,
+  the same identity, executable and settings. It stops and starts the service, 0.3 s apart.
+- **Not read:** a retry after any of 40 to 45.
+
+### What SmartScreen does with the unsigned setup (E4)
+
+One opening of each, with SmartScreen as Windows and Edge leave it:
+
+- downloaded with Edge, which warned and asked whether to keep the file, and kept: the setup opened
+  with no other warning;
+- with the mark of a file from the internet and nothing of Edge's, written by hand as another way of
+  downloading leaves it: Windows showed its blue warning before the setup, with the same bytes and
+  with a file one byte longer.
+
+Signing the setup is ADR-0022's Open question 1.
+
+### What it found, and where it went
+
+- **The server took a client gone in the middle of a request for a copy of the agent**, and flagged
+  it for good: fixed (#252). The flag of the lab's first agent stays, since it is written once.
+- **The agent's log said neither why a stop lost its events nor which control stopped it**, did not
+  say that Windows had refused an Application log entry, logged a failed read of the Security log at
+  five of the seven shutdowns of Windows it ran through, and added the batches the server refused to
+  the ring's losses: the Amendments 2026-12-24 to SPEC-017, SPEC-020 and SPEC-024.
+- **A process that ended just before the agent's 60 s sweep of its cache lost its identity**: its end
+  arrived with a `process.uid` that is not its start's. It happened to 117 of 49,409 ends, three of them
+  in E12's step of 200 processes a second. SPEC-005's Amendment 2026-12-24.
+- **The end of a process carries its name cut to 14 characters, and no path**: 6,384 of 49,190 ends
+  carry another name than their start (#29). An end now carries the whole name, and still no path:
+  ADR-0011's Amendment 2026-12-24, which Manuel accepted that day.
+- **An Application log entry is best effort when Windows shuts down**: the reboot and three of the
+  four shutdowns left none. The runbook says so since #254.
+- **In the first shutdown during a retry wait the agent left no record** after its capture ended:
+  neither the loss nor the stop. The cause is not shown (#145).
+- **Detection at its ceiling was logged as an error**: a warning since #254.
+- **The api did not stop**: at the documented `docker compose stop` Docker killed it after 10 s (137),
+  with the requests in flight. It ignored the signal; and in the api and in the ingest the connection
+  of a request in flight held the stop for up to 72 s. Fixed in #258.
+- **After the last openings of the setup on PE, all closed without installing,** one directory of the
+  package cache, its preflight's, was waiting for Windows' next start to be removed.
+- **The kit** passed readings that had no data, and expected outcomes the contract does not give:
+  corrected (#253). E4's key observer gave no times and counted one window as several: corrected with
+  the agent's fixes.
