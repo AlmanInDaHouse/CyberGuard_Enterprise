@@ -73,7 +73,10 @@ jobs:
           }
           if (-not $made) { throw "the distribution was not made" }
 
-      - run: cargo test -p cg-agent --features response-tests --test probe_mac -- --test-threads=1 --nocapture
+      - name: "Green: the two tests of the machines behind the host"
+        env:
+          CG_RESPONSE_TESTS_GUEST: cg-guest
+        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_006_isolated_host -- --test-threads=1 --nocapture machine
       - name: "Red: no permit of the adapter to the server"
         if: always()
         continue-on-error: true
