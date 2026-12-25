@@ -43,7 +43,7 @@ const HEADINGS: Record<SummaryPart, string> = {
 };
 
 const SAID = {
-  stop: "said its service was told to stop",
+  stop: "said that it was stopping",
   shutdown: "said it was shutting down",
   suspend: "said it was going to sleep",
 };

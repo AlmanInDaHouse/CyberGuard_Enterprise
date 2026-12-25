@@ -164,7 +164,7 @@ describe("silent_ac_014 — what it lists", () => {
         "Not heard from for 7 days or more:",
         `- LAPTOP-10, agent ${long}, since ${at(7 * DAY)}, said nothing`,
         `- LAPTOP-08, agent ${week}, since ${at(8 * DAY)}, said it was shutting down`,
-        `- LAPTOP-09, agent ${stopped}, since ${at(9 * DAY)}, said its service was told to stop`,
+        `- LAPTOP-09, agent ${stopped}, since ${at(9 * DAY)}, said that it was stopping`,
       ].join("\n"),
     });
     expect(await records()).toEqual([record("sent")]);
