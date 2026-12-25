@@ -16,10 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use cg_agent::custody::{self, Kind, Policy};
+use cg_agent::service::command_key::CommandKey;
 use cg_setup::codes;
 use cg_setup::record::{Created, Record, RECORD, RECORD_LIMIT};
 use cg_setup::staging::{
-    read_record, reverse, stage, Files, Name, Reversal, Setup, SetupCustody, Step, Watch,
+    self, read_record, reverse, Attempt, Files, Name, Reversal, Setup, SetupCustody, Step, Watch,
 };
 use cg_setup::Refusal;
 
@@ -50,6 +51,15 @@ fn setup<'a>(root: &Root, watch: &'a (dyn Watch + 'a)) -> Setup<'a> {
 
 fn quiet(_: Step) -> Result<(), String> {
     Ok(())
+}
+
+/// The staging of a setup given no command key.
+fn stage(
+    setup: &Setup<'_>,
+    files: Option<Files<'_>>,
+    service_running: bool,
+) -> Result<Attempt, Refusal> {
+    staging::stage(setup, files, service_running, None)
 }
 
 /// What a route that stages writes, and its fingerprint.
@@ -215,6 +225,7 @@ fn package_staging_the_record_has_exactly_its_four_keys() {
         created: all_created(),
         fingerprints: staged.fingerprints.clone(),
         service_running: true,
+        command_key: None,
     };
     let bytes = record.to_bytes();
     let value: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
@@ -241,12 +252,99 @@ fn package_staging_the_record_has_exactly_its_four_keys() {
         created: BTreeSet::new(),
         fingerprints: BTreeSet::new(),
         service_running: false,
+        command_key: None,
     };
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&empty.to_bytes()).unwrap(),
         serde_json::json!({"format": 1, "created": [], "fingerprints": [], "service_running": false})
     );
     assert_eq!(Record::parse(&empty.to_bytes()), Ok(empty));
+}
+
+/// A command key as `command-key.js` prints it.
+const KEY: &str = "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY";
+
+/// The second Amendment 2026-12-25, point 3: the record of a setup given a
+/// command key has a fifth member, the key or `none` as given; that of one
+/// given none keeps its four, which an earlier setup wrote too.
+#[test]
+fn install_ac_021_the_record_holds_the_command_key() {
+    for given in [KEY, "none"] {
+        let record = Record {
+            created: all_created(),
+            fingerprints: Staged::new().fingerprints,
+            service_running: true,
+            command_key: CommandKey::parse(given),
+        };
+        let bytes = record.to_bytes();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+        let keys: Vec<&String> = value.as_object().expect("an object").keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "command_key",
+                "created",
+                "fingerprints",
+                "format",
+                "service_running"
+            ],
+            "{value}"
+        );
+        assert_eq!(value["format"], serde_json::json!(1));
+        assert_eq!(value["command_key"], serde_json::json!(given));
+        assert_eq!(Record::parse(&bytes), Ok(record));
+    }
+
+    let with = |member: &str| {
+        format!(r#"{{"format":1,"created":[],"fingerprints":[],"service_running":false,{member}}}"#)
+    };
+    let key = format!(r#""command_key":"{KEY}""#);
+    assert!(Record::parse(with(&key).as_bytes()).is_ok());
+    for (what, member) in [
+        ("null", r#""command_key":null"#.to_string()),
+        ("a number", r#""command_key":1"#.to_string()),
+        ("empty", r#""command_key":"""#.to_string()),
+        ("another form", r#""command_key":"C:\\x""#.to_string()),
+        (
+            "a character short",
+            format!(r#""command_key":"{}""#, &KEY[..42]),
+        ),
+        ("given twice", format!("{key},{key}")),
+        ("a sixth member", format!(r#"{key},"path":"C:\\x""#)),
+    ] {
+        let reason = Record::parse(with(&member).as_bytes()).expect_err(what);
+        assert!(!reason.contains("C:\\"), "{what}: {reason}");
+        assert!(!reason.contains(&KEY[..42]), "{what}: {reason}");
+    }
+}
+
+/// The key is in the record alone, on a route that stages and on the one that
+/// starts, and stays there when the stop rewrites it.
+#[test]
+fn install_ac_021_the_staging_writes_the_command_key_in_its_record() {
+    let key = CommandKey::parse(KEY);
+    let root = Root::bare();
+    let staged = Staged::new();
+    let on = setup(&root, &quiet);
+    let attempt = staging::stage(&on, Some(staged.files()), false, key.clone()).expect("staged");
+    let read = |on: &Setup<'_>| read_record(on).unwrap().expect("a record");
+    assert_eq!(read(&on).command_key, key);
+    assert_eq!(
+        std::fs::read_to_string(path(&root, Name::StagedConfig)).unwrap(),
+        staged.config,
+        "the staged configuration holds no key"
+    );
+    drop(attempt.after_stop(&on, true, Ok(())).expect("rewritten"));
+    let record = read(&on);
+    assert!(record.service_running);
+    assert_eq!(record.command_key, key, "the rewrite keeps it");
+
+    let root = Root::empty();
+    let on = setup(&root, &quiet);
+    drop(staging::stage(&on, None, true, key.clone()).expect("the record"));
+    let record = read(&on);
+    assert_eq!(record.command_key, key);
+    assert_eq!(record.created, BTreeSet::new(), "nothing is staged");
 }
 
 #[test]
@@ -327,6 +425,7 @@ fn package_staging_a_fresh_host_gets_the_directories_the_record_the_anchor_and_t
         created: all_created(),
         fingerprints: staged.fingerprints.clone(),
         service_running: false,
+        command_key: None,
     };
     assert_eq!(attempt.record(), &expected);
     drop(attempt);
@@ -397,6 +496,7 @@ fn package_staging_the_route_that_starts_writes_the_record_alone() {
         created: BTreeSet::new(),
         fingerprints: BTreeSet::new(),
         service_running: true,
+        command_key: None,
     };
     assert_eq!(attempt.record(), &expected);
     drop(attempt);
@@ -1126,6 +1226,7 @@ fn package_reversal_more_records_that_fail_their_checks() {
         created: all_created(),
         fingerprints: BTreeSet::new(),
         service_running: true,
+        command_key: None,
     }
     .to_bytes();
     large.extend(std::iter::repeat_n(b' ', RECORD_LIMIT));

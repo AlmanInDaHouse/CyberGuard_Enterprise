@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
+use cg_agent::service::command_key::CommandKey;
 use cg_setup::service::{
     not_the_products, product_command_line, start_arguments, Configuration, FAILURE_RESET_SECONDS,
     LOCAL_SYSTEM, OWN_PROCESS, PRODUCT_SERVICE, RESTART_DELAYS_MS, STOP_WITHIN,
@@ -148,7 +149,7 @@ fn package_service_the_rest_of_the_command_line_is_exact() {
 fn package_service_the_start_arguments() {
     let fingerprints: BTreeSet<String> = [fingerprint('b'), fingerprint('a')].into();
     assert_eq!(
-        start_arguments(&fingerprints),
+        start_arguments(&fingerprints, None),
         vec![
             "--adopt-staged-config".to_string(),
             format!("--trust-anchor-sha256={}", fingerprint('a')),
@@ -157,9 +158,50 @@ fn package_service_the_start_arguments() {
         "--adopt-staged-config once, then each fingerprint"
     );
     assert_eq!(
-        start_arguments(&BTreeSet::new()),
+        start_arguments(&BTreeSet::new(), None),
         Vec::<String>::new(),
         "with an empty list, the service is started with none"
+    );
+}
+
+/// The second Amendment 2026-12-25, point 3: a command key goes after the
+/// adoption's arguments when there are any, and alone otherwise.
+#[test]
+fn install_ac_021_the_command_key_follows_the_adoptions_arguments() {
+    let text = "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY";
+    let fingerprints: BTreeSet<String> = [fingerprint('a')].into();
+    for given in [text, "none"] {
+        let key = CommandKey::parse(given).expect("a key");
+        assert_eq!(
+            start_arguments(&fingerprints, Some(&key)),
+            vec![
+                "--adopt-staged-config".to_string(),
+                format!("--trust-anchor-sha256={}", fingerprint('a')),
+                format!("--command-key={given}"),
+            ]
+        );
+        assert_eq!(
+            start_arguments(&BTreeSet::new(), Some(&key)),
+            vec![format!("--command-key={given}")]
+        );
+    }
+}
+
+/// The service reads what the setup passes as the setup means it.
+#[cfg(windows)]
+#[test]
+fn install_ac_021_the_service_reads_the_setups_command_key() {
+    use cg_agent::service::command_key::parse_start;
+    use cg_agent::service::migration::Start;
+    let key = CommandKey::parse("WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY").expect("a key");
+    let fingerprints: BTreeSet<String> = [fingerprint('e')].into();
+    assert_eq!(
+        parse_start(&start_arguments(&fingerprints, Some(&key))),
+        Ok((Start::Adopt(fingerprints), Some(key.clone())))
+    );
+    assert_eq!(
+        parse_start(&start_arguments(&BTreeSet::new(), Some(&key))),
+        Ok((Start::Plain, Some(key)))
     );
 }
 
@@ -189,12 +231,12 @@ fn package_service_the_migration_arguments() {
     }
     let fingerprints: BTreeSet<String> = [fingerprint('e')].into();
     assert_eq!(
-        parse_start(&start_arguments(&fingerprints)),
+        parse_start(&start_arguments(&fingerprints, None)),
         Ok(Start::Adopt(fingerprints)),
         "the service reads the adoption's arguments as the adoption"
     );
     assert_eq!(
-        parse_start(&start_arguments(&BTreeSet::new())),
+        parse_start(&start_arguments(&BTreeSet::new(), None)),
         Ok(Start::Plain),
         "and an empty list's as a start that adopts nothing"
     );

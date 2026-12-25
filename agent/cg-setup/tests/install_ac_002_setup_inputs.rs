@@ -452,4 +452,6 @@ fn package_preflight_the_exit_codes_are_item_7s() {
         [40, 41, 42, 43, 44, 45]
     );
     assert_eq!([PURGE_REFUSED, PURGE_INCOMPLETE], [46, 47]);
+    // SPEC-024's second Amendment 2026-12-25, point 6.
+    assert_eq!(PURGE_ISOLATION_KEPT, 50);
 }

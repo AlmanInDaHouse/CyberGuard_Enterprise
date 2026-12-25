@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt as _;
 use std::path::PathBuf;
 
-use cg_setup::cli::{parse, Command};
+use cg_setup::cli::{parse, Command, PurgeStep};
 use cg_setup::codes;
 use cg_setup::preflight::Request;
 
@@ -51,6 +51,7 @@ fn package_cli_the_verbs_and_their_options() {
             migrate_legacy: Some("keep".into()),
             trust_anchors: Some("sha256:aa".into()),
             ui: None,
+            command_key: None,
         })),
         "in any order"
     );
@@ -65,6 +66,7 @@ fn package_cli_the_verbs_and_their_options() {
             migrate_legacy: Some("remove".into()),
             trust_anchors: Some("sha256:bb".into()),
             ui: None,
+            command_key: None,
         }))
     );
     // A value may hold '=' and spaces: only the first '=' separates.
@@ -148,6 +150,42 @@ fn package_cli_preflight_takes_the_setups_window_once() {
     }
 }
 
+/// Preflight's `--command-key`, `CG_COMMAND_KEY` (SPEC-024's second Amendment
+/// 2026-12-25, points 1 and 3), at most once, an empty value not given. Its
+/// form is preflight's to refuse, with 24, so any value is taken here; no
+/// other verb takes it, configure reading it from the record.
+#[test]
+fn install_ac_021_preflight_alone_takes_the_command_key() {
+    for value in ["none", "a value of no form", "="] {
+        let option = format!("--command-key={value}");
+        assert_eq!(
+            parse(&args(&["preflight", "--ui=4", &option])),
+            Ok(Command::Preflight(Request {
+                ui: Some("4".into()),
+                command_key: Some(value.into()),
+                ..Request::default()
+            })),
+            "{value}"
+        );
+    }
+    assert_eq!(
+        parse(&args(&["preflight", "--command-key="])),
+        Ok(Command::Preflight(Request::default()))
+    );
+    for text in [
+        &["preflight", "--command-key=none", "--command-key=none"][..],
+        &["preflight", "--command-key=", "--command-key="],
+        &["preflight", "--command-key"],
+        &["preflight", "--Command-key=none"],
+        &["configure", "--command-key=none"],
+        &["reverse", "--command-key=none"],
+        &["purge", "--command-key=none"],
+        &["custody", "--command-key=none"],
+    ] {
+        refused(text);
+    }
+}
+
 /// Any other command line is 40.
 #[test]
 fn package_cli_any_other_command_line_is_40() {
@@ -215,15 +253,24 @@ fn package_cli_an_argument_that_is_not_unicode_is_40() {
 fn package_cli_purge_takes_confirm_once() {
     assert_eq!(
         parse(&args(&["purge"])),
-        Ok(Command::Purge { confirmed: false })
+        Ok(Command::Purge(PurgeStep {
+            confirmed: false,
+            uninstallation: false,
+        }))
     );
     assert_eq!(
         parse(&args(&["purge", "--confirm="])),
-        Ok(Command::Purge { confirmed: false })
+        Ok(Command::Purge(PurgeStep {
+            confirmed: false,
+            uninstallation: false,
+        }))
     );
     assert_eq!(
         parse(&args(&["purge", "--confirm=yes"])),
-        Ok(Command::Purge { confirmed: true })
+        Ok(Command::Purge(PurgeStep {
+            confirmed: true,
+            uninstallation: false,
+        }))
     );
 }
 
@@ -274,17 +321,36 @@ fn package_cli_purge_confirms_only_with_the_uninstallation() {
         (&["--confirm=", "--action=4"], false),
         (&["--action=4"], false),
     ] {
-        assert_eq!(
-            purge(options),
-            Ok(Command::Purge { confirmed }),
-            "{options:?}"
-        );
+        match purge(options) {
+            Ok(Command::Purge(step)) => assert_eq!(step.confirmed, confirmed, "{options:?}"),
+            other => panic!("{options:?}: {other:?}"),
+        }
     }
     for value in ["x", "-4", "4 ", " 4", "4.0", "uninstall"] {
         let option = format!("--action={value}");
         let line = refused(&["purge", "--confirm=yes", &option]);
         assert!(line.contains("--action="), "{line}");
         assert!(!line.contains(&option), "{line}");
+    }
+    // Whether the step is an uninstallation's, whatever `--confirm=` says
+    // (the second Amendment 2026-12-25, point 6).
+    for (options, uninstallation) in [
+        (&["--action=4"][..], true),
+        (&["--confirm=", "--action=4"], true),
+        (&["--confirm=yes", "--action=0004"], true),
+        (&["--action=6"], false),
+        (&["--confirm=yes", "--action=6"], false),
+        (&["--action=99999999999999999999999"], false),
+        (&["--action="], false),
+        (&["--confirm=yes"], false),
+        (&[], false),
+    ] {
+        match purge(options) {
+            Ok(Command::Purge(step)) => {
+                assert_eq!(step.uninstallation, uninstallation, "{options:?}")
+            }
+            other => panic!("{options:?}: {other:?}"),
+        }
     }
     refused(&["purge", "--action=4", "--action=4"]);
     refused(&["purge", "--action=", "--action=6"]);

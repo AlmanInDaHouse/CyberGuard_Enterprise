@@ -1,11 +1,13 @@
 //! The setup's inputs (SPEC-024 §Data contracts §3 and its Amendment
 //! 2026-11-09, item 2): the bootstrap file's keys, and their validation, which
-//! the wizard's input will share.
+//! the wizard's input shares; and the command key (its second Amendment
+//! 2026-12-25, points 1 and 2), which no bootstrap file holds.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use cg_agent::service::anchor::is_fingerprint;
+use cg_agent::service::command_key::CommandKey;
 use zeroize::{Zeroize, Zeroizing};
 
 /// The keys a bootstrap file admits, and requires: any other is refused.
@@ -54,6 +56,21 @@ const KNOWN: &[&str] = &[
     "tls",
     "tls.minimum_version",
 ];
+
+/// The command key of `text`, the variable `CG_COMMAND_KEY`'s value or the
+/// wizard's field, by the service's own rule: empty is none given. The error
+/// is the reason, which quotes no value: the key is public, but what is there
+/// in its place may not be.
+pub fn command_key(text: &str) -> Result<Option<CommandKey>, String> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    CommandKey::parse(text).map(Some).ok_or_else(|| {
+        "CG_COMMAND_KEY is neither the server's public key as command-key.js prints it, 43 \
+         characters, nor none"
+            .to_string()
+    })
+}
 
 /// What the setup is given. Its `Debug` writes no token.
 pub struct Inputs {

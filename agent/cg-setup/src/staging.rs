@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use cg_agent::custody::{self, Handle, Kind, Policy, Principal, Shape};
+use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::layout::{classify_names, HostState, Names};
 use cg_agent::service::{InstalledPaths, READ_LIMIT};
 use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
@@ -459,11 +460,13 @@ fn rewrite_record(setup: &Setup<'_>, record: &Record) -> Result<(), String> {
 /// and the data root, remove what an earlier attempt left, and write the
 /// record, then, on a route that stages (`files`), the anchor and the
 /// configuration. Only a route that stages creates `<P>` or the data root.
+/// The record takes the `command_key` the setup was given, on either.
 /// A failure after the record removes what it names before this returns.
 pub fn stage(
     setup: &Setup<'_>,
     files: Option<Files<'_>>,
     service_running: bool,
+    command_key: Option<CommandKey>,
 ) -> Result<Attempt, Refusal> {
     let staging = files.is_some();
     let (product_root, created_product_root) =
@@ -491,6 +494,7 @@ pub fn stage(
             created,
             fingerprints: files.map(|f| f.fingerprints.clone()).unwrap_or_default(),
             service_running,
+            command_key,
         },
     };
 

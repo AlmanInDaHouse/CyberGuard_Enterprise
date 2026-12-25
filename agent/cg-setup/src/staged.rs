@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::InstalledPaths;
 use toml::{Table, Value};
 use zeroize::{Zeroize, Zeroizing};
@@ -89,12 +90,14 @@ pub fn check_staged(paths: &InstalledPaths, text: &str) -> Result<(), String> {
 }
 
 /// What a route that stages takes in, checked: the configuration and the
-/// anchor to stage, and the fingerprints the service is started with. Its
-/// `Debug` writes neither file.
+/// anchor to stage, and the fingerprints and the command key the service is
+/// started with. Its `Debug` writes neither file.
 pub struct Staged {
     pub config: Zeroizing<String>,
     pub anchor: Vec<u8>,
     pub fingerprints: BTreeSet<String>,
+    /// The wizard's field; a bootstrap file holds none.
+    pub command_key: Option<CommandKey>,
 }
 
 impl std::fmt::Debug for Staged {
@@ -103,6 +106,7 @@ impl std::fmt::Debug for Staged {
             .field("config", &"<redacted>")
             .field("anchor_bytes", &self.anchor.len())
             .field("fingerprints", &self.fingerprints)
+            .field("command_key", &self.command_key)
             .finish()
     }
 }
@@ -125,5 +129,6 @@ pub fn stage_inputs(
         config,
         anchor: staged_anchor(certificates),
         fingerprints: inputs.fingerprints.clone(),
+        command_key: None,
     })
 }

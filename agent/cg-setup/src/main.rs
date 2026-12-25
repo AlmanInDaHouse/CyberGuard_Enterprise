@@ -28,7 +28,6 @@ fn main() -> ExitCode {
 fn run(arguments: &[std::ffi::OsString]) -> Result<(), Refusal> {
     use cg_setup::cli::{parse, Command};
     use cg_setup::platform::{check_elevation, check_platform};
-    use cg_setup::service::PURGE_WITHIN;
     use cg_setup::verbs::{self, Machine};
     use cg_setup::version::SETUP_VERSION;
 
@@ -42,10 +41,12 @@ fn run(arguments: &[std::ffi::OsString]) -> Result<(), Refusal> {
     check_platform()?;
     let command = command?;
     check_elevation()?;
-    // Unconfirmed, the purge reads nothing under <P> and opens no service
-    // (the Amendment 2026-11-15, point 3): every default uninstallation.
-    if matches!(command, Command::Purge { confirmed: false }) {
-        return Ok(());
+    // Unconfirmed, the purge step reads nothing under <P> and opens no service
+    // (the Amendment 2026-11-15, point 3): every default uninstallation, which
+    // lifts an isolation all the same (the second Amendment 2026-12-25, point
+    // 6).
+    if let Command::Purge(step) = command {
+        return verbs::run_purge_step(step);
     }
     // The custody verb reads the host for itself (SPEC-024 Amendment
     // 2026-11-19, points 2 and 3).
@@ -57,8 +58,7 @@ fn run(arguments: &[std::ffi::OsString]) -> Result<(), Refusal> {
         Command::Preflight(request) => verbs::preflight(&machine, &request),
         Command::Configure(request) => verbs::configure(&machine, &request),
         Command::Reverse => verbs::reverse(&machine),
-        Command::Purge { .. } => verbs::purge(&machine, PURGE_WITHIN),
-        Command::Custody(_) | Command::Version => Ok(()),
+        Command::Custody(_) | Command::Purge(_) | Command::Version => Ok(()),
     }
 }
 

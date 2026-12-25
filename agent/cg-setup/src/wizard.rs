@@ -6,13 +6,14 @@
 //! dialog, the process that started the setup (`crate::starter`) and the
 //! verb's route (`crate::verbs`) are Windows'.
 
+use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::names::migration_layout;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::codes::{
     Refusal, ALREADY_CONFIGURED, ANCHOR, CONSOLE_LAYOUT, INVALID_INPUT, NO_INPUT, UNTRUSTED_PATH,
 };
-use crate::inputs::{parse_table, Inputs};
+use crate::inputs::{self, parse_table, Inputs};
 use crate::staged::Staged;
 
 /// `WixBundleUILevel` of the setup's full window, the one value that lets the
@@ -193,6 +194,8 @@ pub struct Fields {
     pub fingerprints: String,
     /// `enrollment.token`.
     pub token: Zeroizing<String>,
+    /// `CG_COMMAND_KEY`, optional (the second Amendment 2026-12-25, point 2).
+    pub command_key: String,
 }
 
 impl std::fmt::Debug for Fields {
@@ -203,6 +206,7 @@ impl std::fmt::Debug for Fields {
             .field("anchor_path", &self.anchor_path)
             .field("fingerprints", &self.fingerprints)
             .field("token", &"<redacted>")
+            .field("command_key", &self.command_key)
             .finish()
     }
 }
@@ -241,6 +245,12 @@ impl Fields {
         parse_table(document)
     }
 
+    /// The command key's field, checked as `CG_COMMAND_KEY` is; `None` when
+    /// it is empty.
+    pub fn command_key(&self) -> Result<Option<CommandKey>, String> {
+        inputs::command_key(&self.command_key)
+    }
+
     /// Zero the token and empty it.
     pub fn clear_token(&mut self) {
         self.token.zeroize();
@@ -275,8 +285,9 @@ impl Closed {
 pub enum Answer {
     /// A submission accepted: its input, checked.
     Input(Staged),
-    /// A pending host's configuration kept.
-    Keep,
+    /// A pending host's configuration kept, with the command key's field,
+    /// checked.
+    Keep(Option<CommandKey>),
     Closed(Closed),
 }
 

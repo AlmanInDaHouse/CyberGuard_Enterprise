@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use cg_agent::custody::{self, Policy, Principal};
 use cg_agent::service::anchor::{check_certificates, is_fingerprint};
+use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::layout::{classify, HostState};
 use cg_agent::service::migration::{self, Choice, DEFAULT_REFUSAL};
 use cg_agent::service::{InstalledPaths, READ_LIMIT};
@@ -23,7 +24,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 use zeroize::Zeroizing;
 
 use crate::codes::{Refusal, ANCHOR, BOOTSTRAP_ACCESS, INVALID_INPUT, OWN_STATE};
-use crate::inputs::{parse_bootstrap, Inputs};
+use crate::inputs::{self, parse_bootstrap, Inputs};
 pub use crate::staged::Staged;
 use crate::staged::{placeholder_id, stage_inputs};
 use crate::wizard::{
@@ -43,6 +44,9 @@ pub struct Request {
     /// `WixBundleUILevel`, preflight's `--ui` (SPEC-024 Amendment
     /// 2026-11-13, point 1).
     pub ui: Option<String>,
+    /// `CG_COMMAND_KEY`, as given: preflight's `--command-key` (its second
+    /// Amendment 2026-12-25, points 1 and 3), which every route takes.
+    pub command_key: Option<String>,
 }
 
 fn given(value: Option<&str>) -> Option<&str> {
@@ -61,6 +65,7 @@ impl Request {
             migrate_legacy: given(migrate_legacy).map(str::to_string),
             trust_anchors: given(trust_anchors).map(str::to_string),
             ui: None,
+            command_key: None,
         }
     }
 
@@ -70,6 +75,20 @@ impl Request {
             ui: given(ui).map(str::to_string),
             ..self
         }
+    }
+
+    /// This request with `CG_COMMAND_KEY`, an empty one not given.
+    pub fn with_command_key(self, command_key: Option<&str>) -> Self {
+        Request {
+            command_key: given(command_key).map(str::to_string),
+            ..self
+        }
+    }
+
+    /// The command key asked for, or 24 for a value of another form.
+    pub fn checked_command_key(&self) -> Result<Option<CommandKey>, Refusal> {
+        inputs::command_key(self.command_key.as_deref().unwrap_or(""))
+            .map_err(|reason| Refusal::new(INVALID_INPUT, format!("invalid input: {reason}")))
     }
 
     /// The setup has its full window: the wizard may show (point 1).
@@ -292,12 +311,17 @@ fn take_in(host: &Host, path: &Path) -> Result<Staged, Refusal> {
 }
 
 /// The wizard's submission (SPEC-024 Amendment 2026-11-13, point 4): its
-/// fields as a bootstrap file's keys (24), then `take_inputs`. There is no
-/// file, so 23 does not apply.
+/// fields as a bootstrap file's keys, and its command key (24), then
+/// `take_inputs`. There is no file, so 23 does not apply.
 pub fn take_fields(host: &Host, fields: &Fields) -> Result<Staged, Refusal> {
     let invalid = |reason: &str| Refusal::new(INVALID_INPUT, format!("invalid input: {reason}"));
     let inputs = fields.inputs().map_err(|reason| invalid(&reason))?;
-    take_inputs(host, &inputs, invalid)
+    let command_key = fields.command_key().map_err(|reason| invalid(&reason))?;
+    let staged = take_inputs(host, &inputs, invalid)?;
+    Ok(Staged {
+        command_key,
+        ..staged
+    })
 }
 
 /// The inputs' checks, alike for a bootstrap file and the wizard: the trust
