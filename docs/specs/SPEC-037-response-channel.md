@@ -446,6 +446,19 @@ Claude Code's, inside ADR-0023, on 2026-12-25. Each names what was discarded.
 - **The runbooks**, with the code: `install.md` (the key, the local release, the codes, what the purge removes), `upgrade.md` (the key on an upgrade), `data-protection.md` (the new tables and columns), `backup-and-restore.md` (the command key's id beside the forensic key's), and a runbook of its own for an analyst, `response.md`.
 - **The release's check of the imports** of `cg-agent.exe` and `cg-setup.exe` admits `fwpuclnt.dll`, and `iphlpapi.dll` for the host's resolvers (`agent/cg-agent/tests/package_executable.rs`, `.github/scripts/release-windows.mjs`). `windows-sys` gains features and no crate is added.
 
+## Amendment 2026-12-25: whose code, and the row of a refused one
+
+**Status.** Claude Code's, inside the contract Manuel ratified that day. It adds a check and names a column; no answer or route changes.
+
+**What surfaced it.** The code of §Operational §2's acts on users, before it landed. A user's sessions are deleted when an admin disables them, but a store that fails at that moment can leave one (SPEC-008 Amendment 2026-10-15, item 9), and §Operational §2 checks the code of "the session's user" without saying that the user must still be active. And §Data contracts §8 gives a refused code's row no target, for the orders alone.
+
+**The amendment.**
+
+- **§Operational §2, the code.** It is an active user's. The code of a user who is disabled, or who has no confirmed factor, is refused as a wrong one, for the orders and for the acts on users.
+- **§Data contracts §8.** For the five acts on users, a refused code's row has the user the request names as its `target_id`, as written in the path and not looked up; a creation has none. The orders' rows have none, as stated.
+
+**Effect.** responseapi_ac_002 gains the disabled user's case, and a change to the role a user already has, which asks for a code too. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0023](../adr/0023-response-channel-v1-1.md), [ADR-0004](../adr/0004-agent-server-protocol.md), [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md), [ADR-0010](../adr/0010-agent-privilege-model-mvp.md), [ADR-0011](../adr/0011-cges-process-activity-v0-1.md), [ADR-0022](../adr/0022-single-node-production-deployment.md).
