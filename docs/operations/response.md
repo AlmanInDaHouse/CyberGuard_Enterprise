@@ -55,7 +55,7 @@ Look at this today, not during an incident: a host that takes no orders has to b
 
 1. **Is it the right host?** Open the incident; its **Host** section links to the host's page. The name is the one the computer gives itself, so compare the agent's id too.
 2. **Who depends on it?** A file server, a domain controller, a DNS server or a gateway stops serving everyone. CyberGuard does not know what a host is for. For a server, speak to its owner first, or end the process alone.
-3. **Is it there?** Read **Last heartbeat**. An order waits for its host for 15 minutes and then expires. The form warns you when the host has not been seen in the last 2 minutes.
+3. **Is it there?** Read **Last heartbeat**. An order waits for its host for 15 minutes and then expires. The form warns you when the host had not been seen in the 2 minutes before the page was read: on a page that has been open for a while, load it again first.
 4. **How does it reach the server?** Through a VPN, the isolation will not hold: read [A laptop behind a VPN](#a-laptop-behind-a-vpn).
 5. **Does it run virtual machines or WSL?** Read [Virtual machines, WSL and containers](#virtual-machines-wsl-and-containers).
 6. **Who can go to it?** Remote desktop and remote support stop working. If the server were lost, only someone at the computer could release it, with an administrator's account that signs in there with no network: a local one, or one that Windows remembers.
@@ -75,7 +75,7 @@ Then look once more after 5 minutes: an isolation that also cut the agent from t
 ## Isolate several hosts
 
 1. On **Agents**, select the hosts, or every host of the page with the box of the table's head. The selection is one page's, of up to 50 hosts: for more, repeat it page by page.
-2. Choose **Isolate**. The form names the hosts, those that take no orders and those not seen in the last 2 minutes.
+2. Choose **Isolate**. The form names the hosts, those that take no orders and those not seen in the 2 minutes before the page was read.
 3. One reason and one code are for all of them. Choose **Confirm isolation**.
 4. Read the answer host by host. Those that were **Not ordered** come first, each with its reason: they are what is left for you to do.
 5. Choose **Follow the orders**, and check that every order ends in **Done**.

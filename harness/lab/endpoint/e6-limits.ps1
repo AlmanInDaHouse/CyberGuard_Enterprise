@@ -8,8 +8,8 @@
 #   -Case stall      a stalled final request: with ingest's container paused on S (docker pause;
 #                    -ServerPaused says it is), the service is stopped (sc.exe stop) and timed
 #                    from CIM: the stop's 60-second deadline expiring and its diagnostics, the
-#                    service's code (12 when it expires, install.md :795) and entry 1003, which
-#                    names the work pending and counts the events not delivered (:805); the
+#                    service's code (12 when it expires, install.md :848) and entry 1003, which
+#                    names the work pending and counts the events not delivered (:858); the
 #                    agent's stop lines. The deadline expires only when the final request may
 #                    outlast it: [heartbeat] request_timeout_seconds at 58 or more (the agent
 #                    keeps 2 of the 60 seconds, service/mod.rs; the capture's teardown takes
@@ -30,12 +30,12 @@
 #                    agent.5.jsonl exists and one more rotation followed, then the readings: one
 #                    active file and five archives, each at most 10 MiB, every line valid JSON
 #                    under 64 KiB, and each file's owner and DACL, read as SYSTEM, as they were
-#                    (install_ac_010; install.md :805). The former agent.toml is written back
+#                    (install_ac_010; install.md :858). The former agent.toml is written back
 #                    after it, on every exit once the change was made, a failure's included.
 #                    Before the change its text is kept in the run's folder as
 #                    agent.toml.former, the way back by hand when that write fails (on PE, which
 #                    has no checkpoint): an agent.toml that still holds a token line (install.md
-#                    :775, a removal after the enrollment that failed) is refused before any
+#                    :801, a removal after the enrollment that failed) is refused before any
 #                    change, so that no token reaches the evidence, which leaves the machine.
 #                    An idle endpoint does not get there in the default 240 minutes: at debug
 #                    PE wrote about 72 KiB an hour in the lab of 2026-12-20: some 142 hours
@@ -245,9 +245,9 @@ function Invoke-Rotation {
         }
         # The run's folder keeps the former text, and the evidence leaves the machine: an
         # agent.toml that still holds a token line, whose removal after the enrollment failed
-        # (install.md :775), is refused before any change.
+        # (install.md :801), is refused before any change.
         if ($current -match '(?m)(^|[{,])\s*(["'']?enrollment["'']?\s*\.\s*)?["'']?token["'']?\s*=') {
-            Exit-Lab -Code 1 -Message 'agent.toml still holds a token line (install.md :775): rotation starts from an enrolled endpoint whose agent.toml holds none, since the run keeps its text in the evidence'
+            Exit-Lab -Code 1 -Message 'agent.toml still holds a token line (install.md :801): rotation starts from an enrolled endpoint whose agent.toml holds none, since the run keeps its text in the evidence'
         }
         if (-not $formerCopy) { Exit-Lab -Code 1 -Message 'the run has no evidence folder to keep the former agent.toml in' }
         Write-LabFile -Path $formerCopy -Text $current

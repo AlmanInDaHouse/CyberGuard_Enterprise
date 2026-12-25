@@ -80,7 +80,7 @@ if ($onPE) {
 }
 if ($SettleSeconds -lt 0 -or $LogonWaitSeconds -lt 30 -or $ObserveSeconds -lt 35) {
   Stop-LabUsage ('-SettleSeconds is 0 or more, -LogonWaitSeconds 30 or more, -ObserveSeconds 35 ' +
-    'or more (a heartbeat goes at least every 30 s, install.md:712)')
+    'or more (a heartbeat goes at least every 30 s, install.md:737)')
 }
 
 Assert-LabElevated $dry
@@ -132,7 +132,7 @@ $null = Invoke-LabStep $run 'eventlog-before' 'the Event Log service, its proces
   $state.dependentsRunningBefore = @(Get-E7RunningDependents)
   Get-Service -Name 'EventLog' -DependentServices | Select-Object Name, Status | Format-Table -AutoSize
 }
-$null = Invoke-LabStep $run 'audit-policy' 'the Logon and Account Lockout audit policy (install.md:734-739)' {
+$null = Invoke-LabStep $run 'audit-policy' 'the Logon and Account Lockout audit policy (install.md:759-764)' {
   & auditpol.exe /get /subcategory:"{0CCE9215-69AE-11D9-BED3-505054503030},{0CCE9217-69AE-11D9-BED3-505054503030}" /r
   "auditpol exit code: $LASTEXITCODE"
   $perUser = @(& auditpol.exe /list /user /v /r | Select-String 'S-1-')

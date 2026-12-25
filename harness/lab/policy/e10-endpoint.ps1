@@ -24,13 +24,13 @@ The phases, in order (README.md gives the commands of each, and e10-dc-gpo.ps1's
   and DACLs after the policy, then a restart (the plan's step 2); -NoRestart leaves it out.
 - Readings, after the restart (the plan's step 3): the owners and DACLs; the service's start and
   its code; the setup's result on a rerun (without CG_BOOTSTRAP); the custody verb's show and
-  dry run (install.md:525-635), in C:\CyberGuardCustodyE10, created as install.md:544-570 gives
+  dry run (install.md:549-659), in C:\CyberGuardCustodyE10, created as install.md:568-594 gives
   it, the asset copied there only when its SHA-256 is its SHA256SUMS line.
-- Act: the runbook's repair (install.md:576-635): the service stopped (:580-585), show and the
+- Act: the runbook's repair (install.md:600-659): the service stopped (:604-609), show and the
   mode's dry run again, the act on -Plan only when that dry run prints the plan the operator
   read (-Mode, -Plan, from the Readings run's dry run), then the dry run once more, which names
-  any act left (:629).
-- Recover: the setup run again as install.md:634 says (-WithBootstrap when the dry run named an
+  any act left (:653).
+- Recover: the setup run again as install.md:658 says (-WithBootstrap when the dry run named an
   identity), then the service, the agent's identity lines and the owners and DACLs: whether the
   runbook brings the endpoint back.
 Apply then Readings again, after Recover, read the repair against the policy still linked.
@@ -125,7 +125,7 @@ function Invoke-E10CustodyReadings {
   if (-not $state.custodyReady) { return }
   $exe = Join-Path $CustodyDir 'cg-setup.exe'
   $show = Invoke-LabCustody $run $exe '' '' 'show'
-  $null = Invoke-LabStep $run 'custody-operator' 'whether the operator''s SID is among the owners show printed (install.md:594)' {
+  $null = Invoke-LabStep $run 'custody-operator' 'whether the operator''s SID is among the owners show printed (install.md:618)' {
     $sid = $null
     foreach ($line in @(& whoami.exe /user /fo csv /nh)) {
       if ($line -match '"(S-1-[0-9-]+)"') { $sid = $Matches[1] }
@@ -217,13 +217,13 @@ switch ($Phase) {
     $run.Summary.custody = @{ ready = $state.custodyReady; mode = $state.mode; plan = $state.plan
       flags = $state.flags }
     $run.Summary.next = @("e10-endpoint.ps1 -ParameterFile <this machine's parameter file> -Phase Act -Mode $($state.mode) " +
-        "-Plan $($state.plan) (read the dry run first: install.md:613-616), after a restart and a sign-in " +
-        'as another administrator (install.md:576)')
+        "-Plan $($state.plan) (read the dry run first: install.md:637-640), after a restart and a sign-in " +
+        'as another administrator (install.md:600)')
   }
   'Act' {
     $state.custodyReady = Initialize-LabCustodyDirectory $run $CustodyDir $CustodyAsset $CustodySha256
     if (-not $dry -and -not $state.custodyReady) { Save-LabSummary $run; exit 1 }
-    $null = Invoke-LabStep $run 'service-stop' 'sc.exe stop CyberGuardAgent; the verb acts with it stopped (install.md:580-585)' {
+    $null = Invoke-LabStep $run 'service-stop' 'sc.exe stop CyberGuardAgent; the verb acts with it stopped (install.md:604-609)' {
       & sc.exe stop CyberGuardAgent
       "sc.exe stop exit code: $LASTEXITCODE (1062: already stopped; 1060: absent)"
       Wait-LabServiceSettled -TimeoutSeconds 90 -StableSeconds 5
@@ -236,11 +236,11 @@ switch ($Phase) {
       Save-LabSummary $run
       exit 1
     }
-    $null = Invoke-LabStep $run 'room' 'free space on the custody directory''s volume (install.md:601)' {
+    $null = Invoke-LabStep $run 'room' 'free space on the custody directory''s volume (install.md:625)' {
       '{0:N1} GiB free' -f ((Get-PSDrive -Name $CustodyDir.Substring(0, 1)).Free / 1GB)
     }
     $exe = Join-Path $CustodyDir 'cg-setup.exe'
-    # The runbook's order (install.md:589-625): show, the dry run, then the act on its plan. The
+    # The runbook's order (install.md:613-649): show, the dry run, then the act on its plan. The
     # act runs only on the plan the operator read, which this dry run must print again.
     $null = Invoke-LabCustody $run $exe '' '' 'show'
     $fresh = Invoke-LabCustody $run $exe $Mode '' 'dry-run'
@@ -266,11 +266,11 @@ switch ($Phase) {
     $remaining = @($state.flags | Where-Object { "$_" -match '^act ' })
     if ($remaining.Count -gt 0) {
       $run.Summary.next = @("e10-endpoint.ps1 -ParameterFile <this machine's parameter file> -Phase Act -Mode $Mode " +
-          "-Plan $($state.plan) (install.md:629)")
+          "-Plan $($state.plan) (install.md:653)")
     } else {
       $run.Summary.next = @('e10-endpoint.ps1 -ParameterFile <this machine''s parameter file> -Phase Recover ' +
           '[-WithBootstrap, with a new bootstrap file at bootstrapPath, where the dry run printed identity ' +
-          'lines] (install.md:632-634)')
+          'lines] (install.md:656-658)')
     }
   }
   'Recover' {
@@ -279,13 +279,13 @@ switch ($Phase) {
     $state.setupExitCode = Invoke-LabSetup $run $SetupPath $setupArgs 'recover'
     if ($null -ne $BootstrapPath) {
       if ($state.setupExitCode -eq 0) {
-        $null = Invoke-LabStep $run 'bootstrap-delete' 'delete the bootstrap file once the setup exited 0 (install.md:452-458)' {
+        $null = Invoke-LabStep $run 'bootstrap-delete' 'delete the bootstrap file once the setup exited 0 (install.md:476-482)' {
           Remove-Item -LiteralPath $BootstrapPath
           "removed: $BootstrapPath"
         }
       } else {
         Write-LabNote $run ("the bootstrap file stays: $BootstrapPath, whose token may still be usable " +
-          '(install.md:452: delete it once its token can no longer be used)')
+          '(install.md:476: delete it once its token can no longer be used)')
       }
     }
     $null = Invoke-LabStep $run 'service-settle' 'the service, settled' {

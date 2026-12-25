@@ -183,7 +183,7 @@ physical disconnection, and does not cut every virtual machine (`docs/security/t
 - Either party may terminate for material breach not cured within [30] days of notice.
 - On termination the Customer stops using the Software [and uninstalls it]. Customer Data stays
   with the Customer: the Vendor holds none. The Documentation describes removal of the Agent
-  (`docs/operations/install.md:807-911`) and erasure of a whole installation
+  (`docs/operations/install.md:860-964`) and erasure of a whole installation
   (`docs/operations/data-protection.md:231-246`), which is logical deletion, not a secure erasure
   of media (`docs/security/data-inventory.md:384-386`).
 - Surviving clauses: [§5, §6, §9-§12].

@@ -91,10 +91,10 @@ $script:CgLogDir = Join-Path $script:CgAgentDir 'logs'
 $script:CgProgramFiles = $env:ProgramFiles
 if ($env:ProgramW6432) { $script:CgProgramFiles = $env:ProgramW6432 }
 $script:CgAgentExe = Join-Path $script:CgProgramFiles 'CyberGuard\Agent\cg-agent.exe'
-# install.md :369 and :423: the inputs' directory and the bootstrap file, created with these.
+# install.md :369 and :437: the inputs' directory and the bootstrap file, created with these.
 $script:CgDirectorySddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $script:CgFileSddl = 'O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)'
-# install.md :688: the service's command line and the D: part of its security.
+# install.md :712: the service's command line and the D: part of its security.
 $script:CgServicePath = '"C:\Program Files\CyberGuard\Agent\cg-agent.exe" --service --config "C:\ProgramData\CyberGuard\agent\agent.toml"'
 $script:CgServiceDacl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLORC;;;IU)(A;;CCLCSWLORC;;;SU)'
 # A token for the failure paths refused before any enrollment: the setup requires a non-empty
@@ -1218,7 +1218,7 @@ function Save-LabEvents {
 }
 
 # Reads a file whole with every sharing mode and closes it at once: a reader that holds
-# agent.jsonl open stops its rotation (install.md :714).
+# agent.jsonl open stops its rotation (install.md :739).
 function Read-LabSharedBytes {
     param([string]$Path)
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
@@ -1544,7 +1544,7 @@ function Read-LabBootstrapToken {
 
 # Whether a file holds the token, in UTF-8 or UTF-16 (Burn's and Windows Installer's logs). The
 # plain copy lives in this process alone, which ends with the run, as the runbook's PowerShell
-# holds the token until it is closed (install.md :452).
+# holds the token until it is closed (install.md :476).
 function Test-LabFileHoldsSecret {
     param([Parameter(Mandatory = $true)][string]$Path, [System.Security.SecureString]$Secret)
     if ($null -eq $Secret -or $Secret.Length -eq 0) { return $false }
@@ -1622,9 +1622,9 @@ function New-LabDummyToken {
     return $secure
 }
 
-# install.md :406-428: bootstrap.toml created new with its protection before the token is
+# install.md :420-442: bootstrap.toml created new with its protection before the token is
 # written into it, with S's ports from the parameter file (enrollPort, heartbeatPort; 8444 and
-# 8443 by default, install.md :431-432). -Scheme, -Fingerprints and -Sddl write the failure
+# 8443 by default, install.md :445-446). -Scheme, -Fingerprints and -Sddl write the failure
 # paths' variants.
 function New-LabBootstrap {
     param(
@@ -1662,14 +1662,14 @@ function New-LabBootstrap {
 
 function Remove-LabBootstrap {
     param([string]$Path)
-    Invoke-LabAction -Describe "Remove-Item $Path (install.md :452-458)" -Action {
+    Invoke-LabAction -Describe "Remove-Item $Path (install.md :476-482)" -Action {
         if ([System.IO.File]::Exists($Path)) { Remove-Item -LiteralPath $Path }
         Add-LabResult -Name "bootstrap removed $(Split-Path -Leaf $Path)" -Observed (-not [System.IO.File]::Exists($Path)) -Expected $true
     }
 }
 
-# The setup's command as the runbook writes it (install.md :444-448, :833-836, :855-858;
-# upgrade.md :260-263, :327-330), started with Start-Process -Wait -PassThru, which keeps a
+# The setup's command as the runbook writes it (install.md :458-462, :886-889, :908-911;
+# upgrade.md :260-263, :348-351), started with Start-Process -Wait -PassThru, which keeps a
 # windowed program's exit code. -NoWait returns the process for E8's interruptions;
 # -DefaultLog gives no -log, so that Burn writes its log where it does by itself (E3). -Secret is
 # the bootstrap file's token: each log is read for it before it is copied into the evidence.
@@ -1722,7 +1722,7 @@ function Start-LabSetup {
 }
 
 # The run's end: its exit code, in decimal and as Burn's log writes it, the lines that carry the
-# result (install.md :656-664; upgrade.md :307-313), Burn's and the MSI's logs copied.
+# result (install.md :680-688; upgrade.md :328-334), Burn's and the MSI's logs copied.
 function Complete-LabSetup {
     param([Parameter(Mandatory = $true)]$Run, [int]$TimeoutSeconds = 1800)
     if (-not $Run.Process.HasExited) { [void]$Run.Process.WaitForExit($TimeoutSeconds * 1000) }
@@ -1753,7 +1753,7 @@ function Complete-LabSetup {
 }
 
 # Copies Burn's and the MSI's logs into the evidence's burn\, each read first for the bootstrap
-# file's token (install.md :664 says no log holds it): a log that holds it is not copied, and the
+# file's token (install.md :688 says no log holds it): a log that holds it is not copied, and the
 # reading is recorded. Returns the names copied.
 function Copy-LabSetupLogs {
     param([System.IO.FileInfo[]]$Files, [System.Security.SecureString]$Secret)
@@ -1790,10 +1790,10 @@ function ConvertFrom-LabBurnTime {
 }
 
 # ---------------------------------------------------------------------------------------------
-# The custody verb (install.md :525-648)
+# The custody verb (install.md :549-672)
 # ---------------------------------------------------------------------------------------------
 
-# install.md :544-572: its inputs' directory, created new, and cg-setup.exe copied into it with
+# install.md :568-596: its inputs' directory, created new, and cg-setup.exe copied into it with
 # Administrators as its owner; exits 1 when the runbook says to stop.
 function Install-LabCustodyVerb {
     param([Parameter(Mandatory = $true)][string]$Directory, [string]$Source, [string]$Sha256)
@@ -1900,7 +1900,7 @@ function Set-LabAgentConfig {
     return $original
 }
 
-# install.md :680-688: sc.exe's five readings saved raw, and their values read from CIM, the
+# install.md :704-712: sc.exe's five readings saved raw, and their values read from CIM, the
 # registry and sdshow's SDDL (no label of sc.exe's text is parsed).
 function Save-LabServiceRecord {
     param([string]$Label = 'service')

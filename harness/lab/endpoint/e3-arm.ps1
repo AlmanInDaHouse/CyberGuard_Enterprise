@@ -5,7 +5,7 @@
 # by a computer-startup script a Group Policy object assigns (-Trigger gpo, the domain members),
 # or by a startup task that runs as SYSTEM (-Trigger task, a workgroup PE: the plan's *Licences*).
 #
-# It prepares what install.md :360-429 prepares, as an administrator, elevated: the inputs'
+# It prepares what install.md :360-443 prepares, as an administrator, elevated: the inputs'
 # directory, the setup and the anchor checked, bootstrap.toml with the token, which it reads
 # before its first action at the runbook's prompt. It copies e3-system-run.ps1, common.ps1 and the
 # parameter file (as e3-params.json) into that directory, which SYSTEM and Administrators alone

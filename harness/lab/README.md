@@ -224,7 +224,7 @@ files, and keep their own field names.
 | `inputsDir`, `custodyDir` | The runbook's inputs' directory, `C:\CyberGuardSetup`, and the custody verb's, `C:\CyberGuardCustody` | `endpoint/` |
 | `server`, `enrollPort`, `heartbeatPort` | A name of `CG_AGENT_SERVER_NAMES` and S's two published ports, 8444 and 8443 by default | `endpoint/`, each step that writes a bootstrap file |
 | `fingerprints`, `anchorSource` | The anchor's recorded `sha256:` lines, a list, and `server-ca.pem` as `export-ca.js` wrote it | `endpoint/`, each step that writes a bootstrap file |
-| `bootstrapPath` | The bootstrap file the operator wrote (`install.md:406-428`) | `policy/e10-endpoint.ps1 -Phase Recover -WithBootstrap`, `e13-wdac.ps1 -Phase Install` |
+| `bootstrapPath` | The bootstrap file the operator wrote (`install.md:420-442`) | `policy/e10-endpoint.ps1 -Phase Recover -WithBootstrap`, `e13-wdac.ps1 -Phase Install` |
 | `probeHost`, `probePort` | A host and port `check -Generate` connects to: DC's LDAP on 389; on PE, S's dashboard, `cyberguard.cglab.internal` on 443 | `endpoint/e2-runbook.ps1` |
 | `otherCaSource` | The PEM of a CA that did not issue ingest's certificate, DC's root; not in PE's file, since the step that reads it refuses on PE | `endpoint/e5-crash.ps1 -Step anchor` |
 | `downloadedSetup` | The setup as the browser saved it, with the Mark of the Web | `endpoint/e4-wizard.ps1` |
@@ -281,7 +281,7 @@ evidence, and the token reaches no evidence.
   its standard output is not a terminal, and records only `issue-token.js`'s identifier line.
 - In `policy/`, no script asks for a token or writes one: `e10-endpoint.ps1 -Phase Recover
   -WithBootstrap` and `e13-wdac.ps1 -Phase Install` run the setup with the bootstrap file the
-  operator wrote (`bootstrapPath`, `install.md:406-428`), and read its token only to check the
+  operator wrote (`bootstrapPath`, `install.md:420-442`), and read its token only to check the
   setup's logs for it (*The evidence*).
 
 ## The evidence

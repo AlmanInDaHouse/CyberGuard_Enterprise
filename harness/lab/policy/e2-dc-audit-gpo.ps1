@@ -3,7 +3,7 @@ The audit policy E2 reads, as a Group Policy object on DC. docs/product/validati
 (E2: the endpoint's audit settings, of which DC's policy is the one Group Policy applies), :230
 (DC's role: Group Policy's audit policy, SPEC-024 :641), :839-841 (P1.4: the GPO of the audit
 policy E2 reads, as the script that creates it and the one that removes it) and :450-476 (The
-evidence). E2's own reading is install.md:726-763's, in harness/lab/endpoint.
+evidence). E2's own reading is install.md:751-788's, in harness/lab/endpoint.
 
 On DC, the lab's domain controller, in an elevated Windows PowerShell 5.1 of a domain
 administrator:
@@ -18,7 +18,7 @@ so that it applies to every member and to DC, or an organizational unit.
 
 - Create: a new GPO named "CG-Lab E2 Audit Policy", its comment the lab's, whose only setting is
   the advanced audit policy of the two subcategories the agent's logon events need
-  (install.md:734-739): Logon, {0CCE9215-69AE-11D9-BED3-505054503030}, success and failure
+  (install.md:759-764): Logon, {0CCE9215-69AE-11D9-BED3-505054503030}, success and failure
   (4624, 4625), and Account Lockout, {0CCE9217-69AE-11D9-BED3-505054503030}, success and failure
   (its failures are 4625). It becomes the GPO's Machine\Microsoft\Windows NT\Audit\audit.csv in
   SYSVOL, in the format auditpol /backup writes; the advanced audit extension's pair of GUIDs is
