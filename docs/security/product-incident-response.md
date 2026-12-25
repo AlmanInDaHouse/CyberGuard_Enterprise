@@ -135,7 +135,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 
 - **Contain**: another admin disables the user on the users page; that deletes the user's
   sessions and withdraws the open invitation (`docs/operations/data-protection.md:237`). A role
-  change or a reset deletes the sessions too (`services/api/src/auth/service.ts:252-278`).
+  change or a reset deletes the sessions too (`services/api/src/auth/service.ts:351-377`).
 - **Recover the account**: an admin resets it, which issues a new invitation; hand the link over
   a private channel (`docs/operations/install.md`, *Later users*).
 - **When no admin can sign in**, the host's command creates an admin

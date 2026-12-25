@@ -327,7 +327,7 @@ Sources: `docs/operations/data-protection.md:80-85`, `:118`, `:168-184`.
 | Invitations and resets | `api.invitations`: the token's SHA-256 only, at most 72 hours valid, and the pending TOTP secret sealed | No period | The api |
 | The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters, an explorer search's range and filters, which can hold an address, a path or a logon's user name and domain, a suppression's rule and the names of its conditions, a period report's dates and SHA-256...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
 | Sessions: user id, org, role, CSRF token, sign-in and last-use times | Valkey `cgsess:*` | 480 minutes idle and 24 hours at most, both configurable lower | The api |
-| Sign-in counters by email address and by client IP address | Valkey `rl:*` | 15 minutes, restarted by each failure | The api |
+| Sign-in counters by email address and by client IP address; each user's counters of TOTP confirmations, password changes and refused codes, by user id | Valkey `rl:*` | 15 minutes, restarted by each failure | The api |
 | Accepted TOTP codes | Valkey `totp:replay:*` | 90 seconds | The api |
 | Client IP addresses of refused enrollments | Ingest's memory, at most 100 000 addresses | 15 minutes, and never past a restart | Ingest |
 | The notification recipient's address | `.env` | As set | Root on the host |
