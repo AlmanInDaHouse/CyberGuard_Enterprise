@@ -58,7 +58,7 @@ jobs:
           }
           $si = New-Object P+SI; $si.cb = [Runtime.InteropServices.Marshal]::SizeOf($si); $pi = New-Object P+PI
           $cmd = New-Object Text.StringBuilder 'ping.exe -n 60 127.0.0.1'
-          if (-not [P]::CreateProcessW("$env:SystemRoot/System32/PING.EXE", $cmd, 0, 0, $false, 0x08000004, 0, $null, [ref]$si, [ref]$pi)) { throw "CreateProcess $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+          if (-not [P]::CreateProcessW("$env:SystemRoot/System32/PING.EXE", $cmd, 0, 0, $false, 0x08000004, 0, [NullString]::Value, [ref]$si, [ref]$pi)) { throw "CreateProcess $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
           Start-Sleep 3
           [void][P]::ResumeThread($pi.ht)
           $mine[$pi.pid] = @{ created = [P]::Created($pi.pid); native = [P]::Native($pi.pid); kind = 'suspended 3 s' }
