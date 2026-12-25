@@ -106,7 +106,7 @@ When the dashboard answers that nothing was ordered, the code is used up all the
 2. On the host's page, or on **Agents** for several, choose **Release**. Write the reason and the code, and choose **Confirm release**.
 3. The order goes to **Done** and the state to **Not isolated**.
 
-A host marked **Released on the host** or **Isolation undone** keeps that mark until it is next isolated or released; the end of a process does not clear it. When you have read it, a release does: the order ends **Already so**.
+A host marked **Released on the host** or **Isolation undone** keeps that mark until its next order to isolate or to release; the end of a process does not clear it. When you have read it, a release does: the order ends **Already so**.
 
 ## What an order's state means
 
@@ -240,7 +240,7 @@ A release on the host is no order: **Response** does not list it, and no code or
 ## An isolated host whose agent was removed
 
 - **Uninstalled with its setup.** The network is back: the setup removes the isolation first, and when Windows refuses it stops with code 50 and removes nothing ([install.md](install.md#the-uninstallations-result)). It is not when the agent's program was missing or had been replaced, since the setup then cannot tell that the agent is its own ([install.md](install.md#an-endpoint-that-is-isolated)): restart the computer.
-- **An uninstallation that stopped half-way,** with a code other than 50. The agent is still there and the isolation is not: the host reads **Released on the host**. Isolate it again.
+- **An uninstallation that stopped half-way.** The agent may still be there and the isolation gone. If its heartbeats go on, the host reads **Released on the host**: isolate it again. If they do not, it goes on reading **Isolated** and may not be: cut it off at its switch or its cable, and see what the setup ended with ([install.md](install.md#the-uninstallations-result)).
 - **Removed in another way,** with `msiexec` for instance. The host stays cut off until Windows starts again. Restart the computer.
 - **Installed again before a restart.** The new agent finds what was left, and the host reads **Partly isolated** or **Isolated**. Release it, on the host itself if the new agent was given no key.
 

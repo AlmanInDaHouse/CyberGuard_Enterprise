@@ -964,7 +964,7 @@ No agent's service is left to run the purge. Run a setup of the same version or 
 
 ### An endpoint that is isolated
 
-An uninstallation with the agent's setup, the default one or the purge, gives an isolated endpoint its network back: its `Purge` step removes the isolation's filters before anything else. When Windows refuses, the uninstallation stops there with 50: the agent stays installed, and the endpoint isolated ([The uninstallation's result](#the-uninstallations-result)). One that stops later, with any other code of that table, leaves the agent installed and the endpoint released: the dashboard shows it as released on the host, and only a new order isolates it again.
+An uninstallation with the agent's setup, the default one or the purge, gives an isolated endpoint its network back: its `Purge` step removes the isolation's filters before anything else. When Windows refuses, the uninstallation stops there with 50: the agent stays installed, and the endpoint isolated ([The uninstallation's result](#the-uninstallations-result)). One that stops after that step has begun its work, a purge that fails or Windows Installer's own failure, leaves the agent installed and the endpoint released. While the agent's service runs, the dashboard shows it as released on the host, and a new order isolates it again. While it does not (the table says when), the dashboard goes on showing the last state it was told, *Isolated*, of an endpoint that is not: keep it off the network by other means until the agent reports again.
 
 These leave the endpoint isolated, with no agent on it to obey a release:
 

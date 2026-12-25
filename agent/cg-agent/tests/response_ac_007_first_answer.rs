@@ -574,7 +574,8 @@ async fn response_ac_007_an_answer_to_a_request_in_flight_does_not_count() {
             match nth {
                 1 => None,
                 2 => {
-                    while host.filters() != Filters::Whole {
+                    let since = Instant::now();
+                    while host.filters() != Filters::Whole && since.elapsed() < LONG {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                     // The wait for the first answer has begun by now.
