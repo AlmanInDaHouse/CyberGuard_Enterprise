@@ -256,6 +256,8 @@ describe("deploy_ac_004 — the roles", () => {
       "detection_control_history",
       "detection_rules",
       "rule_states",
+      // SPEC-037 §Data contracts §4.
+      "response_orders",
     ].sort();
     const r = await as("postgres").query<{ tablename: string; tableowner: string }>(
       `SELECT tablename, tableowner FROM pg_tables
@@ -508,6 +510,23 @@ describe("deploy_ac_004 — the roles", () => {
                 duplicate_signal_at
            FROM ingest.agents WHERE agent_id = '${agentId}'`,
       );
+      // The response channel's six (SPEC-037 §Data contracts §4), read and never written.
+      await allowed(
+        api,
+        `SELECT command_key_id, command_sequence, isolation, isolation_since, command_state_at,
+                command_signature_refused_at
+           FROM ingest.agents WHERE agent_id = '${agentId}'`,
+      );
+      for (const set of [
+        "command_key_id = 'x'",
+        "command_sequence = 0",
+        "isolation = 'none'",
+        "isolation_since = now()",
+        "command_state_at = now()",
+        "command_signature_refused_at = NULL",
+      ]) {
+        await refused(api, `UPDATE ingest.agents SET ${set}`);
+      }
       for (const column of [
         "pubkey",
         "cert_pem",
@@ -792,6 +811,142 @@ describe("deploy_ac_004 — the roles", () => {
     }
   });
 
+  // SPEC-037 deploy_ac_004's rows (§Data contracts §4): the api inserts an order's columns and
+  // reads the orders; ingest reads them and writes the first send and the report; ingest's triggers
+  // set the times and the role, and hold both roles to one report. The api's own table, with the
+  // command key, is its own migration's.
+
+  /** An agent of its own, written as the superuser. */
+  async function seedOrderAgent(): Promise<string> {
+    const agentId = globalThis.crypto.randomUUID();
+    await as("postgres").query(
+      `INSERT INTO ingest.agents (agent_id, org_id, pubkey, cert_pem, expires_at)
+       VALUES ($1, 'deploy-004', '\\x00', 'c', now() + interval '1 day')`,
+      [agentId],
+    );
+    return agentId;
+  }
+
+  /** The insert of an `isolate` as the api writes it, issued now; `extra` adds columns to it. */
+  function orderInsert(agentId: string, commandId: string, extra: Record<string, string> = {}) {
+    const iso = (expression: string) =>
+      `to_char((${expression}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+    const issued = "date_trunc('milliseconds', now())";
+    const expires = `${issued} + interval '15 minutes'`;
+    const columns: Record<string, string> = {
+      command_id: `'${commandId}'`,
+      org_id: "'deploy-004'",
+      agent_id: `'${agentId}'`,
+      sequence: "1",
+      action: "'isolate'",
+      event_id: "NULL",
+      command: `jsonb_build_object('command_id', '${commandId}', 'org_id', 'deploy-004', 'agent_id',
+                 '${agentId}', 'sequence', 1, 'action', 'isolate', 'issued_at', ${iso(issued)},
+                 'expires_at', ${iso(expires)})`,
+      reason: "'r'",
+      ordered_by: "gen_random_uuid()",
+      issued_at: issued,
+      expires_at: expires,
+      ...extra,
+    };
+    return `INSERT INTO ingest.response_orders (${Object.keys(columns).join(", ")})
+            VALUES (${Object.values(columns).join(", ")})`;
+  }
+
+  test("cg_api: on response_orders, INSERT of an order's columns and SELECT; no report, no other write", async () => {
+    const api = as("cg_api", "api");
+    const agentId = await seedOrderAgent();
+    const id = globalThis.crypto.randomUUID();
+    for (const [column, value] of [
+      ["created_at", "now()"],
+      ["created_by_role", "'x'"],
+      ["first_sent_at", "now()"],
+      ["outcome", "'done'"],
+      ["outcome_detail", "'no_address'"],
+      ["outcome_step", "'time'"],
+      ["outcome_at", "now()"],
+      ["recorded_at", "now()"],
+    ] as const) {
+      await refused(api, orderInsert(agentId, id, { [column]: value }));
+    }
+    await allowed(api, orderInsert(agentId, id));
+    const row = await as("postgres").query<{ created_by_role: string; recent: boolean }>(
+      `SELECT created_by_role, created_at > now() - interval '1 minute' AS recent
+         FROM ingest.response_orders WHERE command_id = $1`,
+      [id],
+    );
+    expect(row.rows).toEqual([{ created_by_role: "cg_api", recent: true }]);
+    await allowed(api, "SELECT * FROM ingest.response_orders");
+    for (const set of [
+      "first_sent_at = now()",
+      "outcome = 'done', outcome_at = now()",
+      "recorded_at = now()",
+      "command = '{}'",
+      "expires_at = now()",
+      "reason = 'x'",
+    ]) {
+      await refused(api, `UPDATE ingest.response_orders SET ${set}`);
+    }
+    await refused(api, "DELETE FROM ingest.response_orders");
+    await refused(api, "TRUNCATE ingest.response_orders");
+  });
+
+  test("cg_ingest: on response_orders, SELECT and UPDATE of the first send and one report; no INSERT, no other write", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    const agentId = await seedOrderAgent();
+    const id = globalThis.crypto.randomUUID();
+    await refused(ingest, orderInsert(agentId, id));
+    await as("postgres").query(orderInsert(agentId, id));
+    const where = `WHERE command_id = '${id}'`;
+    await allowed(ingest, "SELECT * FROM response_orders");
+    for (const set of [
+      "command = '{}'",
+      "sequence = 2",
+      "action = 'release'",
+      "event_id = gen_random_uuid()",
+      "org_id = 'x'",
+      "agent_id = gen_random_uuid()",
+      "reason = 'x'",
+      "ordered_by = gen_random_uuid()",
+      "issued_at = now()",
+      "expires_at = now()",
+      "created_at = now()",
+      "created_by_role = 'x'",
+      "recorded_at = now()",
+    ]) {
+      await refused(ingest, `UPDATE response_orders SET ${set}`);
+    }
+    await allowed(ingest, `UPDATE response_orders SET first_sent_at = now() ${where}`);
+    await allowed(
+      ingest,
+      `UPDATE response_orders SET outcome = 'failed', outcome_detail = 'no_address',
+              outcome_step = NULL, outcome_at = now() ${where}`,
+    );
+    await refusedWith(
+      ingest,
+      `UPDATE response_orders SET outcome = 'done', outcome_detail = NULL ${where}`,
+      "P0001",
+    );
+    await refused(ingest, "DELETE FROM response_orders");
+    await refused(ingest, "TRUNCATE response_orders");
+  });
+
+  test("cg_ingest: on agents, UPDATE of the response channel's six columns, none at the insert", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    const agentId = await seedOrderAgent();
+    await allowed(
+      ingest,
+      `UPDATE agents SET command_key_id = 'sha256:x', command_sequence = 3, isolation = 'isolated',
+              isolation_since = now(), command_state_at = now(), command_signature_refused_at = now()
+        WHERE agent_id = '${agentId}'`,
+    );
+    await refused(
+      ingest,
+      `INSERT INTO agents (agent_id, org_id, pubkey, cert_pem, enrolled_at, expires_at, isolation)
+       VALUES (gen_random_uuid(), 'default', '\\x00', 'c', now(), now() + interval '1 day', 'none')`,
+    );
+  });
+
   // SPEC-026 deploy_ac_004's rows: `SELECT` on audit_log, for the audit view, besides its INSERT.
   test("cg_api: INSERT into audit_log and forensic_key; neither UPDATE nor DELETE; SELECT on audit_log", async () => {
     const api = as("cg_api", "api");
@@ -885,9 +1040,9 @@ describe("deploy_ac_004 — the roles", () => {
   });
 
   // Ingest's latest migrations run again over its own schema, the roles present, change none of
-  // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1), nor its indexes
-  // (SPEC-033 §Data contracts §2).
-  test("0013_detection_controls and 0014_overview_indexes run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
+  // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1, SPEC-037 §Data
+  // contracts §4), nor its indexes (SPEC-033 §Data contracts §2).
+  test("0013_detection_controls to 0015_response_channel run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
@@ -911,6 +1066,33 @@ describe("deploy_ac_004 — the roles", () => {
       p: "UPDATE",
     });
     expect(before).toContainEqual({ g: "cg_ingest", t: "detection_rules", c: null, p: "INSERT" });
+    // SPEC-037's, whole: the table's grants and the columns', for the three roles.
+    const orders = before.filter((r) => r.t === "response_orders" && r.p !== "SELECT");
+    expect(orders).toEqual([
+      ...[
+        "action",
+        "agent_id",
+        "command",
+        "command_id",
+        "event_id",
+        "expires_at",
+        "issued_at",
+        "ordered_by",
+        "org_id",
+        "reason",
+        "sequence",
+      ].map((c) => ({ g: "cg_api", t: "response_orders", c, p: "INSERT" })),
+      ...["first_sent_at", "outcome", "outcome_at", "outcome_detail", "outcome_step"].map((c) => ({
+        g: "cg_ingest",
+        t: "response_orders",
+        c,
+        p: "UPDATE",
+      })),
+    ]);
+    expect(before.filter((r) => r.t === "response_orders" && r.c === null)).toEqual([
+      { g: "cg_incident_reader", t: "response_orders", c: null, p: "SELECT" },
+      { g: "cg_ingest", t: "response_orders", c: null, p: "SELECT" },
+    ]);
     const indexes = async () =>
       (
         await as("postgres").query<{ indexname: string; indexdef: string }>(
@@ -923,13 +1105,15 @@ describe("deploy_ac_004 — the roles", () => {
         "alerts_org_created",
         "incidents_org_created",
         "playbook_executions_org_started",
+        "response_orders_org_created",
+        "response_orders_pending",
       ]),
     );
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes')",
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel')",
     );
-    expect(removed.rowCount).toBe(2);
+    expect(removed.rowCount).toBe(3);
     const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
       runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
     };
