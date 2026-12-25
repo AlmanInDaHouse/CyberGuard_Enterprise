@@ -173,7 +173,8 @@ The dashboard, ClickHouse, Valkey and the two migration one-shots write to their
 With the relay set (`CG_SMTP_HOST`, `CG_SMTP_PORT`, `CG_SMTP_USER`, `CG_SMTP_PASS`, `CG_SMTP_FROM` and `CG_NOTIFY_RECIPIENT`, all six or none), ingest emails `CG_NOTIFY_RECIPIENT` through the relay:
 
 - for each new incident: its id, its severity, its title, which names its tactics and its agent's id, and its org;
-- by the playbook the image carries, for a new incident of severity 4 or more that a rule raised: the incident's title, id and severity, its agent's id, the playbook's and the execution's ids, and the outcome of the steps run before the email.
+- by the playbook the image carries, for a new incident of severity 4 or more that a rule raised: the incident's title, id and severity, its agent's id, the playbook's and the execution's ids, and the outcome of the steps run before the email;
+- once a day, for each org with silent computers to list: each one's host name, which can name a person, cut to 64 characters, its agent's id, when it was last heard and what its agent said then ([agent-identity.md](agent-identity.md#an-agent-that-stops-reporting)). The webhook does not carry it.
 
 With `CG_NOTIFY_WEBHOOK_URL` set, ingest also posts to the receiver that URL names, often a third party's service such as Teams or Slack ([configuration.md](configuration.md#the-webhook)):
 
