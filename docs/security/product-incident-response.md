@@ -166,7 +166,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 
 What its credentials allow, accepted by the owner: order every agent that was given its command key,
 to isolate its host or end its processes, since it holds the key that signs the orders
-(`docs/security/threat-model.md:1423-1426`); enroll agents within the tokens' caps, revoke
+(`docs/security/threat-model.md:1428-1431`); enroll agents within the tokens' caps, revoke
 every agent, withdraw every token, close or reassign incidents, change alerts' status, read the
 operators' activity and addresses and the host name each agent sends
 (`docs/security/threat-model.md:740`; `docs/adr/0022-single-node-production-deployment.md:198-204`).
