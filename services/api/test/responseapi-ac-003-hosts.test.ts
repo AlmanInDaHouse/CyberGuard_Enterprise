@@ -223,4 +223,17 @@ describe("responseapi_ac_003 — the sequence", () => {
     const audit = await pool.query("SELECT 1 FROM audit_log WHERE target_id = $1", [agent]);
     expect(audit.rows).toEqual([]);
   });
+
+  test("a host whose agent reports the last sequence there is cannot be ordered, and stops no other", async () => {
+    // Whoever is SYSTEM on a host can have its agent report any sequence.
+    const spent = await ready({ sequence: Number.MAX_SAFE_INTEGER });
+    const [before, after] = [await ready(), await ready()];
+    const res = await submit(config, app, analyst, "isolate", {
+      agent_ids: [before, spent, after],
+    });
+    expect(res.statusCode, res.body).toBe(503);
+    expect(await sequencesOf(spent)).toEqual([]);
+    expect(await sequencesOf(before)).toEqual([1]);
+    expect(await sequencesOf(after)).toEqual([1]);
+  });
 });

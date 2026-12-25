@@ -9,7 +9,7 @@ import { ConflictError, NotFoundError, StoreUnavailableError } from "../errors.j
 import { UUID, sessionOf } from "../fleet/paging.js";
 import type { Page } from "../read/types.js";
 import type { Services } from "../services.js";
-import { asStore, inTransaction } from "../stores.js";
+import { asStore, inTransaction, isIntegrityViolation } from "../stores.js";
 import { type ChannelColumns, type ChannelStatus, channelStatus } from "./channel.js";
 import {
   type Action,
@@ -116,11 +116,16 @@ function refusalOf(agent: AgentRow, keyId: string): Refusal | null {
   return agent.pending >= MAX_PENDING ? "too_many_pending" : null;
 }
 
+/** The database refused this order's row by a constraint: its sequence, taken by another order or
+ *  past the last there is, which an agent can report. It says nothing of the other hosts. */
+function rowRefused(err: unknown): err is StoreUnavailableError {
+  return err instanceof StoreUnavailableError && isIntegrityViolation(err.cause);
+}
+
 /** Another order of the same agent committed the sequence first. */
 function sequenceTaken(err: unknown): boolean {
-  if (!(err instanceof StoreUnavailableError)) return false;
-  const cause = err.cause as { code?: unknown; constraint?: unknown } | undefined;
-  return cause?.code === "23505" && cause.constraint === "response_orders_agent_sequence";
+  if (!rowRefused(err)) return false;
+  return (err.cause as { constraint?: unknown }).constraint === "response_orders_agent_sequence";
 }
 
 export function createResponseService({
@@ -207,9 +212,9 @@ export function createResponseService({
   return {
     /**
      * `POST /v1/response/isolate` and `/release`: an order per host, each on its own, and an item
-     * per id in the request's order. A host whose sequence was taken each time does not stop the
-     * others, and the answer is then a 503, as a store's failure is, which ends the submission
-     * there: the orders made before it stand, and the list shows them.
+     * per id in the request's order. A host whose row the database refused does not stop the
+     * others, and the answer is then a 503. So is a failure of the store itself, which would meet
+     * the others too and ends the submission there. The orders made stand, and the list shows them.
      */
     async orderHosts(
       action: Exclude<Action, "kill">,
@@ -218,17 +223,17 @@ export function createResponseService({
     ): Promise<{ items: HostItem[] }> {
       await auth.requireCode(body.totp_code, { action: `response.${action}` }, ctx);
       const items: HostItem[] = [];
-      let taken: unknown = null;
+      let failed: unknown = null;
       for (const agent_id of body.agent_ids) {
         const asked = { agent_id, action, params: {}, event_id: null, reason: body.reason };
         try {
           items.push({ agent_id, ...(await placeOrder(asked, ctx)) });
         } catch (err) {
-          if (!sequenceTaken(err)) throw err;
-          taken = err;
+          if (!rowRefused(err)) throw err;
+          failed = err;
         }
       }
-      if (taken !== null) throw taken;
+      if (failed !== null) throw failed;
       return { items };
     },
 
