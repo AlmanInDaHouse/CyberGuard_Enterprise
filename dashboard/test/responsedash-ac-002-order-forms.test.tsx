@@ -1,25 +1,32 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { RequestCookies } from "next/dist/server/web/spec-extension/cookies";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import AgentPage from "../app/agents/[id]/page";
+import AgentsPage from "../app/agents/page";
 import { AgentsTable } from "../src/components/agents-table";
 import { HostOrders } from "../src/components/host-orders";
 import type { AgentItem } from "../src/lib/api/agents";
 import type { HostItem } from "../src/lib/api/response";
+import { answerByPath } from "./helpers/api-routes";
 import { agentOf, orderOf } from "./helpers/response";
 
 // responsedash_ac_002 (the forms), its half on the hosts' orders — SPEC-037 §Operational §10: the
 // forms of an isolation and of a release have the reason, the authenticator's code and, in plain
-// words, what will happen, with the warning for a host last seen more than 2 minutes ago; a
-// selection of three hosts sends three ids; each refusal is shown by its host. (The acts on users
-// are responsedash-ac-002-user-acts', and the end of a process responsedash-ac-003's.)
+// words, what will happen, with the warning for a host last seen more than 2 minutes before the
+// page read it; a selection of three hosts sends three ids; each refusal is shown by its host. (The
+// acts on users are responsedash-ac-002-user-acts', and the end of a process responsedash-ac-003's.)
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/headers", () => ({
+  cookies: async () => new RequestCookies(new Headers({ cookie: "__Host-cgsess=tok-rd2" })),
+}));
 
 const id = (n: number) => `aaaaaaaa-1111-4111-8111-${String(n).padStart(12, "0")}`;
-/** The moment the forms are opened at, and hosts seen just before it. */
-const NOW = Date.parse("2026-12-25T10:00:30.000Z");
-const clock = () => NOW;
+/** When the page read the hosts, and hosts seen just before it. */
+const READ_AT = "2026-12-25T10:00:30.000Z";
 const HOSTS: AgentItem[] = [1, 2, 3, 4].map((n) =>
   agentOf({ agent_id: id(n), hostname: `WS-${n}` }),
 );
@@ -62,6 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -82,7 +90,7 @@ function formOf(name: string) {
 }
 
 function openOne(action: "Isolate" | "Release", host: AgentItem = HOSTS[0] as AgentItem) {
-  render(<HostOrders hosts={[host]} clock={clock} />);
+  render(<HostOrders hosts={[host]} readAt={READ_AT} />);
   fireEvent.click(screen.getByRole("button", { name: action }));
   return formOf(`${action} ${host.hostname}`);
 }
@@ -174,49 +182,113 @@ describe("responsedash_ac_002 — the form of a release", () => {
   });
 });
 
-describe("responsedash_ac_002 — a host last seen a while ago", () => {
-  const seen = (iso: string | null) =>
-    agentOf({ agent_id: id(1), hostname: "WS-1", last_seen: iso });
+/** WS-1, last seen at a time, or never. */
+const seen = (iso: string | null) => agentOf({ agent_id: id(1), hostname: "WS-1", last_seen: iso });
 
-  test.each([
-    ["2 minutes and 1 ms", "2026-12-25T09:58:29.999Z"],
-    ["days", "2026-12-20T08:00:00.000Z"],
-  ])("last seen %s ago, the form says that the order expires in 15 minutes", (_n, at) => {
-    const says = text(openOne("Isolate", seen(at)).element());
-    expect(says).toMatch(/not been seen in the last 2 minutes/);
-    expect(says).toMatch(/expires in 15 minutes/);
-    expect(says).toContain(at);
+describe.each(["Isolate", "Release"] as const)(
+  "responsedash_ac_002 — %s, a host last seen a while before the page read it",
+  (action) => {
+    test.each([
+      ["2 minutes and 1 ms", "2026-12-25T09:58:29.999Z"],
+      ["days", "2026-12-20T08:00:00.000Z"],
+    ])("last seen %s before, the form says that the order expires in 15 minutes", (_n, at) => {
+      const says = text(openOne(action, seen(at)).element());
+      expect(says).toMatch(/not been seen in the last 2 minutes/);
+      // On a page read long ago too, the host may have been seen since.
+      expect(says).toMatch(/When this page was read, this host had not been seen/);
+      expect(says).toMatch(/expires in 15 minutes/);
+      expect(says).toContain(at);
+    });
+
+    test("a host that was never seen has the warning too", () => {
+      const says = text(openOne(action, seen(null)).element());
+      expect(says).toMatch(/never/);
+      expect(says).toMatch(/expires in 15 minutes/);
+    });
+
+    test("a host seen 2 minutes before or less has none", () => {
+      const says = text(openOne(action, seen("2026-12-25T09:58:30.000Z")).element());
+      expect(says).not.toMatch(/2 minutes/);
+      expect(says).not.toMatch(/expires in 15 minutes/);
+    });
+
+    test("of several hosts, the warning names those it is for", () => {
+      render(
+        <HostOrders
+          hosts={[HOSTS[1] as AgentItem, seen("2026-12-25T09:00:00.000Z")]}
+          readAt={READ_AT}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: action }));
+      const warning = text(screen.getByTestId("hosts-away"));
+      expect(warning).toContain("WS-1");
+      expect(warning).not.toContain("WS-2");
+    });
+  },
+);
+
+/** The two pages with the hosts' orders, each as the api answers it with one host. */
+const PAGES: [string, (host: AgentItem) => Promise<ReactElement>, () => void][] = [
+  [
+    "the agents' list",
+    async (host) => {
+      reads(host);
+      return AgentsPage({ searchParams: Promise.resolve({}) });
+    },
+    () => fireEvent.click(screen.getByRole("checkbox", { name: "Select WS-1" })),
+  ],
+  [
+    "a host's page",
+    async (host) => {
+      reads(host);
+      return AgentPage({
+        params: Promise.resolve({ id: host.agent_id }),
+        searchParams: Promise.resolve({}),
+      });
+    },
+    () => {},
+  ],
+];
+function reads(host: AgentItem) {
+  answerByPath(fetchMock, {
+    "/v1/auth/session": [200, { user_id: "u", email: "ana@responsedash.test", role: "analyst" }],
+    "/v1/agents": [200, { items: [host], next_cursor: null }],
+    [`/v1/agents/${host.agent_id}`]: [200, host],
+    "/v1/response/orders": [200, { items: [], next_cursor: null }],
+  });
+}
+
+describe.each(PAGES)("responsedash_ac_002 — the warning on %s", (_name, page, select) => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(READ_AT) });
   });
 
-  test("a host that was never seen has the warning too", () => {
-    const says = text(openOne("Isolate", seen(null)).element());
-    expect(says).toMatch(/never/);
-    expect(says).toMatch(/expires in 15 minutes/);
-  });
-
-  test("a host seen 2 minutes ago or less has none", () => {
-    const says = text(openOne("Isolate", seen("2026-12-25T09:58:30.000Z")).element());
-    expect(says).not.toMatch(/2 minutes/);
-    expect(says).not.toMatch(/expires in 15 minutes/);
-  });
-
-  test("of several hosts, the warning names those it is for", () => {
-    render(
-      <HostOrders
-        hosts={[HOSTS[1] as AgentItem, seen("2026-12-25T09:00:00.000Z")]}
-        clock={clock}
-      />,
-    );
+  test("a host that was online when the page was read has none, however long the page is open", async () => {
+    render(await page(HOSTS[0] as AgentItem));
+    vi.setSystemTime("2026-12-25T11:00:30.000Z");
+    select();
     fireEvent.click(screen.getByRole("button", { name: "Isolate" }));
-    const warning = text(screen.getByTestId("hosts-away"));
-    expect(warning).toContain("WS-1");
-    expect(warning).not.toContain("WS-2");
+    expect(screen.getByRole("form", { name: "Isolate WS-1" })).toBeInTheDocument();
+    expect(screen.queryByTestId("hosts-away")).toBeNull();
+  });
+
+  test("a page read again counts from its new reading", async () => {
+    const { rerender } = render(await page(seen("2026-12-25T10:00:00.000Z")));
+    select();
+    fireEvent.click(screen.getByRole("button", { name: "Isolate" }));
+    expect(screen.queryByTestId("hosts-away")).toBeNull();
+    // Silent since the first reading, then back.
+    vi.setSystemTime("2026-12-25T10:02:00.001Z");
+    rerender(await page(seen("2026-12-25T10:00:00.000Z")));
+    expect(screen.getByTestId("hosts-away")).toHaveTextContent("WS-1");
+    rerender(await page(seen("2026-12-25T10:01:50.000Z")));
+    expect(screen.queryByTestId("hosts-away")).toBeNull();
   });
 });
 
 describe("responsedash_ac_002 — a selection of hosts", () => {
   const table = (items: AgentItem[] = HOSTS) =>
-    render(<AgentsTable items={items} canRevoke={false} canOrder clock={clock} />);
+    render(<AgentsTable items={items} readAt={READ_AT} canRevoke={false} canOrder />);
   const pick = (...names: string[]) => {
     for (const name of names) {
       fireEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
@@ -272,7 +344,7 @@ describe("responsedash_ac_002 — a selection of hosts", () => {
   test("a host the page no longer lists is not ordered", async () => {
     const { rerender } = table();
     pick("WS-1", "WS-2");
-    rerender(<AgentsTable items={HOSTS.slice(1)} canRevoke={false} canOrder clock={clock} />);
+    rerender(<AgentsTable items={HOSTS.slice(1)} readAt={READ_AT} canRevoke={false} canOrder />);
     fireEvent.click(screen.getByRole("button", { name: "Isolate" }));
     answer(200, { items: [ordered(2)] });
     formOf("Isolate WS-2").give("Confirm isolation");
@@ -352,7 +424,7 @@ describe("responsedash_ac_002 — a selection of hosts", () => {
   });
 
   test("without the right to order, no row can be selected and no order is offered", () => {
-    render(<AgentsTable items={HOSTS} canRevoke={false} canOrder={false} />);
+    render(<AgentsTable items={HOSTS} readAt={READ_AT} canRevoke={false} canOrder={false} />);
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Isolate" })).toBeNull();
   });

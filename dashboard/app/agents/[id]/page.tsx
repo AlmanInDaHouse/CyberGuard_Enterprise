@@ -31,6 +31,7 @@ export default async function AgentPage({
   const cursor = searchParam((await searchParams).cursor);
   const { user, client, cookieHeader } = await signedIn();
   if (!canReadAgents(user.role)) notFound();
+  const readAt = new Date().toISOString();
   const [agent, orders] = await Promise.all([
     getAgent(client, cookieHeader, id),
     getOrders(client, cookieHeader, { agent_id: id, cursor }),
@@ -64,7 +65,7 @@ export default async function AgentPage({
         }
         actions={<LiveMark />}
       />
-      <HostResponse agent={agent.data} />
+      <HostResponse agent={agent.data} readAt={readAt} />
       <HostFacts agent={agent.data} />
       <Section title="Orders">
         {orders.ok ? (

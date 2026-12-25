@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/badges";
 import { buttonVariants } from "@/components/ui/button";
 import type { AgentItem } from "@/lib/api/agents";
-import { isStart, knownHost } from "@/lib/api/response";
+import { type KnownHost, isStart } from "@/lib/api/response";
 import type {
   EventTimeline,
   IncidentDetail,
@@ -177,8 +177,8 @@ function EventMembers({ e }: { e: TimelineEvent }) {
  * could not be read.
  *
  * `host` is the incident's agent, an admin's and an analyst's to see (SPEC-037 §Operational §10),
- * `null` when it could not be read: its state and the link to its page, and with `canOrder` the end
- * of a process on the row of its start.
+ * `null` when it could not be read: its state and the link to its page. With `canOrder` a process
+ * can be ended on the row of its start, on `eventsHost`, the same host as the form names it.
  */
 export function IncidentDetailView({
   incident,
@@ -188,6 +188,7 @@ export function IncidentDetailView({
   assignable,
   canOrder = false,
   host,
+  eventsHost,
 }: {
   incident: IncidentDetail;
   canTriage?: boolean;
@@ -196,6 +197,7 @@ export function IncidentDetailView({
   assignable?: AssignableUsers | null;
   canOrder?: boolean;
   host?: AgentItem | null;
+  eventsHost?: KnownHost;
 }) {
   const tactics = incident.cg_mitre?.tactics ?? [];
   const techniques = incident.cg_mitre?.techniques ?? [];
@@ -308,7 +310,7 @@ export function IncidentDetailView({
                                 <div className="flex flex-col gap-1">
                                   <EventMembers e={e} />
                                   {canOrder && isStart(e) && (
-                                    <EndProcess event={e} host={knownHost(host)} />
+                                    <EndProcess event={e} host={eventsHost} />
                                   )}
                                 </div>
                               </td>

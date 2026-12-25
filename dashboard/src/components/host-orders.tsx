@@ -178,20 +178,20 @@ function itemsOf(answer: unknown): HostItem[] | null {
 }
 
 /**
- * The two orders on `hosts`, the hosts of the page or of the selection. `selected` names what is
- * selected, beside the buttons; `onOrdered` is told once the hosts were ordered; `clock` gives the
- * time a host's last sight is read against.
+ * The two orders on `hosts`, the hosts of the page or of the selection, which the page read at
+ * `readAt`. `selected` names what is selected, beside the buttons; `onOrdered` is told once the
+ * hosts were ordered.
  */
 export function HostOrders({
   hosts,
+  readAt,
   selected,
   onOrdered,
-  clock = Date.now,
 }: {
   hosts: AgentItem[];
+  readAt: string;
   selected?: ReactNode;
   onOrdered?: () => void;
-  clock?: () => number;
 }) {
   const [asking, setAsking] = useState<Act | null>(null);
   const [answer, setAnswer] = useState<{ act: Act; hosts: AgentItem[]; items: HostItem[] } | null>(
@@ -210,8 +210,7 @@ export function HostOrders({
   if (asking !== null && hosts.length > 0) {
     const several = hosts.length > 1;
     const { label, confirm } = ACTS[asking];
-    const now = clock();
-    const away = hosts.filter((h) => isAway(h.last_seen, now));
+    const away = hosts.filter((h) => isAway(h.last_seen, readAt));
     const notReady = hosts.filter((h) => whyNoOrders(h) !== null);
     return (
       <OrderForm
@@ -246,9 +245,8 @@ export function HostOrders({
         {away.length > 0 && (
           <div data-testid="hosts-away" className="cg-notice">
             <p className="font-semibold">
-              {away.length === 1 ? "This host has" : "These hosts have"} not been seen in the last 2
-              minutes. The order expires in 15 minutes: a host that does not connect before then
-              does not get it.
+              When this page was read, {away.length === 1 ? "this host" : "these hosts"} had not
+              been seen in the last 2 minutes:
             </p>
             <Named
               hosts={away}
@@ -262,6 +260,10 @@ export function HostOrders({
                 )
               }
             />
+            <p className="font-semibold">
+              The order expires in 15 minutes: a host that does not connect before then does not get
+              it.
+            </p>
           </div>
         )}
       </OrderForm>

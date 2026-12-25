@@ -88,6 +88,7 @@ export default async function IncidentDetailPage({
   );
 
   const readsHost = canReadAgents(user.role);
+  const readAt = new Date().toISOString();
 
   if (tab === "timeline") {
     const [host, timeline] = await Promise.all([
@@ -107,7 +108,11 @@ export default async function IncidentDetailPage({
         </header>
         <IncidentTabs incidentId={incident.incident_id} tab="timeline" />
         {agent !== undefined && <IncidentHost agentId={incident.agent_id} agent={agent} />}
-        <IncidentTimeline {...timeline} canOrder={canOrder(user.role)} host={knownHost(agent)} />
+        <IncidentTimeline
+          {...timeline}
+          canOrder={canOrder(user.role)}
+          host={knownHost(agent, readAt)}
+        />
       </AppShell>
     );
   }
@@ -119,6 +124,7 @@ export default async function IncidentDetailPage({
     triager ? getAssignableUsers(client, cookieHeader) : undefined,
     readsHost ? getAgent(client, cookieHeader, incident.agent_id) : undefined,
   ]);
+  const agent = host === undefined ? undefined : hostPart(host);
 
   return (
     <AppShell user={user} section="/incidents">
@@ -131,7 +137,8 @@ export default async function IncidentDetailPage({
         executions={part(executions)}
         assignable={assignable === undefined ? undefined : part(assignable)}
         canOrder={canOrder(user.role)}
-        host={host === undefined ? undefined : hostPart(host)}
+        host={agent}
+        eventsHost={knownHost(agent, readAt)}
       />
     </AppShell>
   );

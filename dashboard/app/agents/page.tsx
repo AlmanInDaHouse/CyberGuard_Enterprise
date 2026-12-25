@@ -37,6 +37,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
   const cursor = searchParam(raw.cursor);
   const { user, client, cookieHeader } = await signedIn();
   if (!canReadAgents(user.role)) notFound();
+  const readAt = new Date().toISOString();
   const result = await getAgents(client, cookieHeader, { ...filters, cursor });
   if (!result.ok) {
     if (result.reason === "unauthenticated") redirect("/login");
@@ -60,6 +61,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
         // Another page of the list starts with nothing selected.
         key={listPath("/agents", { ...filters, cursor })}
         items={result.data.items}
+        readAt={readAt}
         canRevoke={canRevokeAgents(user.role)}
         canOrder={canOrder(user.role)}
       />

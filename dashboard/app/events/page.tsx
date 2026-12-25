@@ -22,6 +22,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   const { user, client, cookieHeader } = await signedIn();
   let agents: AgentOption[] | null = null;
   if (canReadAgents(user.role)) {
+    const readAt = new Date().toISOString();
     const result = await getAgents(client, cookieHeader).catch(() => null);
     if (result !== null && !result.ok && result.reason === "unauthenticated") redirect("/login");
     agents =
@@ -30,6 +31,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
             agent_id,
             hostname,
             last_seen,
+            readAt,
           }))
         : null;
   }

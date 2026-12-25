@@ -156,15 +156,19 @@ export function isStart(e: { class_uid: number; activity_id: number }): boolean 
   return e.class_uid === 1007 && e.activity_id === 1;
 }
 
-/** What a page knows of an event's host besides its id. */
+/** What a page knows of an event's host besides its id, and when it read it. */
 export interface KnownHost {
   hostname: string | null;
   last_seen: string | null;
+  readAt: string;
 }
 
 /** An agent as the host of an event; undefined for one the page did not read, or could not. */
-export function knownHost(agent: AgentItem | null | undefined): KnownHost | undefined {
-  return agent ? { hostname: agent.hostname, last_seen: agent.last_seen } : undefined;
+export function knownHost(
+  agent: AgentItem | null | undefined,
+  readAt: string,
+): KnownHost | undefined {
+  return agent ? { hostname: agent.hostname, last_seen: agent.last_seen, readAt } : undefined;
 }
 
 /** Why the end of a process was not ordered, by its event's code or its agent's. */
@@ -221,9 +225,11 @@ export function isolationBroken(isolation: string): boolean {
 /** How long a host may be silent before a form warns that its order may expire (§Operational §10). */
 const AWAY_MS = 2 * 60 * 1000;
 
-/** Whether a host was last seen more than 2 minutes before `now`, or never. */
-export function isAway(lastSeen: string | null, now: number): boolean {
-  return lastSeen === null || now - Date.parse(lastSeen) > AWAY_MS;
+/** Whether a host was last seen more than 2 minutes before `readAt`, when the page's server read
+ *  it, or never. Not before the present: a page that does not refresh would soon call every host
+ *  silent. */
+export function isAway(lastSeen: string | null, readAt: string): boolean {
+  return lastSeen === null || Date.parse(readAt) - Date.parse(lastSeen) > AWAY_MS;
 }
 
 /** The orders list's filters, each as the api reads it. */

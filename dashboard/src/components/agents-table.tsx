@@ -70,18 +70,19 @@ export function CopyFlag({ agent }: { agent: AgentItem }) {
  * Each host's isolation and whether it takes orders, and a link to its page (SPEC-037 §Operational
  * §10); with `canOrder`, the rows can be selected, and an isolation or a release acts on the
  * selection. A host that takes no order can be selected too: the form and the answer then name it,
- * so that no one takes it for isolated.
+ * so that no one takes it for isolated. `readAt` is when the page read the agents, which the forms
+ * measure a host's silence to.
  */
 export function AgentsTable({
   items,
+  readAt,
   canRevoke,
   canOrder,
-  clock,
 }: {
   items: AgentItem[];
+  readAt: string;
   canRevoke: boolean;
   canOrder: boolean;
-  clock?: () => number;
 }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   if (items.length === 0) {
@@ -225,8 +226,8 @@ export function AgentsTable({
       <div className="cg-panel p-3">
         <HostOrders
           hosts={chosen}
+          readAt={readAt}
           onOrdered={() => setSelected(new Set())}
-          clock={clock}
           selected={
             <output className="min-w-[8.5rem] text-[13px] font-semibold">
               {chosen.length === 0

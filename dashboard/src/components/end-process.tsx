@@ -17,15 +17,7 @@ import { useState } from "react";
 // events and timeline and in the explorer. It sends the event's id: the api reads the process from
 // the event it stored (§Operational §2), and the form shows the same row.
 
-export function EndProcess({
-  event,
-  host,
-  clock = Date.now,
-}: {
-  event: StartEvent;
-  host?: KnownHost;
-  clock?: () => number;
-}) {
+export function EndProcess({ event, host }: { event: StartEvent; host?: KnownHost }) {
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<OrderObject | null>(null);
   const pid = event.process_pid ?? "—";
@@ -61,7 +53,6 @@ export function EndProcess({
     );
   }
 
-  const lastSeen = host?.last_seen;
   return (
     <div className="mt-1 w-[min(36rem,calc(100vw-5rem))] rounded border border-line-strong bg-raised p-4">
       <OrderForm
@@ -105,10 +96,10 @@ export function EndProcess({
           <li>Its children go on: end each one from its own start.</li>
           <li>If it runs a service of Windows, Windows may start it again.</li>
         </ul>
-        {lastSeen !== undefined && isAway(lastSeen, clock()) && (
+        {host !== undefined && isAway(host.last_seen, host.readAt) && (
           <p data-testid="hosts-away" className="cg-notice">
-            The host has not been seen in the last 2 minutes. The order expires in 15 minutes: if
-            the host does not connect before then, it does not get it.
+            When this page was read, the host had not been seen in the last 2 minutes. The order
+            expires in 15 minutes: if the host does not connect before then, it does not get it.
           </p>
         )}
       </OrderForm>

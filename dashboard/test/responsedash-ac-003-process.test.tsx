@@ -11,7 +11,8 @@ import { NO_OTHER_CLASS } from "./helpers/timeline";
 // responsedash_ac_003 (a process) — SPEC-037 §Operational §10: *End process* is on a process's
 // start (class 1007, activity 1) alone, in an incident's events, in its timeline and in the
 // explorer, for an admin or an analyst. Its form names the image, the pid and the host, says what
-// it does not do, and sends the event's id, never a pid or a path; each 409 has its words.
+// it does not do, and sends the event's id, never a pid or a path; each 409 has its words. It warns
+// of a host last seen more than 2 minutes before the page read it (Amendment 2026-12-25 (second)).
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 const jar = vi.hoisted(() => ({ header: "" }));
@@ -105,17 +106,18 @@ function reads(role: string, agent: Answer = [200, agentOf()]) {
     "/v1/users/assignable": [200, { items: [], next_cursor: null }],
     "/v1/events/timeline": page,
     [`/v1/agents/${HOST}`]: agent,
-    "/v1/agents": [200, { items: [agentOf()], next_cursor: null }],
+    "/v1/agents": agent[0] === 200 ? [200, { items: [agent[1]], next_cursor: null }] : agent,
   });
 }
 
-/** The three places the starts are listed, each rendered for a role; its rows by their event. */
-const PLACES: [string, string, (role: string) => Promise<HTMLElement[]>][] = [
+/** The three places the starts are listed, each rendered for a role, with what the api answers of
+ *  their host; its rows by their event. */
+const PLACES: [string, string, (role: string, agent?: Answer) => Promise<HTMLElement[]>][] = [
   [
     "an incident's events",
     "event-row",
-    async (role) => {
-      reads(role);
+    async (role, agent) => {
+      reads(role, agent);
       render(await IncidentDetailPage({ params: Promise.resolve({ id: INCIDENT }) }));
       return screen.getAllByTestId("event-row");
     },
@@ -123,8 +125,8 @@ const PLACES: [string, string, (role: string) => Promise<HTMLElement[]>][] = [
   [
     "an incident's timeline",
     "explorer-row",
-    async (role) => {
-      reads(role);
+    async (role, agent) => {
+      reads(role, agent);
       render(
         await IncidentDetailPage({
           params: Promise.resolve({ id: INCIDENT }),
@@ -137,8 +139,8 @@ const PLACES: [string, string, (role: string) => Promise<HTMLElement[]>][] = [
   [
     "the explorer",
     "explorer-row",
-    async (role) => {
-      reads(role);
+    async (role, agent) => {
+      reads(role, agent);
       render(await EventsPage({ searchParams: Promise.resolve({}) }));
       fetchMock.mockResolvedValueOnce(
         new Response(JSON.stringify({ items: EVENTS, next_cursor: null }), { status: 200 }),
@@ -158,6 +160,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -218,6 +221,44 @@ describe.each(PLACES)("responsedash_ac_003 — in %s", (_name, _row, show) => {
     expect(done).toHaveTextContent(/Ordered/);
     expect(within(done).getByRole("link")).toHaveAttribute("href", `/agents/${HOST}`);
     expect(screen.queryByRole("form", { name: /End process/ })).toBeNull();
+  });
+});
+
+describe.each(PLACES)("responsedash_ac_003 — a silent host in %s", (_name, _row, show) => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-25T10:00:30.000Z") });
+  });
+
+  /** The form's warning, on a page read at 10:00:30 and open for an hour. */
+  async function warning(agent: Answer): Promise<string | null> {
+    const [start] = await show("analyst", agent);
+    vi.setSystemTime("2026-12-25T11:00:30.000Z");
+    fireEvent.click(control(start as HTMLElement) as HTMLElement);
+    const form = screen.getByRole("form", { name: "End process locker.exe, PID 4312" });
+    const away = within(form).queryByTestId("hosts-away");
+    return away === null ? null : text(away);
+  }
+
+  test.each([
+    ["last seen 2 minutes and 1 ms before the page was read", "2026-12-25T09:58:29.999Z"],
+    ["never seen", null],
+  ])("a host %s has the warning", async (_n, last_seen) => {
+    const says = await warning([200, agentOf({ last_seen })]);
+    expect(says).toMatch(
+      /When this page was read, the host had not been seen in the last 2 minutes/,
+    );
+    expect(says).toMatch(/expires in 15 minutes/);
+  });
+
+  test.each([
+    ["exactly 2 minutes", "2026-12-25T09:58:30.000Z"],
+    ["30 seconds", "2026-12-25T10:00:00.000Z"],
+  ])("a host last seen %s before the page was read has none", async (_n, last_seen) => {
+    expect(await warning([200, agentOf({ last_seen })])).toBeNull();
+  });
+
+  test("a page that does not know when the host was last seen says nothing of it", async () => {
+    expect(await warning([503, { error: "unavailable" }])).toBeNull();
   });
 });
 

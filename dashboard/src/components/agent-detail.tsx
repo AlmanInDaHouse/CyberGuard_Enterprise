@@ -78,8 +78,9 @@ export function HostFacts({ agent }: { agent: AgentItem }) {
 }
 
 /** The host's isolation and since when, whether it takes orders, the warning of a forged one, and
- *  its two orders, in whose place a host that takes none says why. */
-export function HostResponse({ agent }: { agent: AgentItem }) {
+ *  its two orders, in whose place a host that takes none says why. `readAt` is when the page read
+ *  the agent. */
+export function HostResponse({ agent, readAt }: { agent: AgentItem; readAt: string }) {
   const { isolation, isolation_since, state_changed_at, signature_refused_at } = agent.response;
   const note = isolation === null ? null : isolationWords(isolation).note;
   const takesOrders = whyNoOrders(agent) === null;
@@ -129,7 +130,7 @@ export function HostResponse({ agent }: { agent: AgentItem }) {
             )}
           </div>
         </div>
-        {takesOrders && <HostOrders hosts={[agent]} />}
+        {takesOrders && <HostOrders hosts={[agent]} readAt={readAt} />}
       </div>
     </Section>
   );
