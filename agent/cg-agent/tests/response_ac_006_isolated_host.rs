@@ -230,6 +230,29 @@ fn response_ac_006_a_partial_isolation_is_made_whole() {
     assert_nothing_is_left("after the release");
 }
 
+/// ADR-0023: on the host an administrator alone lifts an isolation. Windows'
+/// default list would let Network Configuration Operators do it.
+#[test]
+fn response_ac_006_system_and_administrators_alone_can_change_it() {
+    let _isolation = Isolation::allowed();
+    let acts = InstalledActs::new();
+    acts.isolate(&whole_plan()).expect("isolate");
+    let hand = ByHand::open();
+    let filters = wfp::read().expect("read the filters");
+    assert!(!filters.is_empty());
+    let mut lists = hand.access_lists(&filters.iter().map(|filter| filter.key).collect::<Vec<_>>());
+    lists.sort();
+    lists.dedup();
+    note("the access lists of what an isolation adds", &lists);
+    // Windows marks each list it keeps as one it works out the inheritance of
+    // (`AI`); a protected one inherits nothing, and no entry says it did.
+    let lists: Vec<String> = lists
+        .iter()
+        .map(|list| list.replacen("D:PAI(", "D:P(", 1))
+        .collect();
+    assert_eq!(lists, [wfp::OBJECT_SDDL]);
+}
+
 /// §Operational §5, *Following the server*: the server's permits alone change,
 /// and one that stays is there again.
 #[test]
