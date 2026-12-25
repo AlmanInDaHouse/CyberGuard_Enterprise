@@ -31,6 +31,16 @@ const ACTIVE = "aaaaaaaa-1111-4111-8111-111111111111";
 const REVOKED = "bbbbbbbb-2222-4222-8222-222222222222";
 const TOKEN_ID = "cccccccc-3333-4333-8333-333333333333";
 
+/** An agent older than the response channel (SPEC-037), whose part of the page is
+ *  responsedash_ac_001's. */
+const NO_CHANNEL: AgentItem["response"] = {
+  status: "no_channel",
+  isolation: null,
+  isolation_since: null,
+  state_changed_at: null,
+  signature_refused_at: null,
+};
+
 const AGENTS: AgentItem[] = [
   {
     agent_id: ACTIVE,
@@ -45,6 +55,7 @@ const AGENTS: AgentItem[] = [
     revocation_reason: null,
     duplicate_signal: "interleaved_process",
     duplicate_signal_at: "2026-11-29T22:10:00.000Z",
+    response: NO_CHANNEL,
   },
   {
     agent_id: REVOKED,
@@ -59,6 +70,7 @@ const AGENTS: AgentItem[] = [
     revocation_reason: "laptop stolen, ticket 4411",
     duplicate_signal: null,
     duplicate_signal_at: null,
+    response: NO_CHANNEL,
   },
 ];
 

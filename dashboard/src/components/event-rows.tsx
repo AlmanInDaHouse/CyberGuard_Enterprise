@@ -1,3 +1,4 @@
+import { EndProcess } from "@/components/end-process";
 import { EmptyState } from "@/components/incidents-table";
 import {
   type ExplorerEvent,
@@ -6,12 +7,14 @@ import {
   eventsHref,
   hostWindow,
 } from "@/lib/api/events";
+import { type KnownHost, isStart } from "@/lib/api/response";
 import type { ReactNode } from "react";
 
 // SPEC-032 §Operational §6, the results: each row its time, its agent, its class, its activity and
 // its class's members; a viewer's logon shows the uid, the api having withheld the name. The
 // pivots are links to `/events` whose address carries the mode, the agent, the range and a
-// process's uid alone (§5). Used by `/events` and by an incident's Timeline tab.
+// process's uid alone (§5). Used by `/events` and by an incident's Timeline tab. A process's start
+// has *End process* for an admin or an analyst (SPEC-037 §Operational §10).
 
 /** An address and its port, an IPv6 address in brackets. */
 function endpoint(ip: string | null, port: number | null): string {
@@ -128,16 +131,21 @@ function Pivots({ e, range }: { e: ExplorerEvent; range: { from: string; to: str
 
 /**
  * The rows of a page of events. `evidence` holds the event ids an incident's alerts cite, each
- * marked; `range` is the page's, for the process pivot.
+ * marked; `range` is the page's, for the process pivot. With `canOrder`, a process's start can be
+ * ended, on the host that `hosts` names by its agent's id, when the page knows it.
  */
 export function EventRows({
   items,
   range,
   evidence,
+  canOrder = false,
+  hosts = {},
 }: {
   items: ExplorerEvent[];
   range: { from: string; to: string } | null;
   evidence?: ReadonlySet<string>;
+  canOrder?: boolean;
+  hosts?: Readonly<Record<string, KnownHost>>;
 }) {
   if (items.length === 0) {
     return <EmptyState testId="explorer-empty">No events in the range.</EmptyState>;
@@ -178,6 +186,7 @@ export function EventRows({
                 <td>
                   <div className="flex min-w-[18rem] flex-col gap-1">
                     <Members e={e} />
+                    {canOrder && isStart(e) && <EndProcess event={e} host={hosts[e.agent_id]} />}
                   </div>
                 </td>
                 <td>

@@ -26,7 +26,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
     if (result !== null && !result.ok && result.reason === "unauthenticated") redirect("/login");
     agents =
       result?.ok === true
-        ? result.data.items.map((a) => ({ agent_id: a.agent_id, hostname: a.hostname }))
+        ? result.data.items.map(({ agent_id, hostname, last_seen }) => ({
+            agent_id,
+            hostname,
+            last_seen,
+          }))
         : null;
   }
   return (

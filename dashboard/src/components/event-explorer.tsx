@@ -10,6 +10,7 @@ import {
   canFilterUserName,
   explorerMessage,
 } from "@/lib/api/events";
+import { type KnownHost, canOrder } from "@/lib/api/response";
 import { postJson } from "@/lib/client-post";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
@@ -60,9 +61,8 @@ function isPage(body: unknown): body is ExplorerPage {
   return typeof b === "object" && b !== null && Array.isArray(b.items);
 }
 
-export interface AgentOption {
+export interface AgentOption extends KnownHost {
   agent_id: string;
-  hostname: string | null;
 }
 
 const field = "cg-label";
@@ -70,7 +70,7 @@ const input = "cg-input cg-input-sm";
 
 /**
  * The explorer, for a user of `userRole`. `agents` is the picker's list, an admin's and an
- * analyst's; `initial` is the page's address, which runs its search on opening when it names a
+ * analyst's, which also names the host a process is ended on; `initial` is the page's address, which runs its search on opening when it names a
  * range (a pivot); `clock` gives the time the ranges *Last …* end at.
  */
 export function EventExplorer({
@@ -299,6 +299,8 @@ export function EventExplorer({
           <EventRows
             items={result.page.items}
             range={{ from: String(result.body.from), to: String(result.body.to) }}
+            canOrder={canOrder(userRole)}
+            hosts={Object.fromEntries((agents ?? []).map((a) => [a.agent_id, a]))}
           />
           {result.page.next_cursor !== null && (
             <nav aria-label="Pages" className="flex items-center justify-end gap-2">
