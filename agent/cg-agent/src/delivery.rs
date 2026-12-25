@@ -38,6 +38,13 @@
 //! answered `2xx`, which promotes the next set on disk; a TLS alert that
 //! refuses the new certificate, or a `403 agent_superseded` under it (SPEC-025
 //! Amendment 2026-12-09), withdraws it and goes back to the older pair.
+//!
+//! Every body carries the response channel's state and the reports no `2xx`
+//! answered yet, and every answer but the final request's may carry orders
+//! (SPEC-037 §Data contracts §2 and §3); the loop hands them on and waits for
+//! none (`crate::response`). A report makes a POST due at once: it takes the
+//! events that wait, as any POST does, and leaves the heartbeat ticks where
+//! they were.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -57,6 +64,8 @@ use crate::etw::{EventRing, OverflowWarning, RingEvent};
 use crate::identity::sets::IdentitySets;
 use crate::identity::Identity;
 use crate::paths::{DevicePathMap, UnresolvedPathLog};
+use crate::response::channel::OBSERVE_BOUND;
+use crate::response::{Channel, CommandResult};
 use crate::tls::{SecureSender, SendResult};
 
 /// A POST carries at most this many events (SPEC-005 NFR-005-002).
@@ -68,6 +77,10 @@ pub const MAX_BATCH_LATENCY: Duration = Duration::from_millis(5000);
 
 /// How often the loop re-checks the batch triggers while idle.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// How long a stop waits, after the final request, for the response
+/// channel's state to be written.
+const FLUSH_BOUND: Duration = Duration::from_secs(1);
 
 const HEARTBEAT_PATH: &str = "/v1/agents/heartbeat";
 
@@ -97,6 +110,15 @@ pub(crate) struct Finished {
     pub(crate) undelivered: usize,
     /// The stop's deadline cut the final attempt short.
     pub(crate) expired: bool,
+}
+
+/// One send of a POST: its result, and what it carried.
+struct Sent {
+    result: SendResult,
+    sent_at: String,
+    size: usize,
+    /// The reports of its body.
+    results: Vec<CommandResult>,
 }
 
 /// The result of one attempt at a POST.
@@ -129,12 +151,15 @@ impl Pair {
         trust_anchor_pem: &[u8],
         server_url: &str,
         timeout: Duration,
+        channel: &Arc<Channel>,
     ) -> Result<Self, TlsError> {
         let config = crate::tls::build_client_config(trust_anchor_pem, &identity)?;
         let not_after = crate::x509::certificate_validity(&identity.client_certificate_pem)
             .ok()
             .map(|validity| validity.not_after);
-        let sender = SecureSender::new(config, server_url, timeout)?.presenting_until(not_after);
+        let sender = SecureSender::new(config, server_url, timeout)?
+            .presenting_until(not_after)
+            .over(Arc::clone(channel));
         Ok(Pair {
             identity,
             sender,
@@ -230,7 +255,7 @@ impl Pairs {
     /// Keep a renewal's answer: checked (§10), written as the next set, and
     /// presented through a sender of its own, the active pair kept as the
     /// older one. Anything that fails keeps the active pair, with a line.
-    fn keep(&mut self, answer: &[u8], new: &AgentKeypair) {
+    fn keep(&mut self, answer: &[u8], new: &AgentKeypair, channel: &Arc<Channel>) {
         let agent_id = self.active.identity.agent_id.clone();
         let enrolled = match crate::renewal::check_answer(
             answer,
@@ -264,6 +289,7 @@ impl Pairs {
             &self.trust_anchor_pem,
             &self.server_url,
             self.timeout,
+            channel,
         ) {
             Ok(pair) => {
                 let not_after = pair.not_after.map(|t| t.to_rfc3339()).unwrap_or_default();
@@ -296,6 +322,7 @@ pub(crate) struct Delivery<'a> {
     unresolved: UnresolvedPathLog,
     overflow: OverflowWarning,
     sequence: u64,
+    channel: Arc<Channel>,
 }
 
 impl<'a> Delivery<'a> {
@@ -307,6 +334,7 @@ impl<'a> Delivery<'a> {
         start_time: Instant,
         ring: Option<Arc<EventRing>>,
         paths: DevicePathMap,
+        channel: Arc<Channel>,
     ) -> Self {
         Self {
             agent_id: pairs.active.identity.agent_id.clone(),
@@ -319,6 +347,7 @@ impl<'a> Delivery<'a> {
             unresolved: UnresolvedPathLog::new(),
             overflow: OverflowWarning::new(),
             sequence: 0,
+            channel,
         }
     }
 
@@ -359,7 +388,9 @@ impl<'a> Delivery<'a> {
 
             if in_flight.is_none() {
                 let batch_due = self.batch_due(now);
-                if heartbeat_due || batch_due {
+                // SPEC-037 §Operational §4.
+                let report_due = self.channel.report_due();
+                if heartbeat_due || batch_due || report_due {
                     // SPEC-025 §Operational §8: at the start and before each
                     // POST, with no other request in flight.
                     let renewed = tokio::select! {
@@ -370,7 +401,8 @@ impl<'a> Delivery<'a> {
                         None => return Ok(None),
                         Some(renewed) => renewed?,
                     }
-                    if !heartbeat_due {
+                    // One a report alone made due stands for no tick.
+                    if !heartbeat_due && batch_due {
                         batch_post_since_tick = true;
                     }
                     heartbeat_due = false;
@@ -388,6 +420,7 @@ impl<'a> Delivery<'a> {
                 let wake = tick_at.min(Instant::now() + POLL_INTERVAL);
                 tokio::select! {
                     _ = tokio::time::sleep_until(wake.into()) => {}
+                    _ = self.channel.report_ready() => {}
                     _ = &mut shutdown => return Ok(None),
                 }
                 continue;
@@ -525,6 +558,15 @@ impl<'a> Delivery<'a> {
                 "events not delivered before shutdown are lost"
             );
         }
+        // SPEC-037 §Operational §7: what the server acknowledged is not
+        // reported again by the next start. Within what is left of a deadline.
+        let flush = match deadline {
+            Some(deadline) => {
+                FLUSH_BOUND.min(deadline.saturating_duration_since(tokio::time::Instant::now()))
+            }
+            None => FLUSH_BOUND,
+        };
+        self.channel.flush(flush).await;
         Finished {
             undelivered,
             expired,
@@ -640,7 +682,7 @@ impl<'a> Delivery<'a> {
         };
         match result {
             SendResult::Status(s, body, _) if (200..300).contains(&s) => {
-                self.pairs.keep(&body, &new)
+                self.pairs.keep(&body, &new, &self.channel)
             }
             SendResult::Status(s, body, _) => match crate::renewal::error_of(&body) {
                 Some(reason) => tracing::warn!(
@@ -712,15 +754,34 @@ impl<'a> Delivery<'a> {
         timeout: Duration,
     ) -> Result<Attempt, AgentError> {
         let deadline = tokio::time::Instant::now() + timeout;
-        let (mut result, mut sent_at, mut size) = self.send_batch(batch, status, timeout).await?;
-        if let SendResult::KeptClosed(m) = &result {
+        // SPEC-037 §Operational §7: before each POST, which filters are there.
+        self.channel.observe(OBSERVE_BOUND.min(timeout)).await;
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let mut sent = self.send_batch(batch, status, left).await?;
+        if let SendResult::KeptClosed(m) = &sent.result {
             tracing::debug!(
                 sequence_number = batch.sequence,
                 error = %m,
                 "the kept connection closed before the answer; sent again over a new one"
             );
             let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            (result, sent_at, size) = self.send_batch(batch, status, left).await?;
+            sent = self.send_batch(batch, status, left).await?;
+        }
+        let Sent {
+            result,
+            sent_at,
+            size,
+            results,
+        } = sent;
+        if let SendResult::Status(s, body, _) = &result {
+            if (200..300).contains(s) {
+                self.channel.acknowledged(&results);
+            }
+            // SPEC-037 §Operational §4: orders come in an answer of any
+            // status, but the final request's are not taken.
+            if status == HeartbeatStatus::Online {
+                self.channel.offer(body);
+            }
         }
         Ok(match result {
             SendResult::Status(s, _, connection) if (200..300).contains(&s) => {
@@ -784,14 +845,14 @@ impl<'a> Delivery<'a> {
     }
 
     /// One send of `batch` as a new envelope, with a fresh `nonce`, `sent_at`
-    /// and signature (SPEC-017 §Operational §3), timed out after `timeout`:
-    /// its result, its `sent_at` and its size.
+    /// and signature (SPEC-017 §Operational §3) and the response channel's
+    /// state and reports as they are now, timed out after `timeout`.
     async fn send_batch(
         &self,
         batch: &Batch,
         status: HeartbeatStatus,
         timeout: Duration,
-    ) -> Result<(SendResult, String, usize), AgentError> {
+    ) -> Result<Sent, AgentError> {
         let mut inner = build_envelope(
             &self.agent_block,
             batch.sequence,
@@ -800,6 +861,9 @@ impl<'a> Delivery<'a> {
             status,
         );
         inner.events = batch.events.clone();
+        let (state, results) = self.channel.body();
+        inner.command_state = Some(state);
+        inner.command_results.clone_from(&results);
         let sent_at = inner.sent_at.clone();
         let outer = crate::signing::seal_envelope(
             inner,
@@ -815,7 +879,12 @@ impl<'a> Delivery<'a> {
             Ok(result) => result,
             Err(_) => SendResult::Transient("request timed out".to_string()),
         };
-        Ok((result, sent_at, bytes.len()))
+        Ok(Sent {
+            result,
+            sent_at,
+            size: bytes.len(),
+            results,
+        })
     }
 
     /// Drop a batch after its last allowed rejection: its events join

@@ -52,6 +52,8 @@ use crate::custody::{self, Kind, Policy};
 use crate::errors::{ConfigError, TlsError};
 use crate::identity::installed::{self as installed_identity, InstalledCustody};
 use crate::instance_lock::{self, stderr_lock_failed, LockOutcome};
+use crate::response::state::{State, StateFile};
+use crate::response::{NotInstalled, Setup};
 use crate::{Capture, StopOutcome};
 
 /// How often a pending state's checkpoint advances.
@@ -450,13 +452,25 @@ async fn serve(
     // SPEC-024 Amendment 2026-11-30: the service's identity sets, in its
     // custody, for SPEC-025's renewal.
     let sets = crate::identity::sets::IdentitySets::installed(&config, &identity_custody);
-    let outcome = crate::run_secure_within(
+    // SPEC-037 §Operational §7: the response channel on its own state, in
+    // SYSTEM's custody.
+    let response = tokio::task::block_in_place(|| {
+        Setup::service(
+            State::open(StateFile::installed(&paths)),
+            Arc::new(NotInstalled),
+        )
+    });
+    let options = crate::SecureOptions {
+        stop_budget: Some(STOP_BUDGET),
+        sets,
+        response,
+    };
+    let outcome = crate::run_secure_with(
         config,
         identity,
         Capture::Platform { holds_lock },
         stop_requested(stop),
-        Some(STOP_BUDGET),
-        sets,
+        options,
     )
     .await;
     match outcome {

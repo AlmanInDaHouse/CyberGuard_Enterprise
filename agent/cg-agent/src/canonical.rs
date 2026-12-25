@@ -6,7 +6,10 @@
 //! byte-identical, so both sides run the same canonicalization. The
 //! envelope's value space is restricted to ASCII strings, unsigned
 //! integers, and nested objects (no floats, no sub-millisecond
-//! fractions), so the JCS number-formatting corners never arise.
+//! fractions), so the JCS number-formatting corners never arise. The other
+//! signed region the agent canonicalizes is an order's (SPEC-037 §Data
+//! contracts §1), whose image path may hold any character: JCS writes it as
+//! UTF-8, which response_ac_001's known answer holds against the api's form.
 
 use crate::errors::SigningError;
 

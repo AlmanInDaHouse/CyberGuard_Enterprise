@@ -25,6 +25,20 @@ pub struct AgentConfig {
     /// (constant) canonical form for signing. Absent ⇒ defaults apply.
     #[serde(default)]
     pub envelope: Option<EnvelopeConfig>,
+    /// The console's response channel (SPEC-037 §Operational §7). Absent, a
+    /// console has no command key and refuses every order; the service
+    /// refuses the table (`service::check_service_config`).
+    #[serde(default)]
+    pub response: Option<ResponseConfig>,
+}
+
+/// A console's `[response]` table, for development and tests: its command
+/// key, as `command-key.js` prints it, and where the channel keeps its
+/// state.
+#[derive(Debug, Deserialize, Clone)]
+pub struct ResponseConfig {
+    pub command_key: String,
+    pub state_path: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -295,6 +309,15 @@ pub fn load_from_str(content: &str) -> Result<AgentConfig, ConfigError> {
         ));
     }
 
+    // SPEC-037 §Operational §7: a console's [response] table has both keys.
+    if let Some(response) = raw.get("response") {
+        for key in ["command_key", "state_path"] {
+            if response.get(key).is_none() {
+                return Err(ConfigError::MissingKey(format!("response.{key}")));
+            }
+        }
+    }
+
     // Deserialize the whole document now that the required keys have
     // been validated. serde fills in defaults for the heartbeat / log
     // sections via the `#[serde(default)]` attribute.
@@ -379,6 +402,20 @@ pub fn load_from_str(content: &str) -> Result<AgentConfig, ConfigError> {
         if !hb.starts_with("https://") {
             return Err(ConfigError::Invalid(
                 "server.heartbeat_url must use https".to_string(),
+            ));
+        }
+    }
+
+    if let Some(response) = &config.response {
+        if crate::response::Pin::parse(&response.command_key).is_none() {
+            return Err(ConfigError::Invalid(
+                "response.command_key must be an Ed25519 public key in unpadded base64url"
+                    .to_string(),
+            ));
+        }
+        if response.state_path.is_empty() {
+            return Err(ConfigError::Invalid(
+                "response.state_path must be non-empty".to_string(),
             ));
         }
     }

@@ -43,6 +43,7 @@ pub fn capture_agent_log() -> LogBuffer {
 /// Whether the captured log holds the agent's `signed heartbeat sent` line
 /// for request `sequence`: the line it writes once that request's answer is
 /// accepted (`src/delivery.rs`), so the request is no longer in flight.
+#[allow(dead_code)] // Not every test that captures the log waits on a heartbeat.
 pub fn heartbeat_answered(log: &LogBuffer, sequence: u64) -> bool {
     let text = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
     text.lines()

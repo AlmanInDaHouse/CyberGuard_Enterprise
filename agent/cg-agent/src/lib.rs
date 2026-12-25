@@ -9,6 +9,7 @@
 //!   - `errors`   — Domain error enums.
 //!   - `delivery` — The secure path's at-least-once delivery loop
 //!     (SPEC-017).
+//!   - `response` — The orders of the server's answers (SPEC-037).
 
 pub mod canonical;
 pub mod cges;
@@ -26,6 +27,7 @@ pub mod instance_lock;
 pub mod logon;
 pub mod paths;
 pub mod renewal;
+pub mod response;
 pub mod secure_storage;
 pub mod service;
 pub mod shutdown;
@@ -297,8 +299,46 @@ pub async fn run_secure_within<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    use crate::errors::TlsError;
+    let options = SecureOptions {
+        stop_budget,
+        sets,
+        // SPEC-037 §Operational §7: the console's [response] table, if any.
+        response: crate::response::Setup::console(&config),
+    };
+    run_secure_with(config, identity, capture, shutdown_signal, options).await
+}
 
+/// What a secure run is given beside its configuration.
+pub struct SecureOptions {
+    /// The stop's total time ([`run_secure_within`]).
+    pub stop_budget: Option<Duration>,
+    /// Where a renewal writes the identity; `None`, and no renewal, without
+    /// `[enrollment]`.
+    pub sets: Option<crate::identity::sets::IdentitySets>,
+    /// The response channel (SPEC-037): a console's, or the service's.
+    pub response: crate::response::Setup,
+}
+
+/// [`run_secure_within`], with the response channel its caller sets up: the
+/// service's, on its own state and acts.
+pub async fn run_secure_with<F>(
+    config: AgentConfig,
+    identity: crate::identity::Identity,
+    capture: Capture,
+    shutdown_signal: F,
+    options: SecureOptions,
+) -> Result<StopOutcome, AgentError>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    use crate::errors::TlsError;
+    use crate::response::Channel;
+
+    let SecureOptions {
+        stop_budget,
+        sets,
+        response,
+    } = options;
     let start_time = Instant::now();
 
     // The capture source: the identity is already loaded, so the ETW
@@ -346,13 +386,16 @@ where
         ),
     };
     let agent_id = identity.agent_id.clone();
-    let active = crate::delivery::Pair::new(identity, &trust_anchor_pem, &server_url, timeout)?;
+    // The guard stops the channel however this run ends.
+    let (channel, _channel_guard) = Channel::start(response, &agent_id, &server_url);
+    let pair = |identity| {
+        crate::delivery::Pair::new(identity, &trust_anchor_pem, &server_url, timeout, &channel)
+    };
+    let active = pair(identity)?;
     if sets.is_some() && !active.renewable() {
         tracing::warn!("the certificate's end cannot be read; the agent will not renew it");
     }
-    let older = older.and_then(|older| {
-        crate::delivery::Pair::new(older, &trust_anchor_pem, &server_url, timeout).ok()
-    });
+    let older = older.and_then(|older| pair(older).ok());
     let pairs = crate::delivery::Pairs::new(
         active,
         older,
@@ -377,10 +420,14 @@ where
         start_time,
         ring,
         paths,
+        Arc::clone(&channel),
     );
     let mut shutdown_signal = pin!(shutdown_signal);
     let in_flight = delivery.run_until(shutdown_signal.as_mut()).await?;
 
+    // SPEC-037 §Operational §4: no order is taken once the stop begins, and
+    // the one being obeyed is not waited for.
+    channel.stop();
     tracing::info!(signal = "shutdown", "shutdown signal received");
     let deadline = stop_budget.map(|budget| tokio::time::Instant::now() + budget);
     // Stop the logon thread (it closes its subscription), then the session,
