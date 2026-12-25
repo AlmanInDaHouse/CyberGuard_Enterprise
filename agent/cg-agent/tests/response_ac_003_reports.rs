@@ -7,7 +7,7 @@
 mod common;
 mod response;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -255,15 +255,21 @@ async fn response_ac_003_the_state_is_in_every_body() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn response_ac_003_a_body_carries_sixteen_reports_and_the_next_one_the_rest() {
     let pki = common::generate_test_pki(AGENT_ID);
-    // Three answers carry eight orders each; no body with a report is
-    // accepted before the third.
+    // Three answers carry eight orders each; no body is accepted before the
+    // third, nor before one is full: the acts are not done all at once.
     let orders: Vec<Value> = (1..=24).map(|n| response::kill(n, n as u32)).collect();
     let batches: Vec<Vec<Value>> = orders.chunks(8).map(<[Value]>::to_vec).collect();
     let answers = Arc::new(Mutex::new(batches));
     let left = Arc::clone(&answers);
+    let accepts = AtomicBool::new(false);
     let mock = common::TlsMockServer::start_with_responder(
         &pki,
-        Arc::new(move |_| (!left.lock().unwrap().is_empty()).then_some(503)),
+        Arc::new(move |envelope| {
+            if left.lock().unwrap().is_empty() && command_results(envelope).len() >= 16 {
+                accepts.store(true, Ordering::SeqCst);
+            }
+            (!accepts.load(Ordering::SeqCst)).then_some(503)
+        }),
     )
     .await;
     let left = Arc::clone(&answers);
