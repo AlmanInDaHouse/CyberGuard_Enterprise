@@ -34,6 +34,14 @@ export interface AgentsTable {
   duplicate_signal: "superseded_certificate" | "interleaved_process" | null;
   duplicate_signal_at: Date | null;
   pending_cert_pem: string | null;
+  /** SPEC-037 §Data contracts §4: null until an agent with the response channel reports. The
+   *  sequence is a bigint, which `pg` gives as text. */
+  command_key_id: string | null;
+  command_sequence: string | null;
+  isolation: string | null;
+  isolation_since: Date | null;
+  command_state_at: Date | null;
+  command_signature_refused_at: Date | null;
 }
 
 export type TokenState = "issued" | "consumed" | "expired";

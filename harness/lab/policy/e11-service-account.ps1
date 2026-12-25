@@ -19,10 +19,10 @@ setupSource and setupSha256 (the installed version's setup) and, for Change, e11
 - Change (the plan's step 1 and its first two readings): `sc.exe config CyberGuardAgent obj=`
   e11Account, then the service stopped and started again with sc.exe; the service's codes and
   its log (Application- and System-log entries, the agent's log lines); then the setup run again
-  without CG_BOOTSTRAP, whose result install.md:483 gives as 26.
+  without CG_BOOTSTRAP, whose result install.md:529 gives as 26.
 - Back (the plan's last two readings): the runbook's ways back, each read: the installed
-  version's setup with -repair (upgrade.md:280-292), before and after an administrator's
-  `sc.exe config CyberGuardAgent obj= LocalSystem`, which no runbook gives (install.md:483 says
+  version's setup with -repair (upgrade.md:342-354), before and after an administrator's
+  `sc.exe config CyberGuardAgent obj= LocalSystem`, which no runbook gives (install.md:529 says
   to read the configuration); then the service, and whether the identity, sealed in machine scope
   (docs/specs/SPEC-002-agent-enrollment.md:260), is used again without a new enrollment: the
   agent's id after equals its id before, no "enrollment response received" line follows, and on

@@ -161,7 +161,7 @@ pub fn acquire() -> LockOutcome {
 }
 
 #[cfg(windows)]
-pub use imp::{acquire, classify_token};
+pub use imp::{acquire, classify_token, is_elevated};
 
 #[cfg(windows)]
 mod imp {
@@ -216,6 +216,17 @@ mod imp {
             TokenClass::ControlsEtw => LockOutcome::ControlsEtwOutsideModel,
             TokenClass::Ordinary => LockOutcome::Unprivileged,
         }
+    }
+
+    /// Whether this process runs with an elevated administrator's token or
+    /// SYSTEM's, or the Win32 code of what kept it from being read. It takes
+    /// no lock.
+    pub fn is_elevated() -> Result<bool, u32> {
+        let token = open_process_token()?;
+        let class = classify_token(token);
+        // SAFETY: `token` was opened just above and is used nowhere else.
+        unsafe { CloseHandle(token) };
+        Ok(class == TokenClass::CanCreate)
     }
 
     /// Classify a token by its groups and privileges (read-only). Public

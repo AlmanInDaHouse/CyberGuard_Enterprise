@@ -1,4 +1,6 @@
+import { EndProcess } from "@/components/end-process";
 import { Tags } from "@/components/incidents-table";
+import { IncidentHost } from "@/components/response-state";
 import {
   AlertStatusControl,
   AssigneeControl,
@@ -12,6 +14,8 @@ import {
   railStyle,
 } from "@/components/ui/badges";
 import { buttonVariants } from "@/components/ui/button";
+import type { AgentItem } from "@/lib/api/agents";
+import { type KnownHost, isStart } from "@/lib/api/response";
 import type {
   EventTimeline,
   IncidentDetail,
@@ -171,6 +175,10 @@ function EventMembers({ e }: { e: TimelineEvent }) {
  * downloads; a viewer's shows none. `events` and `executions` are left out when not given, and
  * `null` when the api could not answer them; `assignable` is the picker's list, `null` when it
  * could not be read.
+ *
+ * `host` is the incident's agent, an admin's and an analyst's to see (SPEC-037 §Operational §10),
+ * `null` when it could not be read: its state and the link to its page. With `canOrder` a process
+ * can be ended on the row of its start, on `eventsHost`, the same host as the form names it.
  */
 export function IncidentDetailView({
   incident,
@@ -178,12 +186,18 @@ export function IncidentDetailView({
   events,
   executions,
   assignable,
+  canOrder = false,
+  host,
+  eventsHost,
 }: {
   incident: IncidentDetail;
   canTriage?: boolean;
   events?: EventTimeline | null;
   executions?: PlaybookExecutions | null;
   assignable?: AssignableUsers | null;
+  canOrder?: boolean;
+  host?: AgentItem | null;
+  eventsHost?: KnownHost;
 }) {
   const tactics = incident.cg_mitre?.tactics ?? [];
   const techniques = incident.cg_mitre?.techniques ?? [];
@@ -295,6 +309,9 @@ export function IncidentDetailView({
                               <td className="text-[12.5px]">
                                 <div className="flex flex-col gap-1">
                                   <EventMembers e={e} />
+                                  {canOrder && isStart(e) && (
+                                    <EndProcess event={e} host={eventsHost} />
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -427,6 +444,8 @@ export function IncidentDetailView({
               </nav>
             </section>
           )}
+
+          {host !== undefined && <IncidentHost agentId={incident.agent_id} agent={host} />}
 
           <div data-testid="incident-mitre" className="cg-panel flex flex-col gap-3 p-4">
             <h2 className="cg-section-title">MITRE ATT&amp;CK</h2>

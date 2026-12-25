@@ -43,6 +43,10 @@ const ARGUMENTS_LINE: &str =
 
 /// Point 5's names, each list in point 6's order.
 const FIRST: [&str; 3] = ["agent.toml.setup", "agent.toml", "agent.toml.hygiene-tmp"];
+/// The response channel's state and its rewrite's temporary, after
+/// `agent.toml` and before the identity (the second Amendment 2026-12-25,
+/// point 4).
+const RESPONSE_NAMES: [&str; 2] = ["response.json", "response.json.rewrite-tmp"];
 const LEGACY_NAMES: [&str; 6] = [
     "agent.toml",
     "server-ca.pem",
@@ -165,8 +169,20 @@ fn add_identity(console: &Console) {
 fn enrolled() -> Console {
     let console = pending();
     add_identity(&console);
+    add_response(&console, RESPONSE_NAMES[0]);
     file(&console, &logs(&console).join("agent.1.jsonl"), b"{}\n");
     console
+}
+
+/// `name`, one of the response channel's, with the access the service gives
+/// it: SYSTEM's alone, as an identity file's.
+fn add_response(console: &Console, name: &str) {
+    custody::create_new_file(
+        &console.paths.data_root.join(name),
+        &console.custody.identity_file_sddl,
+        b"{}",
+    )
+    .expect("a file of the response channel's");
 }
 
 /// Every name of point 5: a migrated host whose copies are kept, with every
@@ -183,6 +199,7 @@ fn full() -> Console {
         .expect("a next file");
     }
     let root = &console.paths.data_root;
+    add_response(&console, RESPONSE_NAMES[1]);
     console.plant_record(root, Choice::Keep);
     for name in FIRST.iter().chain(REST.iter()) {
         if !present(&root.join(name)) {
@@ -280,6 +297,7 @@ struct Had {
     config: bool,
     identity: bool,
     record: bool,
+    response: bool,
 }
 
 impl Had {
@@ -288,6 +306,7 @@ impl Had {
             config: present(&console.paths.config),
             identity: present(&console.paths.identity_dir),
             record: present(&console.paths.record()),
+            response: present(&console.paths.response()),
         }
     }
 }
@@ -302,6 +321,7 @@ fn assert_goes_on(console: &Console, had: &Had, what: &str) {
         config: had_config,
         identity: had_identity,
         record: had_record,
+        response: had_response,
     } = *had;
     let paths = &console.paths;
     if present(&paths.config) && had_identity {
@@ -312,6 +332,20 @@ fn assert_goes_on(console: &Console, had: &Had, what: &str) {
                 "{what}: {name} is gone while agent.toml is there"
             );
         }
+    }
+    // The response channel's state goes after the configuration, whose agent
+    // would start without its key, and before the identity.
+    if had_response && present(&paths.config) {
+        assert!(
+            present(&paths.response()),
+            "{what}: response.json is gone while agent.toml is there"
+        );
+    }
+    if had_identity && present(&paths.response()) {
+        assert!(
+            present(&paths.identity_dir),
+            "{what}: response.json outlives identity\\"
+        );
     }
     if had_config && !present(&paths.config) {
         assert!(
@@ -398,6 +432,11 @@ fn full_order() -> Vec<Point> {
     ];
     points.extend(
         FIRST
+            .iter()
+            .map(|name| Point::PurgeFile(Area::DataRoot, name)),
+    );
+    points.extend(
+        RESPONSE_NAMES
             .iter()
             .map(|name| Point::PurgeFile(Area::DataRoot, name)),
     );
@@ -568,6 +607,20 @@ fn install_ac_012_agent_toml_left_ends_the_purge_at_its_step() {
         present(&logs(&console).join("agent.jsonl")),
         "the log stays"
     );
+}
+
+/// The second Amendment 2026-12-25, point 4: a step of its own, after the
+/// configuration's and before the identity's, as those are.
+#[test]
+fn install_ac_012_response_json_left_ends_the_purge_at_its_step() {
+    let console = full();
+    let held = console.paths.response();
+    let _reader = hold(&held, ACCESS_READ, 0x1);
+    let line = left(purge(&console, &Script::new()));
+    assert!(names(&line, &held), "{line}");
+    assert!(!present(&console.paths.config), "the first step ran");
+    assert!(present(&console.legacy("agent.toml")), "agent.legacy stays");
+    assert!(present(&console.paths.identity), "the identity stays");
 }
 
 #[test]

@@ -26,6 +26,13 @@ pub struct HeartbeatEnvelope {
     /// Network Activity (SPEC-019 §Data contracts).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<crate::cges::CgesEvent>,
+    /// The response channel's state (SPEC-037 §Data contracts §2), in every
+    /// body of the secure path; the plain path of SPEC-001 has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_state: Option<crate::response::CommandState>,
+    /// The reports of orders no `2xx` answered yet, absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command_results: Vec<crate::response::CommandResult>,
 }
 
 /// Agent identity sub-object. Matches the four fields of
@@ -67,5 +74,7 @@ pub fn build_envelope(
         status,
         uptime_seconds,
         events: Vec::new(),
+        command_state: None,
+        command_results: Vec::new(),
     }
 }

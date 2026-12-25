@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
+use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::is_fixed_path;
 
 /// The product service's name (§Data contracts §3).
@@ -105,18 +106,23 @@ pub fn not_the_products(found: &Configuration, binary: &Path, config: &Path) -> 
 /// Configure's start arguments on a route other than a migration's (item 8):
 /// with the record's fingerprints, the adoption's (the Amendment 2026-11-09,
 /// item 6), `--adopt-staged-config` once, then each fingerprint; with an
-/// empty list, none.
-pub fn start_arguments(fingerprints: &BTreeSet<String>) -> Vec<String> {
-    if fingerprints.is_empty() {
-        return Vec::new();
-    }
-    std::iter::once(ADOPT.to_string())
-        .chain(
+/// empty list, none of them. Then the record's command key, when it has one
+/// (the second Amendment 2026-12-25, point 3).
+pub fn start_arguments(
+    fingerprints: &BTreeSet<String>,
+    command_key: Option<&CommandKey>,
+) -> Vec<String> {
+    let mut arguments = Vec::new();
+    if !fingerprints.is_empty() {
+        arguments.push(ADOPT.to_string());
+        arguments.extend(
             fingerprints
                 .iter()
                 .map(|fingerprint| format!("--trust-anchor-sha256={fingerprint}")),
-        )
-        .collect()
+        );
+    }
+    arguments.extend(command_key.map(CommandKey::argument));
+    arguments
 }
 
 /// The start arguments of the migration (the Amendment 2026-11-05, item 1).

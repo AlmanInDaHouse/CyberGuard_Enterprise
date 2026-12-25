@@ -413,6 +413,56 @@ fn install_ac_017_dry_run_in_place_leaves_the_services_identity() {
     );
 }
 
+/// The response channel's files of a host in order, which SYSTEM alone reads
+/// (the second Amendment 2026-12-25, point 4), are neither acted on nor
+/// printed as not repaired. One an administrator can read is not as the
+/// service leaves it, which then does not read it, and is printed so.
+#[test]
+fn install_ac_017_dry_run_in_place_leaves_the_response_channels_files() {
+    let test = TestHost::new().with_directories();
+    let data = test.data_root();
+    test.file(&data, "agent.toml", b"[server]", &closed_sddl());
+    let state = test.file(&data, "response.json", b"{}", &closed_sddl());
+    let temporary = test.file(&data, "response.json.rewrite-tmp", b"{}", &closed_sddl());
+    set_dacl(&state, UNREAD);
+    set_dacl(&temporary, UNREAD);
+    let lines = dry(&test, Mode::InPlace);
+    for name in ["response.json", "response.json.rewrite-tmp"] {
+        assert!(has(&lines, "file data-root ", name), "{name}: {lines:#?}");
+        assert!(!has(&lines, "act ", name), "{name}: {lines:#?}");
+        assert!(!has(&lines, "not-repaired ", name), "{name}: {lines:#?}");
+    }
+
+    let readable = format!("D:P(A;;FA;;;{})(A;;FR;;;WD)", system_sid());
+    set_dacl(&state, &readable);
+    let lines = dry(&test, Mode::InPlace);
+    let line = lines
+        .iter()
+        .find(|l| l.starts_with("not-repaired data-root ") && l.contains("name=[response.json]"))
+        .unwrap_or_else(|| panic!("response.json not repaired in {lines:#?}"));
+    assert!(line.ends_with("reason=dacl"), "{line}");
+    assert!(!has(&lines, "act ", "response.json"), "{lines:#?}");
+}
+
+/// Another link of `response.json` in `<P>` or the data root is deleted, as
+/// any file of the agent's, though its owner cannot be read.
+#[test]
+fn install_ac_017_dry_run_in_place_deletes_another_name_of_the_response_state() {
+    let test = TestHost::new().with_directories();
+    let data = test.data_root();
+    test.file(&data, "agent.toml", b"[server]", &closed_sddl());
+    let state = test.file(&data, "response.json", b"{}", &closed_sddl());
+    test.hard_link(&data.join("copy.json"), &state);
+    set_dacl(&state, UNREAD);
+    let lines = dry(&test, Mode::InPlace);
+    assert!(
+        has(&lines, "act delete-name data-root ", "copy.json"),
+        "{lines:#?}"
+    );
+    assert!(!has(&lines, "act move ", "copy.json"), "{lines:#?}");
+    assert!(!has(&lines, "not-repaired ", "response.json"), "{lines:#?}");
+}
+
 /// A staging or legacy name that is no directory holds no identity: no line
 /// says it may (E), and it is moved as any foreign entry.
 #[test]

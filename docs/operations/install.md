@@ -188,7 +188,7 @@ setup.sh: filled: CG_PG_SUPERUSER_PASSWORD CG_PG_INGEST_OWNER_PASSWORD CG_PG_ING
 
 While a hostname is empty, or `provided` mode lacks a TLS file, it changes nothing, names what is missing (for instance `setup.sh: missing: tls/dashboard.crt tls/dashboard.key`) and exits with status 1. Once the secrets are filled, a further run changes nothing and prints `setup.sh: nothing to fill`. When you replace `tls/dashboard.key` later, run `sh setup.sh` again, which gives the new key to the proxy's user ([configuration](configuration.md)).
 
-Keep a copy of `.env` apart from the backups. It is the installation's master secret: it holds the keys to the CA, to the users' TOTP secrets and to the forensic key, which the database holds encrypted, and `CG_BACKUP_PASSPHRASE`, which the backups are encrypted under. Losing it with no copy loses the CA, the TOTP secrets and the forensic key (ADR-0022 §Consequences), and leaves every backup encrypted under a passphrase no one holds.
+Keep a copy of `.env` apart from the backups. It is the installation's master secret: it holds the keys to the CA, to the users' TOTP secrets, to the forensic key and to the command key, which the database holds encrypted, and `CG_BACKUP_PASSPHRASE`, which the backups are encrypted under. Losing it with no copy loses the CA, the TOTP secrets, the forensic key and the command key (ADR-0022 §Consequences), and leaves every backup encrypted under a passphrase no one holds.
 
 ## Start the stack
 
@@ -225,7 +225,7 @@ Then start the stack:
 docker compose up -d --wait
 ```
 
-It pulls the images and initialises the three stores on their empty volumes. It runs the migration one-shots, `ingest-migrate` and then `api-migrate`, and starts ingest once `ingest-migrate` has completed, the api once both have, then the dashboard and the proxy, each once the service before it is healthy. When it returns with status 0, the seven services are healthy and the two one-shots have exited with status 0. At its first start ingest generates its CA and its server certificate, and the api the forensic key.
+It pulls the images and initialises the three stores on their empty volumes. It runs the migration one-shots, `ingest-migrate` and then `api-migrate`, and starts ingest once `ingest-migrate` has completed, the api once both have, then the dashboard and the proxy, each once the service before it is healthy. When it returns with status 0, the seven services are healthy and the two one-shots have exited with status 0. At its first start ingest generates its CA and its server certificate, and the api the forensic key and the command key.
 
 When it fails, the services' last lines show why:
 
@@ -276,6 +276,27 @@ sha256:<64 lowercase hexadecimal characters>
 ```
 
 Record the `sha256:` line outside CyberGuard: in the installation's change record, signed by whoever performed the installation, and in a copy handed to whoever audits the deployment. An auditor checks a forensic export against that record, never against the key the export carries ([forensic verification](forensic-verification.md)).
+
+## Record the command key
+
+<!-- deploy_ac_021: command-key -->
+
+```sh
+docker compose exec -T api node dist/cli/command-key.js
+```
+
+It prints the public half of the command key in base64url, 43 characters, then the key's id, the SHA-256 of its 32 bytes:
+
+<!-- deploy_ac_021: output-command-key -->
+
+```text
+<public key in base64url>
+sha256:<64 lowercase hexadecimal characters>
+```
+
+The api signs with this key each order a person gives an endpoint's agent: to isolate its host, to release it or to end a process on it. An agent takes orders only from the server whose key its endpoint's administrator gave it, and one that was given none takes none. Neither line is a secret. Record both beside the forensic key's fingerprint, in the installation's change record, and take from that record the key you give an endpoint: whoever holds the private half of the key an agent was given can order it. The private half is in the database, sealed under `CG_API_FORENSIC_PASSPHRASE`, and no command prints it.
+
+Before the api's first start the command prints `cg-api command-key: no command key yet: the api generates it at its first start` on standard error and exits with status 1.
 
 ## Create the first admin
 
@@ -376,6 +397,20 @@ It prints `True` when the two match. Stop if it prints `False`.
 
 The setup checks the certificates in `server-ca.pem` against a list of fingerprints, and refuses the file unless its distinct certificates are exactly those of the list (code 25). The list is the `sha256:` line recorded on the server from `export-ca.js`'s first command, taken from the installation's change record and not from the copy of `server-ca.pem`, whose last line is part of the file being checked. With an operator-provided pair for ingest ([configuration](configuration.md)), the anchor is the file of the CA that issued it, and the list holds one fingerprint for each distinct certificate in that file: `sha256:` and the SHA-256 of the certificate's DER in lowercase hexadecimal, obtained from its issuer apart from the file.
 
+#### The server's command key
+
+Whether an endpoint obeys the dashboard's orders is a choice you make for each one, by giving it the server's command key or not. Without the key its agent captures and reports as always, and refuses every order.
+
+The key is the first line `command-key.js` prints on the server, 43 characters, and is in the installation's change record ([Record the command key](install.md#record-the-command-key)). The setup takes it on its command line, in the variable `CG_COMMAND_KEY`, whose value is one of these:
+
+- the key: the agent obeys the orders of the server it belongs to. It replaces a key the endpoint had before.
+- `none`: the agent has no key any longer, and refuses every order. An isolation in force stays, and no order can end it then: release the endpoint first.
+- left out, or empty: the endpoint keeps what it has, a key or none.
+
+The setup refuses any other value before it changes anything (24). It does not keep the variable, and the endpoint needs the key only once: the agent keeps it through an upgrade, a repair and a default uninstallation, until a setup replaces it or the purge removes it with the rest of the agent's data.
+
+Every route of the setup takes the key: an installation, with a bootstrap file or with the wizard, both below; [an upgrade](upgrade.md#the-servers-command-key-with-the-upgrade), which is how an endpoint that an earlier release installed gets it; and the installed version's setup run again ([A repair](upgrade.md#a-repair)). The wizard's field is *Command key (optional, CG_COMMAND_KEY)*, and takes the same values; one typed there counts over the variable.
+
 #### Install with a bootstrap file
 
 A token for one use is valid for 15 minutes from its issue, and the agent must enroll with it within them: issue it on the server now. A token for several uses from the dashboard's tokens page lasts the hours chosen at its issue. In the same PowerShell, with `<agent server name>` replaced by a name of `CG_AGENT_SERVER_NAMES` and `<fingerprint>` by the recorded `sha256:` line, this reads the token without echo and writes `bootstrap.toml`, created new with owner Administrators and a protected DACL for SYSTEM and Administrators before the token is written into it:
@@ -428,6 +463,16 @@ $run.ExitCode
 
 `-quiet` shows no window and asks nothing. `-norestart` keeps the setup from restarting the computer when Windows Installer asks for a restart, which the setup reports instead (3010, 3017). `-log` writes Burn's log, the setup engine's, to `$log`. PowerShell's call operator does not wait for the setup, a windowed program, and leaves `$LASTEXITCODE` unset: `Start-Process -Wait -PassThru` waits and keeps the exit code. 0 is an agent enrolled and reporting; [The setup's result](#the-setups-result) gives every other code.
 
+To give the endpoint the server's command key in the same run, use this command instead, with `<command key>` replaced by the key ([The server's command key](#the-servers-command-key)):
+
+<!-- deploy_ac_021: endpoint-setup-key -->
+
+```powershell
+$log = "$dir\setup-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+$run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -ArgumentList '-quiet', '-norestart', '-log', $log, "CG_BOOTSTRAP=$dir\bootstrap.toml", 'CG_COMMAND_KEY=<command key>' -Wait -PassThru
+$run.ExitCode
+```
+
 Once the setup has exited 0, or once its token can no longer be used, delete the bootstrap file, then close this PowerShell, whose memory holds the token until it exits:
 
 <!-- deploy_ac_021: endpoint-cleanup -->
@@ -452,7 +497,7 @@ $run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -
 $run.ExitCode
 ```
 
-After the setup's elevation and its first checks, the dialog *CyberGuard Agent enrollment* asks for the bootstrap file's values: the server's URL and the heartbeat URL, as above; the trust anchor's path, typed (`server-ca.pem` in `$dir`, `C:\CyberGuardSetup\server-ca.pem` above); the fingerprints, one per line; and the token, in a masked field. It fills in nothing and computes no fingerprint from the anchor. It shows a refused field or anchor (codes 24 and 25) and asks again; any other refusal closes it, and the setup exits with that code. Issue the token just before you submit it. On an endpoint whose agent was configured and never enrolled, the dialog offers to keep that configuration or to replace it. On an enrolled endpoint no dialog shows, and the setup installs or upgrades the agent with its identity; the installed version's setup repairs it when run with `-repair` ([upgrade](upgrade.md#upgrading-the-agent-on-an-endpoint)).
+After the setup's elevation and its first checks, the dialog *CyberGuard Agent enrollment* asks for the bootstrap file's values: the server's URL and the heartbeat URL, as above; the trust anchor's path, typed (`server-ca.pem` in `$dir`, `C:\CyberGuardSetup\server-ca.pem` above); the fingerprints, one per line; the token, in a masked field; and the server's command key, which is optional ([The server's command key](#the-servers-command-key)). The dialog fills in nothing and computes no fingerprint from the anchor. It shows a refused field or anchor (codes 24 and 25) and asks again; any other refusal closes it, and the setup exits with that code. Issue the token just before you submit it. On an endpoint whose agent was configured and never enrolled, the dialog offers to keep that configuration or to replace it, and takes the command key with either. On an enrolled endpoint no dialog shows, and the setup installs or upgrades the agent with its identity; the installed version's setup repairs it when run with `-repair` ([upgrade](upgrade.md#upgrading-the-agent-on-an-endpoint)).
 
 Cancelling the dialog, or leaving it 15 minutes without an accepted submission (a refused one does not restart them), closes it, and the setup exits 22, the endpoint unchanged by the dialog; so does a submission after the setup's process has ended. Do not close the setup's window while the dialog shows: the setup then exits 1602, but the dialog can stay open, and a submission or a choice to keep then stages the input and stops the service, with nothing to start it again until a later setup, an administrator or the next restart does (SPEC-024 Amendment 2026-11-13, point 8). A token that expires while the dialog waits is refused once the service starts, as any expired token is (code 42).
 
@@ -479,7 +524,7 @@ The setup's exit code is the result. The second column is the code as Burn's log
 | 21 | `0x15` | The setup's code ran unelevated. | Unchanged. | An elevated PowerShell. |
 | 22 | `0x16` | No input: the bootstrap file's command without `CG_BOOTSTRAP` on an endpoint with no configuration, or the wizard cancelled, left 15 minutes or closed. In its window, the setup then says *Setup Failed*, after a cancelled wizard too. | Unchanged. | Give a bootstrap file, or complete the wizard. |
 | 23 | `0x17` | The bootstrap file cannot be used: its path is not absolute, it does not exist or cannot be read, it is not a regular file on a local volume, it is open for writing elsewhere, it holds more than 16 MiB, or an account other than SYSTEM and Administrators owns it or has access to it. | Unchanged. | Write it again as above. |
-| 24 | `0x18` | An input is invalid: the file is not UTF-8 TOML, a key is missing or not admitted, a value has the wrong form, `trust_anchor_path` is not absolute, a URL is not `https://`, or the configuration generated from the input fails the agent's own checks. | Unchanged. | Correct the input; the same token while it is valid. |
+| 24 | `0x18` | An input is invalid: the file is not UTF-8 TOML, a key is missing or not admitted, a value has the wrong form, `trust_anchor_path` is not absolute, a URL is not `https://`, the configuration generated from the input fails the agent's own checks, or the command key is neither a key as `command-key.js` prints it nor `none`. | Unchanged. | Correct the input; the same token while it is valid. |
 | 25 | `0x19` | The anchor cannot be read, or its distinct certificates are not exactly those of the fingerprints. | Unchanged. | Correct the anchor or the fingerprints, from the server's record. |
 | 26 | `0x1a` | A service named `CyberGuardAgent` exists whose configuration the setup cannot read, or that is not the agent's: its type is not its own process, its account not LocalSystem, or its command line not the agent's. | Unchanged. | Read its configuration (`sc.exe qc CyberGuardAgent`). Not the agent's: remove it, or have it renamed. The agent's: find why it cannot be read. |
 | 27 | `0x1b` | `C:\ProgramData\CyberGuard` or its `agent` directory is a reparse point or not a directory, is owned by an account other than SYSTEM or Administrators, or gives any access to another account; or the setup cannot read the names in it; or the state they make is untrusted, such as `agent.legacy` beside an `agent` with no `identity`. | Unchanged. | Find what changed it, and keep what it holds: the custody verb repairs it, and neither the directory nor what it holds is removed by hand ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)). |
@@ -495,6 +540,7 @@ The setup's exit code is the result. The second column is the code as Burn's log
 | 45 | `0x2d` | The agent's executable in place is not this version, and Windows replaces it at the next restart. When Windows Installer asked for that restart in this run, the setup exits 3017 instead. | Installed; the service not started by this setup, and the staged configuration, which holds the token, left. | Restart the computer, then run the setup again, with the same input while its token is valid, or a new token. When the MSI ran, this version's setup is registered, and its run again with a bootstrap file and without `-repair` has not been read; `-repair` is [the repair](upgrade.md#a-repair). |
 | 46 | `0x2e` | An uninstallation with `CG_PURGE=yes`: the purge removed nothing. | Installed, its data kept. | As [The uninstallation's result](#the-uninstallations-result) gives it. |
 | 47 | `0x2f` | An uninstallation with `CG_PURGE=yes`: the purge may have removed some of the agent's data, or its outcome could not be read. | Installed, part of its data possibly removed, the service as the purge left it. | As [The uninstallation's result](#the-uninstallations-result) gives it. |
+| 50 | `0x32` | An uninstallation: Windows refused to remove the filters of the endpoint's isolation. | Installed, nothing changed. | As [The uninstallation's result](#the-uninstallations-result) gives it. |
 
 After a refusal of the setup's checks, or a failure of the MSI, Burn runs the setup's reversal. When an earlier attempt left its record behind, after its 40, 41 or 45, a failed deletion of its record, or a crash, the reversal removes what that record names, and starts the service if the record says it was running. On an upgrade, a refusal from 20 to 31, and the failures after it, are followed by the installed setup's own run, which may stop and start the agent, set its failure actions and start a service an administrator had left stopped ([upgrade](upgrade.md#the-upgrades-result), which gives what has been read of it).
 
@@ -643,7 +689,7 @@ A result that begins with `0x8007` ends with the code in its last four hexadecim
 
 ### Check that the agent reports
 
-The dashboard's agents page, **Agents** in its navigation for an admin or an analyst, shows the agent once it has enrolled, by its host name, with its last heartbeat and its certificate's end ([agent-identity.md](agent-identity.md#what-the-server-holds-of-an-agent)). On the endpoint, check the installed agent's executable against its line in `SHA256SUMS`, the line of `cg-agent-<version>-x86_64-pc-windows-msvc.exe`:
+The dashboard's agents page, **Agents** in its navigation for an admin or an analyst, shows the agent once it has enrolled, by its host name, with its last heartbeat and its certificate's end ([agent-identity.md](agent-identity.md#what-the-server-holds-of-an-agent)), and whether its host takes orders and, when it does not, why. On the endpoint, check the installed agent's executable against its line in `SHA256SUMS`, the line of `cg-agent-<version>-x86_64-pc-windows-msvc.exe`:
 
 <!-- deploy_ac_021: endpoint-binary -->
 
@@ -673,7 +719,7 @@ The service writes to the Application log, under the source `CyberGuardAgent`:
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'CyberGuardAgent' } -MaxEvents 10 | Format-List TimeCreated, Id, Message
 ```
 
-Entry 1000 is the service running, with its version: `cg-agent <version>: the service is running`. 1001 is a clean stop, 1002 a stop with a code and its message, 1003 a stop whose 60-second deadline expired. When Windows shuts down, it can end its Event Log service before the agent's stop ends, and none of the three is then written: the agent's log, below, is the record of that stop, and it too can lack the stop's last lines, since Windows waits only a limited time for its services. Any interactive user can write entries under any source, so these entries are diagnostics, not evidence. When no entry matches, `Get-WinEvent` says so with an error, as it does when the source is not registered, before the setup's MSI has run. An uninstallation removes the source: Windows keeps the entries and their strings, which hold each entry's text, without the source's message table, and this command, which names the source, then answers with an error.
+Entry 1000 is the service running, with its version: `cg-agent <version>: the service is running`. 1001 is a clean stop, 1002 a stop with a code and its message, 1003 a stop whose deadline expired: 60 seconds, or 9 when Windows was shutting down. When Windows shuts down, it can end its Event Log service before the agent's stop ends, and none of the three is then written: the agent's log, below, is the record of that stop, and it too can lack the stop's last lines, since Windows waits only a limited time for its services. Any interactive user can write entries under any source, so these entries are diagnostics, not evidence. When no entry matches, `Get-WinEvent` says so with an error, as it does when the source is not registered, before the setup's MSI has run. An uninstallation removes the source: Windows keeps the entries and their strings, which hold each entry's text, without the source's message table, and this command, which names the source, then answers with an error.
 
 The agent's log, `C:\ProgramData\CyberGuard\agent\logs\agent.jsonl`, is one JSON object per line, whose `fields` hold the event's `message` and values. Elevated Administrators can read it:
 
@@ -681,12 +727,13 @@ The agent's log, `C:\ProgramData\CyberGuard\agent\logs\agent.jsonl`, is one JSON
 
 ```powershell
 $agentLog = "$env:ProgramData\CyberGuard\agent\logs\agent.jsonl"
-Select-String -Path $agentLog -Pattern '"enrollment response received"', '"agent identity ready"' | ForEach-Object Line
+Select-String -Path $agentLog -Pattern '"enrollment response received"', '"agent identity ready"', '"the command key changed"' | ForEach-Object Line
 Select-String -Path $agentLog -Pattern '"signed heartbeat sent"' | Select-Object -Last 1 | ForEach-Object Line
 ```
 
 - `enrollment response received`, once, after the enrollment: `fields.agent_id`, the id the server assigned, and `fields.expires_at`, the end of the agent's certificate. Record that end: the certificate lasts 90 days; from 45 days before it the agent asks ingest for a new one, at most once an hour, and logs `agent certificate renewed` when it has one; a certificate it could not renew is refused past its end, and its service stops with code 7; the endpoint then enrolls again as [The setup's result](#the-setups-result) says, after its table. The log rotates (below), and drops this line in time.
 - `agent identity ready`, at each start of the service: the same id, under the key `agent.id` of `fields`.
+- `the command key changed`, a warning, each time a setup gave the endpoint a key, another one or `none`: `fields.from` and `fields.to` are the IDs of the keys, or `none`. `fields.to` is the `sha256:` line `command-key.js` prints under the key: any other value is another server's key, or one nobody recorded.
 - `signed heartbeat sent`, at least every 30 seconds and with each batch of events delivered in between, with `fields.response_status` 200. A refused heartbeat is logged as `signed envelope rejected by server`, with the server's status in `fields.response_status`; the agent keeps running, and after the retries it drops that batch's events (`batch dropped after repeated rejections`). A clock more than 5 minutes off the server's gives status 422. Status 403 is a revoked agent, or a certificate the server does not hold for the agent, which ingest's log names ([agent-identity.md](agent-identity.md#reading-a-refusal)).
 
 Read the log with a command that opens it and closes it, as these do. An editor or a tail that keeps `agent.jsonl` open stops its rotation, and the service stops with code 13 if the rotation still fails after 60 seconds.
@@ -742,15 +789,43 @@ A dump of the agent's process can hold its decrypted private key and the events 
 
 ### The agent's service
 
-The service starts with Windows, and needs no one logged on. From an elevated PowerShell, `Stop-Service CyberGuardAgent` stops it and `Start-Service CyberGuardAgent` starts it again. A stop ends the agent's capture, tries once to send a last heartbeat and ends within 60 seconds, or stops with code 12 and entry 1003; the events the agent has not delivered by then are lost, and none is captured while it is stopped. The agent keeps no events on disk: while the server cannot be reached, it holds them in memory alone, and drops the oldest when that buffer is full. The service control manager restarts an agent whose process dies, after 60, then 120, then 300 seconds, and counts the failures again after a day without one; it does not restart an agent that stopped with a code, which waits for an administrator.
+The service starts with Windows, and needs no one logged on. From an elevated PowerShell, `Stop-Service CyberGuardAgent` stops it and `Start-Service CyberGuardAgent` starts it again. A stop ends the agent's capture, tries once to send a last heartbeat and ends within 60 seconds, or stops with code 12 and entry 1003; the events the agent has not delivered by then are lost, and none is captured while it is stopped. When Windows shuts down or restarts, it tells the service before the others and waits up to 10 seconds for it, of which the stop takes at most 9: a shutdown lasts that much longer when the server does not answer. The agent keeps no events on disk: while the server cannot be reached, it holds them in memory alone, and drops the oldest when that buffer is full. The service control manager restarts an agent whose process dies, after 60, then 120, then 300 seconds, and counts the failures again after a day without one; it does not restart an agent that stopped with a code, which waits for an administrator.
 
 The setup installs the agent's executable as `C:\Program Files\CyberGuard\Agent\cg-agent.exe` and keeps its data in `C:\ProgramData\CyberGuard\agent`:
 
 - `agent.toml`, the configuration, and `server-ca.pem`, the trust anchor, owned by SYSTEM, with protected DACLs for SYSTEM and Administrators;
 - `identity\`, the agent's certificate, its private key, sealed with DPAPI to the machine, and its identity, and, while a certificate renewal completes, the new pair's `key.dat.next`, `cert.pem.next` and `identity.json.next`, which SYSTEM alone can open: an administrator who takes ownership of it, or changes its DACL, makes the service refuse it at its next start (code 5);
+- `response.json`, the server's command key, the last orders the agent took and the endpoint's isolation, which SYSTEM alone can open;
 - `logs\`, the agent's log, which SYSTEM writes and elevated Administrators read.
 
 After it enrolls, the agent removes the token from `agent.toml`, as a best-effort rewrite: if that fails, its log has a warning, and the token, already used, stays in the protected file. A token that the service never took, because a setup failed or was cancelled after it staged the configuration, stays in `agent.toml.setup`, readable by SYSTEM and Administrators alone, until a later setup that passes its checks removes it, or the purge does; a default uninstallation keeps it ([Remove the agent from an endpoint](#remove-the-agent-from-an-endpoint)), and a backup or a shadow copy of the volume may keep it.
+
+### Release an isolated endpoint on the host
+
+An order from the dashboard isolates an endpoint, and another releases it. Release it on the endpoint itself when no order can: the server is down, or the endpoint no longer has its command key.
+
+An isolated endpoint keeps its connection to the CyberGuard server, with the name and address lookups that needs, and loses every other: no remote desktop, no remote PowerShell and no file share reaches it. Work at its keyboard, or at its virtual machine's console, and sign in as an administrator with an account that needs no domain controller, since the endpoint reaches none: a local account, or one Windows remembers from an earlier sign-in there.
+
+Open Windows PowerShell with *Run as administrator* and run the agent's executable, which needs neither the server nor the agent's service:
+
+<!-- deploy_ac_021: endpoint-release -->
+
+```powershell
+& "$env:ProgramFiles\CyberGuard\Agent\cg-agent.exe" --release-isolation
+$LASTEXITCODE
+```
+
+The number it prints last is the result:
+
+- 0, after the line `cg-agent: no filter of an isolation is left on this host`: the endpoint has its network back, and programs may have to connect again. An endpoint that was not isolated answers the same.
+- 9: this PowerShell is not elevated, and nothing changed. Open one that is.
+- 16: Windows refused, and nothing changed; the line above it gives the step and Windows' code. Run the command again; if it goes on, restart the computer and run it once more.
+
+When the executable is gone, or 16 goes on, the last resort is to disable the service (`sc.exe config CyberGuardAgent start= disabled`) and restart the computer: Windows enforces an isolation at its start only while the agent's service exists and starts by itself. The endpoint then captures nothing until the installed version's setup, run with `-repair` ([upgrade](upgrade.md#a-repair)), puts the executable and the service's start back; run the command above right after it, or the next restart isolates the endpoint again. This last resort is the SPEC's (SPEC-037 §Operational §6), and has not been run on an endpoint.
+
+The running agent sees the release at its next request to the server, reports that the endpoint was released on the host, and does not isolate it again by itself; a new order does.
+
+The agent ends an isolation by itself in one case: when nothing it sends is answered in the first 5 minutes, as on a laptop that reaches the server through a VPN's program, which the isolation cuts too. Once the server has answered, however long it is silent afterwards, only an order or an administrator ends the isolation.
 
 ### The agent's exit codes
 
@@ -760,24 +835,25 @@ Before it exits with a code other than 0, the agent gives a message that begins 
 |---|---|---|
 | 0 | A clean stop. | |
 | 1 | Another runtime error, for instance an ETW session or the Security log's subscription that fails to open for a reason other than privilege; a token that can control trace sessions but is not an elevated administrator's or SYSTEM's (it is refused before enrollment); or any other failure to take the per-host instance lock. | `cg-agent:` or `cg-agent: instance lock failed:` |
-| 2 | The configuration is refused, for instance: the file is missing or is not valid TOML; a required key is missing; `agent.id` is not a lowercase UUIDv7; `agent.hostname` or `trust_anchor_path` is empty; `server.url` is not `https://` beside `[enrollment]`, or `server.heartbeat_url` is not `https://`; `interval_seconds`, `request_timeout_seconds`, `backoff_initial_ms` or `backoff_max_ms` of `[heartbeat]` is 0, or its `backoff_factor` is below 1; `tls.minimum_version` or `envelope.canonical_form` has another value; there is no token at the first start. For the service, also the start argument `--migrate-legacy=` (below). | `cg-agent: invalid config:`; for `--migrate-legacy=`, `cg-agent: invalid migration arguments:` |
+| 2 | The configuration is refused, for instance: the file is missing or is not valid TOML; a required key is missing; `agent.id` is not a lowercase UUIDv7; `agent.hostname` or `trust_anchor_path` is empty; `server.url` is not `https://` beside `[enrollment]`, or `server.heartbeat_url` is not `https://`; `interval_seconds`, `request_timeout_seconds`, `backoff_initial_ms` or `backoff_max_ms` of `[heartbeat]` is 0, or its `backoff_factor` is below 1; `tls.minimum_version` or `envelope.canonical_form` has another value; there is no token at the first start. For the service, also the start argument `--migrate-legacy=` (below), and `--command-key=`, with which the setup gives the agent the server's command key, given twice or of another form. | `cg-agent: invalid config:`; for `--migrate-legacy=`, `cg-agent: invalid migration arguments:`; for `--command-key=`, `cg-agent: invalid command key argument:` |
 | 3 | Enrollment is refused: the token is rejected, already used or expired, the endpoint's address is refused after ten refused enrollments, or the server's answer is malformed, for the service also a certificate document TLS would refuse. | `cg-agent: enrollment failed:` |
 | 4 | The server is unreachable after the retries, or it offers TLS 1.2 alone. Run by hand only: the service waits 60 seconds after an exhausted round, and tries again. | `cg-agent: enrollment failed: server unreachable after` |
-| 5 | The identity cannot be written, restricted or loaded, for instance a `key.dat` copied from another machine or, for the service, a `cert.pem` TLS would refuse. For the service, also a start beside a directory `agent.migrating` or `agent.legacy` that counts (below). | `cg-agent: identity error:` |
+| 5 | The identity cannot be written, restricted or loaded, for instance a `key.dat` copied from another machine or, for the service, a `cert.pem` TLS would refuse. For the service, also the server's command key, which the setup gives it at its start, that cannot be written to `response.json` (`the command key could not be written`), and a start beside a directory `agent.migrating` or `agent.legacy` that counts (below). | `cg-agent: identity error:` |
 | 6 | The server's certificate is not one the trust anchor issued, has expired, or does not name the URL's host (a name outside `CG_AGENT_SERVER_NAMES`); or the trust anchor file is missing or holds no usable certificate. Enrollment ends at once, without retries. | `cg-agent: tls: server certificate verification failed:` or `cg-agent: tls: client configuration failed:` |
 | 7 | The server refuses the agent's certificate, for instance once it has expired. | `cg-agent: tls: server rejected client certificate` |
 | 8 | Signing a heartbeat fails. | `cg-agent: signing failed:` |
-| 9 | The agent is not elevated, or, running without the instance lock, its ETW start was refused because a session of the agent's name already exists (which it may not reclaim). | `cg-agent: insufficient privilege to open Microsoft-Windows-Kernel-Process ETW session; run as elevated user or LocalSystem`, or `cg-agent: insufficient privilege to read the Security log; run as elevated user` |
+| 9 | The agent is not elevated, or, running without the instance lock, its ETW start was refused because a session of the agent's name already exists (which it may not reclaim). Also `--release-isolation` run without elevation: nothing was removed. | `cg-agent: insufficient privilege to open Microsoft-Windows-Kernel-Process ETW session; run as elevated user or LocalSystem`, `cg-agent: insufficient privilege to read the Security log; run as elevated user`, or `cg-agent: --release-isolation must run as administrator` |
 | 10 | Another CyberGuard agent is already running on this host; this instance exits before enrolling and stops no ETW session. | `cg-agent: another CyberGuard agent instance is running on this host` |
 | 11 | `--service` was given, but the Windows service control manager did not start the agent. It runs nothing else and reads no configuration. | `cg-agent: --service requires a start by the Windows service control manager` |
-| 12 | The service only: its stop did not end within its 60-second deadline. Application-log entry 1003 names the work still pending and counts the events not delivered. | The service writes no standard error; see below. |
+| 12 | The service only: its stop did not end within its deadline, 60 seconds, or 9 when Windows was shutting down. Application-log entry 1003 names the work still pending and counts the events not delivered. | The service writes no standard error; see below. |
 | 13 | The service only: its log file, `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, cannot be opened at startup, for instance because a directory on its path is not owned by SYSTEM or Administrators or lets another user in, which the service checks for `%ProgramData%\CyberGuard` and `CyberGuard\agent` before it reads its configuration (the custody verb repairs them, and neither directory nor what it holds is removed by hand, as for the setup's 27: [Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)); or, while it runs, a write to it fails again after the agent reopens the file, and the service stops. | `cg-agent: the service log cannot be written:` |
 | 14 | The service only, a purge start: the host's state is untrusted, or it holds a console installation, a directory `agent.migrating` or `agent.legacy` with no `agent`, which the product neither adopts nor migrates ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)). Nothing was removed. | `cg-agent: the purge refuses this host:` |
 | 15 | The service only, a purge start: it left a name it does not remove, one it removes found in another form (another owner, a second link, a reparse point), or one Windows refused to delete; its 120 seconds ran out; or it ended abnormally. The message names what it left, at most 20 names and then their number; an abnormal end's names nothing. | `cg-agent: the purge left` or `cg-agent: the purge ended abnormally` |
+| 16 | Run by hand only, `cg-agent.exe --release-isolation`, which lifts an isolation on the host itself: Windows refused, and the host stays as it was. The message ends with the step and Windows' code. Run it again; if it goes on, restart the computer and run it once more. | `cg-agent: the isolation could not be lifted:` |
 
 The service has no migration of a console installation (SPEC-024 Amendment 2026-11-20). Started with `--migrate-legacy=`, it stops with code 2 before any change: `cg-agent: invalid migration arguments: --migrate-legacy is given, and the migration of a console installation is not supported; see the installation runbook, install.md`. Started without arguments beside a directory `agent.migrating` or `agent.legacy` that counts, one SYSTEM owns under `agent.toml`'s policy, it stops with code 5 before any change, its line beginning `cg-agent: identity error:`, naming the directories it found and, beside a console installation's identity files, their data directory, and ending `no release of the setup writes a console installation's migration directory, and the product neither adopts nor migrates one; nothing was changed; see the installation runbook, install.md`. Each refusal it makes on a console installation adds `the data directory holds a console installation's identity files, which the product neither adopts nor migrates; see the installation runbook, install.md`. None of them is repaired by hand ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)).
 
-A purge start, the service started with the single argument `--purge` by the purge ([The purge](#the-purge), SPEC-024 Amendment 2026-11-15), reads no configuration and never reports `RUNNING`. It stops with 0 once it has removed every name it removes, with entry 1001 `cg-agent: the purge removed the product's data and left nothing`; with 2 when `--purge` is given with another argument (`cg-agent: invalid purge arguments:`) or `--config` is not the agent's, as above; with 10 or 1 for the instance lock, and 1 for another runtime error, as above; with 13 when `%ProgramData%\CyberGuard` or `CyberGuard\agent` fails its check (`cg-agent: the purge's directories fail their check:`); and with 14 or 15. It gives 1, 2, 10, 13 and 14 before it removes anything. The service control manager restarts none of these. A purge process that dies is restarted without arguments, as any agent whose process dies: before the purge has removed `agent.toml`, that start runs the agent as before the purge, unless a directory `agent.migrating` or `agent.legacy` that counts is there, which it refuses with code 5, and after it, it stops with code 2.
+A purge start, the service started with the single argument `--purge` by the purge ([The purge](#the-purge), SPEC-024 Amendment 2026-11-15), reads no configuration and never reports `RUNNING`. It stops with 0 once it has removed every name it removes, with entry 1001 `cg-agent: the purge removed the product's data and left nothing`; with 2 when `--purge` is given with another argument, `--command-key=` included (`cg-agent: invalid purge arguments:`) or `--config` is not the agent's, as above; with 10 or 1 for the instance lock, and 1 for another runtime error, as above; with 13 when `%ProgramData%\CyberGuard` or `CyberGuard\agent` fails its check (`cg-agent: the purge's directories fail their check:`); and with 14 or 15. It gives 1, 2, 10, 13 and 14 before it removes anything. The service control manager restarts none of these. A purge process that dies is restarted without arguments, as any agent whose process dies: before the purge has removed `agent.toml`, that start runs the agent as before the purge, unless a directory `agent.migrating` or `agent.legacy` that counts is there, which it refuses with code 5, and after it, it stops with code 2.
 
 Run as the Windows service (`--service`), the agent writes nothing to standard error. The service control manager's status carries the code: `STOPPED` with Win32 exit code 0 after a clean stop, otherwise 1066 (`ERROR_SERVICE_SPECIFIC_ERROR`) with the code above as the service-specific exit code (`sc.exe query <service>` shows both). The Application log carries the message, under the source `CyberGuardAgent`: entry 1000 when the service runs, with its version; 1001 after a clean stop; 1002 after a failure, with its code and message; 1003 when the stop deadline expired. A shutdown of Windows may leave none of 1001 to 1003 ([Check that the agent reports](#check-that-the-agent-reports)). A configuration error's entry names the file, and the line and column of a TOML error, but quotes no line of it. In service mode a `--config` that is not an absolute path is code 2 (`cg-agent: invalid config: --config must be an absolute path in service mode`). The service runs the secure path alone, at fixed paths under `%ProgramData%` (SPEC-024 Amendment 2026-11-04): `--config` must be `%ProgramData%\CyberGuard\agent\agent.toml`; in it, `server.trust_anchor_path` must be `%ProgramData%\CyberGuard\agent\server-ca.pem` and `cert_path`, `key_path` and `identity_path` of `[enrollment]` must be `cert.pem`, `key.dat` and `identity.json` in `%ProgramData%\CyberGuard\agent\identity\`, each spelled exactly so but for the case of ASCII letters (`<key> must be <path> in service mode`), and `server.heartbeat_url` must be set (`the service requires server.heartbeat_url`); a configuration without `[enrollment]` and `server.trust_anchor_path` is code 2 too. Before it reads `agent.toml`, the service checks `%ProgramData%\CyberGuard` and `CyberGuard\agent` as its log's directories (code 13 above), then `agent.toml` itself: owned by SYSTEM, with a protected DACL that gives access to SYSTEM and Administrators alone, a regular file with one link, not a reparse point; otherwise code 2 (`cg-agent: invalid config <file>: <reason>`). An editor that replaces `agent.toml` with a new file, rather than rewriting it, gives it another owner and DACL, and the next start refuses it; one that holds it open for writing while the service starts makes that start fail with code 2 too. After it reports `RUNNING`, it checks `server-ca.pem` the same way (code 6, `cg-agent: tls: client configuration failed: <reason>`), then `identity\` and its files, which only SYSTEM may access (code 5, `cg-agent: identity error: <reason>`). An `identity\` directory without all three of its files, an empty one included, is code 5 (`cg-agent: identity error: incomplete identity`), with the repair: restore the identity, or enroll the endpoint again as [The setup's result](#the-setups-result) says after its table; so is one whose certificate is not for its key or names another agent (`inconsistent identity`): the service neither enrolls again nor overwrites what is there. A certificate in the server's enrollment answer for another key or agent is code 3 (`malformed response`), and nothing is written. The service writes the identity with SYSTEM alone allowed from the moment each file is created, and its removal of the token from `agent.toml` keeps the file's owner and DACL. If the stop deadline expires before the agent can count what it lost, entry 1003 says the count is unknown. The service's log is JSON lines, one record per line: `agent.jsonl` and at most five archives, `agent.1.jsonl` (the newest) to `agent.5.jsonl`, each at most 10 MiB, so at most 60 MiB in all; the oldest is deleted when the active file rotates. A record of 64 KiB or more, its newline included, is replaced by a line that says so. If another process holds the active file open without sharing its deletion (an editor, a tail), the file cannot rotate: the service writes on in it past 10 MiB and tries again each second, and stops with code 13 only if rotation still fails after 60 seconds. Only SYSTEM writes these files and only elevated Administrators read them.
 
@@ -813,13 +889,14 @@ $run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -
 $run.ExitCode
 ```
 
-The setup runs its `Purge` step first, which without `CG_PURGE=yes` checks the platform and the elevation (20, 21), then reads nothing and exits 0. Then Windows Installer stops the service, which ends its capture, tries once to send a last heartbeat and ends within 60 seconds ([The agent's service](#the-agents-service)), and removes the service, the agent's executable and its third-party notices with the folders it installed them in, and the Application log's source; then the setup removes its own registration among the installed programs and its copies in Windows' package cache. 0 is the agent uninstalled; [The uninstallation's result](#the-uninstallations-result) gives the other codes.
+The setup runs its `Purge` step first, which without `CG_PURGE=yes` checks the platform and the elevation (20, 21), removes the filters of an isolation of this endpoint, if there are any (50 when Windows refuses; [An endpoint that is isolated](#an-endpoint-that-is-isolated)), then reads nothing and exits 0. Then Windows Installer stops the service, which ends its capture, tries once to send a last heartbeat and ends within 60 seconds ([The agent's service](#the-agents-service)), and removes the service, the agent's executable and its third-party notices with the folders it installed them in, and the Application log's source; then the setup removes its own registration among the installed programs and its copies in Windows' package cache. 0 is the agent uninstalled; [The uninstallation's result](#the-uninstallations-result) gives the other codes.
 
 It keeps `C:\ProgramData\CyberGuard` and what the agent wrote in it, with the owner and DACL each object had:
 
 - in `agent`, `agent.toml` and `server-ca.pem`: on an endpoint whose agent never enrolled, or whose removal of the token after its enrollment failed, `agent.toml` holds the token;
 - `agent\identity`, the agent's certificate, its private key and its identity;
 - `agent\logs`, the agent's log;
+- in `agent`, `response.json`, which holds the server's command key, the last orders the agent took and the host's isolation, and the temporary file a crash may leave, `response.json.rewrite-tmp`;
 - in `agent`, `agent.toml.setup` with the token it holds, `server-ca.pem.setup` and `setup-attempt.json`, when a setup staged a configuration the service never took, and the temporary file a crash may leave, `agent.toml.hygiene-tmp`.
 
 The inputs' directory, with what it holds (delete `bootstrap.toml` if it is still there), Burn's logs and the Application log's entries stay too. A later setup of the same version or a later one, run as [Install with a bootstrap file](#install-with-a-bootstrap-file) runs it but without `CG_BOOTSTRAP`, finds that data: on an enrolled endpoint the agent loads the same identity and reports again as the same agent, with no token (SPEC-024 install_ac_012); on one with an `agent.toml` and no identity, whose agent never enrolled, it takes that configuration, whose token may have expired meanwhile (42). An endpoint with only `agent.toml.setup` has no configuration: a later setup needs a bootstrap file or the wizard (22 without).
@@ -849,11 +926,12 @@ After a purge that exited 0 or 3010, `Test-Path` prints `False`, and `sc.exe` an
 
 The setup's `Purge` step, before Windows Installer's uninstallation:
 
-1. exits 0 at once when `C:\ProgramData\CyberGuard` does not exist;
-2. reads the endpoint's state as the installation's checks do, and refuses an untrusted directory (27), and a console installation, a directory `agent.migrating` or `agent.legacy` with no `agent`, which the product neither adopts nor migrates (28), before it touches the service;
-3. refuses a service `CyberGuardAgent` that is not the agent's (26); with no such service it removes nothing (46), since only the agent's service, which runs as SYSTEM, can reach the identity, which SYSTEM alone can open;
-4. stops the service, proved stopped within 75 seconds (31 otherwise);
-5. starts the service with the single argument `--purge`, and waits up to 300 seconds for it to stop.
+1. removes the filters of an isolation of this endpoint, if there are any, before it reads or changes anything else (50 when Windows refuses);
+2. exits 0 at once when `C:\ProgramData\CyberGuard` does not exist;
+3. reads the endpoint's state as the installation's checks do, and refuses an untrusted directory (27), and a console installation, a directory `agent.migrating` or `agent.legacy` with no `agent`, which the product neither adopts nor migrates (28), before it touches the service;
+4. refuses a service `CyberGuardAgent` that is not the agent's (26); with no such service it removes nothing (46), since only the agent's service, which runs as SYSTEM, can reach the identity, which SYSTEM alone can open;
+5. stops the service, proved stopped within 75 seconds (31 otherwise);
+6. starts the service with the single argument `--purge`, and waits up to 300 seconds for it to stop.
 
 The service's purge start takes the instance lock, checks `C:\ProgramData\CyberGuard` and its `agent` directory as every start of the service does, without following a reparse point, and refuses an untrusted state, a console installation, a directory `agent.migrating` or `agent.legacy` with no `agent` (14). Then, as SYSTEM, it removes the names below, and no others ([The agent's exit codes](#the-agents-exit-codes) gives its codes). Once it has stopped with 0, Windows Installer removes the service and the executable, as in the default uninstallation, and the setup its registration and its cache.
 
@@ -861,13 +939,13 @@ The service's purge start takes the instance lock, checks `C:\ProgramData\CyberG
 
 It works only in `C:\ProgramData\CyberGuard` and, in it, `agent`, `agent\identity`, `agent\logs` and `agent.legacy`, each when it is a directory, not a reparse point, owned by SYSTEM or Administrators and open to them alone, `agent.legacy` owned by SYSTEM with a protected DACL. It removes these names, compared without regard to the case of ASCII letters, and no others:
 
-- in `agent`: `agent.toml.setup`, `agent.toml`, `agent.toml.hygiene-tmp`, `server-ca.pem`, `server-ca.pem.setup`, `setup-attempt.json`, `migration.json` and `migration.json.rewrite-tmp`;
+- in `agent`: `agent.toml.setup`, `agent.toml`, `agent.toml.hygiene-tmp`, `response.json`, `response.json.rewrite-tmp`, `server-ca.pem`, `server-ca.pem.setup`, `setup-attempt.json`, `migration.json` and `migration.json.rewrite-tmp`;
 - in `agent\identity`: `identity.json.next`, `cert.pem.next` and `key.dat.next`, a certificate renewal's files, first, then `cert.pem`, `key.dat` and `identity.json`;
 - in `agent\logs`: `agent.jsonl`, `agent.1.jsonl` to `agent.5.jsonl` and `agent.rotating.jsonl`;
 - in `agent.legacy`, a console installation's legacy directory, which no release of the setup writes and which on an endpoint only an administrator, SYSTEM or an object moved in makes: `agent.toml`, `server-ca.pem`, `cert.pem`, `key.dat`, `identity.json` and `agent.toml.hygiene-tmp`;
 - then the five directories, each once it is empty.
 
-It opens each file without following a reparse point and deletes it only as a regular file with one link, owned by SYSTEM or Administrators. It reads no path from the configuration. It removes the configuration first, `agent.toml.setup` before `agent.toml`, then `agent.legacy`, then the identity, each step only once the one before it left nothing, so that it never leaves a configuration without its identity; then the rest, going on past what it leaves. It leaves, never followed, any other name, any other directory, a reparse point such as a junction or a symbolic link, a listed name that is not what the list allows (a file with another link or another owner, a directory that fails the check above), and a file Windows refuses to delete, and stops with code 15, whose message names them. It begins no removal 120 seconds after it took the lock. Run again, the same command goes on from what is left, and finds nothing to remove once nothing is left.
+It opens each file without following a reparse point and deletes it only as a regular file with one link, owned by SYSTEM or Administrators. It reads no path from the configuration. It removes the configuration first, `agent.toml.setup` before `agent.toml`, then `response.json`, which holds the server's command key, and its temporary, then `agent.legacy`, then the identity, each step only once the one before it left nothing, so that it never leaves a configuration without its identity; then the rest, going on past what it leaves. It leaves, never followed, any other name, any other directory, a reparse point such as a junction or a symbolic link, a listed name that is not what the list allows (a file with another link or another owner, a directory that fails the check above), and a file Windows refuses to delete, and stops with code 15, whose message names them. It begins no removal 120 seconds after it took the lock. Run again, the same command goes on from what is left, and finds nothing to remove once nothing is left.
 
 #### What the purge is not
 
@@ -877,11 +955,27 @@ It opens each file without following a reparse point and deletes it only as a re
 - An elevated administrator can also run `cg-setup.exe purge --confirm=yes`, or start the service with `--purge`, outside the setup. This document does neither: when it ends 0, each leaves the agent installed with its data removed, and the service's next start stops with code 2, or 13 once an ordinary user has created `C:\ProgramData\CyberGuard`.
 - Closing the setup's window while the `Purge` step runs cancels the uninstallation (1602), but the purge goes on, for up to 75 seconds of the stop and 300 of the purge start: the agent stays installed with what the purge left. A purge that ends 0 before an uninstallation by Windows Installer that fails leaves the same: the agent installed, its data removed, the service's next start code 2. Either way, wait until no `cg-setup.exe` process runs and `sc.exe query CyberGuardAgent` shows the service at `4 RUNNING` or stopped with a code other than a process that died (1067, which the service control manager follows with a restart), then run the purge's command again to finish.
 - With `C:\ProgramData\CyberGuard` gone and the agent still installed, an ordinary user can create that directory first; a later setup or purge then refuses it (27 or 28), the custody verb's `aside` moves it aside and creates it again, and neither it nor what it holds is removed by hand ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)).
+- A removal by `msiexec`, which has no `Purge` step, or with `-unsafeuninstall`, whose step does nothing, leaves the data, and an isolated endpoint isolated ([An endpoint that is isolated](#an-endpoint-that-is-isolated)).
 - What it leaves outside `C:\ProgramData\CyberGuard`: the inputs' directory, Burn's logs and the Application log's entries. A trace session an earlier crash of the agent left stays until the computer restarts.
 
 #### An endpoint uninstalled without the purge
 
 No agent's service is left to run the purge. Run a setup of the same version or a later one again: on an endpoint with an `agent.toml`, enrolled or not, without `CG_BOOTSTRAP`; on one with no configuration, with a bootstrap file or the wizard. That setup runs the agent, which captures and reports until the purge, and may enroll it, with the configuration's token or the bootstrap file's, only for the purge to remove it locally: that agent stays on the server too. When the agent's certificate has expired, that setup ends 42 or 44. Then run the purge, with the setup of the version just installed.
+
+### An endpoint that is isolated
+
+An uninstallation with the agent's setup, the default one or the purge, gives an isolated endpoint its network back: its `Purge` step removes the isolation's filters before anything else. When Windows refuses, the uninstallation stops there with 50: the agent stays installed, and the endpoint isolated ([The uninstallation's result](#the-uninstallations-result)). One that stops after that step has begun its work, a purge that fails or Windows Installer's own failure, leaves the agent installed and the endpoint released. While the agent's service runs, the dashboard shows it as released on the host, and a new order isolates it again. While it does not (the table says when), the dashboard goes on showing the last state it was told, *Isolated*, of an endpoint that is not: keep it off the network by other means until the agent reports again.
+
+These leave the endpoint isolated, with no agent on it to obey a release:
+
+- a removal of the MSI by `msiexec`, by hand or by a deployment tool, which runs no step of the setup;
+- an uninstallation with `-unsafeuninstall`, whose step changes nothing;
+- an uninstallation while the agent's executable in place is missing, or is not of the setup's version, whose step cannot tell that the agent is its own;
+- an order to isolate the endpoint that the agent obeys while it is being uninstalled, after the step: give it none meanwhile.
+
+Release the endpoint first, from the dashboard or [on the host](#release-an-isolated-endpoint-on-the-host), or restart it afterwards: at its next start Windows no longer enforces the filters of a service that does not exist. An agent installed again before that start finds the isolation and reports it, and a release ends it.
+
+An upgrade and a repair leave an isolation as it is ([upgrade](upgrade.md#run-the-newer-setup)).
 
 ### The window without events
 
@@ -889,7 +983,7 @@ From the service's stop until a later setup's service runs, the endpoint capture
 
 ### The uninstallation's result
 
-The setup's exit code is the result; the second column is the code as Burn's log writes it. 26, 27, 28, 31, 46 and 47 come from the purge alone, and 40 from the purge or a `CG_PURGE` other than `yes`: without one of them, the `Purge` step reads nothing.
+The setup's exit code is the result; the second column is the code as Burn's log writes it. 26, 27, 28, 31, 46 and 47 come from the purge alone, and 40 from the purge or a `CG_PURGE` other than `yes`: without one of them, the `Purge` step reads nothing of the agent's data. 50 comes from any uninstallation.
 
 | Code | Hexadecimal | What happened | The endpoint after it | Retry |
 |---|---|---|---|---|
@@ -907,8 +1001,9 @@ The setup's exit code is the result; the second column is the code as Burn's log
 | 40 | `0x28` | `CG_PURGE` is neither empty nor `yes`; or the purge could not read Windows' folders, open the service control manager or read the service's state before its stop. | Installed; the data and the service as they were. | Correct the command, and run it again. |
 | 46 | `0x2e` | The purge removed nothing: the agent's service does not exist, the service control manager refused its purge start, or that start stopped with a code it gives before any removal (1, 2, 10, 13, 14). | Installed, its data kept. A service that was running is started again, and that start can fail: check it with `sc.exe query CyberGuardAgent`. | When the purge start stopped with a code, entry 1002 (below) gives it with its message: for 1 and 2, correct the cause it names; for 10, stop the other agent that runs; then run the command again. For 13 and 14, a directory or a state the custody verb repairs, as for 27 and 28: nothing is removed by hand ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)). With no service, uninstall by default, then as [An endpoint uninstalled without the purge](#an-endpoint-uninstalled-without-the-purge) says; neither has been tested with the service deleted. A refused start: `sc.exe qc CyberGuardAgent`, as the installation's 41. |
 | 47 | `0x2f` | The purge may have removed some of the agent's data: its start stopped with 15 or another code, its process died, its state could not be read, or it had not stopped after 300 seconds. | Installed, the service left as it was: stopped after a code; still starting after the 300 seconds, its purge start beginning no removal after its own 120; after a process that died, started again without arguments after the failure actions' delay (60, 120 or 300 seconds), which runs the agent as before the purge while `agent.toml` is there, and stops with code 2 once it is not. | Check the service (`sc.exe query CyberGuardAgent`): a `1 STOPPED` whose Win32 exit code is 1067 is a process that died, which the service control manager starts again after that delay; wait for that start to end, at `4 RUNNING` or stopped with a code. After 15, entry 1002 names what the purge left, which it must not follow or remove, and which stays: the product stays installed, part of its data possibly removed, the identity among what may stay; run the purge again, and when it ends 47 again with that name left, the custody verb's `in-place`, then the purge once more, and what the purge left is not removed by hand ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)). After another cause, run the same command again, which goes on from what is left. |
+| 50 | `0x32` | Windows refused to remove the filters of the endpoint's isolation, or to say whether there are any: its Base Filtering Engine service (`BFE`) may not run. The step stops before anything else, so that no endpoint is left cut and without an agent. | Installed, nothing changed; an isolated endpoint stays isolated. | Find why (`sc.exe query BFE`), then lift the isolation from an elevated PowerShell, `& "$env:ProgramFiles\CyberGuard\Agent\cg-agent.exe" --release-isolation`, whose message gives the step and Windows' code ([Release an isolated endpoint on the host](#release-an-isolated-endpoint-on-the-host)), and run the uninstallation again. |
 
-A code that is not in the table is Burn's own or Windows Installer's: Burn's log gives the step it came from. A `Purge` step that cannot run, its copy in the package cache missing for instance, blocks every uninstallation, a default one included, until it can. When the `Purge` step fails, the uninstallation stops before Windows Installer's, with the setup, the MSI and the service installed. Burn's log then holds `Applied execute package: Purge, result: 0x8007002e` for 46, `0x8007002f` for 47, or the step's other code, and after it the step's rollback, `cg-setup.exe purge` with no option, which changes nothing ([Burn's log](#burns-log)).
+A code that is not in the table is Burn's own or Windows Installer's: Burn's log gives the step it came from. A `Purge` step that cannot run, its copy in the package cache missing for instance, blocks every uninstallation, a default one included, until it can. When the `Purge` step fails, the uninstallation stops before Windows Installer's, with the setup, the MSI and the service installed. Burn's log then holds `Applied execute package: Purge, result: 0x8007002e` for 46, `0x8007002f` for 47, `0x80070032` for 50, or the step's other code, and after it the step's rollback, `cg-setup.exe purge` with no option, which changes nothing ([Burn's log](#burns-log)).
 
 After 46 or 47 the agent is still installed. `cg-setup`'s own line, which names the cause, reaches no log under the setup; when the service's purge start stopped with a code, its entry 1002 gives it:
 

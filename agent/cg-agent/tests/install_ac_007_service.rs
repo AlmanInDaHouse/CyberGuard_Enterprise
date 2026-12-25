@@ -19,9 +19,10 @@
 //! plants that tree with its production security (`FixedDataRoot`, in
 //! `scm`), which on this runner it may (Amendment 2026-11-01, point 4).
 //!
-//! The SCM sends no `SHUTDOWN` without an OS shutdown, which this runner
-//! does not give (Amendment 2026-11-01, point 4): these tests send `STOP`,
-//! and assert that `RUNNING` accepts `SHUTDOWN`; no SCM is mocked.
+//! The SCM sends no `SHUTDOWN` and no `PRESHUTDOWN` without an OS shutdown,
+//! which this runner does not give (Amendment 2026-11-01, point 4): these
+//! tests send `STOP`, and assert that `RUNNING` accepts the other two
+//! (install_ac_020, Amendment 2026-12-25); no SCM is mocked.
 #![cfg(windows)]
 
 mod common;
@@ -36,18 +37,19 @@ use cg_agent::etw::{events_lost, SESSION_NAME};
 use cg_agent::instance_lock::{self, LockOutcome, STDERR_ANOTHER_INSTANCE};
 use scm::*;
 use windows_sys::Win32::System::Services::{
-    SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_RUNNING, SERVICE_STOPPED,
+    SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_RUNNING,
+    SERVICE_STOPPED,
 };
 
 // ---------------------------------------------------------------------------
 // The tests.
 // ---------------------------------------------------------------------------
 
-/// install_ac_007: the service reports `RUNNING` accepting `STOP` and
-/// `SHUTDOWN` alone; `STOP` during normal delivery is prompt, stops the
-/// capture before one final `going_offline` POST, reports `STOPPED` with
-/// code 0 and leaves no agent ETW session; a second start succeeds. Entries
-/// 1000 (with the version) and 1001 are written.
+/// install_ac_007: the service reports `RUNNING` accepting `STOP`,
+/// `SHUTDOWN` and `PRESHUTDOWN` alone; `STOP` during normal delivery is
+/// prompt, stops the capture before one final `going_offline` POST, reports
+/// `STOPPED` with code 0 and leaves no agent ETW session; a second start
+/// succeeds. Entries 1000 (with the version) and 1001 are written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn install_ac_007_stop_during_delivery_is_clean_and_permits_restart() {
     let pki = common::generate_test_pki(common::TEST_AGENT_ID);
@@ -84,8 +86,8 @@ async fn install_ac_007_stop_during_delivery_is_clean_and_permits_restart() {
         assert_pending_progress(&running, "START_PENDING");
         assert_eq!(
             running.status.dwControlsAccepted,
-            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN,
-            "RUNNING accepts STOP and SHUTDOWN and no other control"
+            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_PRESHUTDOWN,
+            "install_ac_020: RUNNING accepts STOP, SHUTDOWN and PRESHUTDOWN and no other control"
         );
         assert!(
             common::wait_until(Duration::from_secs(60), || online_count(&heartbeat)

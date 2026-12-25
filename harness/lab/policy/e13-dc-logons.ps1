@@ -15,7 +15,7 @@ file is DC's. The parameter file gives commit, tree, evidenceRoot, setupSource a
 
 It records the computer's domain role and its local accounts as CIM lists them (a controller has
 none of its own), the effective audit policy of the Logon and Account Lockout subcategories
-(install.md:711-716) and of the account-logon ones a controller writes, the agent's service and
+(install.md:759-764) and of the account-logon ones a controller writes, the agent's service and
 id; then it opens a window of -WindowSeconds during which the operator signs domain users in and
 out on the members (a wrong password once among them), waits -SettleSeconds for the agent to
 deliver, and reads: DC's 4624 and 4625 records of the window, each marked as the agent treats it
@@ -62,7 +62,7 @@ $null = Invoke-LabStep $run 'controller' 'the domain role, and the local account
   $local = @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True')
   "accounts with LocalAccount=True: $($local.Count)"
 }
-$null = Invoke-LabStep $run 'audit-policy' 'the effective audit policy: Logon, Account Lockout (install.md:711-716), and the account-logon subcategories' {
+$null = Invoke-LabStep $run 'audit-policy' 'the effective audit policy: Logon, Account Lockout (install.md:759-764), and the account-logon subcategories' {
   & auditpol.exe /get /subcategory:"{0CCE9215-69AE-11D9-BED3-505054503030},{0CCE9217-69AE-11D9-BED3-505054503030}" /r
   "auditpol exit code: $LASTEXITCODE"
   & auditpol.exe /get /subcategory:"{0CCE923F-69AE-11D9-BED3-505054503030},{0CCE9242-69AE-11D9-BED3-505054503030},{0CCE9240-69AE-11D9-BED3-505054503030}" /r

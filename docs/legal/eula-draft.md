@@ -2,7 +2,8 @@
 
 **Status:** DRAFT for counsel. Not legal advice, not a decision of the owner and not an offer.
 Written at commit `63cab32` (`main`, 2026-12-18); each statement about the product cites the
-repository at that commit, and a later commit can make one untrue. Bracketed text `[...]` is a
+repository at that commit, and a later commit can make one untrue; what it says of the response on
+an endpoint is restated with SPEC-037's code. Bracketed text `[...]` is a
 placeholder; where options are listed, none is chosen. The repository is licensed under
 Apache-2.0 today (`LICENSE`), and the commercial licence is the owner's open decision
 (`docs/specs/SPEC-029-third-party-notices-and-sources.md:52`; `docs/product/roadmap.md:873-888`).
@@ -42,7 +43,7 @@ Apache-2.0 today (`LICENSE`), and the commercial licence is the owner's open dec
     (`docs/security/security-overview.md:17-20`).
 - **Endpoint**: one Windows device on which an Agent is enrolled. [Counsel: define whether a
   re-enrolled or re-imaged device counts once; the product gives each enrollment a new identity
-  (`docs/security/product-incident-response.md:123-128`).]
+  (`docs/security/product-incident-response.md:125-130`).]
 - **Documentation**: the operations runbooks under `docs/operations/` at the release's tag.
 - **Customer Data**: all data the Software collects, derives or stores in the Customer's
   installation, as listed in `docs/security/data-inventory.md`.
@@ -55,7 +56,7 @@ security operations, on infrastructure it controls, within the scope below.
 
 - **Option A, per Endpoint**: up to [N] Endpoints enrolled at any time. [Counsel: how a count is
   evidenced. The dashboard's agents page lists the enrolled agents and their revocations
-  (`docs/security/security-overview.md:204-205`); the product sends no count to the Vendor.]
+  (`docs/security/security-overview.md:232-234`); the product sends no count to the Vendor.]
 - **Option B, per organisation**: unlimited Endpoints of the Customer and [its affiliates].
 - **Option C, per installation**: [N] Server installations, any number of Endpoints.
 - **Term**: [perpetual / [12] months renewable / subscription].
@@ -107,9 +108,9 @@ Act, which cannot be excluded by contract; counsel to word.]
 - The Software is self-hosted. The Agent sends only to the Server it is configured for
   (`docs/adr/0004-agent-server-protocol.md:98`); on the Server, only `ingest` (to the SMTP relay
   and webhook receiver the Customer configures) and the proxy (an OCSP request to a certificate's
-  issuer) have a route off the host (`docs/security/data-inventory.md:21-40`). The Software
+  issuer) have a route off the host (`docs/security/data-inventory.md:23-42`). The Software
   sends nothing to the Vendor and gives the Vendor no access to the installation
-  (`docs/security/data-inventory.md:38-40`).
+  (`docs/security/data-inventory.md:40-42`).
 - The Customer is the controller of Customer Data and decides the purposes, legal basis,
   retention and information given to the people concerned
   (`docs/operations/data-protection.md:3`). The Vendor does not process Customer Data under this
@@ -122,8 +123,8 @@ Act, which cannot be excluded by contract; counsel to word.]
 
 - **Updates.** The Vendor publishes releases as GitHub Releases with `SHA256SUMS` and
   build-provenance attestations (`.github/workflows/release.yml:331-338`;
-  `docs/operations/install.md:91-106`). The Agent does not update itself: the Customer runs the
-  newer setup on each endpoint (`docs/operations/upgrade.md:223-225`), and upgrades the Server as
+  `docs/operations/install.md:92-107`). The Agent does not update itself: the Customer runs the
+  newer setup on each endpoint (`docs/operations/upgrade.md:225-227`), and upgrades the Server as
   `docs/operations/upgrade.md` says.
 - **Code signing.** [At this commit the setup and executables are not Authenticode-signed
   (`docs/adr/0022-single-node-production-deployment.md:67`); the owner has decided to buy signing
@@ -142,15 +143,18 @@ The Documentation assigns these to the operator; the agreement should restate th
 decide which become obligations]:
 
 - the host, its firewall and egress rules: the bundle sets no firewall rule
-  (`docs/operations/install.md:53`);
+  (`docs/operations/install.md:54`);
 - encryption at rest of the stores' volumes, logs and `.env`
-  (`docs/security/security-overview.md:134-137`), and of endpoints' system volumes (R18,
+  (`docs/security/security-overview.md:152-155`), and of endpoints' system volumes (R18,
   `docs/security/threat-model.md:643-653`);
 - backups and their custody, `.env` apart (`docs/operations/backup-and-restore.md:24-30`);
 - the Windows audit policy that decides whether logons are logged
-  (`docs/security/data-inventory.md:77-79`);
+  (`docs/security/data-inventory.md:82-84`);
+- which endpoints take orders, who may give them, and what an order does to the Customer's work:
+  the Software does not know which host others depend on, nor which process holds unsaved work
+  (`docs/security/threat-model.md:1428-1429`; `docs/operations/response.md`, *Before you isolate*);
 - keeping at least two dashboard admins and reviewing the audit view
-  (`docs/security/product-incident-response.md:150-155`).
+  (`docs/security/product-incident-response.md:152-157`).
 
 ## 9. Warranty
 
@@ -158,9 +162,11 @@ decide which become obligations]:
 repair or replacement or refund. Option B: provided "as is" to the extent the law permits.]
 [Counsel: statutory guarantees that cannot be excluded; Directive (EU) 2019/770 if any customer
 is a consumer, which is not the expected market.] The Vendor does not warrant that the Software
-detects every threat. [Product fact to keep accurate: containment is not performed at this
-commit (`docs/security/threat-model.md:269`); response commands are planned for v1.1
-(`docs/adr/0023-response-channel-v1-1.md:1-3`), not built.]
+detects every threat. [Product fact to keep accurate: the Software stops no attack by itself. An
+admin or an analyst of the Customer orders the isolation of a host, its release or the end of a
+process, on the endpoints whose administrator gave the Agent the Server's command key
+(`docs/security/threat-model.md:1416-1417`; `docs/operations/response.md`). An isolation is not a
+physical disconnection, and does not cut every virtual machine (`docs/security/threat-model.md:1409-1414`).]
 
 ## 10. Liability
 
@@ -177,9 +183,9 @@ commit (`docs/security/threat-model.md:269`); response commands are planned for 
 - Either party may terminate for material breach not cured within [30] days of notice.
 - On termination the Customer stops using the Software [and uninstalls it]. Customer Data stays
   with the Customer: the Vendor holds none. The Documentation describes removal of the Agent
-  (`docs/operations/install.md:783-884`) and erasure of a whole installation
-  (`docs/operations/data-protection.md:230-245`), which is logical deletion, not a secure erasure
-  of media (`docs/security/data-inventory.md:360-362`).
+  (`docs/operations/install.md:860-964`) and erasure of a whole installation
+  (`docs/operations/data-protection.md:231-246`), which is logical deletion, not a secure erasure
+  of media (`docs/security/data-inventory.md:384-386`).
 - Surviving clauses: [§5, §6, §9-§12].
 
 ## 12. General

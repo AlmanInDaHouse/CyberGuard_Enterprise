@@ -34,11 +34,11 @@ which this base policy, given an ID of its own, is not.
   --update-policy with that mode's binary, the policies CiTool lists before and after, and Code
   Integrity's events; Enforced then restarts the machine (-NoRestart leaves it out), so that the
   service starts at boot under the enforced policy.
-- Install: the setup run with the bootstrap file as install.md:422-426 runs it (the operator
-  writes the file as install.md:384-406 does; this script never reads the token), then the
-  bootstrap file deleted once the setup exits 0 (install.md:430-436), the service, the agent's
+- Install: the setup run with the bootstrap file as install.md:458-462 runs it (the operator
+  writes the file as install.md:420-442 does; this script never reads the token), then the
+  bootstrap file deleted once the setup exits 0 (install.md:476-482), the service, the agent's
   identity lines, and what the policy reported in the phase; then the custody verb's directory,
-  C:\CyberGuardCustodyE13, created as install.md:521-547 gives it while the policy only audits,
+  C:\CyberGuardCustodyE13, created as install.md:568-594 gives it while the policy only audits,
   the asset copied there only when its SHA-256 is its SHA256SUMS line.
 - Read [-SetupRerun] [-CustodyShow]: what the policy blocks and what the product reports, since
   the last boot: the language mode this script runs in, the service and its entries, Code
@@ -235,13 +235,13 @@ switch ($Phase) {
   'Install' {
     $state.setupExitCode = Invoke-LabSetup $run $SetupPath @('-quiet', '-norestart', "CG_BOOTSTRAP=$BootstrapPath") 'install'
     if ($state.setupExitCode -eq 0) {
-      $null = Invoke-LabStep $run 'bootstrap-delete' 'delete the bootstrap file once the setup exited 0 (install.md:430-436)' {
+      $null = Invoke-LabStep $run 'bootstrap-delete' 'delete the bootstrap file once the setup exited 0 (install.md:476-482)' {
         Remove-Item -LiteralPath $BootstrapPath
         "removed: $BootstrapPath"
       }
     } else {
       Write-LabNote $run ("the bootstrap file stays: $BootstrapPath, whose token may still be usable " +
-        '(install.md:430: delete it once its token can no longer be used)')
+        '(install.md:476: delete it once its token can no longer be used)')
     }
     $null = Invoke-LabStep $run 'service' 'the service, settled, its entries, and the agent''s identity lines' {
       Wait-LabServiceSettled -TimeoutSeconds 120 -StableSeconds 15

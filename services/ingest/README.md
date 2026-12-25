@@ -9,6 +9,9 @@ that terminates the agent protocol and persists:
   SPEC-002 contract.
 - `POST /v1/agents/heartbeat` (mTLS) — validates the signed outer envelope
   (signature, nonce, timestamp) and persists the heartbeat. SPEC-003 contract.
+  For an agent with the response channel it first records what the agent reports of
+  its orders, then answers with the ones that wait for it, each signed by the api
+  (`src/response/`, [SPEC-037](../../docs/specs/SPEC-037-response-channel.md)).
 - `GET /health` — liveness.
 
 Persistence: agents/tokens/CA in **Postgres**, heartbeats in **ClickHouse**,

@@ -550,6 +550,34 @@ through a webhook, the playbook's request belongs there too.
   the elevated gate, as §Acceptance criteria says.
 - No other section changes. Status stays **Accepted**.
 
+## Amendment 2026-12-25: a dry-run isolation, now that the agent takes orders
+
+**Status.** Claude Code's, by the scope SPEC-037 gives it (its *Effect on other documents*), and lands
+with SPEC-037's code. No action, right, bound or field changes. Status stays **Accepted**.
+
+**What surfaced it.** §Operational §4 has a dry-run `agent.isolate` say that "no command channel to the
+agent exists". Since SPEC-037 one does: an admin or an analyst orders an isolation from the dashboard.
+A playbook still orders none. Its proposal, which a person would confirm, is a later SPEC's (SPEC-037
+§Scope, *Out of scope*), and until then the loader refuses a `live` `agent.isolate`, as before.
+
+**The amendment.**
+
+- **§Operational §4, `agent.isolate`, `dry_run`.** The outcome is `would_do`, with detail `would isolate
+  agent <agent_id>; playbooks isolate in dry run only`. Nothing leaves the process, as before.
+- **§Operational §5, the shipped playbook.** `playbooks/pb_high_severity_containment.yml` goes to
+  `version: 3`. The email's body and the webhook's text say that nothing was done on the host, and that
+  containment awaits an analyst or an admin, who can isolate the host from its page in the dashboard;
+  the description says who orders it. The steps, their modes, the subject and the title do not change.
+- **A record written before** keeps the detail it was written with: a completed record is write-once
+  (§Data contracts §2), and its chain holds the detail.
+
+**Decision.** *A new version for new texts.* A record of a sent message holds the playbook's version and
+not the message, so the version is what tells which text the SOC received. Alternative: version 2 with
+other texts, under which two records of one version would stand for two messages.
+
+**Effect.** soar_ac_003 asserts the detail whole. soar_ac_001, soar_ac_002 and soar_ac_009, and
+SPEC-014's notify_ac_010, read the shipped playbook at version 3. No other section changes.
+
 ## References
 
 - [ADR-0021](../adr/0021-soar-mvp-playbook-executor.md) — the decisions implemented here.

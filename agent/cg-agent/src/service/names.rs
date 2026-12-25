@@ -49,6 +49,11 @@ pub const TEMPORARY: &str = "agent.toml.hygiene-tmp";
 pub const RECORD: &str = "migration.json";
 /// `migration.json`'s rewrite goes through this name beside it.
 pub const RECORD_TEMPORARY: &str = "migration.json.rewrite-tmp";
+/// The response channel's state (SPEC-024's second Amendment 2026-12-25,
+/// point 4).
+pub const RESPONSE: &str = "response.json";
+/// `response.json`'s rewrite goes through this name beside it.
+pub const RESPONSE_TEMPORARY: &str = "response.json.rewrite-tmp";
 /// The configuration the setup staged (the Amendment 2026-11-09, item 3).
 pub const STAGED_CONFIG: &str = "agent.toml.setup";
 /// The trust anchor the setup staged.
@@ -81,6 +86,10 @@ pub const CONSOLE_DATA_ROOT: [&str; 6] = [CONFIG, ANCHOR, CERT, KEY, IDENTITY, T
 /// The purge's first step, the staged configuration before `agent.toml`
 /// (the Amendment 2026-11-15, point 6).
 pub const CONFIGURATION: [&str; 3] = [STAGED_CONFIG, CONFIG, TEMPORARY];
+/// The response channel's files, which the purge removes after the
+/// configuration and before the identity (the second Amendment 2026-12-25,
+/// point 4).
+pub const RESPONSE_FILES: [&str; 2] = [RESPONSE, RESPONSE_TEMPORARY];
 /// The service's data root's other files.
 pub const REST: [&str; 5] = [ANCHOR, STAGED_ANCHOR, ATTEMPT, RECORD, RECORD_TEMPORARY];
 /// The log directory's files: the active file, its five archives and the
@@ -96,7 +105,7 @@ pub const LOGS: [&str; 7] = [
 ];
 
 /// Every name above, once.
-pub const ALL: [&str; 29] = [
+pub const ALL: [&str; 31] = [
     PRODUCT_ROOT,
     DATA_ROOT,
     STAGING,
@@ -116,6 +125,8 @@ pub const ALL: [&str; 29] = [
     TEMPORARY,
     RECORD,
     RECORD_TEMPORARY,
+    RESPONSE,
+    RESPONSE_TEMPORARY,
     STAGED_CONFIG,
     STAGED_ANCHOR,
     ATTEMPT,

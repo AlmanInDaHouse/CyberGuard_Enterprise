@@ -46,6 +46,7 @@ fn fields(fingerprints: &[&str], lines: &str) -> Fields {
         anchor_path: SOURCE.to_string(),
         fingerprints: fingerprints.join(lines),
         token: Zeroizing::new(TOKEN.to_string()),
+        command_key: String::new(),
     }
 }
 
@@ -165,6 +166,38 @@ fn install_ac_002_wizard_fields_debug_writes_no_token() {
     let debug = format!("{fields:?}");
     assert!(debug.contains("<redacted>"), "{debug}");
     assert_clean(&debug);
+}
+
+/// SPEC-024 install_ac_021 (the second Amendment 2026-12-25, point 2): the
+/// command key's field takes what `CG_COMMAND_KEY` takes, and is no key of a
+/// bootstrap file, which keeps its five.
+#[test]
+fn install_ac_021_the_wizards_command_key_has_the_variables_form() {
+    let key = "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY";
+    let of = |text: &str| {
+        let mut fields = fields(&[&certificate("key.example.test").fingerprint], "\n");
+        fields.command_key = text.to_string();
+        fields.inputs().expect("the other fields");
+        fields.command_key()
+    };
+    assert_eq!(of(""), Ok(None), "optional");
+    for text in [key, "none"] {
+        let given = of(text).expect("a key").expect("given");
+        assert_eq!(given.text(), text);
+    }
+    for text in [&key[..42], " ", "None", TOKEN] {
+        let reason = of(text).expect_err("refused");
+        assert!(reason.contains("CG_COMMAND_KEY"), "{reason}");
+        assert_clean(&reason);
+    }
+
+    for table in ["setup", "server", "response"] {
+        let file = format!(
+            "{}\n[{table}]\ncommand_key = \"{key}\"\n",
+            "[enrollment]\ntoken = \"t\""
+        );
+        assert!(parse_bootstrap(&file).is_err(), "[{table}]");
+    }
 }
 
 #[test]

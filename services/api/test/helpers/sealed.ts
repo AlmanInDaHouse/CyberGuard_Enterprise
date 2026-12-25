@@ -24,6 +24,12 @@ export function forensicSealingKey(
   return deriveSealingKey(config.API_FORENSIC_PASSPHRASE, SEALED_CONTEXTS.forensicKey);
 }
 
+export function commandSealingKey(
+  config: Pick<Config, "API_FORENSIC_PASSPHRASE">,
+): Promise<SealingKey> {
+  return deriveSealingKey(config.API_FORENSIC_PASSPHRASE, SEALED_CONTEXTS.commandKey);
+}
+
 /** A TOTP secret sealed for `userId`, as the api stores it. */
 export async function sealTotp(
   config: Pick<Config, "API_DB_ENC_PASSPHRASE">,

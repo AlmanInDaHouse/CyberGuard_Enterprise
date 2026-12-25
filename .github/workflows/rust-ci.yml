@@ -108,12 +108,94 @@ jobs:
       # the adoption's (package_adoption_service), #105 (install_ac_010's
       # heartbeat line), #114 (the adoption's code 10 with the real lock) and
       # #256 (install_ac_018's line of a real `STOP`), closed without landing
-      # (CLAUDE.md compensating control 1).
+      # (CLAUDE.md compensating control 1). install_ac_021's, a start that
+      # gives the agent a command key, is a probe of its own.
       - name: "cargo test, the SCM and SYSTEM tests (scm-tests)"
-        run: cargo test -p cg-agent --features scm-tests --no-fail-fast --test install_ac_007_service --test install_ac_004_custody_service --test install_ac_013_migration --test package_adoption_service -- --test-threads=1
+        run: cargo test -p cg-agent --features scm-tests --no-fail-fast --test install_ac_007_service --test install_ac_004_custody_service --test install_ac_013_migration --test package_adoption_service --test install_ac_021_command_key_service -- --test-threads=1
 
       - name: agent version matrix
         run: node .github/scripts/agent-version-matrix.mjs
+
+  # SPEC-037 §Acceptance criteria, [R]: the tests that isolate the host they
+  # run on, built only with the test-only `response-tests` feature. They run
+  # here alone, on this disposable runner, one at a time, and never on a
+  # development host. Another process lifts what each one did 60 seconds later
+  # whatever it does; the last step lifts it again, should the tests' processes
+  # have ended with their step. Their red evidence is a probe pull request
+  # closed without landing (CLAUDE.md compensating control 1), which reads the
+  # `[evidence]` lines too: what the host reached before, during and after.
+  check-windows-isolation:
+    name: the isolation on a disposable runner
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      # A change of the filtering platform needs an elevated administrator: the
+      # hosted runner's account is one. A job whose token is not stops here.
+      - name: The runner's account is an elevated administrator
+        run: |
+          $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $principal = [Security.Principal.WindowsPrincipal]::new($id)
+          $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          "account: $($id.Name) $($id.User.Value); elevated administrator: $elevated"
+          if (-not $elevated) { throw "the runner's token is not an elevated administrator's" }
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rustflags: ""
+          # Saved only by a push to main whose job succeeded; restored everywhere.
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      # Built apart, so that the network is whole while cargo needs it.
+      - name: Build the isolation's tests (response-tests)
+        run: cargo test -p cg-agent --features response-tests --no-run --test response_ac_006_isolated_host --test response_ac_007_on_a_runner --test response_ac_009_local_release
+
+      # A machine that reaches the network through the host's own address
+      # translation, for the tests that read what an isolation does to one.
+      - name: A WSL 2 distribution behind the host
+        env:
+          ROOTFS: https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.3-x86_64.tar.gz
+          SHA256: 1a694899e406ce55d32334c47ac0b2efb6c06d7e878102d1840892ad44cd5239
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "guest.tar.gz"
+          curl.exe -sSfL --retry 5 --retry-all-errors -o $archive $env:ROOTFS
+          if ($LASTEXITCODE) { throw "the distribution was not downloaded" }
+          $read = (Get-FileHash -Algorithm SHA256 $archive).Hash
+          if ($read -ne $env:SHA256) { throw "the distribution's digest is $read" }
+          # Bounded and tried again: one of the first runs of this step never ended.
+          function Invoke-Wsl([int]$seconds, [string[]]$arguments) {
+            $wsl = Start-Process wsl.exe -ArgumentList $arguments -NoNewWindow -PassThru
+            $null = $wsl.Handle
+            if ($wsl.WaitForExit($seconds * 1000)) { return $wsl.ExitCode -eq 0 }
+            "wsl.exe $($arguments[0]) did not end in $seconds s" | Out-Host
+            $wsl.Kill()
+            return $false
+          }
+          $guest = Join-Path $env:RUNNER_TEMP "guest"
+          $made = $false
+          foreach ($try in 1..3) {
+            $made = (Invoke-Wsl 90 "--import", "cg-guest", $guest, $archive, "--version", "2") -and
+              (Invoke-Wsl 60 "-d", "cg-guest", "-e", "/sbin/ip", "-4", "addr")
+            if ($made) { break }
+            $null = Invoke-Wsl 30 "--shutdown"
+            $null = Invoke-Wsl 30 "--unregister", "cg-guest"
+          }
+          if (-not $made) { throw "the distribution was not made" }
+
+      - name: "cargo test, the isolation's tests (response-tests)"
+        env:
+          CG_RESPONSE_TESTS_GUEST: cg-guest
+        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_006_isolated_host --test response_ac_007_on_a_runner --test response_ac_009_local_release -- --test-threads=1 --nocapture
+
+      - name: The local release, whatever the tests left
+        if: always()
+        run: |
+          $agent = "target\debug\cg-agent.exe"
+          if (Test-Path $agent) { & $agent --release-isolation; exit $LASTEXITCODE }
 
   # SPEC-024 Amendment 2026-11-10, *Tests*: cg-setup's SCM tests, on the
   # same terms as the agent's, with cg-setup's own test-only `scm-tests`

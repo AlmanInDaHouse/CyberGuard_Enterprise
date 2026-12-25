@@ -143,10 +143,11 @@ async function executeStep(
 ): Promise<StepResult | typeof TIMED_OUT> {
   switch (step.action) {
     case "agent.isolate":
-      // dry_run only (ADR-0021 §3; the loader refuses a live one). Nothing leaves.
+      // dry_run only (ADR-0021 §3; the loader refuses a live one). Nothing leaves: the agent's
+      // orders are a person's (SPEC-037).
       return {
         outcome: "would_do",
-        detail: `would isolate agent ${ctx.incident.agentId}; no command channel to the agent exists (ADR-0021 §Context 6)`,
+        detail: `would isolate agent ${ctx.incident.agentId}; playbooks isolate in dry run only`,
       };
     case "notify.email":
       return emailStep(step, ctx, notify, limitMs);

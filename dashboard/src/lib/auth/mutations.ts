@@ -39,6 +39,9 @@ export interface MutationRoute {
   /** The fields among them that are objects, each with any of the keys named, every value a
    *  string (SPEC-031: a suppression's `conditions`). */
   readonly objects?: Readonly<Record<string, readonly string[]>>;
+  /** The fields among them that are lists of ids, each with the most it may hold: at least one,
+   *  every one a UUID (SPEC-037: an order's `agent_ids`). */
+  readonly idLists?: Readonly<Record<string, number>>;
   /** What the route's `[id]` is, a UUID unless it names another form (SPEC-031: a rule's id). */
   readonly idPattern?: RegExp;
   /** Whether the call carries the session and its CSRF token. */
@@ -179,6 +182,28 @@ export const MUTATIONS = {
     booleans: ["enabled"],
     session: true,
   },
+  // SPEC-037 §Operational §10: the three orders, each with the reason and the user's fresh code.
+  // The end of a process names its event, never a pid or a path.
+  responseIsolate: {
+    path: () => "/v1/response/isolate",
+    hasId: false,
+    fields: ["agent_ids", "reason", "totp_code"],
+    idLists: { agent_ids: 100 },
+    session: true,
+  },
+  responseRelease: {
+    path: () => "/v1/response/release",
+    hasId: false,
+    fields: ["agent_ids", "reason", "totp_code"],
+    idLists: { agent_ids: 100 },
+    session: true,
+  },
+  responseKill: {
+    path: () => "/v1/response/kill",
+    hasId: false,
+    fields: ["event_id", "reason", "totp_code"],
+    session: true,
+  },
 } as const satisfies Record<string, MutationRoute>;
 
 /** An `[id]` as the api writes ids. Any other text, a `/` among them, reaches no api path. */
@@ -193,6 +218,12 @@ function stringRecord(value: unknown, keys: readonly string[]): Record<string, s
     out[key] = v;
   }
   return out;
+}
+
+/** A list of 1 to `max` ids, each a UUID, or null. */
+function idList(value: unknown, max: number): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return null;
+  return value.every((v): v is string => typeof v === "string" && UUID.test(v)) ? value : null;
 }
 
 const FORBIDDEN: Answer = { status: 403, body: { error: "forbidden" } };
@@ -225,6 +256,7 @@ async function readBody(req: Request, route: MutationRoute): Promise<string | nu
     optional = [],
     booleans = [],
     objects = {},
+    idLists = {},
   } = route;
   const mediaType = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") return null;
@@ -245,7 +277,8 @@ async function readBody(req: Request, route: MutationRoute): Promise<string | nu
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (Object.keys(record).some((key) => !fields.includes(key))) return null;
-  const out: Record<string, string | number | boolean | null | Record<string, string>> = {};
+  const out: Record<string, string | number | boolean | null | string[] | Record<string, string>> =
+    {};
   for (const field of fields) {
     if (!Object.hasOwn(record, field)) {
       if (optional.includes(field)) continue;
@@ -257,6 +290,13 @@ async function readBody(req: Request, route: MutationRoute): Promise<string | nu
       const object = stringRecord(value, keys);
       if (object === null) return null;
       out[field] = object;
+      continue;
+    }
+    const most = Object.hasOwn(idLists, field) ? idLists[field] : undefined;
+    if (most !== undefined) {
+      const list = idList(value, most);
+      if (list === null) return null;
+      out[field] = list;
       continue;
     }
     if (integers.includes(field)) {

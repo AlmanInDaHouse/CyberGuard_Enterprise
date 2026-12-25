@@ -147,7 +147,7 @@ records only `issue-token.js`'s identifier line), the TLS key in every run's fol
 Postgres every key, certificate, token hash and revocation reason. The containers' logs are kept
 as they are, unfiltered: Postgres logs no statement's parameters
 (`deploy/docker/postgres/30-logging.sql`), an invitation's token travels in the URL's fragment
-(`install.md:932-933`), which no server receives, and what a command run by `docker compose exec`
+(`install.md:1027-1028`), which no server receives, and what a command run by `docker compose exec`
 prints reaches the terminal, not the container's log.
 
 ## How the stores are read
@@ -168,7 +168,7 @@ They wrap `install.md`'s and `upgrade.md`'s commands. Their own are the steps th
 command, and the lab's checks:
 
 - **Docker's settings.** `install.md` asks for `daemon.json` merged with three settings, its
-  others kept, and Docker restarted (`install.md:197-217`): `install` merges it with `python3 -I`,
+  others kept, and Docker restarted (`install.md:198-218`): `install` merges it with `python3 -I`,
   keeps the former file as `daemon.json.cg-lab-<UTC stamp>`, and restarts Docker only when a
   setting differs. It does this first, before the bundle is unpacked, and refuses the restart
   while any container runs on S.
@@ -211,7 +211,7 @@ stopped on H1 (plan `:63-66`). Docker runs in cg-lab (`systemctl start docker`).
    <evidenceRoot>/lab-ca/dashboard-chain.pem --tls-key <evidenceRoot>/lab-ca/dashboard.key`. When
    Docker's restart lost the admission, it stops before the bundle is unpacked: run
    `lab-s-admit.sh apply` again, then `install`. Check the clients' addresses from PE
-   (`install.md:239-258`), then run `lab-server-collect.sh --what logs`: through the port proxy
+   (`install.md:240-259`), then run `lab-server-collect.sh --what logs`: through the port proxy
    they show cg-lab's default gateway, not PE's address, and the record says so.
 6. **The setup's download:** the setup's files in `web.root` (files `0644`, the folder `0755`),
    then `../h3/lab-web.sh start`; PE downloads from `http://<web.name>:<web.port>/`.
@@ -259,7 +259,7 @@ cmd /c "wsl.exe -d cg-lab -u root -- tar -cf - -C <evidenceRoot> --exclude=lab-c
    `time --ntp dc` have run (`../h3/README.md`): `lab-server-install.sh install`. When Docker's
    restart lost the admission, it stops before the bundle is unpacked: run `apply` again, then
    `install`. Check the clients' addresses from PE and from a virtual machine
-   (`install.md:239-258`), then run `lab-server-collect.sh --what logs`.
+   (`install.md:240-259`), then run `lab-server-collect.sh --what logs`.
 3. `lab-server-install.sh anchor`. For each installation: `token --for <endpoint>`, the
    endpoint's run, then `lab-evaluate.sh` and `lab-server-collect.sh` over its window.
 4. E6: `lab-server-fault.sh` around the endpoint's steps, `admit-agent-ports` and

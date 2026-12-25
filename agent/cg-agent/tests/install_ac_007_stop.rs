@@ -356,6 +356,7 @@ fn install_ac_007_outcomes_carry_their_codes_and_entries() {
     );
 
     let expired = ServiceExit::DeadlineExpired {
+        deadline: STOP_DEADLINE,
         pending: PENDING_FINAL_REQUEST,
         undelivered: Some(7),
     };
@@ -366,6 +367,7 @@ fn install_ac_007_outcomes_carry_their_codes_and_entries() {
     assert!(entry.text.contains("not delivered: 7"), "{}", entry.text);
 
     let unknown = ServiceExit::DeadlineExpired {
+        deadline: STOP_DEADLINE,
         pending: service::PENDING_UNKNOWN,
         undelivered: None,
     }

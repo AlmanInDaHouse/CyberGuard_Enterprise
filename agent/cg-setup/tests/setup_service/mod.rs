@@ -1024,7 +1024,7 @@ fn package_scm_the_start_passes_its_arguments_or_none() {
         fingerprints: [fingerprint('c')].into(),
     };
     let starts = [
-        start_arguments(&fingerprints),
+        start_arguments(&fingerprints, None),
         Vec::new(),
         migration_arguments(&migration),
     ];
@@ -1332,7 +1332,7 @@ fn package_scm_verbs_configure_starts_with_the_records_fingerprints_and_observes
         "{:?}",
         started.elapsed()
     );
-    assert_eq!(host.starts(), vec![start_arguments(&fingerprints)]);
+    assert_eq!(host.starts(), vec![start_arguments(&fingerprints, None)]);
     assert!(!host.record().exists(), "configure deleted the record");
     let (reset, actions, _, _) = host.service.failure_actions();
     assert_eq!(
@@ -1347,6 +1347,46 @@ fn package_scm_verbs_configure_starts_with_the_records_fingerprints_and_observes
         )
     );
     assert!(!host.service.failure_actions_flag());
+}
+
+/// install_ac_021 (the second Amendment 2026-12-25, point 3): configure passes
+/// the record's command key to the service's start, after the adoption's
+/// arguments on the route that staged, and alone on an endpoint already
+/// configured, whose running service preflight stops first: that is how an
+/// installed agent gets it. A setup given none passes none.
+fn package_scm_verbs_configure_passes_the_records_command_key() {
+    let host = verbs_host(operational(), SERVICE_DEMAND_START);
+    let (request, fingerprints) = host.bootstrap();
+    let key = "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY";
+    for (request, before) in [
+        (request.with_command_key(Some(key)), SERVICE_STOPPED),
+        (
+            Request::default().with_command_key(Some("none")),
+            SERVICE_RUNNING,
+        ),
+        (Request::default(), SERVICE_RUNNING),
+    ] {
+        assert_eq!(host.service.state(), before);
+        assert_eq!(
+            verbs::preflight(&host.machine(&unwatched), &request),
+            Ok(())
+        );
+        assert_eq!(host.service.state(), SERVICE_STOPPED);
+        assert_eq!(
+            verbs::configure(&host.machine(&unwatched), &Request::default()),
+            Ok(())
+        );
+    }
+    let mut with_the_adoption = start_arguments(&fingerprints, None);
+    with_the_adoption.push(format!("--command-key={key}"));
+    assert_eq!(
+        host.starts(),
+        vec![
+            with_the_adoption,
+            vec!["--command-key=none".to_string()],
+            Vec::new(),
+        ]
+    );
 }
 
 /// The Amendment 2026-11-11 (second), point 4: a deletion of the record that
@@ -1835,7 +1875,7 @@ fn package_scm_verbs_wizard_records_the_service_as_read_after_the_dialog() {
         host.service.start();
         host.service
             .wait_for(SERVICE_RUNNING, Duration::from_secs(20));
-        Answer::Keep
+        Answer::Keep(None)
     });
     let steps = std::sync::Mutex::new(Vec::new());
     let watch = recording(&steps);
@@ -1874,7 +1914,7 @@ fn package_scm_verbs_wizard_a_service_conflicting_after_the_dialog_is_26() {
     let wizard = Wizarding(|| {
         host.service
             .set_command_line(&product_command_line(&other, &host.root.paths.config));
-        Answer::Keep
+        Answer::Keep(None)
     });
     let machine = Machine {
         wizard: Some(&wizard),
@@ -2186,6 +2226,10 @@ const TESTS: &[(&str, fn())] = &[
     (
         "package_scm_verbs_configure_starts_with_the_records_fingerprints_and_observes",
         package_scm_verbs_configure_starts_with_the_records_fingerprints_and_observes,
+    ),
+    (
+        "package_scm_verbs_configure_passes_the_records_command_key",
+        package_scm_verbs_configure_passes_the_records_command_key,
     ),
     (
         "package_scm_verbs_configure_a_record_left_keeps_the_outcomes_code",

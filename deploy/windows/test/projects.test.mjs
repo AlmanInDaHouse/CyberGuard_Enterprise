@@ -179,9 +179,10 @@ test("the setup's chain is preflight, the MSI with the chain's property, a vital
   assert.equal(preflight.get("CacheId"), "cg-setup-preflight-$(var.ProductVersion)-$(var.BuildId)", "this build's own cache folder");
   assert.equal(
     preflight.get("InstallArguments"),
-    "preflight --bootstrap=&quot;[CG_BOOTSTRAP]&quot; --migrate-legacy=&quot;[CG_MIGRATE_LEGACY]&quot; --trust-anchors=&quot;[CG_TRUST_ANCHORS]&quot; --ui=&quot;[WixBundleUILevel]&quot;",
-    "the setup's window, for the wizard (SPEC-024 Amendment 2026-11-13, point 1)",
+    "preflight --bootstrap=&quot;[CG_BOOTSTRAP]&quot; --migrate-legacy=&quot;[CG_MIGRATE_LEGACY]&quot; --trust-anchors=&quot;[CG_TRUST_ANCHORS]&quot; --command-key=&quot;[CG_COMMAND_KEY]&quot; --ui=&quot;[WixBundleUILevel]&quot;",
+    "the setup's window, for the wizard (SPEC-024 Amendment 2026-11-13, point 1), and the command key, on every route (its second Amendment 2026-12-25, points 1 and 3)",
   );
+  assert.equal([...wxs.matchAll(/\[CG_COMMAND_KEY\]/g)].length, 1, "preflight alone is given the key: configure reads it from the record");
 
   const msi = element(chain, "MsiPackage");
   assert.equal(msi.get("SourceFile"), "$(var.Msi)");
@@ -225,12 +226,13 @@ test("the setup's chain is preflight, the MSI with the chain's property, a vital
   );
 });
 
-test("the setup's variables are the unattended route's three and the purge's, overridable and not persisted", () => {
+test("the setup's variables are the unattended route's three, the command key and the purge's, overridable and not persisted", () => {
   const wxs = read("bundle/Bundle.wxs");
   const variables = [...wxs.matchAll(/<Variable\b[^>]*>/g)].map((m) => m[0]);
+  // CG_COMMAND_KEY: SPEC-024's second Amendment 2026-12-25, point 1.
   assert.deepEqual(
     variables.map((v) => /Name="([^"]+)"/.exec(v)[1]),
-    ["CG_BOOTSTRAP", "CG_MIGRATE_LEGACY", "CG_TRUST_ANCHORS", "CG_PURGE"],
+    ["CG_BOOTSTRAP", "CG_MIGRATE_LEGACY", "CG_TRUST_ANCHORS", "CG_COMMAND_KEY", "CG_PURGE"],
   );
   for (const variable of variables) {
     assert.match(variable, /\bType="string"/);

@@ -439,6 +439,13 @@ fn dispatch_callback(
         command_line: parser.try_parse("CommandLine").unwrap_or_default(),
         subject_user_sid: parser.try_parse("UserSID").unwrap_or_default(),
         filetime_100ns: record.raw_timestamp(),
+        create_time_100ns: match activity_id {
+            // A FILETIME, in every version of the event (v0-v4), read as the
+            // 64 bits it is: ferrisetw 1.2's own `FileTime` loses its low half
+            // when it is converted.
+            ActivityId::Launch => parser.try_parse("CreateTime").ok(),
+            ActivityId::Terminate => None,
+        },
         exit_status: match activity_id {
             // Property name is "ExitCode" per the Kernel-Process provider manifest (v0–v2).
             ActivityId::Terminate => parser.try_parse("ExitCode").ok(),

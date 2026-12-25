@@ -747,7 +747,31 @@ pub fn replace_keeping_security(
     let descriptor = security_of(&handle, path)?;
     check_descriptor(&descriptor, path, policy)?;
     drop(handle);
+    write_over(path, temporary, &descriptor, contents)
+}
 
+/// Write `contents` as the file `path`, there or not, through a new
+/// `temporary` file created with `sddl` as its security, then moved over it
+/// (SPEC-037 §Operational §7). What was at `path` is not read: its caller
+/// checked it, or means to replace it whatever it was. A leftover
+/// `temporary` is deleted first.
+pub fn replace_with_security(
+    path: &Path,
+    temporary: &Path,
+    sddl: &str,
+    contents: &[u8],
+) -> Result<(), String> {
+    write_over(path, temporary, &Descriptor::from_sddl(sddl)?, contents)
+}
+
+/// Move a new `temporary` file, created with `descriptor` as its security,
+/// written and flushed, over `path`; a leftover of that name goes first.
+fn write_over(
+    path: &Path,
+    temporary: &Path,
+    descriptor: &Descriptor,
+    contents: &[u8],
+) -> Result<(), String> {
     let temporary_name = wide(temporary);
     // SAFETY: the name lives for the call.
     if unsafe { DeleteFileW(temporary_name.as_ptr()) } == 0 {

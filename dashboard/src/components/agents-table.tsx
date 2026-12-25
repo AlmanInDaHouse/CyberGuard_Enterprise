@@ -1,13 +1,18 @@
+"use client";
+
 import { AgentRevoke } from "@/components/agent-revoke";
+import { HostOrders } from "@/components/host-orders";
 import { EmptyState } from "@/components/incidents-table";
+import { IsolationMark, OrdersMark } from "@/components/response-state";
 import { Timestamp } from "@/components/ui/badges";
 import type { AgentItem } from "@/lib/api/agents";
 import { CircleCheck, CircleSlash, Copy } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 /** An agent's state: revoked, with the time and the reason, or active; a glyph each, so that it
  *  does not rest on colour (dashboard/README.md, *Visual design*). */
-function AgentState({ agent }: { agent: AgentItem }) {
+export function AgentState({ agent }: { agent: AgentItem }) {
   if (agent.revoked_at === null) {
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium">
@@ -22,7 +27,7 @@ function AgentState({ agent }: { agent: AgentItem }) {
         <CircleSlash aria-hidden="true" className="size-3.5" strokeWidth={2.25} />
         Revoked
       </span>
-      <Timestamp value={agent.revoked_at} />
+      <Timestamp value={agent.revoked_at} stacked />
       {agent.revocation_reason !== null && (
         <span translate="no" className="max-w-[18rem] break-words text-[12px] text-ink-muted">
           {agent.revocation_reason}
@@ -34,7 +39,7 @@ function AgentState({ agent }: { agent: AgentItem }) {
 
 /** SPEC-025's copy flag: its first signal and its time. A sign, not proof
  *  (`docs/operations/agent-identity.md`, *A copied identity*). */
-function CopyFlag({ agent }: { agent: AgentItem }) {
+export function CopyFlag({ agent }: { agent: AgentItem }) {
   if (agent.duplicate_signal === null) return <span className="text-ink-faint">—</span>;
   return (
     <div
@@ -48,7 +53,9 @@ function CopyFlag({ agent }: { agent: AgentItem }) {
       <span translate="no" className="cg-data text-ink-muted">
         {agent.duplicate_signal}
       </span>
-      {agent.duplicate_signal_at !== null && <Timestamp value={agent.duplicate_signal_at} />}
+      {agent.duplicate_signal_at !== null && (
+        <Timestamp value={agent.duplicate_signal_at} stacked />
+      )}
     </div>
   );
 }
@@ -59,46 +66,115 @@ function CopyFlag({ agent }: { agent: AgentItem }) {
  * revocation, and the copy flag of SPEC-025; with `canRevoke`, an admin's page (§Operational §1),
  * each active agent's revocation. What the endpoint sends, its host name, platform and version,
  * is the endpoint's own choice (`docs/operations/agent-identity.md`).
+ *
+ * Each host's isolation and whether it takes orders, and a link to its page (SPEC-037 §Operational
+ * §10); with `canOrder`, the rows can be selected, and an isolation or a release acts on the
+ * selection. A host that takes no order can be selected too: the form and the answer then name it,
+ * so that no one takes it for isolated. `readAt` is when the page read the agents, which the forms
+ * measure a host's silence to.
  */
-export function AgentsTable({ items, canRevoke }: { items: AgentItem[]; canRevoke: boolean }) {
+export function AgentsTable({
+  items,
+  readAt,
+  canRevoke,
+  canOrder,
+}: {
+  items: AgentItem[];
+  readAt: string;
+  canRevoke: boolean;
+  canOrder: boolean;
+}) {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   if (items.length === 0) {
     return <EmptyState testId="agents-empty">No agents.</EmptyState>;
   }
+  // A host that a reload no longer lists is not ordered.
+  const chosen = items.filter((a) => selected.has(a.agent_id));
+  const all = chosen.length === items.length;
 
-  return (
+  function select(ids: string[], on: boolean) {
+    const next = new Set(chosen.map((a) => a.agent_id));
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    setSelected(next);
+  }
+
+  const table = (
     <div className="cg-panel overflow-x-auto">
       <table data-testid="agents-table" className="cg-table">
         <thead>
           <tr>
+            {canOrder && (
+              <th className="w-[1%]">
+                <input
+                  type="checkbox"
+                  aria-label="Select every host of this page"
+                  checked={all}
+                  onChange={(e) =>
+                    select(
+                      items.map((a) => a.agent_id),
+                      e.target.checked,
+                    )
+                  }
+                  className="cg-check"
+                />
+              </th>
+            )}
             <th>Agent</th>
+            <th>Response</th>
             <th>Platform</th>
-            <th>Version</th>
             <th>Last heartbeat</th>
             <th>Certificate's end</th>
             <th>Enrolled</th>
             <th>State</th>
-            <th>Copy flag</th>
             {canRevoke && <th>Revocation</th>}
           </tr>
         </thead>
         <tbody>
           {items.map((a) => (
             <tr key={a.agent_id} data-testid="agent-row">
+              {canOrder && (
+                <td className="w-[1%]">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${a.hostname ?? a.agent_id}`}
+                    checked={selected.has(a.agent_id)}
+                    onChange={(e) => select([a.agent_id], e.target.checked)}
+                    className="cg-check"
+                  />
+                </td>
+              )}
               <td className="min-w-[14rem]">
                 <div className="flex flex-col gap-0.5">
-                  <span translate="no" className="font-semibold">
-                    {a.hostname ?? "—"}
-                  </span>
-                  <span translate="no" className="cg-data text-[11px] text-ink-faint">
-                    {a.agent_id}
-                  </span>
+                  <Link
+                    translate="no"
+                    href={`/agents/${a.agent_id}`}
+                    className={
+                      a.hostname === null
+                        ? "cg-link cg-data w-fit text-[11px]"
+                        : "cg-link w-fit font-semibold"
+                    }
+                  >
+                    {a.hostname ?? a.agent_id}
+                  </Link>
+                  {a.hostname !== null && (
+                    <span translate="no" className="cg-data text-[11px] text-ink-faint">
+                      {a.agent_id}
+                    </span>
+                  )}
+                </div>
+              </td>
+              <td className="min-w-[11rem] max-w-[16rem]">
+                <div className="flex flex-col gap-1">
+                  <IsolationMark agent={a} />
+                  <OrdersMark agent={a} />
                 </div>
               </td>
               <td translate="no" className="cg-data">
-                {a.platform ?? "—"}
-              </td>
-              <td translate="no" className="cg-data">
-                {a.agent_version ?? "—"}
+                <span className="block">{a.platform ?? "—"}</span>
+                <span className="block text-ink-muted">{a.agent_version ?? "—"}</span>
               </td>
               <td className="w-[1%]">
                 {a.last_seen === null ? (
@@ -125,10 +201,10 @@ export function AgentsTable({ items, canRevoke }: { items: AgentItem[]; canRevok
                 </div>
               </td>
               <td>
-                <AgentState agent={a} />
-              </td>
-              <td>
-                <CopyFlag agent={a} />
+                <div className="flex flex-col gap-2">
+                  <AgentState agent={a} />
+                  {a.duplicate_signal !== null && <CopyFlag agent={a} />}
+                </div>
               </td>
               {canRevoke && (
                 <td className="w-[1%]">
@@ -141,6 +217,27 @@ export function AgentsTable({ items, canRevoke }: { items: AgentItem[]; canRevok
           ))}
         </tbody>
       </table>
+    </div>
+  );
+  if (!canOrder) return table;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="cg-panel p-3">
+        <HostOrders
+          hosts={chosen}
+          readAt={readAt}
+          onOrdered={() => setSelected(new Set())}
+          selected={
+            <output className="min-w-[8.5rem] text-[13px] font-semibold">
+              {chosen.length === 0
+                ? "No host selected"
+                : `${chosen.length} ${chosen.length === 1 ? "host" : "hosts"} selected`}
+            </output>
+          }
+        />
+      </div>
+      {table}
     </div>
   );
 }

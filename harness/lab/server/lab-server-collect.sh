@@ -3,7 +3,7 @@
 # *The evidence* :450-476): the stack's state and versions, the containers' logs, the agents,
 # the enrollment tokens and the audit log from Postgres, and per agent and class the rows of
 # ClickHouse, each read-only and each into a file of its own. Every experiment that reads the
-# server collects with it: E1's clients' addresses (install.md:239-258), E2's agents page and
+# server collects with it: E1's clients' addresses (install.md:240-259), E2's agents page and
 # tokens, E3's and E4's heartbeat (with lab-evaluate.sh), E5's and E6's refusals and gaps, E7's
 # logon (:633-635), E9's copy signal (:654-657), E12 beside lab-export.sh.
 #

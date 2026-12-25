@@ -307,7 +307,7 @@ function Invoke-State {
     [void](Save-LabState -Label 'state' -SinceUtc $since)
     if ($CgSetupSha256) {
         $exe = Install-LabCustodyVerb -Directory $CustodyDir -Source $CgSetupSource -Sha256 $CgSetupSha256
-        Add-LabNote -Text 'show reads and changes nothing, with the service in any state; the runbook stops the service first only before the verb acts (install.md :555-562)'
+        Add-LabNote -Text 'show reads and changes nothing, with the service in any state; the runbook stops the service first only before the verb acts (install.md :602-609)'
         [void](Invoke-LabCustodyRead -Exe $exe)
     }
 }

@@ -11,7 +11,7 @@
   "setupSha256": "<the setup's SHA-256, its line in SHA256SUMS>",
   "cgSetupSource": "<the cg-setup asset's absolute path on this machine, without spaces>",
   "cgSetupSha256": "<the cg-setup asset's SHA-256, its line in SHA256SUMS>",
-  "bootstrapPath": "<the bootstrap file's absolute path, written as install.md:384-406 writes it>",
+  "bootstrapPath": "<the bootstrap file's absolute path, written as install.md:420-442 writes it>",
   "e7LogonUser": "<DOMAIN\\name, the lab domain user; on PE, COMPUTERNAME\\name, the standard local user>",
   "e11Account": "NT AUTHORITY\\NetworkService"
 }

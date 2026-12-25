@@ -143,6 +143,8 @@ docker compose exec -T ingest node dist/cli/export-ca.js
 docker compose exec -T api node dist/cli/forensic-key.js
 ```
 
+The database holds the command key too, unless the older release had none: the api then generates it at its first start after the upgrade. Print it and record it as [install.md](install.md#record-the-command-key) says.
+
 The older directory is no longer used. It still holds a copy of `.env` and, in `provided` mode, the TLS key: remove it, or keep it as you keep `.env`.
 
 ### When a lock wait runs out
@@ -222,7 +224,7 @@ Stop if it prints anything else, and keep the writers stopped: the installation'
 
 ## Upgrading the agent on an endpoint
 
-The agent that the agent's setup installed ([install.md](install.md#on-the-endpoint-install-and-run-the-agent)) is upgraded by the setup of a newer release, run on the endpoint without a bootstrap file. On an endpoint whose agent is enrolled, the agent keeps its configuration, its trust anchor and its identity, and reports again as the same agent, with no token and no new enrollment (SPEC-024 §Operational §4, install_ac_011). On one whose agent never enrolled, the upgrade starts the service on the configuration already there, with its token, which may have expired meanwhile (42; not read for an upgrade). CI's tests have run the upgrade between two versions built from one source tree; an upgrade between two releases has not been run, and, like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016). Read the newer release's notes before scheduling it.
+The agent that the agent's setup installed ([install.md](install.md#on-the-endpoint-install-and-run-the-agent)) is upgraded by the setup of a newer release, run on the endpoint without a bootstrap file. On an endpoint whose agent is enrolled, the agent keeps its configuration, its trust anchor and its identity, and reports again as the same agent, with no token and no new enrollment (SPEC-024 §Operational §4, install_ac_011). On one whose agent never enrolled, the upgrade starts the service on the configuration already there, with its token, which may have expired meanwhile (42; not read for an upgrade). CI's tests have run the upgrade between two versions built from one source tree; an upgrade between two releases has not been run, and, like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016). Read the newer release's notes before scheduling it, and upgrade the server first ([Upgrading to a newer release](#upgrading-to-a-newer-release)), then the agents.
 
 ### The newer setup
 
@@ -261,17 +263,38 @@ $run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -
 $run.ExitCode
 ```
 
-It is the installation's command without `CG_BOOTSTRAP` ([install.md](install.md#install-with-a-bootstrap-file)): `-quiet` shows no window, `-norestart` keeps the setup from restarting the computer, and `-log` writes Burn's log to `$log`, outside `C:\ProgramData\CyberGuard`. On an endpoint whose agent is enrolled, the setup takes no input: a bootstrap file is refused (30), and the setup run without `-quiet` shows its window but no dialog. A deployment tool that runs as SYSTEM runs the same command.
+It is the installation's command without `CG_BOOTSTRAP` ([install.md](install.md#install-with-a-bootstrap-file)): `-quiet` shows no window, `-norestart` keeps the setup from restarting the computer, and `-log` writes Burn's log to `$log`, outside `C:\ProgramData\CyberGuard`. On an endpoint whose agent is enrolled, the setup takes no input but the server's command key (below): a bootstrap file is refused (30), and the setup run without `-quiet` shows its window but no dialog. A deployment tool that runs as SYSTEM runs the same command.
 
 The setup runs these steps, as Burn's log names them:
 
 1. Before any step, Burn checks each package the setup carries against its digest, and refuses a setup older than the setup installed (1638).
-2. `Preflight` reads the endpoint's state and refuses an installed agent newer than this setup (29), both before it stops anything. It removes what an earlier attempt staged and its record, `agent.toml.setup` with any token in it among them, writes its own record, `setup-attempt.json`, then stops the service and waits up to 75 seconds for its stop (31). The stop ends the agent's capture ([The window without events](#the-window-without-events)).
+2. `Preflight` reads the endpoint's state, and refuses a command key that is not one (24) and an installed agent newer than this setup (29), all before it stops anything. It removes what an earlier attempt staged and its record, `agent.toml.setup` with any token in it among them, writes its own record, `setup-attempt.json`, then stops the service and waits up to 75 seconds for its stop (31). The stop ends the agent's capture ([The window without events](#the-window-without-events)).
 3. `Agent`, the MSI, removes the older version and installs this one in one transaction: when it fails, Windows Installer rolls both back. Its Restart Manager closes a program that holds the agent's executable open (read for a test's own process; the SPEC names an agent run by hand from the executable among them, which has not been read). An executable that a program it cannot close holds is replaced at the next restart, which Windows Installer asks for: the setup then ends with 3017.
-4. `Purge` changes nothing: an upgrade never purges, with `CG_PURGE=yes` too ([install.md](install.md#the-purge)).
-5. `Configure` sets the service's failure actions, starts the service with no argument, deletes the record once the service control manager has accepted the start, and waits up to 60 seconds for the agent's identity line and its first acknowledged heartbeat, as on an installation.
+4. `Purge` changes nothing: an upgrade never purges, with `CG_PURGE=yes` too ([install.md](install.md#the-purge)), and never ends an isolation.
+5. `Configure` sets the service's failure actions, starts the service, with the command key when one was given and otherwise with no argument, deletes the record once the service control manager has accepted the start, and waits up to 60 seconds for the agent's identity line and its first acknowledged heartbeat, as on an installation.
 
-On an enrolled endpoint the upgrade neither writes nor removes `agent.toml`, `server-ca.pem` or `identity\` in `C:\ProgramData\CyberGuard\agent` (from the setup's code; no test compares them across an upgrade), and the agent goes on writing its log in `logs\`. The service, which the MSI removes and installs again, comes back as the setup installs it, its start type automatic and its failure actions and security the setup's, and `Configure` starts it, one an administrator had stopped or set to start by hand included (read for a repair, which set back a start type changed to manual).
+On an enrolled endpoint the upgrade neither writes nor removes `agent.toml`, `server-ca.pem` or `identity\` in `C:\ProgramData\CyberGuard\agent` (`agent.toml` and `server-ca.pem` read; `identity\` from the setup's code), and the agent goes on writing its log in `logs\`. The service, which the MSI removes and installs again, comes back as the setup installs it, its start type automatic and its failure actions and security the setup's, and `Configure` starts it, one an administrator had stopped or set to start by hand included (read for a repair, which set back a start type changed to manual).
+
+An isolated endpoint stays isolated through an upgrade, a failed one too, and reports so under the newer version. It reaches the CyberGuard server alone, so no share or download brings it the newer setup: carry the file to it, or release it first ([install.md](install.md#release-an-isolated-endpoint-on-the-host)).
+
+### The server's command key with the upgrade
+
+An agent obeys the dashboard's orders only with the server's command key ([install.md](install.md#the-servers-command-key)), and an agent installed by a release from before the orders has none. Upgraded without the key it reports as before, and refuses every order. To give it the key with its upgrade:
+
+1. Upgrade the server first ([Upgrading to a newer release](#upgrading-to-a-newer-release)), and record the command key it has from then on ([install.md](install.md#record-the-command-key)).
+2. Then, on each endpoint, prepare the newer setup as above, and run it with this command in place of the one above, with `<command key>` replaced by the key from the installation's change record:
+
+<!-- upgrade: endpoint-setup-key -->
+
+```powershell
+$log = "$dir\upgrade-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+$run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -ArgumentList '-quiet', '-norestart', '-log', $log, 'CG_COMMAND_KEY=<command key>' -Wait -PassThru
+$run.ExitCode
+```
+
+Read the result as the next section gives it, then check that the endpoint has the key, as [install.md](install.md#check-that-the-agent-reports) does: the agent's log has the line `the command key changed`, whose `to` is the `sha256:` line recorded with the key, and the dashboard's agents page says that the host takes orders.
+
+The agent keeps the key: leave the variable out of every later upgrade. When an upgrade that gave the key failed, give the key again with the next run: the key the agent already has changes nothing. An endpoint already upgraded gets the key by [a repair](#a-repair).
 
 ### The upgrade's result
 
@@ -287,9 +310,9 @@ The setup's exit code is the result. [The setup's result](install.md#the-setups-
 | 30 | The older version still installed, and its agent running after the installed setup's run (read). | The command above, without `CG_BOOTSTRAP`. |
 | 1603 | The MSI's changes rolled back; after the installed setup's run, the older version installed and its agent running (read). After another Windows Installer code, the installed setup's run follows the same way; its outcome has not been read. | Read the MSI's log, correct its cause, run the newer setup again. |
 | -2146889721 | Unchanged: nothing ran (read on an installation, not on an upgrade). | Download and verify the newer setup again. |
-| 20 to 27, 31 | Refused by the newer setup's checks. The installed setup's run follows; its outcome has not been read. After 31, the service may be left stopped. | Correct the cause [The setup's result](install.md#the-setups-result) gives for that code, then run the newer setup again, without input on an enrolled endpoint. |
+| 20 to 27, 31 | Refused by the newer setup's checks. The installed setup's run follows; its outcome has not been read. After 31, the service may be left stopped. | Correct the cause [The setup's result](install.md#the-setups-result) gives for that code, then run the newer setup again, without a bootstrap file on an enrolled endpoint. |
 | 28 | Refused by the newer setup's checks: a layout the product neither adopts nor migrates, or a migration variable. The installed setup's run follows; its outcome has not been read. | No migration: as [The setup's result](install.md#the-setups-result) gives for 28, with nothing removed by hand ([install.md](install.md#repair-with-the-custody-verb-and-no-removal-by-hand)); with a migration variable set, run the newer setup without it. |
-| 40 to 43 | The newer version may be installed (40 after the MSI, 41 to 43 always). The installed setup's run follows; its outcome has not been read. | Correct the cause [The setup's result](install.md#the-setups-result) gives for that code, check the agent (below), then run the newer setup again, without input on an enrolled endpoint: the SPEC's retry, whose run has not been read. |
+| 40 to 43 | The newer version may be installed (40 after the MSI, 41 to 43 always). The installed setup's run follows; its outcome has not been read. | Correct the cause [The setup's result](install.md#the-setups-result) gives for that code, check the agent (below), then run the newer setup again, without a bootstrap file on an enrolled endpoint: the SPEC's retry, whose run has not been read. |
 | 44 | The newer version installed and its agent running, though its identity line and acknowledged heartbeat were not both seen within the 60 seconds. The installed setup's run refused the downgrade (29) before it changed anything, and both setups stay registered (read). | Read the agent's log ([install.md](install.md#check-that-the-agent-reports)), then run the newer setup again: the SPEC's retry, whose run has not been read. |
 | 45 | The newer version installed, but a rename onto the agent's executable, such as one an earlier run left, waits for the next restart. Until then another executable stays in place, and the installed setup's run may start it under the newer version (not read). | Restart the computer, then run the newer setup again: the SPEC's retry, whose run has not been read. |
 | 1602 | Cancelled; on an upgrade, its outcome has not been read, and the service may be left stopped. | Check the agent first, then run the newer setup again (not read). |
@@ -328,7 +351,17 @@ $run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -
 $run.ExitCode
 ```
 
-It runs `Preflight`, the MSI and `Configure`, as an upgrade does, and its codes are [The setup's result](install.md#the-setups-result)'s. Run without `-repair`, the installed version's setup has not been read. A second build of the same version, which a rebuild of a release would be, replaces the first as an upgrade does (read).
+It runs `Preflight`, the MSI and `Configure`, as an upgrade does, and its codes are [The setup's result](install.md#the-setups-result)'s. Run without `-repair`, the installed version's setup has not been read. A second build of the same version, which a rebuild of a release would be, replaces the first as an upgrade does (read), and lifts an isolation of the endpoint, as an uninstallation does and an upgrade does not.
+
+A repair keeps the endpoint's command key, or that it has none. With `CG_COMMAND_KEY` it gives the endpoint the server's key or replaces the one it has, and with `none` in the key's place it removes it ([install.md](install.md#the-servers-command-key)):
+
+<!-- upgrade: endpoint-repair-key -->
+
+```powershell
+$log = "$dir\repair-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+$run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -ArgumentList '-repair', '-quiet', '-norestart', '-log', $log, 'CG_COMMAND_KEY=<command key>' -Wait -PassThru
+$run.ExitCode
+```
 
 ### No downgrade
 
@@ -336,7 +369,7 @@ There is no downgrade. A setup older than the setup installed is refused (1638) 
 
 ### Settings an administrator set in agent.toml
 
-The keys of [The agent's tuning](configuration.md#the-agents-tuning) that an administrator set in `agent.toml` stay through an upgrade, a repair and the installed setup's run after a failed upgrade, on an endpoint whose agent is enrolled: none of them writes `agent.toml` there (from the setup's code; no test compares the file across an upgrade). On an endpoint whose agent never enrolled, a setup given a bootstrap file or the wizard's input replaces `agent.toml`, and those keys with it.
+The keys of [The agent's tuning](configuration.md#the-agents-tuning) that an administrator set in `agent.toml` stay through an upgrade, a repair and the installed setup's run after a failed upgrade, on an endpoint whose agent is enrolled: none of them writes `agent.toml` there (read for an upgrade and a repair). On an endpoint whose agent never enrolled, a setup given a bootstrap file or the wizard's input replaces `agent.toml`, and those keys with it.
 
 A `[log] level` above `info`, such as `warn`, hides the agent's identity and heartbeat lines, which `Configure` waits for at `info`: an installation, upgrade or repair that starts the service on that configuration then ends with 44 (inferred from the setup's code, not read), and an upgrade that ends with 44 leaves both setups registered (read). Keep the level at `info` on an endpoint the setup maintains.
 
@@ -368,7 +401,7 @@ Ingest and the api read each integer variable they check, the ports, `INGEST_SMT
 Code from before SPEC-023 created its Postgres tables in the schema `public`. The services now keep theirs in the schemas `ingest` and `api`, each connection's search path naming its own (SPEC-023 §Operational §4). On such a database, the first run of SPEC-023's migrations creates the services' tables again in those schemas, empty, beside the old ones, which are no longer read. What the old tables hold is then lost to the services, whether or not the database is recreated afterwards; among it:
 
 - the agents and their enrollment tokens, the alerts, the incidents, the playbook records, the users and the audit log are no longer read;
-- the CA and the forensic key are no longer read either: ingest generates a new CA at its next start, and the api a new forensic key, whose fingerprint is recorded as [forensic-verification.md](forensic-verification.md#recording-the-fingerprint-at-installation) says; the agents must enroll again (*Agents*, below);
+- the CA and the forensic key are no longer read either: ingest generates a new CA at its next start, and the api a new forensic key, whose fingerprint is recorded as [forensic-verification.md](forensic-verification.md#recording-the-fingerprint-at-installation) says, and a command key ([install.md](install.md#record-the-command-key)); the agents must enroll again (*Agents*, below);
 - the detection cursor starts again: once an agent of an org has enrolled again, the rules read that org's process events (class 1007) again from the first one ClickHouse keeps and write their alerts and incidents again, and for each incident created again ingest sends its notification, when notification is set up, and runs its playbooks, when playbooks are loaded.
 
 There is no automatic import from `public`. Preserve the old database and keys for access to the old records; starting new tables is not a migration of that evidence. For a non-development deployment, plan and validate the data transition separately before running the newer services. Do not delete its database on the strength of this runbook. The development stack's recreation step below is for its disposable data only.

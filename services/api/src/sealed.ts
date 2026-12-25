@@ -7,8 +7,8 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
-// SPEC-028 — the api's secrets sealed in its own process. The forensic private key and
-// the TOTP secrets are sealed with AES-256-GCM under keys the api derives from its
+// SPEC-028 — the api's secrets sealed in its own process. The forensic and command private keys
+// and the TOTP secrets are sealed with AES-256-GCM under keys the api derives from its
 // passphrases; Postgres stores and returns sealed values and never receives a passphrase,
 // a key or a plaintext secret (§Operational §1). One copy of this module per service, each
 // tested against the SPEC's known answer (Decision record 10; ingest's is
@@ -18,6 +18,7 @@ import {
  *  and its sealed values' additional authenticated data. */
 export const SEALED_CONTEXTS = {
   forensicKey: "cyberguard/sealed/v1/api-forensic-key",
+  commandKey: "cyberguard/sealed/v1/api-command-key",
   totpSecret: "cyberguard/sealed/v1/api-totp-secret",
 } as const;
 export type SealedContext = (typeof SEALED_CONTEXTS)[keyof typeof SEALED_CONTEXTS];

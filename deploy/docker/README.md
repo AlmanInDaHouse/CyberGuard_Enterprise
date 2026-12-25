@@ -9,7 +9,7 @@ In brief, as root, in this directory, on a host with Docker Engine and its Compo
 
 1. `./setup.sh` writes `.env` from `.env.example` and stops.
 2. Set `CG_DASHBOARD_HOSTNAME`, `CG_AGENT_SERVER_NAMES` and `CG_TLS_MODE` in `.env`; in `provided` mode, put the dashboard's certificate and key in `tls/`.
-3. `./setup.sh` again fills the secrets. Keep a copy of `.env` apart from the backups: it holds the keys to the CA, the TOTP secrets and the forensic key.
+3. `./setup.sh` again fills the secrets. Keep a copy of `.env` apart from the backups: it holds the keys to the CA, the TOTP secrets, the forensic key and the command key.
 4. `docker compose up -d --wait`.
 5. `docker compose exec api node dist/cli/create-user.js --email <admin's address>`, the password typed at its prompt, the TOTP factor confirmed with a code.
 

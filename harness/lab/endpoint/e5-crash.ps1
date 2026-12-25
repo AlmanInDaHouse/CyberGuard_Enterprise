@@ -6,7 +6,7 @@
 #
 #   -Step kills     the service's process killed with taskkill /F, -Kills times (3), each once the
 #                   service runs again: the restarts are expected 60, 120 and 300 s after each
-#                   kill (the failure actions, install.md :665, :744). Each delay is read from
+#                   kill (the failure actions, install.md :712, :792). Each delay is read from
 #                   CIM, polled each second, from the kill to the service running with a new
 #                   process; System entries 7031 are saved.
 #   -Step reset     the reset period: one kill, at least a day (86400 s) after the last failure
@@ -15,9 +15,9 @@
 #                   the longest delay), Win32 exit code 0, no agent ETW session left, and a second
 #                   start that succeeds (install_ac_007's normal stop, :339).
 #   -Step config    a configuration the agent refuses: [heartbeat] interval_seconds = 0 written
-#                   into agent.toml as configuration.md :617-658 writes a change (code 2).
+#                   into agent.toml as configuration.md :618-659 writes a change (code 2).
 #   -Step identity  an identity it cannot read: identity\ taken by the administrator with
-#                   takeown, which install.md :749 says the service refuses (code 5).
+#                   takeown, which install.md :797 says the service refuses (code 5).
 #   -Step anchor    a trust anchor that does not match: server-ca.pem's text replaced, in place,
 #                   by another CA's certificate, the parameter file's otherCaSource (code 6).
 #   -Step revoked   the agent revoked on the dashboard first (-RevokedOnDashboard): the agent
@@ -25,7 +25,7 @@
 #                   enrollment. On PE the revoked agent stays installed until E2's purge removes
 #                   it, later in the campaign's order there (validation-plan.md:152-154).
 # Each permanent failure is then watched for -ObserveSeconds: it must end without a loop of
-# restarts and without a new enrollment, its code as install.md :754-781 gives it. Each step
+# restarts and without a new enrollment, its code as install.md :830-858 gives it. Each step
 # records the state before and after (common.ps1's Save-LabState), the service's transitions, the
 # Application and System entries and the agent's log over its window, and the identity read as
 # SYSTEM before and after. config, identity and anchor leave the endpoint broken on purpose (a
@@ -199,9 +199,9 @@ function Watch-PermanentFailure {
     Add-LabResult -Name "$Name identity unchanged (agent_id read as SYSTEM)" -Observed (Test-LabSame (Read-AgentId -Label "after-$Name") $KnownId) -Expected $true -Note "before $KnownId"
 }
 
-# configuration.md :617-658 (common.ps1's Set-LabAgentConfig): [heartbeat] interval_seconds = 0
+# configuration.md :618-659 (common.ps1's Set-LabAgentConfig): [heartbeat] interval_seconds = 0
 # appended. Where agent.toml already has a [heartbeat] table, the second one is itself invalid
-# TOML; either is code 2 (install.md :762).
+# TOML; either is code 2 (install.md :838).
 function Set-RefusedConfiguration {
     $original = Set-LabAgentConfig -Dir $Dir -Describe 'interval_seconds = 0' -Edit { param($text) $text.TrimEnd() + "`n`n[heartbeat]`ninterval_seconds = 0`n" }
     if ($null -ne $original) {

@@ -1,12 +1,15 @@
 import { AppShell } from "@/components/app-nav";
 import { IncidentDetailView } from "@/components/incident-detail";
 import { type IncidentTab, IncidentTabs, IncidentTimeline } from "@/components/incident-timeline";
+import { IncidentHost } from "@/components/response-state";
+import { type AgentItem, canReadAgents, getAgent } from "@/lib/api/agents";
 import { getAgentTimeline, incidentWindow } from "@/lib/api/events";
 import {
   getIncidentDetail,
   getIncidentEvents,
   getIncidentPlaybookExecutions,
 } from "@/lib/api/incidents";
+import { canOrder, knownHost } from "@/lib/api/response";
 import type { ReadResult } from "@/lib/api/result";
 import type { IncidentDetail } from "@/lib/api/types";
 import { getAssignableUsers } from "@/lib/api/users";
@@ -32,6 +35,13 @@ function part<T>(result: ReadResult<T>): T | null {
   return null;
 }
 
+/** The incident's host, `null` when the api could not answer it: the agents are another's part, so
+ *  a refusal or an agent that is gone does not take the incident away. */
+function hostPart(result: ReadResult<AgentItem>): AgentItem | null {
+  if (!result.ok && result.reason === "unauthenticated") redirect("/login");
+  return result.ok ? result.data : null;
+}
+
 /** The page's request's `X-Forwarded-For`, passed on as received; none when it carries none. */
 async function forwardedFor(): Promise<Record<string, string>> {
   const xff = (await headers()).get("x-forwarded-for");
@@ -46,7 +56,9 @@ async function forwardedFor(): Promise<Record<string, string>> {
  *  Amendment 2026-10-15, item 6); an unauthenticated result redirects to login, a not-found
  *  (incident absent / outside the session's org) renders the 404. Two tabs (SPEC-032
  *  §Operational §6), by the address: *Overview*, the default, that view; *Timeline*, the
- *  incident's agent's events around its alerts, read only when the tab is open. */
+ *  incident's agent's events around its alerts, read only when the tab is open. For an admin or an
+ *  analyst both show the incident's host, its state and the link to its page (SPEC-037 §Operational
+ *  §10); a viewer, who does not read the agents, makes no request for it. */
 export default async function IncidentDetailPage({
   params,
   searchParams,
@@ -75,7 +87,15 @@ export default async function IncidentDetailPage({
     </a>
   );
 
+  const readsHost = canReadAgents(user.role);
+  const readAt = new Date().toISOString();
+
   if (tab === "timeline") {
+    const [host, timeline] = await Promise.all([
+      readsHost ? getAgent(client, cookieHeader, incident.agent_id) : undefined,
+      timelineTab(incident, client, cookieHeader, searchParam(raw.cursor)),
+    ]);
+    const agent = host === undefined ? undefined : hostPart(host);
     return (
       <AppShell user={user} section="/incidents">
         {back}
@@ -87,17 +107,24 @@ export default async function IncidentDetailPage({
           </span>
         </header>
         <IncidentTabs incidentId={incident.incident_id} tab="timeline" />
-        {await timelineTab(incident, client, cookieHeader, searchParam(raw.cursor))}
+        {agent !== undefined && <IncidentHost agentId={incident.agent_id} agent={agent} />}
+        <IncidentTimeline
+          {...timeline}
+          canOrder={canOrder(user.role)}
+          host={knownHost(agent, readAt)}
+        />
       </AppShell>
     );
   }
 
   const triager = canTriage(user.role);
-  const [events, executions, assignable] = await Promise.all([
+  const [events, executions, assignable, host] = await Promise.all([
     getIncidentEvents(client, cookieHeader, id),
     getIncidentPlaybookExecutions(client, cookieHeader, id),
     triager ? getAssignableUsers(client, cookieHeader) : undefined,
+    readsHost ? getAgent(client, cookieHeader, incident.agent_id) : undefined,
   ]);
+  const agent = host === undefined ? undefined : hostPart(host);
 
   return (
     <AppShell user={user} section="/incidents">
@@ -109,6 +136,9 @@ export default async function IncidentDetailPage({
         events={part(events)}
         executions={part(executions)}
         assignable={assignable === undefined ? undefined : part(assignable)}
+        canOrder={canOrder(user.role)}
+        host={agent}
+        eventsHost={knownHost(agent, readAt)}
       />
     </AppShell>
   );
@@ -116,7 +146,7 @@ export default async function IncidentDetailPage({
 
 /** The Timeline tab's reads: the incident's events (SPEC-010), to mark them, and its agent's
  *  timeline over its alerts' window, with the session alone and the request's `X-Forwarded-For`
- *  (§Operational §6). A 401 from either sends the page to the login. */
+ *  (§Operational §6); what the tab shows of them. A 401 from either sends the page to the login. */
 async function timelineTab(
   incident: IncidentDetail,
   client: Awaited<ReturnType<typeof signedIn>>["client"],
@@ -137,13 +167,11 @@ async function timelineTab(
   ]);
   if (read !== null && !read.ok && read.status === 401) redirect("/login");
   const cited = part(events);
-  return (
-    <IncidentTimeline
-      incidentId={incident.incident_id}
-      agentId={incident.agent_id}
-      window={window}
-      read={read}
-      evidence={new Set(cited?.events.map((e) => e.event_id) ?? [])}
-    />
-  );
+  return {
+    incidentId: incident.incident_id,
+    agentId: incident.agent_id,
+    window,
+    read,
+    evidence: new Set(cited?.events.map((e) => e.event_id) ?? []),
+  };
 }

@@ -13,7 +13,7 @@
 #
 # S's parameter file (cg-lab's, or H3's on H3) gives the evidence folder (evidenceRoot), the
 # bundle's directory (s.bundleDir) and the agents' two ports (s.ports.enroll, s.ports.heartbeat),
-# which must be the ones the installation's .env publishes (install.md:50-51): it refuses otherwise.
+# which must be the ones the installation's .env publishes (install.md:51-52): it refuses otherwise.
 #
 # stop-ingest and start-ingest run `docker compose stop ingest` and `docker compose start ingest`,
 # then wait up to 120 s for its health check; pause-ingest and unpause-ingest run `docker compose

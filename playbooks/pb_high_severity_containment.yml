@@ -1,14 +1,14 @@
 # SPEC-022 §Operational §5 — the MVP's playbook (ADR-0021 §5): on a new incident of
 # severity High (4) or more from a rule, record the isolation of its agent in
 # dry-run, then ask the SOC by email, and by the deployment's webhook (SPEC-022
-# Amendment 2026-12-15), to act. No action reaches the host.
+# Amendment 2026-12-15), to act. It orders the host nothing: a person does (SPEC-037).
 id: pb_high_severity_containment
-version: 2
+version: 3
 name: "Contain the host of a high-severity incident (dry-run)"
 description: >-
   Records, in dry-run, the isolation of the agent behind a new high-severity
   incident, and tells the SOC, by email and by webhook, that containment awaits an
-  analyst.
+  analyst or an admin, who orders it from the dashboard.
 trust_sources: ["rule"]
 trigger:
   on: incident.created
@@ -25,7 +25,8 @@ steps:
       subject: "[CyberGuard] Containment pending: {{incident.title}}"
       body: |
         A CyberGuard playbook ran for a new incident and recorded the containment
-        it would do. Containment awaits an analyst's action.
+        it would do. Nothing was done on the host. Containment awaits an analyst or
+        an admin, who can isolate the host from its page in the dashboard.
 
         Incident: {{incident.id}}
         Severity: {{incident.severity_id}}
@@ -43,7 +44,8 @@ steps:
       title: "[CyberGuard] Containment pending: {{incident.title}}"
       text: |
         A CyberGuard playbook ran for a new incident and recorded the containment
-        it would do. Containment awaits an analyst's action.
+        it would do. Nothing was done on the host. Containment awaits an analyst or
+        an admin, who can isolate the host from its page in the dashboard.
 
         Incident: {{incident.id}}
         Severity: {{incident.severity_id}}

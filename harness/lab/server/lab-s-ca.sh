@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The lab CA of the dashboard's certificate on S, in the lab of 2026-12-20
 # (docs/product/validation-plan.md, *The lab of 2026-12-20*, *The network* :103-106): no domain,
-# so no enterprise CA on DC (*The network* :348-350); CG_TLS_MODE=provided (install.md:145) with a
+# so no enterprise CA on DC (*The network* :348-350); CG_TLS_MODE=provided (install.md:146) with a
 # certificate for the dashboard's hostname from a lab CA created on S with openssl, its key kept
 # with the evidence and its root installed in PE's local machine trust store, never on H1.
 # It is cg-lab's alone: it refuses (2) unless the kernel is WSL2's and the mark names S without H3
@@ -33,7 +33,7 @@
 # - dashboard.key and dashboard.crt: the leaf, 179 days, so it ends before the CA, subject CN and
 #   subjectAltName DNS the dashboard's hostname, keyUsage digitalSignature, extendedKeyUsage
 #   serverAuth, issued from a CSR with a serial openssl draws (ca.srl);
-# - dashboard-chain.pem: the leaf then the CA, the PEM install.md:145 asks for, which
+# - dashboard-chain.pem: the leaf then the CA, the PEM install.md:146 asks for, which
 #   lab-server-install.sh install takes as --tls-cert, with dashboard.key as --tls-key;
 # - cg-lab-ca.crt: the CA's certificate, the file the operator copies to PE and imports into
 #   Cert:\LocalMachine\Root;

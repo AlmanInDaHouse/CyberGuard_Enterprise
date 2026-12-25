@@ -8,10 +8,20 @@ import { buildApp } from "../src/app.js";
 import { createUserFromCli } from "../src/cli/create-user.js";
 import type { Config } from "../src/config.js";
 import { MIGRATION_LOCK_KEY as API_LOCK_KEY, runMigrations } from "../src/db/migrate.js";
+import { fingerprintOf } from "../src/forensic/fingerprint.js";
 import { buildServices } from "../src/services.js";
 import { DEFAULT_PASSWORD, currentTotp, insertUserDirect, seedSession } from "./helpers/db.js";
 import { insertCgesEvent } from "./helpers/events-schema.js";
 import { ensureAgent, insertAlertRow, insertIncidentRow } from "./helpers/read-schema.js";
+import {
+  type OrderObject,
+  type Submission,
+  request,
+  seedAgent,
+  seedLaunch,
+  signedIn,
+  submit,
+} from "./helpers/response.js";
 
 // deploy_ac_004 and deploy_ac_005 — SPEC-023 §Operational §4: the bundle's Postgres
 // initialisation (deploy/docker/postgres/) and the two services' migrations, run as their
@@ -256,6 +266,8 @@ describe("deploy_ac_004 — the roles", () => {
       "detection_control_history",
       "detection_rules",
       "rule_states",
+      // SPEC-037 §Data contracts §4.
+      "response_orders",
     ].sort();
     const r = await as("postgres").query<{ tablename: string; tableowner: string }>(
       `SELECT tablename, tableowner FROM pg_tables
@@ -268,9 +280,9 @@ describe("deploy_ac_004 — the roles", () => {
     );
   });
 
-  test("cg_ingest: no SELECT on the api's users, forensic_key and audit_log", async () => {
+  test("cg_ingest: no SELECT on the api's users, forensic_key, command_key and audit_log", async () => {
     const ingest = as("cg_ingest", "ingest");
-    for (const t of ["users", "forensic_key", "audit_log"])
+    for (const t of ["users", "forensic_key", "command_key", "audit_log"])
       await refused(ingest, `SELECT 1 FROM api.${t}`);
   });
 
@@ -508,6 +520,23 @@ describe("deploy_ac_004 — the roles", () => {
                 duplicate_signal_at
            FROM ingest.agents WHERE agent_id = '${agentId}'`,
       );
+      // The response channel's six (SPEC-037 §Data contracts §4), read and never written.
+      await allowed(
+        api,
+        `SELECT command_key_id, command_sequence, isolation, isolation_since, command_state_at,
+                command_signature_refused_at
+           FROM ingest.agents WHERE agent_id = '${agentId}'`,
+      );
+      for (const set of [
+        "command_key_id = 'x'",
+        "command_sequence = 0",
+        "isolation = 'none'",
+        "isolation_since = now()",
+        "command_state_at = now()",
+        "command_signature_refused_at = NULL",
+      ]) {
+        await refused(api, `UPDATE ingest.agents SET ${set}`);
+      }
       for (const column of [
         "pubkey",
         "cert_pem",
@@ -792,6 +821,191 @@ describe("deploy_ac_004 — the roles", () => {
     }
   });
 
+  // SPEC-037 deploy_ac_004's rows (§Data contracts §4): the api inserts an order's columns and
+  // reads the orders; ingest reads them and writes the first send and the report; ingest's triggers
+  // set the times and the role, and hold both roles to one report. And §6's: the command key is
+  // the api's alone, made once and never changed.
+
+  test("command_key: cg_api's SELECT and INSERT and no other right, and no other role's any", async () => {
+    const api = as("cg_api", "api");
+    const insert = (publicKey: string) =>
+      `INSERT INTO api.command_key (id, private_key, public_key) VALUES (1, '\\x01aa', '\\x${publicKey}')`;
+    try {
+      await allowed(api, insert("07".repeat(32)));
+      await allowed(api, "SELECT private_key, public_key FROM command_key");
+      for (const set of [
+        "private_key = '\\x01bb'",
+        "public_key = '\\x00'",
+        "created_at = now()",
+        "id = 1",
+      ]) {
+        await refused(api, `UPDATE command_key SET ${set}`);
+      }
+      await refused(api, "DELETE FROM command_key");
+      await refused(api, "TRUNCATE command_key");
+      // One row, and a public key of 32 bytes, for the owner too.
+      const owner = as("cg_api_owner", "api");
+      await refusedWith(owner, insert("07".repeat(32)), "23505");
+      await refusedWith(
+        owner,
+        `INSERT INTO command_key (id, private_key, public_key) VALUES (2, '\\x01', '\\x${"07".repeat(32)}')`,
+        "23514",
+      );
+      await as("postgres").query("DELETE FROM api.command_key");
+      await refusedWith(owner, insert("07".repeat(31)), "23514");
+    } finally {
+      await as("postgres").query("DELETE FROM api.command_key");
+    }
+    for (const role of ["cg_ingest", "cg_ingest_owner"] as const) {
+      const pool = as(role, "ingest");
+      await refused(pool, "SELECT 1 FROM api.command_key");
+      await refused(pool, "SELECT public_key FROM api.command_key");
+      await refused(pool, insert("07".repeat(32)));
+      await refused(pool, "UPDATE api.command_key SET public_key = '\\x00'");
+      await refused(pool, "DELETE FROM api.command_key");
+    }
+    const rights = await as("postgres").query<{ g: string; p: string }>(
+      `SELECT grantee AS g, privilege_type AS p FROM information_schema.table_privileges
+        WHERE table_schema = 'api' AND table_name = 'command_key' AND grantee <> 'cg_api_owner'
+        ORDER BY 1, 2`,
+    );
+    expect(rights.rows).toEqual([
+      { g: "cg_api", p: "INSERT" },
+      { g: "cg_api", p: "SELECT" },
+    ]);
+  });
+
+  /** An agent of its own, written as the superuser. */
+  async function seedOrderAgent(): Promise<string> {
+    const agentId = globalThis.crypto.randomUUID();
+    await as("postgres").query(
+      `INSERT INTO ingest.agents (agent_id, org_id, pubkey, cert_pem, expires_at)
+       VALUES ($1, 'deploy-004', '\\x00', 'c', now() + interval '1 day')`,
+      [agentId],
+    );
+    return agentId;
+  }
+
+  /** The insert of an `isolate` as the api writes it, issued now; `extra` adds columns to it. */
+  function orderInsert(agentId: string, commandId: string, extra: Record<string, string> = {}) {
+    const iso = (expression: string) =>
+      `to_char((${expression}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+    const issued = "date_trunc('milliseconds', now())";
+    const expires = `${issued} + interval '15 minutes'`;
+    const columns: Record<string, string> = {
+      command_id: `'${commandId}'`,
+      org_id: "'deploy-004'",
+      agent_id: `'${agentId}'`,
+      sequence: "1",
+      action: "'isolate'",
+      event_id: "NULL",
+      command: `jsonb_build_object('command_id', '${commandId}', 'org_id', 'deploy-004', 'agent_id',
+                 '${agentId}', 'sequence', 1, 'action', 'isolate', 'issued_at', ${iso(issued)},
+                 'expires_at', ${iso(expires)})`,
+      reason: "'r'",
+      ordered_by: "gen_random_uuid()",
+      issued_at: issued,
+      expires_at: expires,
+      ...extra,
+    };
+    return `INSERT INTO ingest.response_orders (${Object.keys(columns).join(", ")})
+            VALUES (${Object.values(columns).join(", ")})`;
+  }
+
+  test("cg_api: on response_orders, INSERT of an order's columns and SELECT; no report, no other write", async () => {
+    const api = as("cg_api", "api");
+    const agentId = await seedOrderAgent();
+    const id = globalThis.crypto.randomUUID();
+    for (const [column, value] of [
+      ["created_at", "now()"],
+      ["created_by_role", "'x'"],
+      ["first_sent_at", "now()"],
+      ["outcome", "'done'"],
+      ["outcome_detail", "'no_address'"],
+      ["outcome_step", "'time'"],
+      ["outcome_at", "now()"],
+      ["recorded_at", "now()"],
+    ] as const) {
+      await refused(api, orderInsert(agentId, id, { [column]: value }));
+    }
+    await allowed(api, orderInsert(agentId, id));
+    const row = await as("postgres").query<{ created_by_role: string; recent: boolean }>(
+      `SELECT created_by_role, created_at > now() - interval '1 minute' AS recent
+         FROM ingest.response_orders WHERE command_id = $1`,
+      [id],
+    );
+    expect(row.rows).toEqual([{ created_by_role: "cg_api", recent: true }]);
+    await allowed(api, "SELECT * FROM ingest.response_orders");
+    for (const set of [
+      "first_sent_at = now()",
+      "outcome = 'done', outcome_at = now()",
+      "recorded_at = now()",
+      "command = '{}'",
+      "expires_at = now()",
+      "reason = 'x'",
+    ]) {
+      await refused(api, `UPDATE ingest.response_orders SET ${set}`);
+    }
+    await refused(api, "DELETE FROM ingest.response_orders");
+    await refused(api, "TRUNCATE ingest.response_orders");
+  });
+
+  test("cg_ingest: on response_orders, SELECT and UPDATE of the first send and one report; no INSERT, no other write", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    const agentId = await seedOrderAgent();
+    const id = globalThis.crypto.randomUUID();
+    await refused(ingest, orderInsert(agentId, id));
+    await as("postgres").query(orderInsert(agentId, id));
+    const where = `WHERE command_id = '${id}'`;
+    await allowed(ingest, "SELECT * FROM response_orders");
+    for (const set of [
+      "command = '{}'",
+      "sequence = 2",
+      "action = 'release'",
+      "event_id = gen_random_uuid()",
+      "org_id = 'x'",
+      "agent_id = gen_random_uuid()",
+      "reason = 'x'",
+      "ordered_by = gen_random_uuid()",
+      "issued_at = now()",
+      "expires_at = now()",
+      "created_at = now()",
+      "created_by_role = 'x'",
+      "recorded_at = now()",
+    ]) {
+      await refused(ingest, `UPDATE response_orders SET ${set}`);
+    }
+    await allowed(ingest, `UPDATE response_orders SET first_sent_at = now() ${where}`);
+    await allowed(
+      ingest,
+      `UPDATE response_orders SET outcome = 'failed', outcome_detail = 'no_address',
+              outcome_step = NULL, outcome_at = now() ${where}`,
+    );
+    await refusedWith(
+      ingest,
+      `UPDATE response_orders SET outcome = 'done', outcome_detail = NULL ${where}`,
+      "P0001",
+    );
+    await refused(ingest, "DELETE FROM response_orders");
+    await refused(ingest, "TRUNCATE response_orders");
+  });
+
+  test("cg_ingest: on agents, UPDATE of the response channel's six columns, none at the insert", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    const agentId = await seedOrderAgent();
+    await allowed(
+      ingest,
+      `UPDATE agents SET command_key_id = 'sha256:x', command_sequence = 3, isolation = 'isolated',
+              isolation_since = now(), command_state_at = now(), command_signature_refused_at = now()
+        WHERE agent_id = '${agentId}'`,
+    );
+    await refused(
+      ingest,
+      `INSERT INTO agents (agent_id, org_id, pubkey, cert_pem, enrolled_at, expires_at, isolation)
+       VALUES (gen_random_uuid(), 'default', '\\x00', 'c', now(), now() + interval '1 day', 'none')`,
+    );
+  });
+
   // SPEC-026 deploy_ac_004's rows: `SELECT` on audit_log, for the audit view, besides its INSERT.
   test("cg_api: INSERT into audit_log and forensic_key; neither UPDATE nor DELETE; SELECT on audit_log", async () => {
     const api = as("cg_api", "api");
@@ -859,8 +1073,9 @@ describe("deploy_ac_004 — the roles", () => {
     }
   });
 
-  // 0008_dashboard run again over its own schema, cg_api present, changes none of its rights.
-  test("0008_dashboard and 0009_sealed_forensic_key run again as cg_api_owner leave cg_api's rights as they were", async () => {
+  // The api's latest migrations run again over their own schema, cg_api present, change none of
+  // its rights.
+  test("0008_dashboard to 0010_command_key run again as cg_api_owner leave cg_api's rights as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ t: string; c: string | null; p: string }>(
@@ -875,19 +1090,20 @@ describe("deploy_ac_004 — the roles", () => {
     const before = await rights();
     expect(before).toContainEqual({ t: "invitations", c: "withdrawn_at", p: "UPDATE" });
     expect(before).toContainEqual({ t: "forensic_key", c: "private_key", p: "UPDATE" });
+    expect(before).toContainEqual({ t: "command_key", c: null, p: "INSERT" });
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM api.api_kysely_migration WHERE name IN ('0008_dashboard', '0009_sealed_forensic_key')",
+      "DELETE FROM api.api_kysely_migration WHERE name IN ('0008_dashboard', '0009_sealed_forensic_key', '0010_command_key')",
     );
-    expect(removed.rowCount).toBe(2);
+    expect(removed.rowCount).toBe(3);
     await runMigrations({ API_PG_URL: url("cg_api_owner", "api") });
     expect(await rights()).toEqual(before);
   });
 
   // Ingest's latest migrations run again over its own schema, the roles present, change none of
-  // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1), nor its indexes
-  // (SPEC-033 §Data contracts §2).
-  test("0013_detection_controls and 0014_overview_indexes run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
+  // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1, SPEC-037 §Data
+  // contracts §4), nor its indexes (SPEC-033 §Data contracts §2).
+  test("0013_detection_controls to 0015_response_channel run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
@@ -911,6 +1127,33 @@ describe("deploy_ac_004 — the roles", () => {
       p: "UPDATE",
     });
     expect(before).toContainEqual({ g: "cg_ingest", t: "detection_rules", c: null, p: "INSERT" });
+    // SPEC-037's, whole: the table's grants and the columns', for the three roles.
+    const orders = before.filter((r) => r.t === "response_orders" && r.p !== "SELECT");
+    expect(orders).toEqual([
+      ...[
+        "action",
+        "agent_id",
+        "command",
+        "command_id",
+        "event_id",
+        "expires_at",
+        "issued_at",
+        "ordered_by",
+        "org_id",
+        "reason",
+        "sequence",
+      ].map((c) => ({ g: "cg_api", t: "response_orders", c, p: "INSERT" })),
+      ...["first_sent_at", "outcome", "outcome_at", "outcome_detail", "outcome_step"].map((c) => ({
+        g: "cg_ingest",
+        t: "response_orders",
+        c,
+        p: "UPDATE",
+      })),
+    ]);
+    expect(before.filter((r) => r.t === "response_orders" && r.c === null)).toEqual([
+      { g: "cg_incident_reader", t: "response_orders", c: null, p: "SELECT" },
+      { g: "cg_ingest", t: "response_orders", c: null, p: "SELECT" },
+    ]);
     const indexes = async () =>
       (
         await as("postgres").query<{ indexname: string; indexdef: string }>(
@@ -923,13 +1166,15 @@ describe("deploy_ac_004 — the roles", () => {
         "alerts_org_created",
         "incidents_org_created",
         "playbook_executions_org_started",
+        "response_orders_org_created",
+        "response_orders_pending",
       ]),
     );
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes')",
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel')",
     );
-    expect(removed.rowCount).toBe(2);
+    expect(removed.rowCount).toBe(3);
     const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
       runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
     };
@@ -1002,7 +1247,7 @@ describe("the api's code runs as cg_api", () => {
   beforeAll(async () => {
     runtime = { ...suite, API_PG_URL: url("cg_api", "api"), API_RUN_MIGRATIONS: false };
     fixtures = { ...suite, API_PG_URL: url("postgres", "api") };
-    // The forensic key's first load: INSERT and SELECT on forensic_key.
+    // The two signing keys' first load: INSERT and SELECT on forensic_key and command_key.
     const services = await buildServices(runtime);
     app = buildApp(services);
     await app.ready();
@@ -1285,6 +1530,41 @@ describe("the api's code runs as cg_api", () => {
       ...as,
     });
     expect(again.statusCode, again.body).toBe(409);
+  });
+
+  // SPEC-037: the command key's first load, the orders' inserts with their audit rows, and the
+  // reads through cg_incident_reader, all as cg_api.
+  test("the response's routes order an isolation and a kill, and read them, as cg_api", async () => {
+    const org = "deploy-004-response";
+    const owner = as("postgres");
+    const key = await owner.query<{ public_key: Buffer }>("SELECT public_key FROM api.command_key");
+    expect(key.rows).toHaveLength(1);
+    const keyId = await fingerprintOf(key.rows[0]?.public_key as Buffer);
+    const analyst = await signedIn(fixtures, org);
+    const agentId = await seedAgent(owner, { orgId: org, keyId });
+    const isolated = await submit(runtime, app, analyst, "isolate", { agent_ids: [agentId] });
+    expect(isolated.statusCode, isolated.body).toBe(200);
+    const eventId = await seedLaunch(suite, { orgId: org, agentId });
+    const killed = await submit(runtime, app, analyst, "kill", { event_id: eventId });
+    expect(killed.statusCode, killed.body).toBe(201);
+    const made = [
+      killed.json() as OrderObject,
+      (isolated.json() as Submission).items[0]?.order as OrderObject,
+    ];
+    const list = await request(app, analyst, "GET", "/v1/response/orders");
+    expect(list.statusCode, list.body).toBe(200);
+    expect((list.json() as { items: OrderObject[] }).items).toEqual(made);
+    for (const order of made) {
+      const one = await request(app, analyst, "GET", `/v1/response/orders/${order.command_id}`);
+      expect(one.json()).toEqual(order);
+    }
+    const agent = await request(app, analyst, "GET", `/v1/agents/${agentId}`);
+    expect(agent.json()).toMatchObject({ response: { status: "ready", isolation: "none" } });
+    const roles = await owner.query<{ created_by_role: string }>(
+      "SELECT DISTINCT created_by_role FROM ingest.response_orders WHERE org_id = $1",
+      [org],
+    );
+    expect(roles.rows).toEqual([{ created_by_role: "cg_api" }]);
   });
 
   test("the token routes issue, list and withdraw, as cg_api", async () => {

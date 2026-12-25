@@ -46,8 +46,9 @@ test("the repository's playbooks load, and its README is ignored", () => {
   expect(loaded.idle).toBeUndefined();
   expect(loaded.playbooks.map((p) => p.id)).toEqual(["pb_high_severity_containment"]);
   const [pb] = loaded.playbooks;
-  // SPEC-022 Amendment 2026-12-15: version 2, with the webhook step after the email's.
-  expect(pb?.version).toBe(2);
+  // SPEC-022 Amendment 2026-12-15: the webhook step after the email's; Amendment 2026-12-25:
+  // version 3, whose texts say who isolates the host.
+  expect(pb?.version).toBe(3);
   expect(pb?.severityIdGte).toBe(4);
   expect(pb?.trustSources).toEqual(["rule"]);
   expect(pb?.steps.map((s) => [s.id, s.action, s.mode])).toEqual([

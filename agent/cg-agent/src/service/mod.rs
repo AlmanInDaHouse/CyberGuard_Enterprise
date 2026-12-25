@@ -6,20 +6,22 @@
 //! exits with code 11 before it reads its configuration. Under the SCM the
 //! service runs the console's secure runtime: `START_PENDING` until the
 //! configuration is valid, the instance lock is taken and the file log is
-//! open; then `RUNNING`, accepting `STOP` and `SHUTDOWN` alone, before the
-//! identity step, enrollment and capture. A stop has 60 seconds in all;
-//! `STOPPED` carries code 0 after a clean stop, else
+//! open; then `RUNNING`, accepting `STOP`, `SHUTDOWN` and `PRESHUTDOWN`
+//! alone, before the identity step, enrollment and capture. A stop has 60
+//! seconds in all, and 9 when a `PRESHUTDOWN` began it, with which Windows
+//! tells the service of a shutdown before the others and waits 10 for it
+//! (Amendment 2026-12-25); `STOPPED` carries code 0 after a clean stop, else
 //! `ERROR_SERVICE_SPECIFIC_ERROR` and the cause's code. The Application log
 //! gets entries 1000 to 1003 under the source `CyberGuardAgent`. A start
 //! asked to by its SCM start arguments adopts the configuration the setup
-//! staged (`adoption`), or removes the product's data from the host
-//! (`purge`, never reporting `RUNNING`); none migrates a console
-//! installation, whose code `migration` keeps unreachable from the start
-//! (SPEC-024 Amendment 2026-11-20, point 2).
+//! staged (`adoption`), pins the server's command key (`command_key`), or
+//! removes the product's data from the host (`purge`, never reporting
+//! `RUNNING`); none migrates a console installation, whose code `migration`
+//! keeps unreachable from the start (SPEC-024 Amendment 2026-11-20, point 2).
 //!
 //! This module holds what is portable: the codes, the lines, the outcome
-//! and its entry, the stop's cause, and the enrollment rounds. The SCM, the
-//! Application log and the file log are in `windows`.
+//! and its entry, the stop's cause and its time, and the enrollment rounds.
+//! The SCM, the Application log and the file log are in `windows`.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -30,12 +32,14 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use crate::config::AgentConfig;
-use crate::errors::{ConfigError, EnrollmentError};
+use crate::errors::{AgentError, ConfigError, EnrollmentError};
 use crate::identity::Identity;
+use crate::StopOutcome;
 
 #[cfg(windows)]
 pub mod adoption;
 pub mod anchor;
+pub mod command_key;
 #[cfg(windows)]
 pub mod layout;
 #[cfg(windows)]
@@ -49,6 +53,9 @@ pub mod rotation;
 #[cfg(windows)]
 mod windows;
 
+/// Without the elevation a start or a verb needs (SPEC-005 §Failure modes;
+/// SPEC-037 §Operational §9).
+pub const EXIT_NOT_ELEVATED: u8 = 9;
 /// `--service` without a start by the SCM (item 2).
 pub const EXIT_NOT_STARTED_BY_SCM: u8 = 11;
 /// The stop deadline expired (item 3).
@@ -60,6 +67,9 @@ pub const EXIT_SERVICE_LOG: u8 = 13;
 pub const EXIT_PURGE_REFUSED: u8 = 14;
 /// A purge start left a name, ran out of time or ended abnormally (point 4).
 pub const EXIT_PURGE_LEFT: u8 = 15;
+/// Windows refused `--release-isolation` (SPEC-024's second Amendment
+/// 2026-12-25, point 5).
+pub const EXIT_RELEASE_REFUSED: u8 = 16;
 
 /// Item 2's line for `--service` without a start by the SCM.
 pub const STDERR_NOT_STARTED_BY_SCM: &str =
@@ -81,6 +91,14 @@ pub const STOP_DEADLINE: Duration = Duration::from_secs(60);
 /// deadline, so that the run reports what was pending and how many events
 /// it lost before the watchdog has to end it without knowing.
 pub const STOP_BUDGET: Duration = Duration::from_secs(58);
+
+/// The deadline of a stop a PRESHUTDOWN began (Amendment 2026-12-25, point
+/// 2): inside the 10 seconds after which Windows goes on with its shutdown,
+/// so that the outcome is reported before.
+pub const PRESHUTDOWN_DEADLINE: Duration = Duration::from_secs(9);
+
+/// The run's budget of that stop.
+pub const PRESHUTDOWN_BUDGET: Duration = Duration::from_secs(8);
 
 /// What was pending when the watchdog, not the run, ended the stop.
 pub const PENDING_UNKNOWN: &str = "the agent's stop, at a point the run did not report";
@@ -110,9 +128,11 @@ pub enum ServiceExit {
     /// A failure, with the code the console would exit with (or 13) and
     /// the cause's line.
     Failed { code: u8, line: String },
-    /// The stop deadline expired with `pending` still to do; `undelivered`
-    /// is `None` when the run could not count the events it lost.
+    /// The stop's `deadline` expired with `pending` still to do;
+    /// `undelivered` is `None` when the run could not count the events it
+    /// lost.
     DeadlineExpired {
+        deadline: Duration,
         pending: &'static str,
         undelivered: Option<usize>,
     },
@@ -127,6 +147,25 @@ pub struct Entry {
 }
 
 impl ServiceExit {
+    /// The end of a run that `stop` stops, from what the run came to.
+    pub fn of_run(outcome: Result<StopOutcome, AgentError>, stop: &StopSignal) -> Self {
+        match outcome {
+            Ok(StopOutcome::Completed { undelivered }) => ServiceExit::Clean { undelivered },
+            Ok(StopOutcome::DeadlineExpired {
+                pending,
+                undelivered,
+            }) => ServiceExit::DeadlineExpired {
+                deadline: given(stop).deadline(),
+                pending,
+                undelivered: Some(undelivered),
+            },
+            Err(e) => ServiceExit::Failed {
+                code: e.exit_code(),
+                line: e.stderr_line(),
+            },
+        }
+    }
+
     /// The service-specific exit code `STOPPED` carries, or `None` for a
     /// clean stop (`dwWin32ExitCode` 0).
     pub fn specific_code(&self) -> Option<u8> {
@@ -158,6 +197,7 @@ impl ServiceExit {
                 text: format!("cg-agent: the service stopped with code {code}: {line}"),
             },
             ServiceExit::DeadlineExpired {
+                deadline,
                 pending,
                 undelivered,
             } => Entry {
@@ -166,7 +206,7 @@ impl ServiceExit {
                 text: format!(
                     "cg-agent: the service stop could not end within its {} s deadline, with \
                      {pending} pending; events not delivered: {}",
-                    STOP_DEADLINE.as_secs(),
+                    deadline.as_secs(),
                     undelivered.map_or_else(|| "unknown".to_string(), |n| n.to_string())
                 ),
             },
@@ -219,6 +259,14 @@ pub fn check_service_config(path: &Path, config: &AgentConfig) -> Result<(), Str
     if config.enrollment.is_none() || config.server.trust_anchor_path.is_none() {
         return Err(format!(
             "cg-agent: invalid config {}: the service requires [enrollment] and server.trust_anchor_path",
+            path.display()
+        ));
+    }
+    // SPEC-037 §Operational §7: a console's alone. The service's key comes
+    // with its start, and its state from SYSTEM's custody.
+    if config.response.is_some() {
+        return Err(format!(
+            "cg-agent: invalid config {}: the service takes no [response] table",
             path.display()
         ));
     }
@@ -315,6 +363,17 @@ impl InstalledPaths {
     /// `migration.json` in the data root, after the commit.
     pub fn record(&self) -> PathBuf {
         self.data_root.join(names::RECORD)
+    }
+
+    /// `response.json` in the data root, the response channel's state
+    /// (SPEC-024's second Amendment 2026-12-25, point 4).
+    pub fn response(&self) -> PathBuf {
+        self.data_root.join(names::RESPONSE)
+    }
+
+    /// The name `response.json`'s rewrite goes through.
+    pub fn response_temporary(&self) -> PathBuf {
+        self.data_root.join(names::RESPONSE_TEMPORARY)
     }
 
     /// The configuration the setup staged (Amendment 2026-11-09, item 3).
@@ -463,8 +522,37 @@ pub enum StopCause {
     Stop,
     /// The SCM's `SHUTDOWN`.
     Shutdown,
+    /// The SCM's `PRESHUTDOWN`, before it sends the others their `SHUTDOWN`.
+    Preshutdown,
     /// The service's file log keeps failing to write (code 13).
     LogFailure,
+}
+
+impl StopCause {
+    /// The time a stop begun for this cause has in all, from the control.
+    pub fn deadline(self) -> Duration {
+        match self {
+            StopCause::Preshutdown => PRESHUTDOWN_DEADLINE,
+            StopCause::Stop | StopCause::Shutdown | StopCause::LogFailure => STOP_DEADLINE,
+        }
+    }
+
+    /// The part of it that is the run's, from the moment it sees the stop.
+    pub fn budget(self) -> Duration {
+        match self {
+            StopCause::Preshutdown => PRESHUTDOWN_BUDGET,
+            StopCause::Stop | StopCause::Shutdown | StopCause::LogFailure => STOP_BUDGET,
+        }
+    }
+}
+
+/// Where the service's tasks see its stop, and why it stops.
+pub type StopSignal = watch::Receiver<Option<StopCause>>;
+
+/// The cause `stop` was given; a `STOP`'s stands for none, whose sender is
+/// gone.
+fn given(stop: &StopSignal) -> StopCause {
+    stop.borrow().unwrap_or(StopCause::Stop)
 }
 
 /// Stop the service for `cause`; the first cause given stands.
@@ -479,7 +567,7 @@ pub fn request_stop(stop: &watch::Sender<Option<StopCause>>, cause: StopCause) {
 /// Resolves once the service is to stop, for the task that ends its work,
 /// and logs the control that stopped it (SPEC-024 Amendment 2026-12-24,
 /// point 1): here, since the control handler only signals.
-pub async fn stop_requested(mut stop: watch::Receiver<Option<StopCause>>) {
+pub async fn stop_requested(mut stop: StopSignal) {
     let cause = match stop.wait_for(Option::is_some).await {
         Ok(cause) => *cause,
         Err(_) => None,
@@ -487,9 +575,25 @@ pub async fn stop_requested(mut stop: watch::Receiver<Option<StopCause>>) {
     let control = match cause {
         Some(StopCause::Stop) => "stop",
         Some(StopCause::Shutdown) => "shutdown",
+        Some(StopCause::Preshutdown) => "preshutdown",
         Some(StopCause::LogFailure) | None => return,
     };
     tracing::info!(control, "service stop requested");
+}
+
+/// [`stop_requested`], for the run, which it then gives its budget.
+pub async fn stop_requested_within(stop: StopSignal) -> Option<Duration> {
+    stop_requested(stop.clone()).await;
+    Some(given(&stop).budget())
+}
+
+/// Resolves with a stop's deadline once it has passed: the watchdog's, which
+/// then ends the service whatever the run is doing.
+pub async fn stop_overdue(mut stop: StopSignal) -> Duration {
+    let _ = stop.wait_for(Option::is_some).await;
+    let deadline = given(&stop).deadline();
+    tokio::time::sleep(deadline).await;
+    deadline
 }
 
 /// Run as the Windows service: hand the process to the SCM's dispatcher.

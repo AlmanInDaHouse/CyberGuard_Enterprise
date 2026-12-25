@@ -7,9 +7,11 @@
   property, a vital rollback boundary, cg-setup purge, then cg-setup configure; Burn rolls
   preflight back with cg-setup reverse. Purge purges only on an uninstallation given CG_PURGE=yes,
   before the MSI; an installation runs it with no option, which changes nothing (the Amendments
-  2026-11-15, points 1 and 2, and 2026-11-16). Burn carries no secret: the bundle variables name a
-  file, the migration's choices and the purge's confirmation, never the token. The setup has no
-  condition or search of its own: preflight decides.
+  2026-11-15, points 1 and 2, and 2026-11-16); every uninstallation has it remove the filters of an
+  isolation of the host (the second Amendment 2026-12-25, point 6). Burn carries no secret: the
+  bundle variables name a file, the migration's choices, the server's public command key and the
+  purge's confirmation, never the token. The setup has no condition or search of its own:
+  preflight decides.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
@@ -31,13 +33,15 @@
           SuppressOptionsUI="yes" />
     </BootstrapperApplication>
 
-    <!-- The unattended route's inputs (the Amendment 2026-11-09, item 2) and the purge's (the
-         Amendment 2026-11-15, point 1), none persisted: a repair or an uninstallation started
-         from the installed programs' entry, or with no variable on its command line, passes
-         none. -->
+    <!-- The unattended route's inputs (the Amendment 2026-11-09, item 2), the server's command key,
+         which every route takes and which is public (the second Amendment 2026-12-25, point 1), and
+         the purge's (the Amendment 2026-11-15, point 1), none persisted: a repair or an
+         uninstallation started from the installed programs' entry, or with no variable on its
+         command line, passes none. -->
     <Variable Name="CG_BOOTSTRAP" Type="string" Value="" bal:Overridable="yes" />
     <Variable Name="CG_MIGRATE_LEGACY" Type="string" Value="" bal:Overridable="yes" />
     <Variable Name="CG_TRUST_ANCHORS" Type="string" Value="" bal:Overridable="yes" />
+    <Variable Name="CG_COMMAND_KEY" Type="string" Value="" bal:Overridable="yes" />
     <Variable Name="CG_PURGE" Type="string" Value="" bal:Overridable="yes" />
 
     <Chain>
@@ -47,11 +51,12 @@
            uninstall not at all; Burn's rollback of it is the reversal (point 2). Preflight is
            told the setup's window, WixBundleUILevel, which -quiet and -passive lower and a
            variable on the command line cannot set: the wizard shows only with the full window
-           (the Amendment 2026-11-13, point 1). -->
+           (the Amendment 2026-11-13, point 1). It alone is given the command key, which it checks
+           and records for configure (the second Amendment 2026-12-25, point 3). -->
       <ExePackage Id="Preflight" CacheId="cg-setup-preflight-$(var.ProductVersion)-$(var.BuildId)" PerMachine="yes"
                   Vital="yes" DetectCondition="1 = 0"
                   SourceFile="$(var.SetupExe)" Name="preflight\cg-setup.exe"
-                  InstallArguments="preflight --bootstrap=&quot;[CG_BOOTSTRAP]&quot; --migrate-legacy=&quot;[CG_MIGRATE_LEGACY]&quot; --trust-anchors=&quot;[CG_TRUST_ANCHORS]&quot; --ui=&quot;[WixBundleUILevel]&quot;"
+                  InstallArguments="preflight --bootstrap=&quot;[CG_BOOTSTRAP]&quot; --migrate-legacy=&quot;[CG_MIGRATE_LEGACY]&quot; --trust-anchors=&quot;[CG_TRUST_ANCHORS]&quot; --command-key=&quot;[CG_COMMAND_KEY]&quot; --ui=&quot;[WixBundleUILevel]&quot;"
                   UninstallArguments="reverse" />
       <!-- The MSI, admitted by its launch conditions with the chain's property (the Amendment
            2026-11-12, point 1). -->
@@ -68,7 +73,9 @@
            installation, run by an installation and by Burn's rollback of that uninstallation,
            is purge with no option, which changes nothing. The uninstallation passes the setup's
            action, with which cg-setup honours yes only on an uninstallation, so that Burn's
-           rollback of an installation's step purges nothing (the Amendment 2026-11-16). A code
+           rollback of an installation's step purges nothing (the Amendment 2026-11-16), and with
+           which, whatever CG_PURGE is, it removes the filters of an isolation of the host, but
+           not for a setup an upgrade replaced (the second Amendment 2026-12-25, point 6). A code
            other than 0 stops the uninstallation with the product installed. -->
       <ExePackage Id="Purge" CacheId="cg-setup-purge-$(var.ProductVersion)-$(var.BuildId)" PerMachine="yes"
                   Vital="yes" DetectCondition="WixBundleInstalled"

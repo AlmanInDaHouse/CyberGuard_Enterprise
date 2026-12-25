@@ -38,10 +38,10 @@
 # any change unless DOCKER-USER already admits S's four ports by CG-LAB-ADMIT, which
 # lab-s-admit.sh writes in cg-lab and ../h3/lab-network.sh on H3 (plan :326; in cg-lab :80-90), no
 # container runs on S, and the certificate names the dashboard's hostname and matches its key
-# (install.md:145): in cg-lab lab-s-ca.sh's lab CA issues it (plan :103-106), on H3 DC's
+# (install.md:146): in cg-lab lab-s-ca.sh's lab CA issues it (plan :103-106), on H3 DC's
 # enterprise CA (:348-350). Then:
 # - Docker's daemon.json merged with install.md's three settings, and Docker restarted only when
-#   a setting differs (install.md:197-217), first, since it is the host's and the bundle needs
+#   a setting differs (install.md:198-218), first, since it is the host's and the bundle needs
 #   none of it: a restart that loses the admission stops the run before the bundle is unpacked,
 #   so it can run again once lab-s-admit.sh's apply (lab-network.sh's on H3) has;
 # - the bundle, the build's deploy/docker/ without test/, proxy/ and docker-compose.test.yml, as
@@ -52,15 +52,15 @@
 #   setup.sh's second run (:176-188); the admission checked again; `docker compose up -d --wait`
 #   (:223);
 # - E1's record (plan :504): Docker's and Compose's versions and the forensic key's fingerprint
-#   (install.md:260-277). With --admin-email and a terminal, it runs create-user.js attached to
+#   (install.md:261-278). With --admin-email and a terminal, it runs create-user.js attached to
 #   the terminal, its output kept out of the evidence: it prints the TOTP provisioning URI, a
-#   secret. The clients' addresses (install.md:239-258) are checked from PE (and on H3 from a
+#   secret. The clients' addresses (install.md:240-259) are checked from PE (and on H3 from a
 #   virtual machine), then read with lab-server-collect.sh. In cg-lab every client reaches S
 #   through H1's port proxy, so the proxy's and ingest's records show the proxy's address,
 #   cg-lab's default gateway, where install.md asks for the client's (plan :83-85): the record
 #   names it as this lab's path, not the bundle's.
 #
-# upgrade, E14's second run (plan :440-448): upgrade.md's *Upgrading to a newer release* (:5-144)
+# upgrade, E14's second run (plan :440-448): upgrade.md's *Upgrading to a newer release* (:5-145)
 # from the installed bundle (s.bundleDir) to --newer-dir, a new directory, with the
 # newer build's bundle. It refuses before any change unless the newer build's :unreleased images
 # are the ones its build.txt records, its upgrade.md lists no step a release adds (:176-182),
@@ -74,9 +74,9 @@
 # A failure names the stage it stopped at: upgrade.md's *When a lock wait runs out* (:146-164)
 # and *If the upgrade cannot be completed* (:166-168) apply.
 #
-# anchor: export-ca.js twice (install.md:299-306): the CA and its fingerprint recorded,
+# anchor: export-ca.js twice (install.md:321-328): the CA and its fingerprint recorded,
 # server-ca.pem written in the bundle's directory.
-# token: issue-token.js (install.md:310-316), the token on the terminal alone (refused when
+# token: issue-token.js (install.md:332-338), the token on the terminal alone (refused when
 # standard output is not a terminal), its identifier line recorded with --for and the time.
 #
 # Exit codes: 0 done, 1 failed, 2 refused (the usage, the guard's mark or parameter file, or a
@@ -352,7 +352,7 @@ do_install() {
   lab_admit_check "$https_port" "$http_port" "$enroll_port" "$heartbeat_port"
   lab_read build-record cat "$work/build.txt"
 
-  # The certificate (install.md:145): its name and its key; what it is, recorded.
+  # The certificate (install.md:146): its name and its key; what it is, recorded.
   if [ -r "$tls_cert" ]; then
     lab_read tls-certificate openssl x509 -in "$tls_cert" -noout -subject -issuer -startdate -enddate -ext subjectAltName -fingerprint -sha256
     lab_read tls-chain-count grep -c 'BEGIN CERTIFICATE' "$tls_cert"
@@ -367,11 +367,11 @@ do_install() {
     fi
   fi
 
-  # The clients' addresses (install.md:197-217), before anything is unpacked: the host's.
+  # The clients' addresses (install.md:198-218), before anything is unpacked: the host's.
   docker_daemon_config
   lab_admit_check "$https_port" "$http_port" "$enroll_port" "$heartbeat_port"
 
-  # Unpack the bundle (install.md:108-117).
+  # Unpack the bundle (install.md:109-118).
   lab_run mkdir -m 0755 "$install_dir"
   lab_run copy_bundle "$bundle" "$install_dir"
   # git archive writes 0664 and 0775 unless tar.umask is 0022, which the release sets.
@@ -381,7 +381,7 @@ do_install() {
   [ "$LAB_DRY_RUN" -eq 1 ] || cd "$install_dir"
   CG_PROJECT_DIR=$install_dir
 
-  # Set up .env (install.md:119-148): the first run writes it and stops with 1.
+  # Set up .env (install.md:120-149): the first run writes it and stops with 1.
   lab_try_tee setup-template sh setup.sh
   [ "$LAB_DRY_RUN" -eq 1 ] || { [ "$LAB_RC" -eq 1 ] && [ -f .env ]; } || lab_die 1 "setup.sh's first run exited $LAB_RC, not 1 with .env written"
   set_env_line CG_DASHBOARD_HOSTNAME "$dash_host"
@@ -403,7 +403,7 @@ do_install() {
   lab_run install -m 0600 "$tls_key" tls/dashboard.key
   lab_log "the key's source $tls_key stays where it was: remove it, or keep it as .env is kept"
 
-  # The app network's addresses against the routes (install.md:150-170).
+  # The app network's addresses against the routes (install.md:151-171).
   local subnet overlap
   if [ "$LAB_DRY_RUN" -eq 1 ]; then
     subnet=$(sed -n 's/^CG_APP_SUBNET=//p' "$bundle/.env.example" 2> /dev/null | tail -n 1 || true)
@@ -413,17 +413,17 @@ do_install() {
   lab_read routes ip route
   if lab_is_cidr "${subnet:-}"; then
     overlap=$(overlapping_routes "$subnet" | tr '\n' ' ')
-    [ -z "$overlap" ] || lab_die 1 "routes overlap CG_APP_SUBNET $subnet: $overlap; set CG_APP_SUBNET, CG_APP_IP_RANGE and CG_DASHBOARD_APP_ADDRESS (install.md:170)"
+    [ -z "$overlap" ] || lab_die 1 "routes overlap CG_APP_SUBNET $subnet: $overlap; set CG_APP_SUBNET, CG_APP_IP_RANGE and CG_DASHBOARD_APP_ADDRESS (install.md:171)"
     lab_log "no route overlaps CG_APP_SUBNET $subnet"
   else
     [ "$LAB_DRY_RUN" -eq 1 ] || lab_die 1 "CG_APP_SUBNET cannot be read from .env"
   fi
 
-  # Fill the secrets (install.md:172-188): the second run exits 0, naming what it filled.
+  # Fill the secrets (install.md:173-189): the second run exits 0, naming what it filled.
   lab_try_tee setup-secrets sh setup.sh
   [ "$LAB_RC" -eq 0 ] || lab_die 1 "setup.sh's second run exited $LAB_RC"
 
-  # Start the stack (install.md:219-237), its ports admitted by CG-LAB-ADMIT alone.
+  # Start the stack (install.md:220-238), its ports admitted by CG-LAB-ADMIT alone.
   lab_admit_check "$https_port" "$http_port" "$enroll_port" "$heartbeat_port"
   lab_try_tee compose-up docker compose up -d --wait
   if [ "$LAB_RC" -ne 0 ]; then
@@ -432,13 +432,13 @@ do_install() {
   fi
   lab_read compose-ps docker compose ps -a
 
-  # E1's record (plan :504): the versions (install.md:24-25) and the forensic key (:260-277).
+  # E1's record (plan :504): the versions (install.md:25-26) and the forensic key (:261-278).
   lab_show docker-version docker version --format '{{.Server.Version}}'
   lab_show compose-version docker compose version
   lab_try_tee forensic-key docker compose exec -T api node dist/cli/forensic-key.js
   [ "$LAB_RC" -eq 0 ] || lab_die 1 "forensic-key.js exited $LAB_RC"
 
-  # Create the first admin (install.md:279-293), attached to the terminal, out of the evidence.
+  # Create the first admin (install.md:301-315), attached to the terminal, out of the evidence.
   if [ -n "$admin_email" ]; then
     if [ -t 0 ] && [ -t 1 ]; then
       lab_try docker compose exec api node dist/cli/create-user.js --email "$admin_email"
@@ -449,7 +449,7 @@ do_install() {
   fi
   lab_log "state left: the stack runs from $install_dir"
   lab_log "next: check the clients' addresses from PE, and on H3 from a virtual machine" \
-    "(install.md:239-258); in cg-lab they show the port proxy's address, cg-lab's default" \
+    "(install.md:240-259); in cg-lab they show the port proxy's address, cg-lab's default" \
     "gateway; lab-server-collect.sh --what logs"
 }
 
@@ -488,7 +488,7 @@ do_upgrade() {
   lab_read compose-ps-before lab_compose ps -a
   trap upgrade_exit EXIT
 
-  # The fingerprints before (upgrade.md:137-142): the upgrade keeps the database that holds them.
+  # The fingerprints before (upgrade.md:139-144): the upgrade keeps the database that holds them.
   upgrade_stage="the fingerprints read before, nothing changed"
   lab_log "cd $older"
   [ "$LAB_DRY_RUN" -eq 1 ] || cd "$older"
@@ -555,7 +555,7 @@ do_upgrade() {
   lab_run_tee ingest-migrate docker compose up --no-deps --force-recreate --exit-code-from ingest-migrate ingest-migrate
   lab_run_tee api-migrate docker compose up --no-deps --force-recreate --exit-code-from api-migrate api-migrate
 
-  # Start and check the newer release (upgrade.md:122-142).
+  # Start and check the newer release (upgrade.md:124-144).
   upgrade_stage="the newer release starting, migrations done"
   lab_run_tee start-writers docker compose up -d --wait --no-deps ingest api
   lab_run_tee start-front docker compose up -d --wait --no-deps dashboard proxy
@@ -568,7 +568,7 @@ do_upgrade() {
     lab_log "the CA's and the forensic key's fingerprints are the ones before the upgrade"
   fi
   upgrade_stage=""
-  lab_log "state left: the newer release runs from $newer; $older is no longer used and keeps a copy of .env and the TLS key (upgrade.md:144)"
+  lab_log "state left: the newer release runs from $newer; $older is no longer used and keeps a copy of .env and the TLS key (upgrade.md:148)"
   lab_log "next: set s.bundleDir to $newer in the parameter file; check a dashboard sign-in and" \
     "E14's endpoint's new heartbeat, PE's in cg-lab, V-11's on H3 (lab-evaluate.sh)"
 }

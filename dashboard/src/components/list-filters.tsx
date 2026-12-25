@@ -11,6 +11,13 @@ import {
   HISTORY_OBJECT_KINDS,
   SUPPRESSED_FILTERS,
 } from "@/lib/api/detection";
+import {
+  ORDER_ACTIONS,
+  ORDER_STATES,
+  type OrdersQuery,
+  actionLabel,
+  stateLabel,
+} from "@/lib/api/response";
 import { ALERT_STATUSES, INCIDENT_STATUSES, SEVERITIES, statusLabel } from "@/lib/triage";
 
 // SPEC-026 §Operational §9, phase 2: the lists' filters, plain forms that read the page again
@@ -18,7 +25,8 @@ import { ALERT_STATUSES, INCIDENT_STATUSES, SEVERITIES, statusLabel } from "@/li
 // reads the api with it.
 
 const field = "cg-label";
-const input = "cg-input cg-input-sm min-w-[9rem]";
+// No field is wider than a phone: the width left inside the page's side margins.
+const input = "cg-input cg-input-sm min-w-[9rem] max-w-[calc(100vw-3rem)]";
 const bar = "flex flex-wrap items-end gap-3";
 
 /** `/incidents`'s status filter. */
@@ -147,6 +155,55 @@ export function AgentsFilter({
           defaultValue={tokenId ?? ""}
           pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
           placeholder="Any token"
+          className={`${input} cg-data w-[22rem]`}
+        />
+      </label>
+      <Button type="submit" variant="secondary" size="sm">
+        Filter
+      </Button>
+    </form>
+  );
+}
+
+/** `/response`'s filters (SPEC-037 §Operational §10): the host, the order and its state. */
+export function OrdersFilter({ query }: { query: OrdersQuery }) {
+  return (
+    <form method="get" action="/response" aria-label="Filter orders" className={bar}>
+      <label className={field} htmlFor="orders-action">
+        Order
+        <select
+          id="orders-action"
+          name="action"
+          defaultValue={query.action ?? ""}
+          className={input}
+        >
+          <option value="">Any</option>
+          {ORDER_ACTIONS.map((a) => (
+            <option key={a} value={a}>
+              {actionLabel(a)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={field} htmlFor="orders-state">
+        State
+        <select id="orders-state" name="state" defaultValue={query.state ?? ""} className={input}>
+          <option value="">Any</option>
+          {ORDER_STATES.map((s) => (
+            <option key={s} value={s}>
+              {stateLabel(s)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={field} htmlFor="orders-agent">
+        Agent id
+        <input
+          id="orders-agent"
+          name="agent_id"
+          defaultValue={query.agent_id ?? ""}
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+          placeholder="Any agent"
           className={`${input} cg-data w-[22rem]`}
         />
       </label>

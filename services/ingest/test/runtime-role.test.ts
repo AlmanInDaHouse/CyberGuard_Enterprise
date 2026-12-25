@@ -23,6 +23,15 @@ import {
   startRenewHarness,
   withPair,
 } from "./helpers/renew.js";
+import {
+  channelRow,
+  commandResult,
+  commandState,
+  heartbeat,
+  insertOrder,
+  enrolled as newAgent,
+  orderRow,
+} from "./helpers/response.js";
 import { POWERSHELL, WINWORD, soarHarness, testPlaybook } from "./helpers/soar.js";
 import {
   type AgentIdentity,
@@ -34,8 +43,8 @@ import {
 
 // SPEC-023 §Operational §4 — ingest's code runs as `cg_ingest`, its runtime role, with the
 // rights ingest's migrations grant and no other: the CA at the first start, a token issued
-// by the command, an agent enrolled through the enroll route, a heartbeat's statements, and
-// a detection cycle that writes an alert, an incident, its cursor and a playbook's
+// by the command, an agent enrolled through the enroll route, a heartbeat's statements, the
+// response channel's among them, and a detection cycle that writes an alert, an incident, its cursor and a playbook's
 // execution. Against a Postgres started with the bundle's own initialisation
 // (deploy/docker/postgres/), ingest's migrations run as `cg_ingest_owner`.
 
@@ -170,6 +179,37 @@ test("an agent's heartbeat, renewal, promotion and copy signal, through the rout
     pending_cert_pem: null,
     duplicate_signal: "superseded_certificate",
   });
+});
+
+// SPEC-037 §Data contracts §4 and §Operational §3: the channel's statements, as the role.
+test("an agent's state, its orders sent and their reports, through the route", async () => {
+  const owner = { ...suite, INGEST_PG_URL: url("postgres", "ingest") };
+  const harness = await startRenewHarness(runtime);
+  try {
+    const identity = await newAgent(harness, owner);
+    const order = await insertOrder(superPool, { agentId: identity.agentId, sequence: 1 });
+    const answered = await heartbeat(harness, identity, {
+      body: { command_state: commandState() },
+    });
+    expect(answered).toEqual({ status: 200, body: { status: "ok", commands: [order] } });
+    expect((await orderRow(superPool, order.command_id)).first_sent_at).not.toBeNull();
+    const reported = await heartbeat(harness, identity, {
+      body: {
+        command_state: commandState({ last_sequence: 1, isolation: "isolated" }),
+        command_results: [
+          commandResult(order.command_id),
+          commandResult(globalThis.crypto.randomUUID(), { outcome: "refused", step: "signature" }),
+        ],
+      },
+    });
+    expect(reported).toEqual({ status: 200, body: { status: "ok" } });
+    expect(await orderRow(superPool, order.command_id)).toMatchObject({ outcome: "done" });
+    const row = await channelRow(superPool, identity.agentId);
+    expect(row).toMatchObject({ command_sequence: "1", isolation: "isolated" });
+    expect(row.command_signature_refused_at).not.toBeNull();
+  } finally {
+    await harness.close();
+  }
 });
 
 test("a detection cycle writes an alert, an incident, its cursor and a playbook's execution", async () => {

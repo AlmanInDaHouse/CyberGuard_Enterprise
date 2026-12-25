@@ -31,7 +31,13 @@
 //! then the setup's 0; and, the product installed and its service stopped by
 //! a purge that exited 0, a `<P>` that user re-created, the service's 13,
 //! `aside`, whose dry run reads the product's service stopped (debt #182),
-//! then the setup's 0.
+//! then the setup's 0. The command key (the second Amendment 2026-12-25,
+//! points 1 to 3): the agent names the key an installation, an upgrade or the
+//! wizard gave it, an upgrade without one keeps it, `none` removes it, and a
+//! malformed one is 24. The isolation (its point 6), on filters of the
+//! product's that no traffic meets: an upgrade leaves them, one whose
+//! configure fails too; an uninstallation removes them, or is 50 with nothing
+//! changed.
 //!
 //! The test installs the product on the machine, so it builds only with the
 //! test-only `host-tests` feature and runs only in `package-ci`, on a
@@ -196,6 +202,25 @@ impl Servers {
             .count()
     }
 
+    /// The key IDs the agent's requests named, each once for as long as it
+    /// went on (SPEC-037 §Data contracts §2, `command_state.key_id`): `None`
+    /// is an agent with no key.
+    fn key_ids(&self) -> Vec<Option<String>> {
+        let mut ids: Vec<Option<String>> = self
+            .heartbeat()
+            .received()
+            .iter()
+            .map(|envelope| {
+                let id = envelope
+                    .pointer("/body/command_state/key_id")
+                    .expect("an agent with the channel says its key in every request");
+                id.as_str().map(str::to_string)
+            })
+            .collect();
+        ids.dedup();
+        ids
+    }
+
     fn fingerprint(&self) -> String {
         let der = pem::parse(&self.pki.trust_anchor_pem)
             .expect("the anchor is PEM")
@@ -268,6 +293,37 @@ impl Drop for Servers {
             drop(enroll);
             drop(heartbeat);
         });
+    }
+}
+
+/// A server's command key, from a private half of the test's: its public half
+/// as `command-key.js` prints it, and its ID, the SHA-256 of its 32 bytes
+/// (SPEC-037 §Data contracts §1 and §6).
+struct CommandKey {
+    text: String,
+    id: String,
+}
+
+impl CommandKey {
+    fn of(seed: u8) -> Self {
+        use base64::Engine as _;
+        let public = ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+            .verifying_key()
+            .to_bytes();
+        CommandKey {
+            text: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(public),
+            id: digest(&public),
+        }
+    }
+
+    /// The setup's variable that gives it.
+    fn variable(&self) -> String {
+        format!("CG_COMMAND_KEY={}", self.text)
+    }
+
+    /// The variable with the key's last character left out.
+    fn malformed(&self) -> String {
+        format!("CG_COMMAND_KEY={}", &self.text[..42])
     }
 }
 
@@ -1208,6 +1264,7 @@ fn package_bundle_a_fresh_installation_keeps_the_token_and_survives_a_reinstalla
         "CG_BOOTSTRAP",
         "CG_MIGRATE_LEGACY",
         "CG_TRUST_ANCHORS",
+        "CG_COMMAND_KEY",
         "CG_PURGE",
     ] {
         assert_eq!(
@@ -1329,9 +1386,10 @@ fn package_bundle_a_fresh_installation_keeps_the_token_and_survives_a_reinstalla
 /// Preflight's refusals pass through Burn with the reversal run, and leave
 /// nothing registered, cached, installed or created (points 1 and 2): no
 /// input (22), an anchor the fingerprints do not match (25), a quote in a
-/// bundle variable that adds an option (40), and a migration variable (28,
-/// SPEC-024 Amendment 2026-11-20, point 2). Burn refuses to set its own
-/// variables from the command line.
+/// bundle variable that adds an option (40), a migration variable (28,
+/// SPEC-024 Amendment 2026-11-20, point 2), and a command key that is not one
+/// beside a bootstrap file that is right (24, install_ac_021). Burn refuses to
+/// set its own variables from the command line.
 #[test]
 fn package_bundle_refusals_pass_through_with_the_reversal() {
     let setups = setups();
@@ -1339,29 +1397,34 @@ fn package_bundle_refusals_pass_through_with_the_reversal() {
     let servers = Servers::start();
     let wrong = servers.bootstrap_with("wrong.toml", &format!("sha256:{}", "0".repeat(64)));
     let bootstrap = servers.bootstrap("quoted.toml");
-    let cases: [(&str, String, i32); 5] = [
-        ("no-input", String::new(), 22),
+    let cases: [(&str, Vec<String>, i32); 6] = [
+        ("no-input", vec![], 22),
         (
             "wrong-anchor",
-            format!("CG_BOOTSTRAP={}", wrong.display()),
+            vec![format!("CG_BOOTSTRAP={}", wrong.display())],
             25,
         ),
         (
             "quote",
-            format!(
+            vec![format!(
                 "CG_BOOTSTRAP={}\" --migrate-legacy=\"remove",
                 bootstrap.display()
-            ),
+            )],
             40,
         ),
-        ("ui-level", "WixBundleUILevel=4".to_string(), 22),
-        ("migration", "CG_MIGRATE_LEGACY=keep".to_string(), 28),
+        ("ui-level", vec!["WixBundleUILevel=4".to_string()], 22),
+        ("migration", vec!["CG_MIGRATE_LEGACY=keep".to_string()], 28),
+        (
+            "command-key",
+            vec![
+                format!("CG_BOOTSTRAP={}", bootstrap.display()),
+                CommandKey::of(7).malformed(),
+            ],
+            24,
+        ),
     ];
-    for (name, argument, code) in cases {
-        let arguments: Vec<&str> = [argument.as_str()]
-            .into_iter()
-            .filter(|a| !a.is_empty())
-            .collect();
+    for (name, arguments, code) in cases {
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         let outcome = host.setup(name, &setups.current, &arguments);
         let burn = outcome.burn();
         assert_eq!(outcome.code, code, "{name}\n{}", outcome.summary());
@@ -2377,7 +2440,8 @@ fn package_bundle_purge_another_value_is_40_and_changes_nothing() {
 /// the newer setup's step back with its uninstallation, which carries `yes`
 /// with the installation's action, 6, so that `cg-setup` purges nothing and
 /// exits 0; the agent keeps its configuration and its one enrollment (the
-/// Amendment 2026-11-16, item 2, and *Tests*).
+/// Amendment 2026-11-16, item 2, and *Tests*), and an isolated host its
+/// filters (install_ac_023, the second Amendment 2026-12-25, point 6).
 #[test]
 fn package_bundle_purge_an_installation_s_rollback_purges_nothing() {
     let setups = setups();
@@ -2385,6 +2449,7 @@ fn package_bundle_purge_an_installation_s_rollback_purges_nothing() {
     let servers = Servers::start();
     install_operational(&mut host, &servers, &setups.current);
     let before = kept(&host.paths);
+    let filters = IsolationFilters::add(&host);
 
     servers.reject.store(true, Ordering::SeqCst);
     let outcome = host.setup("configure-fails", &setups.next, &["CG_PURGE=yes"]);
@@ -2410,6 +2475,7 @@ fn package_bundle_purge_an_installation_s_rollback_purges_nothing() {
         ["0x0"],
         "the rollback purges nothing and exits 0"
     );
+    filters.assert_there("an upgrade whose configure failed");
     for (path, _) in &before {
         assert!(exists(path), "{} is kept", path.display());
     }
@@ -2516,6 +2582,280 @@ fn package_bundle_purge_an_installation_upgrade_repair_or_second_build_never_pur
         );
         assert_operational_service(name);
     }
+}
+
+// --- The command key and the isolation (SPEC-024's second Amendment 2026-12-25) ------
+
+/// install_ac_021: an installation given `CG_COMMAND_KEY` leaves an agent that
+/// names that key in every request, from the first; the variable is not
+/// persisted; the installed setup run again with a malformed key is 24 before
+/// the agent is stopped; and an upgrade without the variable keeps the key.
+#[test]
+fn package_bundle_the_command_key_is_pinned_by_an_installation_and_kept_by_an_upgrade() {
+    let setups = setups();
+    let mut host = Host::take("command-key");
+    let servers = Servers::start();
+    let key = CommandKey::of(7);
+    let bootstrap = servers.bootstrap("bootstrap.toml");
+    let outcome = host.setup(
+        "install",
+        &setups.current,
+        &[
+            &format!("CG_BOOTSTRAP={}", bootstrap.display()),
+            &key.variable(),
+        ],
+    );
+    assert_eq!(outcome.code, 0, "operational\n{}", outcome.summary());
+    assert_eq!(servers.enrollments(), 1, "one enrollment");
+    let named = [Some(key.id.clone())];
+    assert_eq!(servers.key_ids(), named, "the key given, from the start");
+    let variables = format!(r"{UNINSTALL_KEY}\{}\variables", setups_registered()[0].key);
+    assert_eq!(
+        registry_value(&variables, "CG_COMMAND_KEY"),
+        None,
+        "CG_COMMAND_KEY is not persisted"
+    );
+
+    let running = assert_operational_service("the installation with a key");
+    let malformed = CommandKey::of(8).malformed();
+    let outcome = host.setup("malformed", &setups.current, &["-repair", &malformed]);
+    assert_eq!(outcome.code, 24, "{}", outcome.summary());
+    assert_failed_step(&outcome, "Preflight", 24);
+    assert_eq!(
+        exits(&outcome.burn(), "Preflight"),
+        [24, 0],
+        "preflight, then its reversal\n{}",
+        outcome.summary()
+    );
+    assert!(
+        !applied(&outcome.burn(), "execute", "Agent"),
+        "the MSI did not run"
+    );
+    assert_eq!(
+        assert_operational_service("after 24").pid,
+        running.pid,
+        "the agent was not stopped"
+    );
+
+    let online = servers.online();
+    let outcome = host.setup("upgrade", &setups.next, &[]);
+    assert_eq!(outcome.code, 0, "{}", outcome.summary());
+    assert_eq!(
+        installed_version(&host.paths).as_deref(),
+        Some(NEXT_VERSION)
+    );
+    assert!(servers.online() > online, "the newer agent heartbeats");
+    assert_eq!(servers.key_ids(), named, "the key the endpoint had");
+    assert_eq!(servers.enrollments(), 1, "no new enrollment");
+}
+
+/// install_ac_021 on an endpoint that an earlier setup installed without a
+/// key: its upgrade with `CG_COMMAND_KEY` pins it, with no new enrollment and
+/// `agent.toml` and the trust anchor as they were; and the installed setup run
+/// again with `none` removes it (points 1 and 3).
+#[test]
+fn package_bundle_the_command_key_is_pinned_by_an_upgrade_and_removed_by_none() {
+    let setups = setups();
+    let mut host = Host::take("command-key-later");
+    let servers = Servers::start();
+    install_operational(&mut host, &servers, &setups.current);
+    assert_eq!(servers.key_ids(), [None], "no key given, none named");
+    let files = [
+        host.paths.config.clone(),
+        data_root(&host.paths).join("server-ca.pem"),
+    ];
+    let read = || {
+        files
+            .each_ref()
+            .map(|path| std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+    };
+    let before = read();
+
+    let key = CommandKey::of(7);
+    let outcome = host.setup("upgrade", &setups.next, &[&key.variable()]);
+    assert_eq!(outcome.code, 0, "{}", outcome.summary());
+    assert_operational_service("the upgrade with a key");
+    let id = Some(key.id);
+    assert_eq!(
+        servers.key_ids(),
+        [None, id.clone()],
+        "the newer agent names the key the upgrade gave"
+    );
+
+    let outcome = host.setup("none", &setups.next, &["-repair", "CG_COMMAND_KEY=none"]);
+    assert_eq!(outcome.code, 0, "{}", outcome.summary());
+    assert_operational_service("the installed setup run again with none");
+    assert_eq!(servers.key_ids(), [None, id, None], "no key any longer");
+    assert_eq!(servers.enrollments(), 1, "no new enrollment");
+    assert!(read() == before, "agent.toml and the anchor as they were");
+}
+
+/// Filters of the product's provider that no traffic meets (install_ac_023):
+/// they block what goes to a documentation address that no host has, so the
+/// runner keeps its network. They are there as an isolation's are, some
+/// persistent and some of the boot's, and their marks count one more than
+/// there are, so that the agent takes them for a part of a set. Removed on
+/// drop with whatever the agent added to them.
+struct IsolationFilters(Vec<u128>);
+
+impl IsolationFilters {
+    /// `_host` is what refused every host but a disposable runner.
+    fn add(_host: &Host) -> Self {
+        use cg_agent::response::filters::{Action, Condition, Filter, Layer, Life, Mark, Part};
+        let places = [
+            (Layer::ConnectV4, Life::Persistent),
+            (Layer::AcceptV4, Life::Persistent),
+            (Layer::ConnectV4, Life::Boot),
+            (Layer::AcceptV4, Life::Boot),
+        ];
+        let set: Vec<Filter> = places
+            .into_iter()
+            .map(|(layer, life)| Filter {
+                key: uuid::Uuid::now_v7().as_u128(),
+                name: "CyberGuard isolation: a filter of the package's test",
+                layer,
+                life,
+                action: Action::Block,
+                weight: 0,
+                conditions: vec![
+                    Condition::Protocol(6),
+                    Condition::RemoteAddress([192, 0, 2, 1].into()),
+                    Condition::RemotePort(9),
+                ],
+                mark: Mark {
+                    part: Part::Frame,
+                    of: places.len() as u16 + 1,
+                },
+            })
+            .collect();
+        cg_agent::response::wfp::apply(&set).expect("add the filters");
+        let filters = IsolationFilters(set.iter().map(|filter| filter.key).collect());
+        filters.assert_there("once added");
+        filters
+    }
+
+    /// Every one is there. The agent may have added its server's permits to
+    /// them, as it does to an isolation it finds.
+    fn assert_there(&self, context: &str) {
+        let found = cg_agent::response::wfp::read().expect("read the filters");
+        for key in &self.0 {
+            assert!(
+                found.iter().any(|filter| filter.key == *key),
+                "{context}: the filter {key:032x} is there: {found:?}"
+            );
+        }
+    }
+}
+
+impl Drop for IsolationFilters {
+    fn drop(&mut self) {
+        if let Err(refusal) = cg_agent::response::wfp::remove() {
+            eprintln!("cleanup: the filters are left: {refusal}");
+        }
+    }
+}
+
+/// A transaction of the filtering platform that this process holds until it is
+/// dropped: Windows refuses every change of another's meanwhile.
+struct HeldPlatform(windows_sys::Win32::Foundation::HANDLE);
+
+impl HeldPlatform {
+    fn hold() -> Self {
+        use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
+            FwpmEngineOpen0, FwpmTransactionBegin0,
+        };
+        use windows_sys::Win32::System::Rpc::RPC_C_AUTHN_WINNT;
+        let mut engine = std::ptr::null_mut();
+        // SAFETY: the local engine, this process's identity, a default
+        // session, and a handle that lives for the call.
+        let code = unsafe {
+            FwpmEngineOpen0(
+                std::ptr::null(),
+                RPC_C_AUTHN_WINNT,
+                std::ptr::null(),
+                std::ptr::null(),
+                &mut engine,
+            )
+        };
+        assert_eq!(code, 0, "open the filtering engine: {code:#x}");
+        let held = HeldPlatform(engine);
+        // SAFETY: an open session with no transaction.
+        let code = unsafe { FwpmTransactionBegin0(held.0, 0) };
+        assert_eq!(code, 0, "begin a transaction: {code:#x}");
+        held
+    }
+}
+
+impl Drop for HeldPlatform {
+    fn drop(&mut self) {
+        // SAFETY: the session's handle, closed once; Windows aborts its
+        // transaction.
+        unsafe {
+            windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FwpmEngineClose0(
+                self.0,
+            )
+        };
+    }
+}
+
+/// install_ac_023 (point 6): an upgrade leaves an isolated host its filters,
+/// the replaced setup's own uninstallation included, which finds the newer
+/// agent; an uninstallation whose removal of them Windows refuses is 50
+/// before anything changes, `CG_PURGE=yes` too, the agent running as the same
+/// process with its data; and the uninstallation then leaves none, with no
+/// `CG_PURGE`. The upgrade whose configure fails is
+/// `package_bundle_purge_an_installation_s_rollback_purges_nothing`'s.
+#[test]
+fn package_bundle_an_isolation_outlives_an_upgrade_and_ends_with_the_uninstallation() {
+    let setups = setups();
+    let mut host = Host::take("isolation");
+    let servers = Servers::start();
+    install_operational(&mut host, &servers, &setups.current);
+    let replaced = setups_registered();
+    let filters = IsolationFilters::add(&host);
+
+    let outcome = host.setup("upgrade", &setups.next, &[]);
+    assert_eq!(outcome.code, 0, "{}", outcome.summary());
+    let log = outcome
+        .log_named(&format!("{}.log", replaced[0].key))
+        .unwrap_or_else(|| panic!("the replaced setup's log\n{}", outcome.summary()));
+    let runs = purge_runs(&burn_lines(log), "execute");
+    assert!(
+        runs.len() == 1 && ran_with(&runs[0], r#"purge --confirm="" --action="4""#),
+        "the replaced setup's step ran as an uninstallation's: {runs:?}"
+    );
+    filters.assert_there("an upgrade");
+    let running = assert_operational_service("the upgrade of an isolated host");
+    let before = kept(&host.paths);
+
+    let held = HeldPlatform::hold();
+    let outcome = host.setup("refused", &setups.next, &["-uninstall", "CG_PURGE=yes"]);
+    drop(held);
+    assert_purge_refused_then_rolled_back(&host, &outcome, 50);
+    assert_eq!(
+        assert_operational_service("after 50").pid,
+        running.pid,
+        "the agent was not stopped"
+    );
+    let after: Vec<(PathBuf, String)> = before
+        .iter()
+        .map(|(path, _)| (path.clone(), descriptor_of(path)))
+        .collect();
+    assert_eq!(after, before, "nothing was purged");
+    filters.assert_there("a removal Windows refused");
+
+    let outcome = host.setup("uninstall", &setups.next, &["-uninstall"]);
+    assert_eq!(outcome.code, 0, "{}", outcome.summary());
+    assert_eq!(
+        cg_agent::response::wfp::read().expect("read the filters"),
+        [],
+        "an uninstallation leaves no filter"
+    );
+    assert!(
+        !cg_agent::response::wfp::has_remains().expect("read the provider"),
+        "nor the provider or its sublayer"
+    );
+    assert!(programs().is_empty(), "no program listed: {:?}", programs());
 }
 
 // --- The custody verb (SPEC-024 Amendment 2026-12-03, *Tests*, the bundle job) ------
@@ -2912,10 +3252,10 @@ impl DialogWatch {
 }
 
 /// The wizard's fields for `servers`, the canary as the token, its
-/// server's URL `url`.
-fn wizard_fields(servers: &Servers, url: &str) -> Vec<(i32, String)> {
+/// server's URL `url`, and `key` as the server's command key.
+fn wizard_fields(servers: &Servers, url: &str, key: &CommandKey) -> Vec<(i32, String)> {
     use cg_setup::dialog::{
-        ID_ANCHOR_PATH, ID_FINGERPRINTS, ID_HEARTBEAT_URL, ID_SERVER_URL, ID_TOKEN,
+        ID_ANCHOR_PATH, ID_COMMAND_KEY, ID_FINGERPRINTS, ID_HEARTBEAT_URL, ID_SERVER_URL, ID_TOKEN,
     };
     let anchor = servers.anchor();
     vec![
@@ -2927,6 +3267,7 @@ fn wizard_fields(servers: &Servers, url: &str) -> Vec<(i32, String)> {
         ),
         (ID_FINGERPRINTS, format!("{}\r\n", servers.fingerprint())),
         (ID_TOKEN, servers.canary.clone()),
+        (ID_COMMAND_KEY, key.text.clone()),
     ]
 }
 
@@ -2976,12 +3317,15 @@ fn assert_nothing_left(host: &Host, name: &str) {
 /// The wizard (SPEC-024 Amendment 2026-11-13, *Tests*): quiet and passive
 /// runs are 22 with no dialog; a cancelled wizard is 22 with the reversal
 /// run; a fresh installation through it is operational, with the token in
-/// none of the places the Amendment 2026-11-12 (second)'s *Tests* list.
+/// none of the places the Amendment 2026-11-12 (second)'s *Tests* list, and
+/// its agent names the command key typed (the second Amendment 2026-12-25,
+/// point 2).
 #[test]
 fn package_bundle_the_wizard_installs_and_its_cancellation_is_22() {
     let setups = setups();
     let mut host = Host::take("wizard");
     let servers = Servers::start();
+    let key = CommandKey::of(9);
 
     for (name, mode, level) in [("quiet", "-quiet", "2"), ("passive", "-passive", "3")] {
         let watch = DialogWatch::start();
@@ -2997,7 +3341,7 @@ fn package_bundle_the_wizard_installs_and_its_cancellation_is_22() {
     let outcome = host.windowed("cancelled", &setups.current, |window| {
         start_applying(window);
         let dialog = wait_dialog();
-        for (id, text) in wizard_fields(&servers, &servers.enroll().base_url) {
+        for (id, text) in wizard_fields(&servers, &servers.enroll().base_url, &key) {
             ui::set(dialog, id, &text);
         }
         ui::command(dialog, cg_setup::dialog::ID_CANCEL);
@@ -3034,7 +3378,7 @@ fn package_bundle_the_wizard_installs_and_its_cancellation_is_22() {
     let outcome = host.windowed("install", &setups.current, |window| {
         start_applying(window);
         let dialog = wait_dialog();
-        for (id, text) in wizard_fields(&servers, &servers.enroll().base_url) {
+        for (id, text) in wizard_fields(&servers, &servers.enroll().base_url, &key) {
             ui::set(dialog, id, &text);
         }
         ui::command(dialog, cg_setup::dialog::ID_SUBMIT);
@@ -3045,6 +3389,7 @@ fn package_bundle_the_wizard_installs_and_its_cancellation_is_22() {
     assert_eq!(servers.enrollments(), 1, "one enrollment");
     assert!(servers.online() >= 1, "an online heartbeat came");
     assert_operational_service("an installation through the wizard");
+    assert_eq!(servers.key_ids(), [Some(key.id)], "the key typed");
     assert!(
         servers
             .enroll()
@@ -3069,6 +3414,7 @@ fn package_bundle_the_wizard_keeps_or_replaces_a_pending_hosts_configuration() {
     let setups = setups();
     let mut host = Host::take("pending");
     let servers = Servers::start();
+    let key = CommandKey::of(9);
 
     // An enrollment server no one listens on: configure fails after the MSI
     // committed, and the host is pending.
@@ -3126,7 +3472,7 @@ fn package_bundle_the_wizard_keeps_or_replaces_a_pending_hosts_configuration() {
     let outcome = host.windowed("replace", &setups.current, |window| {
         start_applying(window);
         let dialog = wait_dialog();
-        for (id, text) in wizard_fields(&servers, &servers.enroll().base_url) {
+        for (id, text) in wizard_fields(&servers, &servers.enroll().base_url, &key) {
             ui::set(dialog, id, &text);
         }
         ui::command(dialog, cg_setup::dialog::ID_SUBMIT);
@@ -3136,6 +3482,7 @@ fn package_bundle_the_wizard_keeps_or_replaces_a_pending_hosts_configuration() {
     assert_ui_level(&outcome, "4");
     assert_eq!(servers.enrollments(), 1, "one enrollment");
     assert_operational_service("a pending host's configuration replaced");
+    assert_eq!(servers.key_ids(), [Some(key.id)], "the key typed");
     assert_ne!(
         std::fs::read(&host.paths.config).expect("agent.toml"),
         kept,
