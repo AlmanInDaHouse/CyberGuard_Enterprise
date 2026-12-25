@@ -10,6 +10,7 @@
 mod common;
 mod response;
 
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,7 +18,8 @@ use std::time::{Duration, Instant};
 use cg_agent::etw::EventRing;
 use cg_agent::response::first_answer::FirstAnswer;
 use cg_agent::response::{
-    Acts, Channel, Detail, Fault, Filters, IsolationState, Moment, Outcome, Setup,
+    Acts, Channel, Detail, Ending, Fault, Filters, IsolationState, KillTarget, Moment, Outcome,
+    Plan, Setup,
 };
 use cg_agent::{Capture, SecureOptions};
 use response::{Call, Host, AGENT_ID};
@@ -512,6 +514,98 @@ async fn response_ac_007_a_server_that_goes_silent_undoes_it() {
     assert!(common::wait_until(LONG, || host.calls().len() == 2).await);
     assert_eq!(host.calls()[1], Call::Release);
     assert_eq!(host.filters(), Filters::None);
+    run.stop.send(()).expect("stop");
+    run.run.await.expect("join").expect("a stop outcome");
+}
+
+/// A host whose isolation takes until the server has the next request: that
+/// one is in flight while the filters go in.
+struct HeldIsolation {
+    host: Arc<Host>,
+    received: Arc<Mutex<usize>>,
+}
+
+impl Acts for HeldIsolation {
+    fn filters(&self) -> Filters {
+        self.host.filters()
+    }
+
+    fn resolvers(&self) -> Vec<std::net::IpAddr> {
+        self.host.resolvers()
+    }
+
+    fn isolate(&self, plan: &Plan) -> Result<(), Detail> {
+        let since = Instant::now();
+        while *self.received.lock().unwrap() < 2 && since.elapsed() < LONG {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.host.isolate(plan)
+    }
+
+    fn replace_server(&self, server: &[SocketAddr]) -> Result<(), Detail> {
+        self.host.replace_server(server)
+    }
+
+    fn release(&self) -> Result<(), Detail> {
+        self.host.release()
+    }
+
+    fn kill(&self, target: &KillTarget) -> Ending {
+        self.host.kill(target)
+    }
+}
+
+/// The same through the delivery loop and its TLS client, which number each
+/// connection as it begins to open: the answer that comes once the host is
+/// isolated, to the request that was on its way before, confirms nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn response_ac_007_an_answer_to_a_request_in_flight_does_not_count() {
+    let pki = common::generate_test_pki(AGENT_ID);
+    let host = Host::new();
+    let received = Arc::new(Mutex::new(0usize));
+    let responder: common::Responder = {
+        let (received, host) = (Arc::clone(&received), Arc::clone(&host));
+        Arc::new(move |_| {
+            let nth = {
+                let mut received = received.lock().unwrap();
+                *received += 1;
+                *received
+            };
+            match nth {
+                1 => None,
+                2 => {
+                    while host.filters() != Filters::Whole {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    // The wait for the first answer has begun by now.
+                    std::thread::sleep(Duration::from_millis(200));
+                    None
+                }
+                _ => Some(common::STALL),
+            }
+        })
+    };
+    let mock = common::TlsMockServer::start_keeping(&pki, responder).await;
+    let isolate = response::answer(&[response::order(1, "isolate")]);
+    let asked = Arc::clone(&received);
+    mock.set_answer_body(Arc::new(move |_, _| {
+        (*asked.lock().unwrap() == 1).then(|| isolate.clone())
+    }));
+    let acts = Arc::new(HeldIsolation {
+        host: Arc::clone(&host),
+        received,
+    });
+    let setup = Setup::service(response::pinned(None), acts as Arc<dyn Acts>)
+        .with_first_answer(Duration::from_secs(3));
+    let run = agent(&pki, &mock.base_url, setup);
+    assert!(
+        common::wait_until(LONG, || host.calls().len() == 2).await,
+        "undone: {:#?}",
+        host.calls()
+    );
+    assert_eq!(host.calls()[1], Call::Release);
+    let statuses: Vec<u16> = mock.attempts().iter().map(|a| a.status).collect();
+    assert_eq!(statuses[..2], [200, 200], "it was answered: {statuses:?}");
     run.stop.send(()).expect("stop");
     run.run.await.expect("join").expect("a stop outcome");
 }

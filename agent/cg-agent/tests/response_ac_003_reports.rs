@@ -338,6 +338,31 @@ async fn response_ac_003_refusals_without_end_do_not_hurry_the_agent() {
     assert_eq!(host.calls(), []);
 }
 
+/// Nor does the acknowledgement of a report hurry the refusal that came
+/// after it: it goes with the next regular POST.
+#[test]
+fn response_ac_003_an_acknowledgement_does_not_hurry_a_refusal() {
+    let host = Host::new();
+    let (channel, _guard) = response::start(setup(&host));
+    let forge = |n: u64| {
+        let mut forged = response::kill(n, 100);
+        forged["params"]["pid"] = json!(101);
+        channel.offer(response::answer(&[forged]).as_bytes());
+    };
+    forge(1);
+    let sent = response::wait_results(&channel, 1);
+    // Within 30 seconds of the first one, while its POST is in flight.
+    forge(2);
+    response::wait_results(&channel, 2);
+    channel.acknowledged(&sent);
+    assert!(!channel.report_due(), "the second waits for the next POST");
+    assert_eq!(channel.body().1.len(), 1, "which carries it");
+
+    // The report of an order the agent took is due at once.
+    channel.offer(response::answer(&[response::kill(3, 100)]).as_bytes());
+    assert!(response::eventually(BOUND, || channel.report_due()));
+}
+
 /// An answer the channel can make nothing of changes nothing: no body, one
 /// that is not JSON, and members of another form.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

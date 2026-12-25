@@ -199,10 +199,6 @@ pub(super) struct Inner {
 }
 
 impl Inner {
-    fn has_reports(&self) -> bool {
-        !self.refusals.is_empty() || self.document.unacknowledged().next().is_some()
-    }
-
     /// The next order for the worker, now in its hand.
     pub(super) fn take(&mut self) -> Option<Value> {
         let waiting = self.queue.pop_front()?;
@@ -442,7 +438,8 @@ impl Channel {
     }
 
     /// A `2xx` answered a body that carried `sent`: those reports are the
-    /// server's. What is left is due at once.
+    /// server's. What is left of the orders the agent took is due at once; a
+    /// refusal is as due as it was ([`Self::keep_refusal`]).
     pub fn acknowledged(self: &Arc<Self>, sent: &[CommandResult]) {
         if sent.is_empty() {
             return;
@@ -456,7 +453,7 @@ impl Channel {
                     inner.document.acknowledge(result);
                 }
             }
-            let left = inner.has_reports();
+            let left = inner.document.unacknowledged().next().is_some();
             inner.due |= left;
             left
         };
