@@ -444,7 +444,7 @@ impl<'a> Delivery<'a> {
                             biased;
                             renewed = self.renew_if_due() => renewed?,
                             _ = &mut shutdown => return Ok(None),
-                            _ = power.asked() => tracing::warn!(
+                            _ = power.suspending(0) => tracing::warn!(
                                 error = "the computer is going to sleep",
                                 "certificate renewal failed; tried again in an hour"
                             ),
@@ -478,12 +478,17 @@ impl<'a> Delivery<'a> {
             };
 
             // An answer that is there is taken, whatever came with it.
+            let mark = power.mark();
             let attempt = tokio::select! {
                 biased;
                 attempt = self.attempt(&pending.batch) => attempt,
                 _ = &mut shutdown => return Ok(in_flight),
-                // Let go, and sent again by the next turn.
-                _ = power.asked() => continue,
+                // Let go, and sent again by the next turn, which is this
+                // suspend's own and is let go by a later one alone.
+                _ = power.suspending(mark) => {
+                    power.lets_go();
+                    continue;
+                }
             };
             power.attempt_ended();
 
@@ -548,7 +553,7 @@ impl<'a> Delivery<'a> {
             pending.backoff_ms = next_backoff(pending.backoff_ms, self.heartbeat);
             let stopped = tokio::select! {
                 _ = tokio::time::sleep(backoff) => false,
-                _ = power.asked() => false,
+                _ = power.suspending(0) => false,
                 _ = &mut shutdown => true,
             };
             if stopped {

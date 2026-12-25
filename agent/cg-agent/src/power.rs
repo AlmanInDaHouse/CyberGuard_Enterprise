@@ -13,6 +13,12 @@
 //! ends a suspend too. A computer that wakes by itself with its display off,
 //! for its maintenance, may go back to sleep without a word, so its requests
 //! go on saying that they can be the last.
+//!
+//! Windows waits for a suspend's request and for nothing else, so a suspend
+//! alone lets go of what the loop has under way: a request that was made
+//! before it came, a retry's wait or a renewal. A display lets go of nothing,
+//! and its request comes after. The log has the suspends and the resumes, and
+//! not the display, which would write down when someone was at the computer.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -65,8 +71,12 @@ struct Inner {
     /// The requests asked for; how many of them the last body made answers;
     /// and how many an attempt that ended did. Each is at most the one before.
     asked: u64,
+    /// The last of them that a suspend asked for.
+    suspend: u64,
     carried: u64,
     ended: u64,
+    /// How many requests under way were let go for one asked for.
+    let_go: u64,
     /// The lines not logged yet.
     lines: VecDeque<&'static str>,
 }
@@ -90,6 +100,7 @@ impl Power {
         let since = Instant::now();
         let mut inner = self.lock();
         let before = inner.leaving();
+        let slept = inner.suspended;
         let asks = match event {
             PowerEvent::Suspend => {
                 inner.suspended = true;
@@ -110,12 +121,13 @@ impl Power {
             }
         };
         let after = inner.leaving();
-        if before != after {
-            inner.lines.push_back(if after {
+        if inner.suspended != slept {
+            let line = if inner.suspended {
                 "the computer is going to sleep"
             } else {
                 "the computer is awake"
-            });
+            };
+            inner.lines.push_back(line);
             self.changed.notify_one();
         }
         if !after {
@@ -129,6 +141,9 @@ impl Power {
         }
         inner.asked += 1;
         let mine = inner.asked;
+        if event == PowerEvent::Suspend {
+            inner.suspend = mine;
+        }
         self.asked.notify_one();
         if event != PowerEvent::Suspend {
             return;
@@ -168,12 +183,44 @@ impl Power {
         }
     }
 
+    /// How many requests were asked for until now: one begun now answers them.
+    pub(crate) fn mark(&self) -> u64 {
+        self.lock().asked
+    }
+
+    /// Resolves once a suspend has asked for a request, after `mark`, that no
+    /// body answers yet: Windows waits, and what is under way since `mark` is
+    /// to be let go. What began after the suspend is its own request, which
+    /// takes a while to have a body and is not.
+    pub(crate) async fn suspending(&self, mark: u64) {
+        loop {
+            {
+                let inner = self.lock();
+                if inner.suspend > inner.carried.max(mark) {
+                    return;
+                }
+            }
+            self.asked.notified().await;
+        }
+    }
+
     /// The state for a body made now, which answers every request asked for
     /// until now.
     pub(crate) fn leaving(&self) -> Option<Leaving> {
         let mut inner = self.lock();
         inner.carried = inner.asked;
         inner.leaving().then_some(Leaving::Suspend)
+    }
+
+    /// A request under way was let go.
+    pub(crate) fn lets_go(&self) {
+        self.lock().let_go += 1;
+    }
+
+    /// How many were, for the tests: a loop that lets its own go shows it here
+    /// and nowhere else.
+    pub fn let_go(&self) -> u64 {
+        self.lock().let_go
     }
 
     /// The last body's attempt was answered, or failed.

@@ -6,6 +6,8 @@
 //! manager's is, and says how long it was held.
 #![allow(dead_code)]
 
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,7 +15,8 @@ use cg_agent::config::HeartbeatConfig;
 use cg_agent::errors::AgentError;
 use cg_agent::etw::EventRing;
 use cg_agent::power::{Power, PowerEvent};
-use cg_agent::response::Setup;
+use cg_agent::response::state::{State, StateFile};
+use cg_agent::response::{Acts, Detail, Ending, Filters, KillTarget, NotInstalled, Plan, Setup};
 use cg_agent::service::{self, StopCause};
 use cg_agent::{Capture, SecureOptions, StopOutcome};
 use serde_json::Value;
@@ -47,6 +50,17 @@ impl Run {
         pids: impl IntoIterator<Item = u32>,
         tune: impl FnOnce(&mut HeartbeatConfig),
     ) -> Self {
+        Self::start_with(pki, url, pids, tune, None)
+    }
+
+    /// [`Run::start`], with `acts` as the service's on its host.
+    pub fn start_with(
+        pki: &common::TlsTestPki,
+        url: &str,
+        pids: impl IntoIterator<Item = u32>,
+        tune: impl FnOnce(&mut HeartbeatConfig),
+        acts: Option<Arc<dyn Acts>>,
+    ) -> Self {
         let mut fixture = common::secure_fixture(url, pki);
         fixture.config.heartbeat.interval_seconds = NO_TICK;
         tune(&mut fixture.config.heartbeat);
@@ -56,7 +70,10 @@ impl Run {
         let (stop, stopped) = watch::channel(None);
         let options = SecureOptions {
             sets: None,
-            response: Setup::console(&fixture.config),
+            response: match acts {
+                Some(acts) => Setup::service(State::open(StateFile::memory()), acts),
+                None => Setup::console(&fixture.config),
+            },
             power: Arc::clone(&power),
         };
         let join = tokio::spawn(cg_agent::run_secure_with(
@@ -93,6 +110,52 @@ impl Run {
             .expect("the stop ends")
             .expect("join")
             .expect("a stop outcome")
+    }
+}
+
+/// A host whose filters take a while to read, as Windows' do, and which counts
+/// how often they were.
+pub struct SlowToRead {
+    pub readings: AtomicUsize,
+}
+
+impl SlowToRead {
+    pub fn new() -> Arc<Self> {
+        Arc::new(SlowToRead {
+            readings: AtomicUsize::new(0),
+        })
+    }
+
+    pub fn count(&self) -> usize {
+        self.readings.load(Ordering::SeqCst)
+    }
+}
+
+impl Acts for SlowToRead {
+    fn filters(&self) -> Filters {
+        self.readings.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(40));
+        Filters::None
+    }
+
+    fn resolvers(&self) -> Vec<IpAddr> {
+        Vec::new()
+    }
+
+    fn isolate(&self, plan: &Plan) -> Result<(), Detail> {
+        NotInstalled.isolate(plan)
+    }
+
+    fn replace_server(&self, server: &[SocketAddr]) -> Result<(), Detail> {
+        NotInstalled.replace_server(server)
+    }
+
+    fn release(&self) -> Result<(), Detail> {
+        NotInstalled.release()
+    }
+
+    fn kill(&self, target: &KillTarget) -> Ending {
+        NotInstalled.kill(target)
     }
 }
 

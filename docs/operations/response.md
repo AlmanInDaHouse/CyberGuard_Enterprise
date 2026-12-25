@@ -185,7 +185,7 @@ What runs inside an isolated host loses the network too: Hyper-V's machines behi
 These are **not** cut:
 
 - **A virtual machine bridged to the network,** which has an address of its own there. It is another host. Isolate it as one, if it has an agent, or turn it off.
-- **A virtual machine whose hardware address an administrator set by hand,** outside the range Hyper-V gives (`00-15-5D`), **on a host that is a Hyper-V machine itself.** On any other host it is cut.
+- **A virtual machine whose hardware address an administrator set by hand,** outside the range Hyper-V gives (`00-15-5D`), in three cases: the host is a Hyper-V machine itself, or has its own network on a Hyper-V virtual switch with an address of that range; the host reaches CyberGuard's server through the same virtual adapter as the machine; or the administrator also changed the address of the host's adapter toward it. In any other it is cut.
 - **WSL with mirrored networking,** and the virtual machines of products other than Hyper-V. A VirtualBox machine bridged to the network was tested, and is not cut. Nobody has tested the rest yet: count them as not cut, and turn them off.
 
 In the seconds of a start of Windows before its filtering runs, a machine behind the host could still send something.

@@ -34,8 +34,11 @@ async fn silent_ac_016_one_line_for_the_suspend_and_one_for_the_resume() {
     // Windows says a resume twice when a person woke the computer.
     power.told(Resume);
     power.told(Resume);
-    // A display that turns off begins it as a suspend does, one that was on
-    // begins nothing, and a suspend while it is off does not begin it again.
+    // A display that turns off and on is not written down: that would say
+    // when someone was at the computer. A suspend while it is off is, and the
+    // display that ends it.
+    power.told(DisplayOn);
+    power.told(DisplayOff);
     power.told(DisplayOn);
     power.told(DisplayOff);
     power.told(Suspend);

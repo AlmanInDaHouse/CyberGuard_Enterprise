@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use cg_agent::power::PowerEvent::{DisplayOff, DisplayOn, Resume, Suspend};
 use cg_agent::service::StopCause::Shutdown;
-use silence::{attempts, leaving, settled, tell, Run};
+use silence::{attempts, leaving, settled, tell, Run, SlowToRead};
 
 const AGENT_ID: &str = "01934abc-def0-7000-89ab-0000000000d5";
 
@@ -99,6 +99,28 @@ async fn silent_ac_016_the_first_notification_only_sets_the_state() {
     common::enqueue_launches(&run.ring, 1..=1);
     let due = attempts(&mock, 2).await.remove(1);
     assert_eq!(leaving(&due.envelope).as_deref(), Some("suspend"));
+    run.stopped_by(Shutdown).await;
+}
+
+/// The display holds nobody back, so it lets no request go: what is under way
+/// ends, and the one it asked for comes after, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn silent_ac_016_the_display_lets_no_request_go() {
+    let pki = common::generate_test_pki(AGENT_ID);
+    let mock = common::TlsMockServer::start(&pki, common::TlsMockMode::Normal).await;
+    let host = SlowToRead::new();
+    let acts = Arc::clone(&host);
+    let run = Run::start_with(&pki, &mock.base_url, [], |_| {}, Some(acts));
+    settled(&mock).await;
+    tell(&run.power, DisplayOn).await;
+    let before = host.count();
+    tell(&run.power, DisplayOff).await;
+    let asked = attempts(&mock, 2).await.remove(1);
+    assert_eq!(leaving(&asked.envelope).as_deref(), Some("suspend"));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(run.power.let_go(), 0, "a display lets none go");
+    assert_eq!(host.count() - before, 1, "one reading for one request");
+    assert_eq!(mock.attempts().len(), 2);
     run.stopped_by(Shutdown).await;
 }
 

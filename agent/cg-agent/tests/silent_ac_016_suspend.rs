@@ -18,7 +18,9 @@ use cg_agent::power::PowerEvent::{Resume, Suspend};
 use cg_agent::service::StopCause::Stop;
 use cg_agent::StopOutcome;
 use serde_json::Value;
-use silence::{attempts, host_state, leaving, settled, tell, telling, Run, HELD_AT_MOST};
+use silence::{
+    attempts, host_state, leaving, settled, tell, telling, Run, SlowToRead, HELD_AT_MOST,
+};
 
 const AGENT_ID: &str = "01934abc-def0-7000-89ab-0000000000d4";
 
@@ -92,6 +94,27 @@ async fn silent_ac_016_a_suspend_with_nothing_to_send_sends_one_request() {
     assert_eq!(seen.len(), 2, "one request, and no more");
     assert!(common::envelope_events(&seen[1].envelope).is_empty());
     assert!(says_suspend(&seen[1].envelope));
+    run.stopped_by(Stop).await;
+}
+
+/// Before each request the agent reads its host's filters, and that takes a
+/// while. The suspend lets go what was under way when it came, and never the
+/// request it asked for: one reading, one request, and none again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn silent_ac_016_a_suspend_lets_its_own_request_be() {
+    let pki = common::generate_test_pki(AGENT_ID);
+    let mock = common::TlsMockServer::start(&pki, common::TlsMockMode::Normal).await;
+    let host = SlowToRead::new();
+    let acts = Arc::clone(&host);
+    let run = Run::start_with(&pki, &mock.base_url, [], |_| {}, Some(acts));
+    settled(&mock).await;
+    let before = host.count();
+    let held = tell(&run.power, Suspend).await;
+    assert_eq!(run.power.let_go(), 0, "nothing else was under way");
+    assert_eq!(host.count() - before, 1, "one reading for one request");
+    assert!(held < AN_ANSWER, "{held:?}");
+    assert_eq!(mock.attempts().len(), 2);
+    assert!(says_suspend(&mock.attempts()[1].envelope));
     run.stopped_by(Stop).await;
 }
 
