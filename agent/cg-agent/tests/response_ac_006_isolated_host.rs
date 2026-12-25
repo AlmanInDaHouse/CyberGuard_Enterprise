@@ -169,11 +169,13 @@ fn response_ac_006_a_machine_behind_the_host_is_cut() {
         output.status.success()
     };
     let acts = InstalledActs::new();
+    // Resolved once: a second answer may give another of its addresses.
+    let plan = whole_plan();
     assert!(reaches("before"));
     let _isolation = Isolation::allowed();
-    acts.isolate(&whole_plan()).expect("isolate");
+    acts.isolate(&plan).expect("isolate");
     assert!(!reaches("isolated"));
-    assert!(connects(resolved(SERVER, 443)), "the agent goes on");
+    assert!(connects(plan.server[0]), "the agent goes on");
     acts.release().expect("release");
     assert!(reaches("after"));
 }
