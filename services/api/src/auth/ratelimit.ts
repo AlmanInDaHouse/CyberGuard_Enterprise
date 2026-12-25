@@ -144,6 +144,26 @@ export function releasePasswordChange(redis: Redis, userId: string) {
   return release(redis, [passwordKey(userId)]);
 }
 
+/** The counter of a session user's refused codes (SPEC-037 §Operational §2), its own: one for
+ *  every act that takes a code, the orders and the acts on users together. */
+function orderKey(userId: string): string {
+  return `rl:order:${userId}`;
+}
+
+/** The slot of an act's code. It needs a session, as the password change's does, so it shares no
+ *  counter that a request with no session fills. */
+export function reserveOrder(redis: Redis, userId: string) {
+  return reserve(redis, [[orderKey(userId), ACCOUNT_MAX]]);
+}
+
+export function orderFailed(redis: Redis, userId: string) {
+  return failed(redis, [orderKey(userId)]);
+}
+
+export function releaseOrder(redis: Redis, userId: string) {
+  return release(redis, [orderKey(userId)]);
+}
+
 /** An invitation's own counter (SPEC-026 §Operational §3), keyed by the hex of the SHA-256 of
  *  the token presented, never by the token. */
 function invitationKey(tokenSha256Hex: string): string {

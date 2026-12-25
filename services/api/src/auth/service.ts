@@ -6,6 +6,7 @@ import type { Config } from "../config.js";
 import {
   AuthError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   RateLimitError,
   StoreUnavailableError,
@@ -19,14 +20,17 @@ import {
   invitationFailed,
   loginFailed,
   loginSucceeded,
+  orderFailed,
   passwordChangeFailed,
   releaseConfirm,
   releaseInvitation,
   releaseLogin,
+  releaseOrder,
   releasePasswordChange,
   reserveConfirm,
   reserveInvitation,
   reserveLogin,
+  reserveOrder,
   reservePasswordChange,
 } from "./ratelimit.js";
 import {
@@ -51,6 +55,9 @@ import { generateSecret, provisioningUri, verifyTotp } from "./totp.js";
  * their change and its audit row in one transaction; a role, status or password
  * change raises the user's authority version, and the login reads it twice, so a
  * login racing a change keeps no session with the old authority.
+ *
+ * SPEC-037 §Operational §2: an act that lets someone order takes a fresh code of the session's
+ * user (`requireCode`), which the orders' routes ask for with the same method.
  */
 export interface LoginInput {
   email: string;
@@ -62,7 +69,11 @@ export interface LoginResult {
   csrfToken: string;
   session: SessionInfo;
 }
-export interface CreateUserInput {
+/** The code of an act that takes one, six digits (SPEC-037 §Operational §2). */
+export interface CodeInput {
+  totp_code: string;
+}
+export interface CreateUserInput extends CodeInput {
   email: string;
   role: string;
 }
@@ -72,6 +83,8 @@ export interface IssuedInvitation {
   expires_at: string;
 }
 export type UserStatus = "active" | "disabled";
+/** Enabling a user takes a code, disabling one does not (SPEC-037 §Operational §2). */
+export type StatusInput = ({ status: "active" } & CodeInput) | { status: "disabled" };
 
 /** What a request carries into the service: its id, its address, and its session. */
 export interface RequestContext {
@@ -91,17 +104,25 @@ export interface AuthService {
   ): Promise<{ user_id: string; email: string; role: string } | null>;
   logout(token: string, ctx: RequestContext): Promise<void>;
   resolveSession(token: string): Promise<SessionInfo | null>;
+  /** SPEC-037 §Operational §2: take a fresh code of the session's user, used up here, before an
+   *  act that needs one. A refused code is a 403 `totp_rejected`, with a row of `act`, outcome
+   *  `denied`; after five in 15 minutes, a 429. The session stands. */
+  requireCode(
+    code: string,
+    act: { action: string; targetId?: string },
+    ctx: RequestContext,
+  ): Promise<void>;
   /** SPEC-026 §Operational §3: a user with no credentials and an `invite` invitation. */
   createUser(
     input: CreateUserInput,
     ctx: RequestContext,
   ): Promise<{ user_id: string; invitation: IssuedInvitation }>;
   /** A new invitation for a user with no password and no confirmed factor. */
-  issueInvitation(userId: string, ctx: RequestContext): Promise<IssuedInvitation>;
+  issueInvitation(userId: string, input: CodeInput, ctx: RequestContext): Promise<IssuedInvitation>;
   withdrawInvitation(userId: string, ctx: RequestContext): Promise<void>;
   /** SPEC-026 §Operational §4: another active user's credentials cleared, and a reset
    *  invitation answered. */
-  resetUser(userId: string, ctx: RequestContext): Promise<IssuedInvitation>;
+  resetUser(userId: string, input: CodeInput, ctx: RequestContext): Promise<IssuedInvitation>;
   /** The invitation's holder: a new TOTP secret, its email and provisioning URI. */
   invitationTotp(
     input: { token: string },
@@ -112,8 +133,12 @@ export interface AuthService {
     input: { token: string; password: string; totp_code: string },
     ctx: RequestContext,
   ): Promise<void>;
-  assignRole(userId: string, role: string, ctx: RequestContext): Promise<void>;
-  setStatus(userId: string, status: UserStatus, ctx: RequestContext): Promise<void>;
+  assignRole(
+    userId: string,
+    input: { role: string } & CodeInput,
+    ctx: RequestContext,
+  ): Promise<void>;
+  setStatus(userId: string, input: StatusInput, ctx: RequestContext): Promise<void>;
   changePassword(
     input: { userId: string; currentPassword: string; newPassword: string; totp_code: string },
     ctx: RequestContext,
@@ -183,6 +208,12 @@ function invitationRejected(): AuthError {
   return new AuthError("invitation rejected", "invitation_rejected");
 }
 
+/** The answer of an act whose code the api refuses: 403, since the session stands (SPEC-037
+ *  §Operational §2). */
+function totpRejected(): ForbiddenError {
+  return new ForbiddenError("the code was refused", undefined, "totp_rejected");
+}
+
 /** What an invitation's refusal records: whom it was for, when the token named one. */
 class InvitationRefusal extends Error {
   constructor(readonly who: { userId: string; orgId: string; purpose: string } | null) {
@@ -241,6 +272,74 @@ export function createAuthService(
       { event: "totp_secret_not_opened", user_id: userId, reason, route },
       "a TOTP secret did not open; answered as a wrong code",
     );
+  }
+
+  /**
+   * Whether `code` is a fresh one of a session's user, whose stored secret is `sealed` (SPEC-037
+   * §Operational §2): the secret opened, the code verified and used up, so that no login, password
+   * change or act takes it again (SPEC-008 §Operational §1.3). A secret that does not open is a
+   * wrong code, logged with `route` (SPEC-028 §Operational §3).
+   */
+  async function takeCode(
+    userId: string,
+    sealed: Buffer,
+    code: string,
+    route: string,
+  ): Promise<boolean> {
+    const read = await readSecret(sealed, userId);
+    if (read.secret === null) {
+      notOpened(userId, read.reason, route);
+      return false;
+    }
+    if (!verifyTotp(read.secret, code)) return false;
+    const firstUse = await redis.set(`totp:replay:${userId}:${code}`, "1", "EX", 90, "NX");
+    return firstUse !== null;
+  }
+
+  /**
+   * An act's code (SPEC-037 §Operational §2), on a counter of its own, before the act's
+   * transaction. A refused one writes the act's own row, `denied`, whose target is the user the
+   * request names, not yet looked up, or none.
+   */
+  async function requireCode(
+    code: string,
+    act: { action: string; targetId?: string },
+    ctx: RequestContext,
+  ): Promise<void> {
+    const session = sessionOf(ctx);
+    if (!(await reserveOrder(redis, session.user_id))) throw new RateLimitError();
+    // The slot settles when the code is refused (it is kept) or accepted (it is given back); an
+    // attempt that ends otherwise, in a store failure, gives it back (SPEC-008 Amendment
+    // 2026-10-16 item 3).
+    let settled = false;
+    try {
+      const found = await pool.query<{ totp_secret: Buffer | null }>(
+        "SELECT totp_secret FROM users WHERE user_id = $1 AND org_id = $2",
+        [session.user_id, session.org_id],
+      );
+      // A user a reset left with no secret has no code to give.
+      const sealed = found.rows[0]?.totp_secret;
+      const accepted = sealed ? await takeCode(session.user_id, sealed, code, act.action) : false;
+      settled = true;
+      if (accepted) {
+        await releaseOrder(redis, session.user_id);
+        return;
+      }
+      await orderFailed(redis, session.user_id);
+      await appendAudit(pool, {
+        userId: session.user_id,
+        orgId: session.org_id,
+        action: act.action,
+        targetId: act.targetId ?? null,
+        outcome: "denied",
+        sourceIp: ctx.sourceIp,
+        correlationId: ctx.correlationId,
+      });
+      throw totpRejected();
+    } catch (err) {
+      if (!settled) await releaseOrder(redis, session.user_id).catch(() => undefined);
+      throw err;
+    }
   }
 
   /** Run `work` in one transaction on one client of the store view (`stores.ts`). */
@@ -681,8 +780,11 @@ export function createAuthService(
       return resolveSessionRedis(redis, token, Date.now(), lifetimes);
     },
 
+    requireCode,
+
     async createUser(input, ctx) {
       const session = sessionOf(ctx);
+      await requireCode(input.totp_code, { action: "user.create" }, ctx);
       const email = normalizeEmail(input.email);
       const userId = globalThis.crypto.randomUUID();
       try {
@@ -713,8 +815,9 @@ export function createAuthService(
       }
     },
 
-    async issueInvitation(userId, ctx) {
+    async issueInvitation(userId, input, ctx) {
       const session = sessionOf(ctx);
+      await requireCode(input.totp_code, { action: "invitation.issue", targetId: userId }, ctx);
       return inTransaction(async (db) => {
         const found = await db.query<{ status: string; credentialed: boolean }>(
           `SELECT status, (password_hash IS NOT NULL OR totp_enrolled) AS credentialed
@@ -754,8 +857,9 @@ export function createAuthService(
      * user's sessions are deleted, as a disable's are. An admin's own reset and a disabled
      * user's are refused, and change nothing.
      */
-    async resetUser(userId, ctx) {
+    async resetUser(userId, input, ctx) {
       const session = sessionOf(ctx);
+      await requireCode(input.totp_code, { action: "user.reset", targetId: userId }, ctx);
       if (userId === session.user_id) {
         throw new ConflictError("cannot reset self", "cannot_reset_self");
       }
@@ -894,12 +998,16 @@ export function createAuthService(
       );
     },
 
-    assignRole(userId, role, ctx) {
-      return changeUser(userId, { role }, ctx);
+    async assignRole(userId, input, ctx) {
+      await requireCode(input.totp_code, { action: "role.change", targetId: userId }, ctx);
+      await changeUser(userId, { role: input.role }, ctx);
     },
 
-    setStatus(userId, status, ctx) {
-      return changeUser(userId, { status }, ctx);
+    async setStatus(userId, input, ctx) {
+      if (input.status === "active") {
+        await requireCode(input.totp_code, { action: "user.enable", targetId: userId }, ctx);
+      }
+      await changeUser(userId, { status: input.status }, ctx);
     },
 
     /**
@@ -949,23 +1057,12 @@ export function createAuthService(
         ) {
           return reject();
         }
-        // A secret that does not open is a wrong code, refused after the password's
-        // verification (SPEC-028 §Operational §3).
-        const read = await readSecret(u.totp_secret, input.userId);
-        if (read.secret === null) {
-          notOpened(input.userId, read.reason, "password change");
+        // The code after the password's verification, a secret that does not open among the
+        // wrong ones (SPEC-028 §Operational §3); the accepted one is used up, as the login's
+        // is (§1.3).
+        if (!(await takeCode(input.userId, u.totp_secret, input.totp_code, "password change"))) {
           return reject();
         }
-        if (!verifyTotp(read.secret, input.totp_code)) return reject();
-        // The accepted code is used up, as the login's is (§1.3).
-        const firstUse = await redis.set(
-          `totp:replay:${input.userId}:${input.totp_code}`,
-          "1",
-          "EX",
-          90,
-          "NX",
-        );
-        if (firstUse === null) return reject();
         const ph = await hashPassword(input.newPassword);
         await authorityChange(input.userId, async (db) => {
           await db.query(

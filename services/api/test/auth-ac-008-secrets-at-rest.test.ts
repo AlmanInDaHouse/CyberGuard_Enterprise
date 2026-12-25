@@ -3,6 +3,7 @@ import type { Config } from "../src/config.js";
 import {
   buildTestApp,
   completeInvitationAsHolder,
+  currentTotp,
   getUserByEmail,
   insertUserDirect,
   seedSession,
@@ -39,7 +40,7 @@ test("a user created by invitation stores an Argon2 hash + sealed TOTP secret, n
     url: "/v1/users",
     cookies: { cgsess: "tok-admin-ac008" },
     headers: { "x-csrf-token": "csrf-tok-admin-ac008" },
-    payload: { email: "made@ac008.test", role: "viewer" },
+    payload: { email: "made@ac008.test", role: "viewer", totp_code: currentTotp() },
   });
   expect(created.statusCode).toBe(201);
   const { invitation } = created.json() as { invitation: { token: string } };

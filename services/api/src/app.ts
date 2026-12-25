@@ -82,7 +82,7 @@ function endConnectionsOnClose(app: FastifyInstance): void {
  * Build the human-facing API (SPEC-008). User-facing only — NO agent mTLS (that
  * is services/ingest's boundary, ADR-0014 §3). `@fastify/cookie` backs the opaque
  * session cookie. The error handler maps the error taxonomy to status codes:
- * AuthError→401, RateLimitError→429, ForbiddenError→403 (RBAC/CSRF),
+ * AuthError→401, RateLimitError→429, ForbiddenError→403 (RBAC/CSRF, a refused code),
  * BadRequestError→400 and StoreUnavailableError→503 (SPEC-009 Amendment
  * 2026-10-14), NotFoundError→404 and ConflictError→409 (SPEC-008 Amendment
  * 2026-10-15), QueryLimitError→422 (SPEC-032 §Data contracts §4, a 429's `busy` too).
@@ -122,7 +122,8 @@ export function buildApp(
     }
     if (err instanceof ForbiddenError) {
       // SPEC-008 Amendment 2026-10-16 item 1: a role or CSRF refusal of a session's
-      // principal writes its row; the request is refused either way.
+      // principal writes its row; the request is refused either way. A refused code has no
+      // reason here: its service wrote the act's own row (SPEC-037 §Operational §2).
       const session = req.authSession;
       const reason = err.reason;
       if (reason && session) {
@@ -146,7 +147,7 @@ export function buildApp(
           return reply.code(503).send({ error: "unavailable" });
         }
       }
-      return reply.code(403).send({ error: "forbidden" });
+      return reply.code(403).send({ error: err.code });
     }
     if (err instanceof BadRequestError) return reply.code(400).send({ error: err.code });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found" });

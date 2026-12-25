@@ -3,7 +3,7 @@ import otplib from "otplib";
 import pg from "pg";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
-import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { buildTestApp, freshCode, insertUserDirect, seedSession } from "./helpers/db.js";
 
 // dashapi_ac_004 (SPEC-026 §Operational §3, debt #98) — an invitation. `POST /v1/users`
 // answers a token once; the database holds its SHA-256 and no column holds its text;
@@ -27,6 +27,9 @@ const ADMIN = "tok-dashapi004-admin";
 let adminId: string;
 const asAdmin = { cookies: { cgsess: ADMIN }, headers: { "x-csrf-token": `csrf-${ADMIN}` } };
 const PASSWORD = "Invited-passw0rd-004";
+/** The admin's own fresh code, which each act that lets someone order takes (SPEC-037 §Operational
+ *  §2). */
+const adminCode = async () => ({ totp_code: await freshCode(config, adminId) });
 let ip = 0;
 /** A fresh source address, so that no test fills another's per-address counter. */
 function address(): string {
@@ -56,7 +59,7 @@ async function createUser(
   const res = await apph.app.inject({
     method: "POST",
     url: "/v1/users",
-    payload: { email, role },
+    payload: { email, role, ...(await adminCode()) },
     ...asAdmin,
   });
   expect(res.statusCode, res.body).toBe(201);
@@ -110,7 +113,7 @@ test("POST /v1/users answers a token once, kept as its SHA-256 alone, with user.
   const res = await apph.app.inject({
     method: "POST",
     url: "/v1/users",
-    payload: { email: "  First@Dashapi004.test ", role: "viewer" },
+    payload: { email: "  First@Dashapi004.test ", role: "viewer", ...(await adminCode()) },
     ...asAdmin,
   });
   expect(res.statusCode, res.body).toBe(201);
@@ -413,7 +416,7 @@ test("a new invitation for a user with no credentials withdraws the open one", a
   const res = await apph.app.inject({
     method: "POST",
     url: `/v1/users/${userId}/invitation`,
-    payload: {},
+    payload: await adminCode(),
     ...asAdmin,
   });
   expect(res.statusCode, res.body).toBe(201);
@@ -457,7 +460,7 @@ test("a new invitation is refused to a user with credentials, or disabled; a wit
     const res = await apph.app.inject({
       method: "POST",
       url: `/v1/users/${id}/invitation`,
-      payload: {},
+      payload: await adminCode(),
       ...asAdmin,
     });
     expect(res.statusCode).toBe(409);
@@ -468,7 +471,7 @@ test("a new invitation is refused to a user with credentials, or disabled; a wit
   const d = await apph.app.inject({
     method: "POST",
     url: `/v1/users/${disabled.userId}/invitation`,
-    payload: {},
+    payload: await adminCode(),
     ...asAdmin,
   });
   expect(d.statusCode).toBe(409);
@@ -494,7 +497,7 @@ test("a new invitation is refused to a user with credentials, or disabled; a wit
       const res = await apph.app.inject({
         method: "POST",
         url: `/v1/users/${id}/${route}`,
-        payload: {},
+        payload: route === "invitation" ? await adminCode() : {},
         ...asAdmin,
       });
       expect(res.statusCode, route).toBe(404);
@@ -531,20 +534,20 @@ test("no route that takes the admin's session answers a TOTP secret", async () =
     await apph.app.inject({
       method: "POST",
       url: "/v1/users",
-      payload: { email: "nosecret@dashapi004.test", role: "analyst" },
+      payload: { email: "nosecret@dashapi004.test", role: "analyst", ...(await adminCode()) },
       ...asAdmin,
     }),
     await apph.app.inject({
       method: "POST",
       url: `/v1/users/${userId}/invitation`,
-      payload: {},
+      payload: await adminCode(),
       ...asAdmin,
     }),
     await post(`/v1/users/${userId}/invitation/withdraw`, {}),
     await apph.app.inject({ method: "GET", url: "/v1/users/assignable", ...asAdmin }),
     await apph.app.inject({ method: "GET", url: "/v1/auth/session", ...asAdmin }),
-    await post(`/v1/users/${other}/role`, { role: "viewer" }),
-    await post(`/v1/users/${other}/reset`, {}),
+    await post(`/v1/users/${other}/role`, { role: "viewer", ...(await adminCode()) }),
+    await post(`/v1/users/${other}/reset`, await adminCode()),
     await post(`/v1/users/${other}/status`, { status: "disabled" }),
   ];
   for (const res of answers) {

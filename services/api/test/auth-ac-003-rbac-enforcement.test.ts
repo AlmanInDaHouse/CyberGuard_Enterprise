@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
-import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { buildTestApp, currentTotp, insertUserDirect, seedSession } from "./helpers/db.js";
 
 // auth_ac_003 — RBAC is enforced server-side. SECURITY CONTROL — THIS TEST
 // BLOCKS CI (threat model § cg-api: "RBAC tests that block CI on missing
@@ -35,7 +35,8 @@ test("a viewer is DENIED an admin-only capability (server-side 403)", async () =
     url: "/v1/users",
     cookies: { cgsess: "tok-viewer-ac003" },
     headers: { "x-csrf-token": "csrf-tok-viewer-ac003" },
-    payload: { email: "made-by-viewer@ac003.test", role: "viewer" },
+    // With a valid code of its own (SPEC-037 §Operational §2): the role alone is refused.
+    payload: { email: "made-by-viewer@ac003.test", role: "viewer", totp_code: currentTotp() },
   });
   // SECURITY (CI-blocking). Expected: 403 (blocked).
   expect(res.statusCode).toBe(403);
@@ -50,7 +51,7 @@ test("an admin IS allowed the same capability", async () => {
     url: "/v1/users",
     cookies: { cgsess: "tok-admin-ac003" },
     headers: { "x-csrf-token": "csrf-tok-admin-ac003" },
-    payload: { email: "made-by-admin@ac003.test", role: "viewer" },
+    payload: { email: "made-by-admin@ac003.test", role: "viewer", totp_code: currentTotp() },
   });
   // Expected: a 2xx create.
   expect(res.statusCode).toBeLessThan(400);

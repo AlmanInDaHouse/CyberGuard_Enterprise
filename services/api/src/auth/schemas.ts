@@ -6,7 +6,6 @@ import { BadRequestError } from "../errors.js";
 // JavaScript string lengths (UTF-16 code units) except a new password's (item 4).
 
 const ROLES = ["admin", "analyst", "viewer"] as const;
-const STATUSES = ["active", "disabled"] as const;
 
 /** A UUID in canonical text form, either case (SPEC-009 Amendment 2026-10-14 item 1). */
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,8 +56,11 @@ const newEmail = z
   .pipe(z.string().max(254).email());
 
 /** `POST /v1/users` (SPEC-026 §Data contracts §3): an address and a role; the user chooses
- *  the password at the invitation's completion. */
-export const CreateUserBody = z.object({ email: newEmail, role: z.enum(ROLES) }).strict();
+ *  the password at the invitation's completion. With them the admin's own fresh code, as in each
+ *  act that lets someone order (SPEC-037 §Operational §2). */
+export const CreateUserBody = z
+  .object({ email: newEmail, role: z.enum(ROLES), totp_code: totpCode })
+  .strict();
 
 /** The host's command (SPEC-008 §Operational §6) keeps a body of its own with a password
  *  (SPEC-026 Depends on, SPEC-008's amendment by scope). */
@@ -78,9 +80,19 @@ export const InvitationCompleteBody = z
 /** The body of a mutation that takes none: `{}`. */
 export const EmptyBody = z.object({}).strict();
 
-export const RoleBody = z.object({ role: z.enum(ROLES) }).strict();
+/** The body of an act that takes the admin's code alone: an invitation's issue and a reset
+ *  (SPEC-037 §Operational §2). */
+export const CodeBody = z.object({ totp_code: totpCode }).strict();
 
-export const StatusBody = z.object({ status: z.enum(STATUSES) }).strict();
+/** A change of role takes a code whatever the two roles (SPEC-037 §Operational §2). */
+export const RoleBody = z.object({ role: z.enum(ROLES), totp_code: totpCode }).strict();
+
+/** Enabling a user takes a code; disabling one takes none, and a code there is an extra field
+ *  (SPEC-037 §Operational §2). */
+export const StatusBody = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("active"), totp_code: totpCode }).strict(),
+  z.object({ status: z.literal("disabled") }).strict(),
+]);
 
 /** Parse a body with its schema; a body that fails is a BadRequestError (400). */
 export function parseBody<S extends z.ZodTypeAny>(schema: S, body: unknown): z.infer<S> {

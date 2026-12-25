@@ -16,6 +16,7 @@ import {
   DEFAULT_PASSWORD,
   buildTestApp,
   currentTotp,
+  freshCode,
   insertUserDirect,
   seedSession,
 } from "./helpers/db.js";
@@ -58,6 +59,11 @@ async function query<R extends pg.QueryResultRow>(text: string, values: unknown[
   } finally {
     await pool.end();
   }
+}
+
+/** An act's body with a fresh code of the acting admin's (SPEC-037 §Operational §2). */
+async function withCode<T extends object>(body: T, who = adminId) {
+  return { ...body, totp_code: await freshCode(config, who) };
 }
 
 /** The session keys Redis holds for a user. */
@@ -142,7 +148,7 @@ test("disabling a user ends each of its sessions and its login; enabling restore
   const on = await apph.app.inject({
     method: "POST",
     url: `/v1/users/${userId}/status`,
-    payload: { status: "active" },
+    payload: await withCode({ status: "active" }),
     ...asAdmin,
   });
   expect(on.statusCode).toBe(200);
@@ -167,7 +173,7 @@ test("a change to the value already held is recorded, and deletes the sessions",
   const res = await apph.app.inject({
     method: "POST",
     url: `/v1/users/${userId}/role`,
-    payload: { role: "viewer" },
+    payload: await withCode({ role: "viewer" }),
     ...asAdmin,
   });
   expect(res.statusCode).toBe(200);
@@ -195,7 +201,7 @@ test("the org's last active admin cannot be demoted or disabled", async () => {
     const res = await apph.app.inject({
       method: "POST",
       url: `/v1/users/${solo}/${route}`,
-      payload: body,
+      payload: route === "role" ? await withCode(body, solo) : body,
       ...as,
     });
     expect(res.statusCode, route).toBe(409);
@@ -215,15 +221,22 @@ test("two admins demoting each other at once leave one admin", async () => {
   const b = await newUser("admin", org);
   await seedSession(config, { token: "tok-013-a", userId: a.userId, role: "admin", orgId: org });
   await seedSession(config, { token: "tok-013-b", userId: b.userId, role: "admin", orgId: org });
-  const demote = (token: string, target: string) =>
+  const demote = (token: string, target: string, payload: object) =>
     apph.app.inject({
       method: "POST",
       url: `/v1/users/${target}/role`,
       cookies: { cgsess: token },
       headers: { "x-csrf-token": `csrf-${token}` },
-      payload: { role: "viewer" },
+      payload,
     });
-  const results = await Promise.all([demote("tok-013-a", b.userId), demote("tok-013-b", a.userId)]);
+  const [byA, byB] = [
+    await withCode({ role: "viewer" }, a.userId),
+    await withCode({ role: "viewer" }, b.userId),
+  ];
+  const results = await Promise.all([
+    demote("tok-013-a", b.userId, byA),
+    demote("tok-013-b", a.userId, byB),
+  ]);
   expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
   const admins = await query(
     "SELECT user_id FROM users WHERE org_id = $1 AND role = 'admin' AND status = 'active'",
@@ -248,7 +261,7 @@ test("a login that read the row before a role change committed keeps no session"
     const change = await apph.app.inject({
       method: "POST",
       url: `/v1/users/${userId}/role`,
-      payload: { role: "viewer" },
+      payload: await withCode({ role: "viewer" }),
       ...asAdmin,
     });
     expect(change.statusCode).toBe(200);
@@ -319,7 +332,7 @@ test("a session deletion that fails after the commit answers 503, logged with th
     const res = await app.inject({
       method: "POST",
       url: `/v1/users/${userId}/role`,
-      payload: { role: "analyst" },
+      payload: await withCode({ role: "analyst" }),
       ...asAdmin,
     });
     expect(res.statusCode).toBe(503);
@@ -401,7 +414,7 @@ test("a change on a connection whose peer goes silent answers 503 within 8 s", a
     const res = await app.inject({
       method: "POST",
       url: `/v1/users/${userId}/role`,
-      payload: { role: "analyst" },
+      payload: await withCode({ role: "analyst" }),
       ...asAdmin,
     });
     expect(res.statusCode).toBe(503);

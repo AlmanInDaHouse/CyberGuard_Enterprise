@@ -9,6 +9,7 @@ import {
   makeRequireSession,
 } from "./prehandlers.js";
 import {
+  CodeBody,
   CreateUserBody,
   EmptyBody,
   InvitationCompleteBody,
@@ -33,6 +34,10 @@ import { listAssignable, listUsersPage } from "./users-list.js";
  * SPEC-008 Amendment 2026-10-15 items 1 and 2: the session, role and CSRF checks and
  * the `:id` check are `onRequest` hooks, which run before Fastify reads the body, and
  * every body is parsed by its strict schema before any store is read.
+ *
+ * SPEC-037 §Operational §2: the acts that let someone order (a new user, an invitation, a reset,
+ * a role, an enabled account) take the admin's fresh code, which the service checks after the
+ * body and before the act's transaction.
  */
 export function registerAuthRoutes(app: FastifyInstance, services: Services): void {
   const requireSession = makeRequireSession(services);
@@ -155,7 +160,7 @@ export function registerAuthRoutes(app: FastifyInstance, services: Services): vo
     { config: noStore, onRequest: [requireSession, requireAdmin, requireCsrf, requireUserId] },
     async (req) => {
       const body = parseBody(RoleBody, req.body);
-      await services.auth.assignRole((req.params as { id: string }).id, body.role, ctxOf(req));
+      await services.auth.assignRole((req.params as { id: string }).id, body, ctxOf(req));
       return { ok: true };
     },
   );
@@ -166,7 +171,7 @@ export function registerAuthRoutes(app: FastifyInstance, services: Services): vo
     { config: noStore, onRequest: [requireSession, requireAdmin, requireCsrf, requireUserId] },
     async (req) => {
       const body = parseBody(StatusBody, req.body);
-      await services.auth.setStatus((req.params as { id: string }).id, body.status, ctxOf(req));
+      await services.auth.setStatus((req.params as { id: string }).id, body, ctxOf(req));
       return { ok: true };
     },
   );
@@ -177,9 +182,9 @@ export function registerAuthRoutes(app: FastifyInstance, services: Services): vo
     "/v1/users/:id/invitation",
     { config: noStore, onRequest: [requireSession, requireAdmin, requireCsrf, requireUserId] },
     async (req, reply) => {
-      parseBody(EmptyBody, req.body);
       const issued = await services.auth.issueInvitation(
         (req.params as { id: string }).id,
+        parseBody(CodeBody, req.body),
         ctxOf(req),
       );
       return reply.code(201).send(issued);
@@ -191,8 +196,11 @@ export function registerAuthRoutes(app: FastifyInstance, services: Services): vo
     "/v1/users/:id/reset",
     { config: noStore, onRequest: [requireSession, requireAdmin, requireCsrf, requireUserId] },
     async (req, reply) => {
-      parseBody(EmptyBody, req.body);
-      const issued = await services.auth.resetUser((req.params as { id: string }).id, ctxOf(req));
+      const issued = await services.auth.resetUser(
+        (req.params as { id: string }).id,
+        parseBody(CodeBody, req.body),
+        ctxOf(req),
+      );
       return reply.code(201).send(issued);
     },
   );

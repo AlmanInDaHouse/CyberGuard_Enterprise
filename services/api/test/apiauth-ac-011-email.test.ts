@@ -9,6 +9,7 @@ import { runMigrations } from "../src/db/migrate.js";
 import {
   buildTestApp,
   completeInvitationAsHolder,
+  freshCode,
   insertUserDirect,
   seedSession,
   totpAt,
@@ -21,6 +22,7 @@ import {
 let apph: Awaited<ReturnType<typeof buildTestApp>>;
 let config: Config;
 const ADMIN = "tok-apiauth-011-admin";
+let adminId: string;
 const PASSWORD = "Valid-passw0rd-011";
 
 async function sql<R extends pg.QueryResultRow>(text: string, values: unknown[] = []) {
@@ -35,7 +37,7 @@ async function sql<R extends pg.QueryResultRow>(text: string, values: unknown[] 
 beforeAll(async () => {
   config = inject("apiConfig");
   apph = await buildTestApp(config);
-  const adminId = await insertUserDirect(config, { email: "admin@apiauth011.test", role: "admin" });
+  adminId = await insertUserDirect(config, { email: "admin@apiauth011.test", role: "admin" });
   await seedSession(config, { token: ADMIN, userId: adminId, role: "admin" });
 });
 afterAll(async () => {
@@ -48,7 +50,7 @@ async function create(email: string) {
     url: "/v1/users",
     cookies: { cgsess: ADMIN },
     headers: { "x-csrf-token": `csrf-${ADMIN}` },
-    payload: { email, role: "viewer" },
+    payload: { email, role: "viewer", totp_code: await freshCode(config, adminId) },
   });
 }
 

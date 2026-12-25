@@ -1,7 +1,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
-import { buildTestApp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { buildTestApp, freshCode, insertUserDirect, seedSession } from "./helpers/db.js";
 import { ensureAgent, insertAlertRow, insertIncidentRow } from "./helpers/read-schema.js";
 
 // dashapi_ac_001 (SPEC-026 §Operational §1; blocks CI) — the roles. For each route of §Data
@@ -29,7 +29,9 @@ interface Route {
   path: string;
   roles: Role[];
   mutation: boolean;
-  body?: unknown;
+  body?: object;
+  /** Whether the body also takes a fresh code of the session's user (SPEC-037 §Operational §2). */
+  code?: boolean;
   /** For a route whose body here is refused past the role check (a wrong current password),
    *  the denied row that shows the request passed it. */
   refusedPast?: string;
@@ -74,6 +76,7 @@ const SECTION_3: Route[] = [
     roles: ADMIN,
     mutation: true,
     body: { email: `created-${globalThis.crypto.randomUUID()}@dashapi001.test`, role: "viewer" },
+    code: true,
     expect: 201,
   },
   {
@@ -82,6 +85,7 @@ const SECTION_3: Route[] = [
     roles: ADMIN,
     mutation: true,
     body: { role: "viewer" },
+    code: true,
     expect: 200,
   },
   {
@@ -90,6 +94,7 @@ const SECTION_3: Route[] = [
     roles: ADMIN,
     mutation: true,
     body: { status: "active" },
+    code: true,
     expect: 200,
   },
   {
@@ -98,6 +103,7 @@ const SECTION_3: Route[] = [
     roles: ADMIN,
     mutation: true,
     body: {},
+    code: true,
     expect: 409,
   },
   {
@@ -106,6 +112,7 @@ const SECTION_3: Route[] = [
     roles: ADMIN,
     mutation: true,
     body: {},
+    code: true,
     expect: 201,
   },
   {
@@ -217,16 +224,20 @@ function urlOf(route: Route): string {
   return route.path.replace(":id", id);
 }
 
-function send(route: Route, opts: { role?: Role; csrf?: boolean; url?: string }) {
+/** The route's request; with `opts.role`, that role's session and, where the route takes one, a
+ *  valid code of its user, so that the role alone decides. */
+async function send(route: Route, opts: { role?: Role; csrf?: boolean; url?: string }) {
   const cookies = opts.role ? { cgsess: token(opts.role) } : undefined;
   const headers =
     opts.role && opts.csrf !== false ? { "x-csrf-token": `csrf-${token(opts.role)}` } : undefined;
+  const code =
+    route.code && opts.role ? { totp_code: await freshCode(config, ids[opts.role]) } : {};
   return apph.app.inject({
     method: route.method,
     url: opts.url ?? urlOf(route),
     cookies,
     headers,
-    ...(route.method === "POST" ? { payload: route.body ?? {} } : {}),
+    ...(route.method === "POST" ? { payload: { ...route.body, ...code } } : {}),
   });
 }
 
@@ -442,6 +453,7 @@ describe("the order of checks of the new user routes", () => {
     "/v1/enrollment-tokens/:id/withdraw",
     "/v1/agents/:id/revoke",
   ]) {
+    const route = SECTION_3.find((r) => r.path === path);
     test(`${path}: a non-canonical :id is a 404 before the body, an extra field a 400`, async () => {
       const before = await snapshot();
       const mark = await lastAuditId();
@@ -462,7 +474,8 @@ describe("the order of checks of the new user routes", () => {
       const extra = await apph.app.inject({
         method: "POST",
         url: urlOf({ method: "POST", path, roles: ADMIN, mutation: true }),
-        payload: { x: 1 },
+        // With the code an act takes, so that the extra field alone is refused.
+        payload: { ...(route?.code ? { totp_code: "000000" } : {}), x: 1 },
         ...admin,
       });
       expect(extra.statusCode).toBe(400);

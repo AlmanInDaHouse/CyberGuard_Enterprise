@@ -6,6 +6,7 @@ import {
   buildTestApp,
   completeInvitationAsHolder,
   currentTotp,
+  freshCode,
   insertUserDirect,
   seedSession,
   sessionExists,
@@ -27,11 +28,13 @@ let adminId: string;
 const asAdmin = { cookies: { cgsess: ADMIN }, headers: { "x-csrf-token": `csrf-${ADMIN}` } };
 const NEW_PASSWORD = "Reset-passw0rd-005";
 
-function reset(userId: string, as = asAdmin) {
+/** A reset by `as`, the session of the user `by`, with a fresh code of theirs (SPEC-037
+ *  §Operational §2). */
+async function reset(userId: string, as = asAdmin, by = adminId) {
   return apph.app.inject({
     method: "POST",
     url: `/v1/users/${userId}/reset`,
-    payload: {},
+    payload: { totp_code: await freshCode(config, by) },
     ...as,
   });
 }
@@ -191,12 +194,12 @@ test("a reset admin no longer counts as the last active admin's peer", async () 
     cookies: { cgsess: "tok-dashapi005-orga" },
     headers: { "x-csrf-token": "csrf-tok-dashapi005-orga" },
   };
-  expect((await reset(b, asA)).statusCode).toBe(201);
+  expect((await reset(b, asA, a)).statusCode).toBe(201);
   // b is an active admin whose credentials were cleared: a may not remove themself.
   const demote = await apph.app.inject({
     method: "POST",
     url: `/v1/users/${a}/role`,
-    payload: { role: "analyst" },
+    payload: { role: "analyst", totp_code: await freshCode(config, a) },
     ...asA,
   });
   expect(demote.statusCode).toBe(409);
