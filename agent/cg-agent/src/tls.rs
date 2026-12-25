@@ -332,13 +332,21 @@ pub struct SecureSender {
 }
 
 /// The host and the port of an `https://host[:port]` URL; `None` for a URL
-/// of another scheme.
+/// of another scheme. An IPv6 address is in brackets there, and without them
+/// here, as the connection and the certificate's check take it.
 pub(crate) fn host_and_port(server_url: &str) -> Option<(String, u16)> {
     let after = server_url.strip_prefix("https://")?;
     let authority = match after.find('/') {
         Some(i) => &after[..i],
         None => after,
     };
+    if let Some((address, rest)) = authority
+        .strip_prefix('[')
+        .and_then(|bracketed| bracketed.split_once(']'))
+    {
+        let port = rest.strip_prefix(':').and_then(|port| port.parse().ok());
+        return Some((address.to_string(), port.unwrap_or(443)));
+    }
     Some(match authority.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(443)),
         None => (authority.to_string(), 443),
@@ -544,9 +552,14 @@ impl SecureSender {
         path: &str,
         body: &[u8],
     ) -> Result<Answer, ExchangeFail> {
+        // A header names an IPv6 address as a URL does.
+        let host = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
         let request = format!(
-            "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-            self.host,
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
         for chunk in [request.as_bytes(), body] {
@@ -794,9 +807,30 @@ fn parse_status(buf: &[u8]) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use super::{certificates_from_pem, keep_limit, may_reuse, untrusted_server_cert};
+    use super::{
+        certificates_from_pem, host_and_port, keep_limit, may_reuse, untrusted_server_cert,
+    };
     use crate::errors::TlsError;
     use std::time::Duration;
+
+    #[test]
+    fn the_host_and_the_port_of_a_servers_url() {
+        for (url, host, port) in [
+            ("https://cyberguard.test:8443", "cyberguard.test", 8443),
+            ("https://cyberguard.test/", "cyberguard.test", 443),
+            ("https://192.0.2.10:8443/v1", "192.0.2.10", 8443),
+            ("https://[2001:db8::10]:8443", "2001:db8::10", 8443),
+            ("https://[2001:db8::10]/", "2001:db8::10", 443),
+        ] {
+            let expected = Some((host.to_string(), port));
+            assert_eq!(host_and_port(url), expected, "{url}");
+            // What the certificate's check is given.
+            assert!(rustls::pki_types::ServerName::try_from(host).is_ok());
+        }
+        // In its brackets an address is no name a certificate can have.
+        assert!(rustls::pki_types::ServerName::try_from("[2001:db8::10]").is_err());
+        assert_eq!(host_and_port("http://cyberguard.test"), None);
+    }
 
     // SPEC-003 Amendment 2026-12-06, AC-014: item 1's decision.
 

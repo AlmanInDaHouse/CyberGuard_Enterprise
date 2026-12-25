@@ -24,8 +24,8 @@ use super::state::{
     to_the_millisecond, Document, Phase, Settled, Standing, State, StateFile, Writer,
 };
 use super::{
-    stamp, Acts, CommandResult, CommandState, Filters, IsolationState, NotInstalled, Outcome, Pin,
-    Step, COMMANDS_PER_ANSWER, MAX_WAITING, REFUSALS_KEPT, RESULTS_PER_BODY,
+    stamp, Acts, CommandResult, CommandState, Filters, IsolationState, Outcome, Pin, Step,
+    COMMANDS_PER_ANSWER, MAX_WAITING, REFUSALS_KEPT, RESULTS_PER_BODY,
 };
 use crate::config::AgentConfig;
 use crate::tls::Connections;
@@ -117,7 +117,7 @@ impl Setup {
                 state
             }
         };
-        Self::new(state, Arc::new(NotInstalled), false)
+        Self::new(state, console_acts(), false)
     }
 
     /// The installed service's, on its own state.
@@ -125,7 +125,7 @@ impl Setup {
         Self::new(state, acts, true)
     }
 
-    /// The platform's acts.
+    /// Other acts (tests).
     pub fn with_acts(mut self, acts: Arc<dyn Acts>) -> Self {
         self.acts = acts;
         self
@@ -160,6 +160,16 @@ impl Setup {
         self.fault = Some(Arc::new(hook));
         self
     }
+}
+
+/// A console's acts: a kill where the platform has one, and nothing on the
+/// filters anywhere.
+fn console_acts() -> Arc<dyn Acts> {
+    #[cfg(windows)]
+    let acts = super::acts::ConsoleActs::new();
+    #[cfg(not(windows))]
+    let acts = super::NotInstalled;
+    Arc::new(acts)
 }
 
 /// An order that waits for the worker, or is with it.

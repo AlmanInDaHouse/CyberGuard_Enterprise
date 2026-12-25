@@ -1,7 +1,6 @@
 //! The response channel (SPEC-037, ADR-0023): the orders the server's
 //! answers carry, each signed by the api's command key, and what the agent
-//! reports of them. This module acts on nothing Windows holds: what does is
-//! behind [`Acts`].
+//! reports of them. What an order changes on the host is behind [`Acts`].
 //!
 //!   - `command`      — an order's form and the five checks (§Data contracts
 //!     §1, §Operational §4), a pure function.
@@ -11,6 +10,13 @@
 //!     body's members, the answers' orders, the acknowledgements, the state
 //!     by the filters, and the server's addresses while isolated.
 //!   - `worker`       — the thread that obeys, one order at a time.
+//!   - `filters`      — the exact set of an isolation's filters, and what a
+//!     host's say of it (§5), pure functions.
+//!   - `kill`         — the process an order names, checked and ended (§8).
+//!   - `resolvers`    — the host's DNS resolvers (§5).
+//!   - `release`      — the local release's verb (§9).
+//!   - `wfp`, `acts`  — on Windows, the filters in the filtering platform, and
+//!     the implementations of [`Acts`].
 //!
 //! Every line it logs names ids, actions, outcomes and steps, never a path
 //! or an account (§Operational §11).
@@ -20,10 +26,18 @@ use std::net::{IpAddr, SocketAddr};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+pub mod acts;
 pub mod channel;
 pub mod command;
+pub mod filters;
 pub mod first_answer;
+pub mod kill;
+pub mod release;
+pub mod resolvers;
 pub mod state;
+#[cfg(windows)]
+pub mod wfp;
 mod worker;
 
 pub use channel::{Channel, Fault, Guard, Moment, Setup};

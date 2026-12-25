@@ -1,0 +1,155 @@
+//! What Windows does of the response channel's orders: the installed
+//! service's acts, and a console's, which is a kill alone (SPEC-037
+//! §Operational §5, §7 and §8).
+//!
+//! A failure's word is the report's; its Windows code is a line of the
+//! agent's log, with the step it failed at and no path (§Operational §11).
+
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
+
+use super::filters::{self, Filter};
+use super::wfp::{self, Refusal};
+use super::{kill, resolvers, Acts, Detail, Ending, Filters, KillTarget, NotInstalled, Plan};
+use crate::paths::DevicePathMap;
+
+/// The acts of the installed service.
+pub struct InstalledActs {
+    paths: DevicePathMap,
+    /// Why the filters could not be read last time, so that a reading before
+    /// every POST logs a failure once.
+    unread: Mutex<Option<Refusal>>,
+}
+
+impl Default for InstalledActs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InstalledActs {
+    /// The drives are read here, at the agent's start, as those its Launches
+    /// are rendered with are.
+    pub fn new() -> Self {
+        InstalledActs {
+            paths: DevicePathMap::from_system(),
+            unread: Mutex::new(None),
+        }
+    }
+}
+
+/// A set for the program this process runs.
+fn for_this_program(set: impl FnOnce(&[u8]) -> Vec<Filter>) -> Result<Vec<Filter>, Refusal> {
+    let path = std::env::current_exe().map_err(|e| Refusal {
+        step: "find the agent's executable",
+        code: e.raw_os_error().unwrap_or_default() as u32,
+    })?;
+    Ok(set(&wfp::application(&path)?))
+}
+
+/// The report's word for a change Windows refused, whose cause is logged.
+fn refused(refusal: Refusal) -> Detail {
+    let Refusal { step, code } = refusal;
+    tracing::error!(
+        step,
+        code,
+        "the filtering platform refused a change of the isolation"
+    );
+    Detail::FilteringPlatform
+}
+
+impl Acts for InstalledActs {
+    fn filters(&self) -> Filters {
+        let mut unread = self
+            .unread
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match wfp::read() {
+            Ok(found) => {
+                *unread = None;
+                filters::reading(&found)
+            }
+            Err(refusal) => {
+                if unread.replace(refusal) != Some(refusal) {
+                    let Refusal { step, code } = refusal;
+                    tracing::warn!(step, code, "the isolation's filters could not be read");
+                }
+                Filters::Unknown
+            }
+        }
+    }
+
+    fn resolvers(&self) -> Vec<IpAddr> {
+        resolvers::of_this_host().unwrap_or_else(|code| {
+            // The agent still has the addresses it recorded.
+            tracing::warn!(code, "the host's resolvers could not be read");
+            Vec::new()
+        })
+    }
+
+    fn isolate(&self, plan: &Plan) -> Result<(), Detail> {
+        for_this_program(|program| filters::set(plan, program))
+            .and_then(|set| wfp::apply(&set))
+            .map_err(refused)
+    }
+
+    fn replace_server(&self, server: &[SocketAddr]) -> Result<(), Detail> {
+        for_this_program(|program| filters::server(server, program))
+            .and_then(|permits| wfp::replace_server(&permits))
+            .map_err(refused)
+    }
+
+    fn release(&self) -> Result<(), Detail> {
+        wfp::remove().map_err(refused)
+    }
+
+    fn kill(&self, target: &KillTarget) -> Ending {
+        kill::kill(target, &self.paths)
+    }
+}
+
+/// A console's: it ends a process and nothing else, so that no run on a
+/// developer's machine reaches its filters, not even to read them.
+pub struct ConsoleActs {
+    paths: DevicePathMap,
+}
+
+impl Default for ConsoleActs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ConsoleActs {
+    pub fn new() -> Self {
+        ConsoleActs {
+            paths: DevicePathMap::from_system(),
+        }
+    }
+}
+
+impl Acts for ConsoleActs {
+    fn filters(&self) -> Filters {
+        NotInstalled.filters()
+    }
+
+    fn resolvers(&self) -> Vec<IpAddr> {
+        NotInstalled.resolvers()
+    }
+
+    fn isolate(&self, plan: &Plan) -> Result<(), Detail> {
+        NotInstalled.isolate(plan)
+    }
+
+    fn replace_server(&self, server: &[SocketAddr]) -> Result<(), Detail> {
+        NotInstalled.replace_server(server)
+    }
+
+    fn release(&self) -> Result<(), Detail> {
+        NotInstalled.release()
+    }
+
+    fn kill(&self, target: &KillTarget) -> Ending {
+        kill::kill(target, &self.paths)
+    }
+}
