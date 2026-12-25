@@ -677,7 +677,22 @@ describe("responseapi_ac_002 — a secret that does not open", () => {
         [action, "denied"],
       ]);
       expect(await isUsed(admin.userId, code), name).toBe(false);
+      // Refused as a wrong code is: the slot is kept.
+      expect(await refusals(admin.userId), name).toBe(1);
     }
+  });
+
+  test("nor does one whose user has a secret and no confirmed factor", async () => {
+    const admin = await signedIn();
+    // What `create-user` writes before the factor's confirmation: a secret, not yet enrolled.
+    await pool.query("UPDATE users SET totp_enrolled = false WHERE user_id = $1", [admin.userId]);
+    const act = await (ACTS[0] as Act).prepare();
+    const code = currentTotp();
+    const res = await post(admin, act.url, { ...act.body, totp_code: code });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "totp_rejected" });
+    expect(await isUsed(admin.userId, code)).toBe(false);
+    expect(await refusals(admin.userId)).toBe(1);
   });
 
   test("a change to the role a user already has asks for a code too", async () => {
