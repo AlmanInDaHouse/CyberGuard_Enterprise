@@ -108,9 +108,10 @@ jobs:
       # the adoption's (package_adoption_service), #105 (install_ac_010's
       # heartbeat line), #114 (the adoption's code 10 with the real lock) and
       # #256 (install_ac_018's line of a real `STOP`), closed without landing
-      # (CLAUDE.md compensating control 1).
+      # (CLAUDE.md compensating control 1). install_ac_021's, a start that
+      # gives the agent a command key, is a probe of its own.
       - name: "cargo test, the SCM and SYSTEM tests (scm-tests)"
-        run: cargo test -p cg-agent --features scm-tests --no-fail-fast --test install_ac_007_service --test install_ac_004_custody_service --test install_ac_013_migration --test package_adoption_service -- --test-threads=1
+        run: cargo test -p cg-agent --features scm-tests --no-fail-fast --test install_ac_007_service --test install_ac_004_custody_service --test install_ac_013_migration --test package_adoption_service --test install_ac_021_command_key_service -- --test-threads=1
 
       - name: agent version matrix
         run: node .github/scripts/agent-version-matrix.mjs

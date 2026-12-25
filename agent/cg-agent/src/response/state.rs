@@ -723,9 +723,14 @@ impl State {
                 reason,
                 "the response channel's state could not be read and starts anew"
             ),
-            Opening::Refused => tracing::error!(
+            Opening::Refused if self.writer.refused => tracing::error!(
                 reason,
                 "the response channel's state is not the service's alone: it is not read, and the agent takes no order"
+            ),
+            // A key given to this start replaced it (`set_pin`).
+            Opening::Refused => tracing::error!(
+                reason,
+                "the response channel's state was not the service's alone: it was not read, and the key given replaced it"
             ),
         }
     }
@@ -755,5 +760,46 @@ impl Writer {
             .map_err(|reason| self.file.nameless(&reason))?;
         self.written = Some(document.clone());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// §Operational §7: a file that is not the service's alone is an `error`
+    /// line, whose words are true of a start that was given a key too: the
+    /// key replaced it.
+    #[test]
+    fn response_ac_002_an_insecure_file_is_an_error_line_whatever_the_key() {
+        let refused = || State {
+            document: Document::default(),
+            writer: Writer {
+                file: StateFile::memory(),
+                written: None,
+                refused: true,
+            },
+            opening: Opening::Refused,
+            note: Some("response.json is hard-linked".to_string()),
+        };
+        let opening = |state: &State| {
+            let ((), lines) = crate::test_log::capture(|| state.log_opening());
+            assert_eq!(lines.len(), 1, "one line: {lines:#?}");
+            assert_eq!(lines[0]["level"], "ERROR");
+            let fields = &lines[0]["fields"];
+            assert_eq!(fields["reason"], "response.json is hard-linked");
+            fields["message"].as_str().expect("a message").to_string()
+        };
+
+        let mut state = refused();
+        state.set_pin(None).expect("no key");
+        assert!(opening(&state).ends_with("the agent takes no order"));
+
+        // The basepoint's bytes: any valid key does.
+        let key = "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY";
+        let mut state = refused();
+        state.set_pin(Pin::parse(key).as_ref()).expect("written");
+        assert!(state.document().pin().is_some(), "a valid key");
+        assert!(opening(&state).ends_with("the key given replaced it"));
     }
 }

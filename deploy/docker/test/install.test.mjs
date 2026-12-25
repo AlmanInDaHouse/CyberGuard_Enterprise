@@ -216,10 +216,12 @@ test("SPEC-024: the agent's exit codes list every code of the service, the purge
   }
   // The purge start's argument refusal (migration.rs) and its entry 1001 (mod.rs); the start's
   // refusals of the migration's argument (2) and of a staging or legacy directory that counts (5),
-  // SPEC-024 Amendment 2026-11-20, point 2.
+  // SPEC-024 Amendment 2026-11-20, point 2; and the start's refusal of a command key (2), its
+  // second Amendment 2026-12-25, point 3.
   for (const [file, line] of [
     ["migration.rs", "cg-agent: invalid purge arguments:"],
     ["mod.rs", "cg-agent: the purge removed the product's data and left nothing"],
+    ["command_key.rs", "cg-agent: invalid command key argument:"],
     ["migration.rs", "cg-agent: invalid migration arguments: --migrate-legacy is given, and the migration of a console installation is not supported"],
     ["migration.rs", "no release of the setup writes a console installation's migration directory, and the product neither adopts nor migrates one; nothing was changed"],
   ]) {

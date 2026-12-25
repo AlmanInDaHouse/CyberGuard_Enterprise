@@ -46,6 +46,10 @@ name = "package_adoption_service"
 required-features = ["scm-tests"]
 
 [[test]]
+name = "install_ac_021_command_key_service"
+required-features = ["scm-tests"]
+
+[[test]]
 name = "response_ac_006_isolated_host"
 required-features = ["response-tests"]
 
