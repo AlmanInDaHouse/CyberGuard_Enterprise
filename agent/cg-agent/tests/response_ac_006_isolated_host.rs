@@ -69,7 +69,6 @@ fn response_ac_006_0_the_watchdog_lifts_what_a_test_leaves() {
     let acts = InstalledActs::new();
     acts.isolate(&whole_plan()).expect("isolate");
     assert_eq!(acts.filters(), Filters::Whole);
-    assert!(netsh_names_the_product(), "Windows' own tool sees it");
     assert!(
         isolation.watchdog_acted(Duration::from_secs(30)),
         "the watchdog acted"
@@ -332,6 +331,9 @@ fn response_ac_006_system_and_administrators_alone_can_change_it() {
         .map(|list| list.replacen("D:PAI(", "D:P(", 1))
         .collect();
     assert_eq!(lists, [wfp::OBJECT_SDDL]);
+    // Windows' own tool sees it, which is what its silence means elsewhere. It
+    // can take longer than the bound of the watchdog's test.
+    assert!(netsh_names_the_product());
 }
 
 /// §Operational §5, *Following the server*: the server's permits alone change,
