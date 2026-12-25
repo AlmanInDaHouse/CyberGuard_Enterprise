@@ -3,7 +3,8 @@
 **Status:** DRAFT template for the customer and its counsel. Not legal advice and not a decision
 of the owner. Written at commit `63cab32` (`main`, 2026-12-18); the description of what CyberGuard
 collects cites the repository at that commit, and what it says of the orders to a device is restated
-with SPEC-037's code; a later release can change it: the customer
+with SPEC-037's code, and of a device that stops reporting with SPEC-036's; a later release can
+change it: the customer
 re-reads [`docs/security/data-inventory.md`](../security/data-inventory.md) at the release it
 installs. The customer is the controller and issues this notice in its own name
 (`docs/operations/data-protection.md:3`); the vendor supplies the product facts only. Text in
@@ -81,6 +82,11 @@ When you use a monitored device, the agent records:
   addresses visited by name, or DNS queries (`docs/security/data-inventory.md:139-164`).
 - **The device's name**, which may include your name if the device is named after you
   (`docs/security/data-inventory.md:215-227`).
+- **That the device is on, and when it leaves**: the agent reports regularly while the device is on,
+  and says when the device shuts down, restarts or goes to sleep (some laptops say so when their
+  screen turns off) and when the agent itself is stopped. This can show when you were using the
+  device. It does not say who was at it
+  (`docs/security/data-inventory.md:221-222`, `:227-231`).
 
 **Not collected** (`docs/security/data-inventory.md:285-310`): the content of files, documents,
 email or chat; browser history or web addresses; keystrokes, clipboard, screenshots, screen,
@@ -107,6 +113,10 @@ and why, and nobody can delete that record in the current version.
 - Notifications of incidents sent by email to [recipient] and to [a messaging or ticketing
   service]: in their supplied form these carry the incident's title, severity and device identifier, not your name,
   addresses or program paths (`docs/security/data-inventory.md:339-340`).
+- [Where [Customer] has set up email for the system:] a daily email to [recipient] that lists the
+  devices that have stopped reporting, each with its name, which may include yours, since when, and
+  whether it had said that it was shutting down or going to sleep
+  (`docs/security/data-inventory.md:339`).
 - [Service providers that operate or support the system for [Customer], under a data-processing
   agreement.]
 
@@ -121,6 +131,16 @@ and why, and nobody can delete that record in the current version.
   details (for example an address or a program path) after the event itself is deleted, with no automatic deletion in the
   current version (`docs/security/data-inventory.md:256-264`). [Customer's period and how it is
   applied.]
+- That a device was on: its regular reports, [30 days] after they reach the server (default 30
+  days, settable from 7 to 3650 by [Customer]). Of what it said as it left, and of the last time it
+  stopped reporting for 5 minutes or more, only the latest, with no automatic deletion in the current
+  version (`docs/security/data-inventory.md:221-222`).
+- The times a device stopped reporting without saying why, for 15 minutes or more; those of 5 or
+  more after the agent was stopped; and those of 5 or more after which the agent had started again
+  while Windows had not: when each began and ended, and how. One that raised no alert is deleted 30
+  days after it ended, or after the device was withdrawn from the system; one that raised an alert is
+  kept with it, with no automatic deletion in the current version. No other shutdown or sleep that the
+  device announced is in this list (`docs/security/data-inventory.md:336`).
 - Backups: [period set by [Customer]].
 
 ### 7. Automated processing
