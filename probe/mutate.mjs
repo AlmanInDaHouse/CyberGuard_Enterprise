@@ -6,6 +6,8 @@ const DEFECTS = {
   "never-lifts": [[S + "verbs.rs", "    step.uninstallation\n        && installed", "    false && step.uninstallation\n        && installed"]],
   "always-lifts": [[S + "verbs.rs", "    step.uninstallation\n        && installed", "    true || step.uninstallation\n        && installed"]],
   "lifts-nothing": [[S + "verbs.rs", "wfp::remove()", "wfp::read().map(drop)"]],
+  "lifts-on-every-run": [[S + "verbs.rs", "    if step.uninstallation && lifts_isolation(step, installed().as_ref()) {", "    let _ = (&installed, lifts_isolation);\n    if true {"]],
+  "key-lost-without-one": [[S + "verbs.rs", "let command_key = typed.or(given);", "let command_key = typed.or(given).or(cg_agent::service::command_key::CommandKey::parse(\"none\"));"]],
   "key-lost": [
     [S + "verbs.rs", "let command_key = typed.or(given);", 'let command_key = typed.or(given).or(cg_agent::service::command_key::CommandKey::parse("none"));'],
     [S + "preflight.rs", '        inputs::command_key(self.command_key.as_deref().unwrap_or(""))\n            .map_err(|reason| Refusal::new(INVALID_INPUT, format!("invalid input: {reason}")))', '        Ok(inputs::command_key(self.command_key.as_deref().unwrap_or("")).unwrap_or(None))'],

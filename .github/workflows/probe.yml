@@ -22,14 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - defect: key-not-passed never-lifts
-            tests: the_command_key an_isolation_outlives refusals_pass_through
-          - defect: always-lifts
-            tests: an_isolation_outlives an_installation_s_rollback_purges_nothing
-          - defect: lifts-nothing
-            tests: an_isolation_outlives
-          - defect: key-lost
-            tests: the_command_key refusals_pass_through the_wizard_
+          - defect: lifts-on-every-run
+            tests: an_installation_s_rollback_purges_nothing an_isolation_outlives
+          - defect: key-lost-without-one
+            tests: is_pinned_by_an_installation_and_kept_by_an_upgrade
     env:
       CG_RELEASE_VERSION: "1.2.3"
     steps:
