@@ -49,6 +49,11 @@ pub const TEMPORARY: &str = "agent.toml.hygiene-tmp";
 pub const RECORD: &str = "migration.json";
 /// `migration.json`'s rewrite goes through this name beside it.
 pub const RECORD_TEMPORARY: &str = "migration.json.rewrite-tmp";
+/// The response channel's state (SPEC-024's second Amendment 2026-12-25,
+/// point 4).
+pub const RESPONSE: &str = "response.json";
+/// `response.json`'s rewrite goes through this name beside it.
+pub const RESPONSE_TEMPORARY: &str = "response.json.rewrite-tmp";
 /// The configuration the setup staged (the Amendment 2026-11-09, item 3).
 pub const STAGED_CONFIG: &str = "agent.toml.setup";
 /// The trust anchor the setup staged.
@@ -96,7 +101,7 @@ pub const LOGS: [&str; 7] = [
 ];
 
 /// Every name above, once.
-pub const ALL: [&str; 29] = [
+pub const ALL: [&str; 31] = [
     PRODUCT_ROOT,
     DATA_ROOT,
     STAGING,
@@ -116,6 +121,8 @@ pub const ALL: [&str; 29] = [
     TEMPORARY,
     RECORD,
     RECORD_TEMPORARY,
+    RESPONSE,
+    RESPONSE_TEMPORARY,
     STAGED_CONFIG,
     STAGED_ANCHOR,
     ATTEMPT,

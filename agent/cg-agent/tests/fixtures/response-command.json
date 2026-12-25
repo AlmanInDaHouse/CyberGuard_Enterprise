@@ -1,0 +1,182 @@
+{
+  "about": "SPEC-037 response_ac_001's known answer, written by make-response-command.mjs: do not edit. The seed is a test's and signs nothing else.",
+  "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "key_id": "sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+  "input": {
+    "command_version": "1",
+    "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+    "org_id": "org-test",
+    "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+    "sequence": 7,
+    "action": "kill",
+    "params": {
+      "pid": 4312,
+      "created_time": "1798192800123456700",
+      "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+    },
+    "issued_at": "2026-12-25T10:00:00.000Z",
+    "expires_at": "2026-12-25T10:15:00.000Z"
+  },
+  "canonical": "{\"action\":\"kill\",\"agent_id\":\"01934abc-def0-7000-89ab-0000000000c1\",\"command_id\":\"0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071\",\"command_version\":\"1\",\"expires_at\":\"2026-12-25T10:15:00.000Z\",\"issued_at\":\"2026-12-25T10:00:00.000Z\",\"key_id\":\"sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c\",\"org_id\":\"org-test\",\"params\":{\"created_time\":\"1798192800123456700\",\"image_path\":\"C:\\\\Users\\\\Íñigo Peña\\\\実験\\\\ñandú 🦤.exe\",\"pid\":4312},\"sequence\":7}",
+  "command": {
+    "command_version": "1",
+    "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+    "org_id": "org-test",
+    "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+    "sequence": 7,
+    "action": "kill",
+    "params": {
+      "pid": 4312,
+      "created_time": "1798192800123456700",
+      "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+    },
+    "issued_at": "2026-12-25T10:00:00.000Z",
+    "expires_at": "2026-12-25T10:15:00.000Z",
+    "key_id": "sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+    "signature": "5JdJargJDnhd82JhvqNXTYP7zN09w9SSj756Z8VQeuc_Z-eQnR2urWSShnG2ZAUOgDqBAjg7DphkjwFH9kChDw"
+  },
+  "tampered": [
+    {
+      "change": "another pid",
+      "command": {
+        "command_version": "1",
+        "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+        "org_id": "org-test",
+        "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+        "sequence": 7,
+        "action": "kill",
+        "params": {
+          "pid": 4313,
+          "created_time": "1798192800123456700",
+          "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+        },
+        "issued_at": "2026-12-25T10:00:00.000Z",
+        "expires_at": "2026-12-25T10:15:00.000Z",
+        "key_id": "sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+        "signature": "5JdJargJDnhd82JhvqNXTYP7zN09w9SSj756Z8VQeuc_Z-eQnR2urWSShnG2ZAUOgDqBAjg7DphkjwFH9kChDw"
+      }
+    },
+    {
+      "change": "one letter of the image without its accent",
+      "command": {
+        "command_version": "1",
+        "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+        "org_id": "org-test",
+        "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+        "sequence": 7,
+        "action": "kill",
+        "params": {
+          "pid": 4312,
+          "created_time": "1798192800123456700",
+          "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandu 🦤.exe"
+        },
+        "issued_at": "2026-12-25T10:00:00.000Z",
+        "expires_at": "2026-12-25T10:15:00.000Z",
+        "key_id": "sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+        "signature": "5JdJargJDnhd82JhvqNXTYP7zN09w9SSj756Z8VQeuc_Z-eQnR2urWSShnG2ZAUOgDqBAjg7DphkjwFH9kChDw"
+      }
+    },
+    {
+      "change": "a later expiry",
+      "command": {
+        "command_version": "1",
+        "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+        "org_id": "org-test",
+        "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+        "sequence": 7,
+        "action": "kill",
+        "params": {
+          "pid": 4312,
+          "created_time": "1798192800123456700",
+          "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+        },
+        "issued_at": "2026-12-25T10:00:00.000Z",
+        "expires_at": "2026-12-25T10:16:00.000Z",
+        "key_id": "sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+        "signature": "5JdJargJDnhd82JhvqNXTYP7zN09w9SSj756Z8VQeuc_Z-eQnR2urWSShnG2ZAUOgDqBAjg7DphkjwFH9kChDw"
+      }
+    },
+    {
+      "change": "one more member",
+      "command": {
+        "command_version": "1",
+        "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+        "org_id": "org-test",
+        "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+        "sequence": 7,
+        "action": "kill",
+        "params": {
+          "pid": 4312,
+          "created_time": "1798192800123456700",
+          "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+        },
+        "issued_at": "2026-12-25T10:00:00.000Z",
+        "expires_at": "2026-12-25T10:15:00.000Z",
+        "key_id": "sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+        "signature": "5JdJargJDnhd82JhvqNXTYP7zN09w9SSj756Z8VQeuc_Z-eQnR2urWSShnG2ZAUOgDqBAjg7DphkjwFH9kChDw",
+        "note": "added on the way"
+      }
+    },
+    {
+      "change": "another key's id",
+      "command": {
+        "command_version": "1",
+        "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+        "org_id": "org-test",
+        "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+        "sequence": 7,
+        "action": "kill",
+        "params": {
+          "pid": 4312,
+          "created_time": "1798192800123456700",
+          "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+        },
+        "issued_at": "2026-12-25T10:00:00.000Z",
+        "expires_at": "2026-12-25T10:15:00.000Z",
+        "key_id": "sha256:2642177f804d1ab6c7fd3d7678399a81c802d8018419eb5851c26c3aa30cde48",
+        "signature": "5JdJargJDnhd82JhvqNXTYP7zN09w9SSj756Z8VQeuc_Z-eQnR2urWSShnG2ZAUOgDqBAjg7DphkjwFH9kChDw"
+      }
+    },
+    {
+      "change": "signed by another key under this key's id",
+      "command": {
+        "command_version": "1",
+        "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+        "org_id": "org-test",
+        "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+        "sequence": 7,
+        "action": "kill",
+        "params": {
+          "pid": 4312,
+          "created_time": "1798192800123456700",
+          "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+        },
+        "issued_at": "2026-12-25T10:00:00.000Z",
+        "expires_at": "2026-12-25T10:15:00.000Z",
+        "key_id": "sha256:56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+        "signature": "DYejwW7XmrdteBGsqH-9A3gco0v35DxoN08wp07Y2-Vdoxl8cyIQpdfWYMtSFQYTuz4V4S3ESYVJhup4XRLDCQ"
+      }
+    },
+    {
+      "change": "signed by another key",
+      "command": {
+        "command_version": "1",
+        "command_id": "0199a3c4-5d6e-7f80-9a1b-2c3d4e5f6071",
+        "org_id": "org-test",
+        "agent_id": "01934abc-def0-7000-89ab-0000000000c1",
+        "sequence": 7,
+        "action": "kill",
+        "params": {
+          "pid": 4312,
+          "created_time": "1798192800123456700",
+          "image_path": "C:\\Users\\Íñigo Peña\\実験\\ñandú 🦤.exe"
+        },
+        "issued_at": "2026-12-25T10:00:00.000Z",
+        "expires_at": "2026-12-25T10:15:00.000Z",
+        "key_id": "sha256:2642177f804d1ab6c7fd3d7678399a81c802d8018419eb5851c26c3aa30cde48",
+        "signature": "MbKVKI1YYG_cOPxsKz5NsUmfsUmYyy1tqPBaVAbVLM5Pf1YmisItTwou1R6KgWYQ6BZLRFhW34AccZvxZ4TDAQ"
+      }
+    }
+  ]
+}

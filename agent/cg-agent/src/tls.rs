@@ -16,9 +16,12 @@
 
 use crate::errors::TlsError;
 use crate::identity::Identity;
+use crate::response::Channel;
 use ed25519_dalek::pkcs8::EncodePrivateKey as _;
 use rustls::pki_types::pem::PemObject as _;
-use std::sync::{Arc, Mutex};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -188,7 +191,8 @@ pub enum SendResult {
 }
 
 /// The most bytes of a response kept: a renewal's answer is a certificate
-/// and a few fields.
+/// and a few fields, and a heartbeat's carries at most 48 KiB of orders
+/// (SPEC-037 §Data contracts §3).
 pub const MAX_RESPONSE: usize = 64 * 1024;
 
 /// How long a connection is kept after its handshake (SPEC-003 Amendment
@@ -197,6 +201,9 @@ pub const KEEP_MAX_AGE: Duration = Duration::from_secs(600);
 
 /// The longest a kept connection may sit idle, whatever the server says.
 pub const KEEP_MAX_IDLE: Duration = Duration::from_secs(60);
+
+/// The least time an address of several gets to connect in.
+const MIN_SHARE: Duration = Duration::from_millis(500);
 
 /// How far under the server's `Keep-Alive` `timeout` the keep limit stays.
 pub const KEEP_MARGIN: Duration = Duration::from_secs(2);
@@ -227,12 +234,78 @@ pub fn may_reuse(
     age < KEEP_MAX_AGE && idle < limit && not_after.is_none_or(|end| now <= end)
 }
 
+/// An open connection to the server.
+type Tls = tokio_rustls::client::TlsStream<TcpStream>;
+
 /// A connection kept after an answer (SPEC-003 Amendment 2026-12-06, item 1).
 struct Kept {
-    tls: tokio_rustls::client::TlsStream<TcpStream>,
-    handshake_at: Instant,
+    open: Open,
     idle_since: Instant,
     limit: Duration,
+}
+
+/// A connection whose handshake completed: the server's certificate verified.
+struct Open {
+    tls: Tls,
+    handshake_at: Instant,
+    /// The address at its other end, when it could be read.
+    address: Option<SocketAddr>,
+    /// [`Connections::mark`] when it began to open.
+    mark: u64,
+}
+
+/// A sender's kept connection, if it has one.
+type KeptSlot = Mutex<Option<Kept>>;
+
+fn taken(slot: &KeptSlot) -> Option<Kept> {
+    slot.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+/// What an isolation needs of the agent's connections (SPEC-037 §Operational
+/// §6): to close the kept ones, whatever pair keeps them, and to tell the
+/// ones opened after it from the ones before. Each connection carries the
+/// mark of the moment it began to open.
+#[derive(Default)]
+pub struct Connections {
+    mark: AtomicU64,
+    slots: Mutex<Vec<Weak<KeptSlot>>>,
+}
+
+impl Connections {
+    /// The mark of a connection that begins to open now.
+    pub fn mark(&self) -> u64 {
+        self.mark.load(Ordering::SeqCst)
+    }
+
+    /// Move the mark on, and give it: what opens from here on carries it or a
+    /// later one.
+    pub fn advance(&self) -> u64 {
+        self.mark.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Close every kept connection. One a request is using is not closed, and
+    /// is not used again: its mark is of the past.
+    pub fn close_kept(&self) {
+        self.advance();
+        let slots = self
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for slot in slots.iter().filter_map(Weak::upgrade) {
+            drop(taken(&slot));
+        }
+    }
+
+    fn register(&self, slot: &Arc<KeptSlot>) {
+        let mut slots = self
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slots.retain(|slot| slot.strong_count() > 0);
+        slots.push(Arc::downgrade(slot));
+    }
 }
 
 /// An answer read whole, and the keep limit it allows its connection, if any.
@@ -252,7 +325,24 @@ pub struct SecureSender {
     timeout: Duration,
     /// The presented certificate's `notAfter`; `None` when it cannot be read.
     not_after: Option<chrono::DateTime<chrono::Utc>>,
-    kept: Mutex<Option<Kept>>,
+    kept: Arc<KeptSlot>,
+    /// The response channel, which says where to connect while the host is
+    /// isolated and hears of each answer (SPEC-037 §Operational §5 and §6).
+    channel: Option<Arc<Channel>>,
+}
+
+/// The host and the port of an `https://host[:port]` URL; `None` for a URL
+/// of another scheme.
+pub(crate) fn host_and_port(server_url: &str) -> Option<(String, u16)> {
+    let after = server_url.strip_prefix("https://")?;
+    let authority = match after.find('/') {
+        Some(i) => &after[..i],
+        None => after,
+    };
+    Some(match authority.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(443)),
+        None => (authority.to_string(), 443),
+    })
 }
 
 impl SecureSender {
@@ -263,19 +353,11 @@ impl SecureSender {
         server_url: &str,
         timeout: Duration,
     ) -> Result<Self, TlsError> {
-        let after = server_url.strip_prefix("https://").ok_or_else(|| {
+        let (host, port) = host_and_port(server_url).ok_or_else(|| {
             TlsError::ClientConfig(format!(
                 "secure path requires an https:// URL, got {server_url}"
             ))
         })?;
-        let authority = match after.find('/') {
-            Some(i) => &after[..i],
-            None => after,
-        };
-        let (host, port) = match authority.rsplit_once(':') {
-            Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(443)),
-            None => (authority.to_string(), 443),
-        };
         let server_name = rustls::pki_types::ServerName::try_from(host.clone())
             .map_err(|e| TlsError::ClientConfig(format!("invalid server name {host}: {e}")))?;
         Ok(Self {
@@ -285,8 +367,23 @@ impl SecureSender {
             port,
             timeout,
             not_after: None,
-            kept: Mutex::new(None),
+            kept: Arc::default(),
+            channel: None,
         })
+    }
+
+    /// Connect where `channel` says, and tell it of each answer.
+    pub fn over(mut self, channel: Arc<Channel>) -> Self {
+        channel.connections().register(&self.kept);
+        self.channel = Some(channel);
+        self
+    }
+
+    /// The mark of a connection opened now.
+    fn mark(&self) -> u64 {
+        self.channel
+            .as_ref()
+            .map_or(0, |channel| channel.connections().mark())
     }
 
     /// The `notAfter` of the certificate this sender presents: a connection
@@ -303,19 +400,15 @@ impl SecureSender {
     }
 
     fn take_kept(&self) -> Option<Kept> {
-        self.kept
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
+        taken(&self.kept)
     }
 
-    /// Keep `tls` for the next request when `answer` allows it.
-    fn keep(
-        &self,
-        tls: tokio_rustls::client::TlsStream<TcpStream>,
-        handshake_at: Instant,
-        answer: &Answer,
-    ) {
+    /// `open` gave `answer`: tell the channel, and keep the connection for the
+    /// next request when the answer allows it.
+    fn answered(&self, open: Open, answer: &Answer) {
+        if let Some(channel) = &self.channel {
+            channel.answered(open.address, open.mark);
+        }
         let Some(limit) = answer.keep else {
             return;
         };
@@ -323,8 +416,7 @@ impl SecureSender {
             .kept
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Kept {
-            tls,
-            handshake_at,
+            open,
             idle_since: Instant::now(),
             limit,
         });
@@ -335,26 +427,23 @@ impl SecureSender {
     pub async fn send(&self, path: &str, body: &[u8]) -> SendResult {
         let now = Instant::now();
         let reusable = self.take_kept().filter(|kept| {
-            may_reuse(
-                now.duration_since(kept.handshake_at),
-                now.duration_since(kept.idle_since),
-                kept.limit,
-                self.not_after,
-                chrono::Utc::now(),
-            )
+            // An isolation closes what was opened before it.
+            kept.open.mark == self.mark()
+                && may_reuse(
+                    now.duration_since(kept.open.handshake_at),
+                    now.duration_since(kept.idle_since),
+                    kept.limit,
+                    self.not_after,
+                    chrono::Utc::now(),
+                )
         });
-        if let Some(Kept {
-            mut tls,
-            handshake_at,
-            ..
-        }) = reusable
-        {
+        if let Some(Kept { mut open, .. }) = reusable {
             // Item 2: before any byte of the answer, the connection's failure
             // is not the server's word on the certificate, which it accepted
             // at this connection's handshake.
-            return match self.exchange(&mut tls, path, body).await {
+            return match self.exchange(&mut open.tls, path, body).await {
                 Ok(answer) => {
-                    self.keep(tls, handshake_at, &answer);
+                    self.answered(open, &answer);
                     SendResult::Status(answer.status, answer.body, Connection::Kept)
                 }
                 Err(
@@ -364,22 +453,10 @@ impl SecureSender {
             };
         }
 
-        let tcp = match tokio::time::timeout(
-            self.timeout,
-            TcpStream::connect((self.host.as_str(), self.port)),
-        )
-        .await
-        {
-            Ok(Ok(s)) => s,
-            Ok(Err(e)) => return SendResult::Transient(format!("connect: {e}")),
-            Err(_) => return SendResult::Transient("connect timed out".to_string()),
+        let mut open = match self.open().await {
+            Ok(open) => open,
+            Err(failure) => return failure,
         };
-
-        let mut tls = match self.connector.connect(self.server_name.clone(), tcp).await {
-            Ok(s) => s,
-            Err(e) => return classify_handshake_error(&e),
-        };
-        let handshake_at = Instant::now();
 
         // The server cert was validated during the handshake above, so any
         // failure now is about *our* identity. In TLS 1.3 the client
@@ -387,9 +464,9 @@ impl SecureSender {
         // the client certificate, so a client-cert rejection surfaces here
         // — as a cert alert, or (less cleanly) as the server tearing down
         // the connection with no HTTP response. Both mean the same thing.
-        match self.exchange(&mut tls, path, body).await {
+        match self.exchange(&mut open.tls, path, body).await {
             Ok(answer) => {
-                self.keep(tls, handshake_at, &answer);
+                self.answered(open, &answer);
                 SendResult::Status(answer.status, answer.body, Connection::New)
             }
             Err(ExchangeFail::Alert(m)) => SendResult::CertificateAlert(m),
@@ -398,9 +475,72 @@ impl SecureSender {
         }
     }
 
+    /// A new connection: by the server's name, or, while the host is
+    /// isolated, to the addresses its filters permit (SPEC-037 §Operational
+    /// §5). TLS verifies the server's name either way.
+    ///
+    /// Of several addresses each gets a share of the request's time, so that
+    /// one that does not answer leaves time for the next. One whose
+    /// certificate does not verify is passed over, and so is one that refuses
+    /// the agent's in the handshake, before it proved to be the server: a
+    /// resolver that lies must not end an agent whose server has not moved.
+    /// Either is the answer only when every address gave one.
+    async fn open(&self) -> Result<Open, SendResult> {
+        let route = match &self.channel {
+            Some(channel) => channel.route(self.timeout).await,
+            None => None,
+        };
+        let Some(addresses) = route.filter(|addresses| !addresses.is_empty()) else {
+            return self
+                .open_to((self.host.as_str(), self.port), self.timeout)
+                .await;
+        };
+        let share = (self.timeout / (addresses.len() as u32 + 1)).max(MIN_SHARE);
+        let mut fatal = None;
+        let mut failed = None;
+        for address in addresses {
+            let attempt = self.open_to(address, share);
+            match tokio::time::timeout(share, attempt).await {
+                Ok(Ok(open)) => return Ok(open),
+                Ok(Err(SendResult::Transient(m))) => failed = Some(m),
+                Ok(Err(refusal)) => fatal = Some(refusal),
+                Err(_) => failed = Some("connect timed out".to_string()),
+            }
+        }
+        Err(match (failed, fatal) {
+            (None, Some(refusal)) => refusal,
+            (failed, _) => SendResult::Transient(failed.unwrap_or_default()),
+        })
+    }
+
+    /// One connection to `to`, its TCP part within `timeout`.
+    async fn open_to(
+        &self,
+        to: impl tokio::net::ToSocketAddrs,
+        timeout: Duration,
+    ) -> Result<Open, SendResult> {
+        let mark = self.mark();
+        let tcp = match tokio::time::timeout(timeout, TcpStream::connect(to)).await {
+            Ok(Ok(s)) => s,
+            Ok(Err(e)) => return Err(SendResult::Transient(format!("connect: {e}"))),
+            Err(_) => return Err(SendResult::Transient("connect timed out".to_string())),
+        };
+        let address = tcp.peer_addr().ok();
+        let tls = match self.connector.connect(self.server_name.clone(), tcp).await {
+            Ok(s) => s,
+            Err(e) => return Err(classify_handshake_error(&e)),
+        };
+        Ok(Open {
+            tls,
+            handshake_at: Instant::now(),
+            address,
+            mark,
+        })
+    }
+
     async fn exchange(
         &self,
-        tls: &mut tokio_rustls::client::TlsStream<TcpStream>,
+        tls: &mut Tls,
         path: &str,
         body: &[u8],
     ) -> Result<Answer, ExchangeFail> {

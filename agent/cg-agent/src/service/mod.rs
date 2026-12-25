@@ -222,6 +222,14 @@ pub fn check_service_config(path: &Path, config: &AgentConfig) -> Result<(), Str
             path.display()
         ));
     }
+    // SPEC-037 §Operational §7: a console's alone. The service's key comes
+    // with its start, and its state from SYSTEM's custody.
+    if config.response.is_some() {
+        return Err(format!(
+            "cg-agent: invalid config {}: the service takes no [response] table",
+            path.display()
+        ));
+    }
     Ok(())
 }
 
@@ -315,6 +323,17 @@ impl InstalledPaths {
     /// `migration.json` in the data root, after the commit.
     pub fn record(&self) -> PathBuf {
         self.data_root.join(names::RECORD)
+    }
+
+    /// `response.json` in the data root, the response channel's state
+    /// (SPEC-024's second Amendment 2026-12-25, point 4).
+    pub fn response(&self) -> PathBuf {
+        self.data_root.join(names::RESPONSE)
+    }
+
+    /// The name `response.json`'s rewrite goes through.
+    pub fn response_temporary(&self) -> PathBuf {
+        self.data_root.join(names::RESPONSE_TEMPORARY)
     }
 
     /// The configuration the setup staged (Amendment 2026-11-09, item 3).

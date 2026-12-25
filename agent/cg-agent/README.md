@@ -8,6 +8,7 @@ The CyberGuard endpoint agent crate: a single binary implementing [SPEC-001](../
 - With `server.trust_anchor_path` set, runs the secure path: TLS 1.3 mutual authentication and Ed25519-signed envelopes to `/v1/agents/heartbeat`.
 - On Windows the secure path opens an ETW Kernel-Process session and delivers process Launch / Terminate events inside the signed envelope, at least once, in batches of up to 1024 (SPEC-017). A Launch's image path is translated to Win32 form; a Terminate carries the image's base name: ETW reports it cut to 14 characters when it is longer, and the agent restores the whole one when it saw the Launch and the cut name begins that Launch's.
 - On Windows the agent must run **elevated**: an unelevated agent exits with code 9 and says so on stderr (SPEC-005 AC-002, ADR-0010). Other platforms have no capture backend and send heartbeats only.
+- On the secure path the server's answers may carry orders: isolate the host, release it, end a process. The agent checks each against the command key its administrator pinned, records it, obeys it on a thread of its own and reports how it ended ([SPEC-037](../../docs/specs/SPEC-037-response-channel.md)). A console takes its key and its state file's path from a `[response]` table (`command_key`, `state_path`), for development and tests, and isolates nothing; without the table it has no key and refuses every order. The service refuses the table.
 - Without a trust anchor and without `[enrollment]`, the SPEC-001 plain-HTTP heartbeat runs instead (no capture).
 
 ## Build
@@ -34,7 +35,7 @@ See [SPEC-001 §Configuration](../../docs/specs/SPEC-001-agent-heartbeat.md#conf
 cargo test --all
 ```
 
-Integration tests under `tests/` map to the acceptance criteria of each SPEC (`ac_*` SPEC-001, `enroll_ac_*` SPEC-002, `mtls_ac_*` SPEC-003, `process_ac_*` SPEC-005, `capture_ac_*` SPEC-017). The delivery tests feed synthetic events to a TLS mock and run on every platform. The tests that need real ETW are `#[ignore]`d; on Windows, in an elevated terminal:
+Integration tests under `tests/` map to the acceptance criteria of each SPEC (`ac_*` SPEC-001, `enroll_ac_*` SPEC-002, `mtls_ac_*` SPEC-003, `process_ac_*` SPEC-005, `capture_ac_*` SPEC-017, `response_ac_*` SPEC-037). The delivery tests feed synthetic events to a TLS mock and run on every platform. The tests that need real ETW are `#[ignore]`d; on Windows, in an elevated terminal:
 
 ```sh
 cargo test -p cg-agent -- --ignored --test-threads=1
@@ -56,6 +57,7 @@ CI runs both, and the tests, on Linux and Windows (`.github/workflows/rust-ci.ym
 | `main.rs` | Entry point, CLI parsing, logger init, path selection, exit codes. |
 | `lib.rs` | `run` (SPEC-001 plain path) and `run_secure` (secure path with capture). |
 | `delivery.rs` | The secure path's batching, retry and shutdown loop (SPEC-017). |
+| `response/` | The orders of the server's answers: checks, state, worker, reports (SPEC-037). |
 | `etw/` | ETW session, dispatch, ring buffer, created-time cache, hygiene (Windows). |
 | `cges/` | Rendering captured events to the CGES wire shape. |
 | `paths.rs` | Kernel device path → Win32 path translation. |

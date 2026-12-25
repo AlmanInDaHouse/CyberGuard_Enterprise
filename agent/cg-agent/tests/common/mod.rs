@@ -260,6 +260,7 @@ pub fn config_with_url(server_url: &str, interval_seconds: u64) -> AgentConfig {
         enrollment: None,
         tls: None,
         envelope: None,
+        response: None,
     }
 }
 
@@ -556,8 +557,14 @@ pub struct TlsMockServer {
     connections: Arc<AtomicUsize>,
     dropped: Arc<Mutex<Vec<DroppedRequest>>>,
     refusal_reason: Arc<Mutex<Option<String>>>,
+    answer_body: Arc<Mutex<Option<AnswerBody>>>,
     _task: JoinHandle<()>,
 }
+
+/// The body of the answer to an envelope answered with a status, as ingest
+/// carries `commands` in one of any status (SPEC-037 §Data contracts §3);
+/// `None` leaves the body the mock would send without it.
+pub type AnswerBody = Arc<dyn Fn(&Value, u16) -> Option<String> + Send + Sync>;
 
 /// How the mock answers a request (SPEC-003 Amendment 2026-12-06). Without
 /// a plan it answers every request [`AnswerStyle::Close`].
@@ -621,6 +628,7 @@ struct TlsMockState {
     /// When set, a 4xx answer's body names this reason, as ingest's does;
     /// otherwise the body is empty.
     refusal_reason: Arc<Mutex<Option<String>>>,
+    answer_body: Arc<Mutex<Option<AnswerBody>>>,
 }
 
 fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
@@ -751,7 +759,7 @@ impl TlsMockServer {
             TlsMockMode::Normal,
             None,
             responder,
-            port,
+            (Ipv4Addr::LOCALHOST, port),
             pki.agent_pubkey,
             Some(enroll.last_key.clone()),
             None,
@@ -768,12 +776,38 @@ impl TlsMockServer {
             TlsMockMode::Normal,
             None,
             None,
-            0,
+            (Ipv4Addr::LOCALHOST, 0),
             pki.agent_pubkey,
             None,
             Some(plan),
         )
         .await
+    }
+
+    /// A Normal mock that keeps every connection open after its answer, and
+    /// whose `responder` may force the status of any envelope (SPEC-037
+    /// response_ac_007).
+    pub async fn start_keeping(pki: &TlsTestPki, responder: Responder) -> Self {
+        Self::start_with_key_source(
+            pki,
+            TlsMockMode::Normal,
+            None,
+            Some(responder),
+            (Ipv4Addr::LOCALHOST, 0),
+            pki.agent_pubkey,
+            None,
+            Some(Arc::new(|_, _| AnswerStyle::KeepAlive(Some(72)))),
+        )
+        .await
+    }
+
+    /// A mock on `address`, whose certificate names `localhost` and
+    /// 127.0.0.1 alone, so that an agent that reaches another address there
+    /// verified the server's name and not the address (SPEC-037
+    /// response_ac_008).
+    pub async fn start_at(pki: &TlsTestPki, mode: TlsMockMode, address: (Ipv4Addr, u16)) -> Self {
+        Self::start_with_key_source(pki, mode, None, None, address, pki.agent_pubkey, None, None)
+            .await
     }
 
     async fn start_inner(
@@ -799,7 +833,7 @@ impl TlsMockServer {
             mode,
             reject_status,
             responder,
-            port,
+            (Ipv4Addr::LOCALHOST, port),
             agent_pubkey,
             None,
             None,
@@ -813,7 +847,7 @@ impl TlsMockServer {
         mode: TlsMockMode,
         reject_status: Option<u16>,
         responder: Option<Responder>,
-        port: u16,
+        address: (Ipv4Addr, u16),
         agent_pubkey: [u8; 32],
         enrolled_key: Option<Arc<Mutex<Option<[u8; 32]>>>>,
         plan: Option<AnswerPlan>,
@@ -823,10 +857,9 @@ impl TlsMockServer {
         let connections = Arc::new(AtomicUsize::new(0));
         let dropped: Arc<Mutex<Vec<DroppedRequest>>> = Arc::new(Mutex::new(Vec::new()));
         let refusal_reason: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let answer_body: Arc<Mutex<Option<AnswerBody>>> = Arc::new(Mutex::new(None));
         let acceptor = TlsAcceptor::from(Arc::new(build_server_config(pki, mode)));
-        let listener = TcpListener::bind(("127.0.0.1", port))
-            .await
-            .expect("bind tls mock");
+        let listener = TcpListener::bind(address).await.expect("bind tls mock");
         let port = listener.local_addr().expect("local_addr").port();
 
         let state = Arc::new(TlsMockState {
@@ -841,6 +874,7 @@ impl TlsMockServer {
             requests_seen: AtomicUsize::new(0),
             dropped: dropped.clone(),
             refusal_reason: refusal_reason.clone(),
+            answer_body: answer_body.clone(),
         });
 
         let accepted = connections.clone();
@@ -867,12 +901,13 @@ impl TlsMockServer {
             // and on Windows `localhost` resolves to ::1 first, where a
             // refused connection costs ~2 s per POST. The server cert
             // carries a 127.0.0.1 IP SAN.
-            base_url: format!("https://127.0.0.1:{port}"),
+            base_url: format!("https://{}:{port}", address.0),
             received,
             attempts,
             connections,
             dropped,
             refusal_reason,
+            answer_body,
             _task: task,
         }
     }
@@ -880,6 +915,16 @@ impl TlsMockServer {
     /// From now on, name `reason` in the body of every 4xx answer.
     pub fn set_refusal_reason(&self, reason: &str) {
         *self.refusal_reason.lock().expect("refusal reason lock") = Some(reason.to_string());
+    }
+
+    /// Stop listening: the next connection is refused.
+    pub fn stop(&self) {
+        self._task.abort();
+    }
+
+    /// From now on, answer with the body `body` gives (SPEC-037).
+    pub fn set_answer_body(&self, body: AnswerBody) {
+        *self.answer_body.lock().expect("answer body lock") = Some(body);
     }
 
     /// The TLS connections whose handshake completed.
@@ -949,14 +994,20 @@ async fn handle_tls_conn(
                 });
             return Ok(());
         }
-        let status = process_body(&data[body_start..body_end], &state);
+        let (status, envelope) = process_body(&data[body_start..body_end], &state);
         if status == STALL {
             std::future::pending::<()>().await;
         }
         let text = status_text(status);
-        let body = match &*state.refusal_reason.lock().expect("refusal reason lock") {
-            Some(reason) if (400..500).contains(&status) => json!({ "error": reason }).to_string(),
-            _ => String::new(),
+        let given = state.answer_body.lock().expect("answer body lock").clone();
+        let body = match given.and_then(|body| body(&envelope, status)) {
+            Some(body) => body,
+            None => match &*state.refusal_reason.lock().expect("refusal reason lock") {
+                Some(reason) if (400..500).contains(&status) => {
+                    json!({ "error": reason }).to_string()
+                }
+                _ => String::new(),
+            },
         };
         let length = body.len();
         let resp = match style {
@@ -1232,10 +1283,10 @@ fn answer_enroll(body: &[u8], state: &EnrollState) -> (u16, Value) {
     }
 }
 
-fn process_body(body: &[u8], state: &TlsMockState) -> u16 {
+fn process_body(body: &[u8], state: &TlsMockState) -> (u16, Value) {
     let envelope: Value = match serde_json::from_slice(body) {
         Ok(v) => v,
-        Err(_) => return 400,
+        Err(_) => return (400, Value::Null),
     };
     let status = verify_and_accept(&envelope, state);
     state
@@ -1244,10 +1295,10 @@ fn process_body(body: &[u8], state: &TlsMockState) -> u16 {
         .expect("attempts lock")
         .push(MockAttempt {
             status,
-            envelope,
+            envelope: envelope.clone(),
             at: std::time::Instant::now(),
         });
-    status
+    (status, envelope)
 }
 
 fn verify_and_accept(envelope: &Value, state: &TlsMockState) -> u16 {
@@ -1389,6 +1440,7 @@ pub fn secure_fixture(server_url: &str, pki: &TlsTestPki) -> SecureFixture {
         envelope: Some(EnvelopeConfig {
             canonical_form: "JCS".to_string(),
         }),
+        response: None,
     };
 
     let identity = cg_agent::identity::Identity {
