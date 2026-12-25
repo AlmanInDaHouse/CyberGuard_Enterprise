@@ -59,9 +59,9 @@ function IsolationNotes({ several }: { several: boolean }) {
         Work open over the network is lost: remote sessions, files on shares, downloads, calls.
       </li>
       <li>
-        {several ? "Their" : "Its"} virtual machines and Linux subsystems (WSL) lose the network
-        too, with two exceptions to turn off: a virtual machine with an address of its own on the
-        network, a bridged one, is not cut, and WSL with mirrored networking may not be.
+        {several ? "Their" : "Its"} Hyper-V virtual machines and Linux subsystems (WSL) lose the
+        network too. Turn off by hand what may keep it: a machine bridged to the network, WSL with
+        mirrored networking, and the machines of other products.
       </li>
       <li>
         If other computers depend on {several ? "one of them" : "it"}, a file server for example, it
