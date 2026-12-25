@@ -5,7 +5,8 @@ use super::pass::Pass;
 use super::shapes::{is_connection_key_at, is_harmless, is_name_and_sign_at, is_switch};
 use super::units::{
     before, first, holds, is, is_backslash, is_blank, is_curly_double, is_curly_single,
-    is_name_character, is_pair, is_quote, lower, one_of, part, skip, starts_at, within, MARK,
+    is_name_character, is_pair, is_quote, lower, one_of, part, skip, starts_at, value_lines_end,
+    within, MARK,
 };
 use super::words::{command_end, Word};
 
@@ -93,7 +94,8 @@ impl<'w> Value<'w> {
         if after_quote && self.ends_at_quote(p) {
             return p;
         }
-        for i in p..u.len() {
+        let lines = value_lines_end(u, p);
+        for i in p..lines {
             if self.quotes.closes(u, i, self.name) {
                 let slashes = u[p..i].iter().rev().take_while(|&&x| is_backslash(x));
                 return i - slashes.count();
@@ -102,7 +104,7 @@ impl<'w> Value<'w> {
                 return i;
             }
         }
-        u.len().max(p)
+        lines.max(p)
     }
 
     /// Whether a quote before `i` closed the whole value: `"a","b"` and `"a", b`,
@@ -147,10 +149,12 @@ impl<'w> Value<'w> {
     fn ends_at_blank(&self, i: usize) -> bool {
         let u = &self.w.u[..];
         let end = skip(u, i, |x| !is_blank(x));
+        // The last line of a long base64: abcd=
+        let is_padding = is(u, before(i), b'\n') && is(u, before(end), b'=');
         i >= u.len()
             || one_of(u, i, b"|&>;")
             || (is(u, i, b'<') && !starts_at(u, i, MARK))
-            || is_name_and_sign_at(u, i)
+            || (is_name_and_sign_at(u, i) && !is_padding)
             || is_connection_key_at(u, i)
             || is_switch(&u[i..end])
     }
@@ -217,6 +221,7 @@ impl Pass<'_> {
         let u = &w.u[..];
         let is_held = w.held(p) && !w.held(value.sign);
         let end = if is_held { w.held_end(p) } else { u.len() };
+        let end = end.min(value_lines_end(u, p));
         let quote = skip(u, p, is_backslash);
         let quote = holds(u, quote, is_quote).then_some(quote);
         let from = quote.map_or(p, |i| i + 1);

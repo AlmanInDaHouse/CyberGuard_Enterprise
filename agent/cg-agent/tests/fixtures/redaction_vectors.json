@@ -3300,6 +3300,12 @@
     "redacted": false
   },
   {
+    "group": "the forms that are not hidden, each in a line",
+    "line": "dotnet nuget push a.nupkg -k Hunter2",
+    "expected": "dotnet nuget push a.nupkg -k Hunter2",
+    "redacted": false
+  },
+  {
     "group": "scripts inside scripts",
     "line": "cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c second.exe c d /e",
     "expected": "cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c second.exe c d /e",
@@ -3892,5 +3898,2603 @@
     "line": "tool \"password=\" Hunter2x --x",
     "expected": "tool \"password=\" Hunter2x --x",
     "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "set password=x\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "set password=<redacted>\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "set password=x\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "set password=<redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"set password=x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"set password=<redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"set password=x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"set password=<redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"set password=x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"set password=<redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"set password=x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"set password=<redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"set password=x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"set password=<redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"set password=x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"set password=<redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe --password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe --password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe --my-key\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe --my-key\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "echo password\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "echo password\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"echo password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"echo password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"echo password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"echo password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"echo password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"echo password\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"echo password\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe password:\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe password:\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe password =\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe password =\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "rabbitmqctl change_password bob x\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "rabbitmqctl change_password bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "rabbitmqctl change_password bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "rabbitmqctl change_password bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"rabbitmqctl change_password bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"rabbitmqctl change_password bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"rabbitmqctl change_password bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"rabbitmqctl change_password bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"rabbitmqctl change_password bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"rabbitmqctl change_password bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"rabbitmqctl change_password bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"rabbitmqctl change_password bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"rabbitmqctl change_password bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"rabbitmqctl change_password bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"rabbitmqctl change_password bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"rabbitmqctl change_password bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"npm config set _auth\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"npm config set _auth\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe --authorization Basic\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe --authorization Basic\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"curl -H Authorization: Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"curl -H Authorization: Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe 'DB_PASSWORD',\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe 'DB_PASSWORD',\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe 'DB_PASSWORD',\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe 'DB_PASSWORD',\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe 'DB_PASSWORD',\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe 'DB_PASSWORD',\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe 'DB_PASSWORD',\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe 'DB_PASSWORD',\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe 'DB_PASSWORD',\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe 'DB_PASSWORD',\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe 'DB_PASSWORD',\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe 'DB_PASSWORD',\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe SetPassword(\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe SetPassword(\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe SetPassword(\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe SetPassword(\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe SetPassword(\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe SetPassword(\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe SetPassword(\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe SetPassword(\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe SetPassword(\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe SetPassword(\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe SetPassword(\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe SetPassword(\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe Bearer\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe Bearer\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "net user bob x\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "net user bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "net user bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "net user bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"net user bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"net user bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"net user bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"net user bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"net user bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"net user bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"net user bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"net user bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"net user bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"net user bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"net user bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"net user bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"docker login -u ci -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"docker login -u ci -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bitsadmin /setcredentials j SERVER BASIC bob x\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "bitsadmin /setcredentials j SERVER BASIC bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bitsadmin /setcredentials j SERVER BASIC bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "bitsadmin /setcredentials j SERVER BASIC bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"bitsadmin /setcredentials j SERVER BASIC bob x\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"bitsadmin /setcredentials j SERVER BASIC bob <redacted>\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"bitsadmin /setcredentials j SERVER BASIC bob x\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"bitsadmin /setcredentials j SERVER BASIC bob <redacted>\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "sqlplus\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "sqlplus\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"sqlplus\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"sqlplus\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"sqlplus\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"sqlplus\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"sqlplus\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"sqlplus\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"sqlplus\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe Change(1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe Change(1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe Change(1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe Change(1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe Change(1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe Change(1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe Change(1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe Change(1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe Change(1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe Change(1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe Change(1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe Change(1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "wmic service s call change 1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "wmic service s call change 1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "wmic service s call change 1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "wmic service s call change 1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"wmic service s call change 1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"wmic service s call change 1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"wmic service s call change 1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"wmic service s call change 1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"wmic service s call change 1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"wmic service s call change 1,2,3,4,5,6,7,\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"wmic service s call change 1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"wmic service s call change 1,2,3,4,5,6,7,\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"reg add HKLM\\A /v DefaultPassword /d\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"reg add HKLM\\A /v DefaultPassword /d\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"setx DB_PASSWORD\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"setx DB_PASSWORD\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "setx /p\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "setx /p\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"setx /p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"setx /p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"setx /p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"setx /p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"setx /p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"setx /p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"setx /p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe IDENTIFIED BY\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe IDENTIFIED BY\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "echo x | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "echo <redacted> | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "echo x | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "echo <redacted> | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"echo x | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"echo <redacted> | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"echo x | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"echo <redacted> | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"echo x | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"echo <redacted> | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"echo x | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"echo <redacted> | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"echo x | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"echo <redacted> | docker login --password-stdin\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"echo x | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"echo <redacted> | docker login --password-stdin\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"docker login --password-stdin <<<\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"docker login --password-stdin <<<\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"docker login --password-stdin <<<\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"docker login --password-stdin <<<\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe -u bob -p\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"tool.exe -u bob -p\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more",
+    "expected": "curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "expected": "curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "cmd /c \"curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "cmd /c \"curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "powershell -c \"curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "powershell -c \"curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "powershell -c \"curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "expected": "bash -c \"curl --cookie\nsecond.exe h.example/x run it now\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "expected": "bash -c \"curl --cookie\r\nsecond.exe h.example/x run it now\r\nthird.exe more\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"set\npw=x second.exe h.example run\"",
+    "expected": "bash -c \"set\npw=<redacted> second.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"set\ntoken second.exe h.example\"",
+    "expected": "bash -c \"set\ntoken second.exe h.example\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"wmic service s call\nchange 1,2,3,4,5,6,7,second.exe\"",
+    "expected": "cmd /c \"wmic service s call\nchange 1,2,3,4,5,6,7,second.exe\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"wmic service s call change\n1,2,3,4,5,6,7,second.exe\"",
+    "expected": "cmd /c \"wmic service s call change\n1,2,3,4,5,6,7,second.exe\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "cmd /c \"net user bob x &\r\nsecond.exe h.example run\"",
+    "expected": "cmd /c \"net user bob <redacted> &\r\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break ends a command, and no rule goes past it",
+    "line": "bash -c \"net user bob x;\nsecond.exe h.example run\"",
+    "expected": "bash -c \"net user bob <redacted>;\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"docker login -u ci ^\n -p Hunter2 r.example\"",
+    "expected": "cmd /c \"docker login -u ci ^\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"docker login -u ci ^\r\n -p Hunter2 r.example\"",
+    "expected": "cmd /c \"docker login -u ci ^\r\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"docker login -u ci \\\n -p Hunter2 r.example\"",
+    "expected": "bash -c \"docker login -u ci \\\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"docker login -u ci \\\r\n -p Hunter2 r.example\"",
+    "expected": "bash -c \"docker login -u ci \\\r\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"docker login -u ci `\n -p Hunter2 r.example\"",
+    "expected": "powershell -c \"docker login -u ci `\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"docker login -u ci `\r\n -p Hunter2 r.example\"",
+    "expected": "powershell -c \"docker login -u ci `\r\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe --password ^\n Hunter2 --x\"",
+    "expected": "cmd /c \"tool.exe --password ^\n <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe --password ^\r\n Hunter2 --x\"",
+    "expected": "cmd /c \"tool.exe --password ^\r\n <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password \\\n Hunter2 --x\"",
+    "expected": "bash -c \"tool.exe --password \\\n <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password \\\r\n Hunter2 --x\"",
+    "expected": "bash -c \"tool.exe --password \\\r\n <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe --password `\n Hunter2 --x\"",
+    "expected": "powershell -c \"tool.exe --password `\n <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe --password `\r\n Hunter2 --x\"",
+    "expected": "powershell -c \"tool.exe --password `\r\n <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe --password ^\nHunter2 --x\"",
+    "expected": "cmd /c \"tool.exe --password ^\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe --password ^\r\nHunter2 --x\"",
+    "expected": "cmd /c \"tool.exe --password ^\r\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password \\\nHunter2 --x\"",
+    "expected": "bash -c \"tool.exe --password \\\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password \\\r\nHunter2 --x\"",
+    "expected": "bash -c \"tool.exe --password \\\r\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe --password `\nHunter2 --x\"",
+    "expected": "powershell -c \"tool.exe --password `\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe --password `\r\nHunter2 --x\"",
+    "expected": "powershell -c \"tool.exe --password `\r\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"rabbitmqctl change_password bob ^\n Hunter2\"",
+    "expected": "cmd /c \"rabbitmqctl change_password bob ^\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"rabbitmqctl change_password bob ^\r\n Hunter2\"",
+    "expected": "cmd /c \"rabbitmqctl change_password bob ^\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"rabbitmqctl change_password bob \\\n Hunter2\"",
+    "expected": "bash -c \"rabbitmqctl change_password bob \\\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"rabbitmqctl change_password bob \\\r\n Hunter2\"",
+    "expected": "bash -c \"rabbitmqctl change_password bob \\\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"rabbitmqctl change_password bob `\n Hunter2\"",
+    "expected": "powershell -c \"rabbitmqctl change_password bob `\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"rabbitmqctl change_password bob `\r\n Hunter2\"",
+    "expected": "powershell -c \"rabbitmqctl change_password bob `\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"curl -H Authorization: ^\n Bearer ^\n Hunter2 https://h.example/\"",
+    "expected": "cmd /c \"curl -H Authorization: ^\n Bearer ^\n <redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"curl -H Authorization: ^\r\n Bearer ^\r\n Hunter2 https://h.example/\"",
+    "expected": "cmd /c \"curl -H Authorization: ^\r\n Bearer ^\r\n <redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"curl -H Authorization: \\\n Bearer \\\n Hunter2 https://h.example/\"",
+    "expected": "bash -c \"curl -H Authorization: \\\n Bearer \\\n <redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"curl -H Authorization: \\\r\n Bearer \\\r\n Hunter2 https://h.example/\"",
+    "expected": "bash -c \"curl -H Authorization: \\\r\n Bearer \\\r\n <redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"curl -H Authorization: `\n Bearer `\n Hunter2 https://h.example/\"",
+    "expected": "powershell -c \"curl -H Authorization: `\n Bearer `\n <redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"curl -H Authorization: `\r\n Bearer `\r\n Hunter2 https://h.example/\"",
+    "expected": "powershell -c \"curl -H Authorization: `\r\n Bearer `\r\n <redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe ^\n Bearer ^\n Hunter2\"",
+    "expected": "cmd /c \"tool.exe ^\n Bearer ^\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe ^\r\n Bearer ^\r\n Hunter2\"",
+    "expected": "cmd /c \"tool.exe ^\r\n Bearer ^\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe \\\n Bearer \\\n Hunter2\"",
+    "expected": "bash -c \"tool.exe \\\n Bearer \\\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe \\\r\n Bearer \\\r\n Hunter2\"",
+    "expected": "bash -c \"tool.exe \\\r\n Bearer \\\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe `\n Bearer `\n Hunter2\"",
+    "expected": "powershell -c \"tool.exe `\n Bearer `\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe `\r\n Bearer `\r\n Hunter2\"",
+    "expected": "powershell -c \"tool.exe `\r\n Bearer `\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"net user bob ^\n Hunter2 /add\"",
+    "expected": "cmd /c \"net user bob ^\n <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"net user bob ^\r\n Hunter2 /add\"",
+    "expected": "cmd /c \"net user bob ^\r\n <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"net user bob \\\n Hunter2 /add\"",
+    "expected": "bash -c \"net user bob \\\n <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"net user bob \\\r\n Hunter2 /add\"",
+    "expected": "bash -c \"net user bob \\\r\n <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"net user bob `\n Hunter2 /add\"",
+    "expected": "powershell -c \"net user bob `\n <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"net user bob `\r\n Hunter2 /add\"",
+    "expected": "powershell -c \"net user bob `\r\n <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC ^\n bob Hunter2\"",
+    "expected": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC ^\n bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC ^\r\n bob Hunter2\"",
+    "expected": "cmd /c \"bitsadmin /setcredentials j SERVER BASIC ^\r\n bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"bitsadmin /setcredentials j SERVER BASIC \\\n bob Hunter2\"",
+    "expected": "bash -c \"bitsadmin /setcredentials j SERVER BASIC \\\n bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"bitsadmin /setcredentials j SERVER BASIC \\\r\n bob Hunter2\"",
+    "expected": "bash -c \"bitsadmin /setcredentials j SERVER BASIC \\\r\n bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC `\n bob Hunter2\"",
+    "expected": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC `\n bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC `\r\n bob Hunter2\"",
+    "expected": "powershell -c \"bitsadmin /setcredentials j SERVER BASIC `\r\n bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"reg add HKLM\\A /v DefaultPassword ^\n /d Hunter2 /f\"",
+    "expected": "cmd /c \"reg add HKLM\\A /v DefaultPassword ^\n /d <redacted> /f\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"reg add HKLM\\A /v DefaultPassword ^\r\n /d Hunter2 /f\"",
+    "expected": "cmd /c \"reg add HKLM\\A /v DefaultPassword ^\r\n /d <redacted> /f\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"reg add HKLM\\A /v DefaultPassword \\\n /d Hunter2 /f\"",
+    "expected": "bash -c \"reg add HKLM\\A /v DefaultPassword \\\n /d <redacted> /f\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"reg add HKLM\\A /v DefaultPassword \\\r\n /d Hunter2 /f\"",
+    "expected": "bash -c \"reg add HKLM\\A /v DefaultPassword \\\r\n /d <redacted> /f\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"reg add HKLM\\A /v DefaultPassword `\n /d Hunter2 /f\"",
+    "expected": "powershell -c \"reg add HKLM\\A /v DefaultPassword `\n /d <redacted> /f\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"reg add HKLM\\A /v DefaultPassword `\r\n /d Hunter2 /f\"",
+    "expected": "powershell -c \"reg add HKLM\\A /v DefaultPassword `\r\n /d <redacted> /f\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"setx DB_PASSWORD ^\n Hunter2\"",
+    "expected": "cmd /c \"setx DB_PASSWORD ^\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"setx DB_PASSWORD ^\r\n Hunter2\"",
+    "expected": "cmd /c \"setx DB_PASSWORD ^\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"setx DB_PASSWORD \\\n Hunter2\"",
+    "expected": "bash -c \"setx DB_PASSWORD \\\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"setx DB_PASSWORD \\\r\n Hunter2\"",
+    "expected": "bash -c \"setx DB_PASSWORD \\\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"setx DB_PASSWORD `\n Hunter2\"",
+    "expected": "powershell -c \"setx DB_PASSWORD `\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"setx DB_PASSWORD `\r\n Hunter2\"",
+    "expected": "powershell -c \"setx DB_PASSWORD `\r\n <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"echo Hunter2 | docker login -u ci ^\n --password-stdin\"",
+    "expected": "cmd /c \"echo <redacted> | docker login -u ci ^\n --password-stdin\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"echo Hunter2 | docker login -u ci ^\r\n --password-stdin\"",
+    "expected": "cmd /c \"echo <redacted> | docker login -u ci ^\r\n --password-stdin\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"echo Hunter2 | docker login -u ci \\\n --password-stdin\"",
+    "expected": "bash -c \"echo <redacted> | docker login -u ci \\\n --password-stdin\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"echo Hunter2 | docker login -u ci \\\r\n --password-stdin\"",
+    "expected": "bash -c \"echo <redacted> | docker login -u ci \\\r\n --password-stdin\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"echo Hunter2 | docker login -u ci `\n --password-stdin\"",
+    "expected": "powershell -c \"echo <redacted> | docker login -u ci `\n --password-stdin\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"echo Hunter2 | docker login -u ci `\r\n --password-stdin\"",
+    "expected": "powershell -c \"echo <redacted> | docker login -u ci `\r\n --password-stdin\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe -u bob ^\n -p Hunter2\"",
+    "expected": "cmd /c \"tool.exe -u bob ^\n -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe -u bob ^\r\n -p Hunter2\"",
+    "expected": "cmd /c \"tool.exe -u bob ^\r\n -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe -u bob \\\n -p Hunter2\"",
+    "expected": "bash -c \"tool.exe -u bob \\\n -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe -u bob \\\r\n -p Hunter2\"",
+    "expected": "bash -c \"tool.exe -u bob \\\r\n -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe -u bob `\n -p Hunter2\"",
+    "expected": "powershell -c \"tool.exe -u bob `\n -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe -u bob `\r\n -p Hunter2\"",
+    "expected": "powershell -c \"tool.exe -u bob `\r\n -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"curl -u ^\n bob:Hunter2 https://h.example/\"",
+    "expected": "cmd /c \"curl -u ^\n bob:<redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"curl -u ^\r\n bob:Hunter2 https://h.example/\"",
+    "expected": "cmd /c \"curl -u ^\r\n bob:<redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"curl -u \\\n bob:Hunter2 https://h.example/\"",
+    "expected": "bash -c \"curl -u \\\n bob:<redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"curl -u \\\r\n bob:Hunter2 https://h.example/\"",
+    "expected": "bash -c \"curl -u \\\r\n bob:<redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"curl -u `\n bob:Hunter2 https://h.example/\"",
+    "expected": "powershell -c \"curl -u `\n bob:<redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"curl -u `\r\n bob:Hunter2 https://h.example/\"",
+    "expected": "powershell -c \"curl -u `\r\n bob:<redacted> https://h.example/\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe --password Hun^\nter2 --x\"",
+    "expected": "cmd /c \"tool.exe --password <redacted>^\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password Hun\\\nter2 --x\"",
+    "expected": "bash -c \"tool.exe --password <redacted>\\\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"mysql -u root -p\\\"Hun\\\nter 2\\\" db\"",
+    "expected": "bash -c \"mysql -u root -p\\\"<redacted>\\\n<redacted>\\\" db\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe --password Hun^\r\nter2 --x\"",
+    "expected": "cmd /c \"tool.exe --password <redacted>^\r\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password Hun\\\r\nter2 --x\"",
+    "expected": "bash -c \"tool.exe --password <redacted>\\\r\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"mysql -u root -p\\\"Hun\\\r\nter 2\\\" db\"",
+    "expected": "bash -c \"mysql -u root -p\\\"<redacted>\\\r\n<redacted>\\\" db\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe --password Hun`\nter2 --x\"",
+    "expected": "powershell -c \"tool.exe --password <redacted>`\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe --password=Hun`\nter2 --x\"",
+    "expected": "powershell -c \"tool.exe --password=<redacted>`\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password x\\\\\\\ny --x\"",
+    "expected": "bash -c \"tool.exe --password <redacted>\\\n<redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"tool.exe --password 'Hun\\\nter 2' --x\"",
+    "expected": "bash -c \"tool.exe --password '<redacted>' --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "ssh h.example docker login -u ci \\\n -p Hunter2 r.example",
+    "expected": "ssh h.example docker login -u ci \\\n -p <redacted> r.example",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell docker login -u ci `\n -p Hunter2 r.example",
+    "expected": "powershell docker login -u ci `\n -p <redacted> r.example",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c set password=Hunter ^\n 2",
+    "expected": "cmd /c set password=<redacted>",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"net user bob x ^^\nsecond.exe h.example\"",
+    "expected": "cmd /c \"net user bob <redacted> <redacted>\nsecond.exe h.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"net user bob x ``\nsecond.exe h.example\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted>\nsecond.exe h.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"net user bob x \\\\\nsecond.exe h.example\"",
+    "expected": "bash -c \"net user bob <redacted> <redacted>\nsecond.exe h.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"net user bob x ^^\r\nsecond.exe h.example\"",
+    "expected": "cmd /c \"net user bob <redacted> <redacted>\r\nsecond.exe h.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"net user bob x ``\r\nsecond.exe h.example\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted>\r\nsecond.exe h.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"net user bob x \\\\\r\nsecond.exe h.example\"",
+    "expected": "bash -c \"net user bob <redacted> <redacted>\r\nsecond.exe h.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "tool.exe --password \\\nsecond.exe h.example",
+    "expected": "tool.exe --password <redacted>\nsecond.exe h.example",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"net user bob x ^\n^&second.exe h.example\"",
+    "expected": "cmd /c \"net user bob <redacted> ^\n<redacted>&second.exe h.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"cat <<E\nit's\nE\ndocker login -u ci \\\n -p Hunter2 r.example\"",
+    "expected": "bash -c \"cat <<E\nit's\nE\ndocker login -u ci \\\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "bash -c \"cat <<<x\ndocker login -u ci \\\n -p Hunter2 r.example\"",
+    "expected": "bash -c \"cat <<<x\ndocker login -u ci \\\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"docker login -u ci <# it's #>`\r\n -p Hunter2 r.example\"",
+    "expected": "powershell -c \"docker login -u ci <# it's #>`\r\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"docker login -u 'ci'`\r\n -p Hunter2 r.example\"",
+    "expected": "powershell -c \"docker login -u 'ci'`\r\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c powershell ^\n -File a.ps1 \"password=Hunter 2\"",
+    "expected": "cmd /c powershell ^\n -File a.ps1 \"password=<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "cmd /c \"tool.exe -u bob #1 ^\n -p Hunter2\"",
+    "expected": "cmd /c \"tool.exe -u bob #1 ^\n -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break that its shell takes away ends nothing",
+    "line": "powershell -c \"tool.exe --% ( | docker login -u ci `\n -p Hunter2 r.example\"",
+    "expected": "powershell -c \"tool.exe --% ( | docker login -u ci `\n -p <redacted> r.example\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"'Hunter2' |\n ConvertTo-SecureString -AsPlainText -Force\"",
+    "expected": "powershell -c \"'<redacted>' |\n ConvertTo-SecureString -AsPlainText -Force\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$c = New-Object PSCredential('bob',\n (ConvertTo-SecureString 'Hunter2' -AsPlainText -Force))\"",
+    "expected": "powershell -c \"$c = New-Object PSCredential('bob',\n (ConvertTo-SecureString '<redacted>' -AsPlainText -Force))\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"New-Object Net.NetworkCredential('bob',\n 'Hunter2'\n)\"",
+    "expected": "powershell -c \"New-Object Net.NetworkCredential('bob',\n '<redacted>'\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"Connect-X @{\n Password = 'Hunter2'\n}\"",
+    "expected": "powershell -c \"Connect-X @{\n Password = '<redacted>'\n}\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"Start-Process net -ArgumentList 'user',\n 'bob',\n 'Hunter2'\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList 'user',\n 'bob',\n '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$n.MapNetworkDrive('Z:',\n '\\\\h\\s', $false,\n 'bob',\n 'Hunter2')\"",
+    "expected": "powershell -c \"$n.MapNetworkDrive('Z:',\n '\\\\h\\s', $false,\n 'bob',\n '<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"'Hunter2' |\r\n ConvertTo-SecureString -AsPlainText -Force\"",
+    "expected": "powershell -c \"'<redacted>' |\r\n ConvertTo-SecureString -AsPlainText -Force\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$c = New-Object PSCredential('bob',\r\n (ConvertTo-SecureString 'Hunter2' -AsPlainText -Force))\"",
+    "expected": "powershell -c \"$c = New-Object PSCredential('bob',\r\n (ConvertTo-SecureString '<redacted>' -AsPlainText -Force))\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"New-Object Net.NetworkCredential('bob',\r\n 'Hunter2'\r\n)\"",
+    "expected": "powershell -c \"New-Object Net.NetworkCredential('bob',\r\n '<redacted>'\r\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"Connect-X @{\r\n Password = 'Hunter2'\r\n}\"",
+    "expected": "powershell -c \"Connect-X @{\r\n Password = '<redacted>'\r\n}\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"Start-Process net -ArgumentList 'user',\r\n 'bob',\r\n 'Hunter2'\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList 'user',\r\n 'bob',\r\n '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$n.MapNetworkDrive('Z:',\r\n '\\\\h\\s', $false,\r\n 'bob',\r\n 'Hunter2')\"",
+    "expected": "powershell -c \"$n.MapNetworkDrive('Z:',\r\n '\\\\h\\s', $false,\r\n 'bob',\r\n '<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$u.SetPassword(\n 'Hunter2'\n)\"",
+    "expected": "powershell -c \"$u.SetPassword(\n '<redacted>'\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$u.SetPassword( # her own\n 'Hunter2')\"",
+    "expected": "powershell -c \"$u.SetPassword( <redacted> <redacted> <redacted>\n '<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"Start-Process net -ArgumentList @('user',\n 'bob',\n\n 'Hunter2'\n)\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList @('user',\n 'bob',\n\n '<redacted>'\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"& mysqldump @(\n '-pHunter2'\n $db\n 'x'\n)\"",
+    "expected": "powershell -c \"& mysqldump @(\n '-p<redacted>'\n $db\n 'x'\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$password =\n 'Hunter2'\"",
+    "expected": "powershell -c \"$password =\n '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"Get-X y\n$password =\n 'Hunter2'\"",
+    "expected": "powershell -c \"Get-X y\n$password =\n '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"net user bob x, @'\ny\n'@\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted>'\ny\n'@\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"& { $password =\n 'Hunter2' }\"",
+    "expected": "powershell -c \"& { $password =\n '<redacted>' }\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"& tool.exe @(\n '-u'\n $user\n '-p'\n 'Hunter2'\n)\"",
+    "expected": "powershell -c \"& tool.exe @(\n '-u'\n $user\n '-p'\n '<redacted>'\n)\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"@(net user bob x\n$y = second.exe h.example run)\"",
+    "expected": "powershell -c \"@(net user bob <redacted>\n$y = second.exe h.example run)\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"tool.exe -u bob -x a, # it's\n b -p Hunter2\"",
+    "expected": "powershell -c \"tool.exe -u bob -x a, # it's\n b -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"& tool.exe -u bob -x @(\n 'a'\n) -p Hunter2\"",
+    "expected": "powershell -c \"& tool.exe -u bob -x @(\n 'a'\n) -p <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$x.password +=\n 'Hunter2'\"",
+    "expected": "powershell -c \"$x.password +=\n '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$token =\n Get-Content C:\\t\\y.txt\"",
+    "expected": "powershell -c \"$token =\n Get-Content C:\\t\\y.txt\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"& { net user bob x\n second.exe h.example run }\"",
+    "expected": "powershell -c \"& { net user bob <redacted>\n second.exe h.example run }\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"$( net user bob x\n second.exe h.example run )\"",
+    "expected": "powershell -c \"$( net user bob <redacted>\n second.exe h.example run )\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"@( net user bob x\n second.exe h.example run )\"",
+    "expected": "powershell -c \"@( net user bob <redacted>\n second.exe h.example run )\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"& tool.exe password=\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"& tool.exe password=\nsecond.exe h.example run\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"& tool.exe ($y)password=\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"& tool.exe ($y)password=\nsecond.exe h.example run\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: where PowerShell reads on, and where it does not",
+    "line": "powershell -c \"net user bob x[\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x # '\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted> '\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x # \\\"\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted> \\\"\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x # (\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted> (\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x # a,\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted> <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x # `\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted> <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x a'('\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted>'\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x `(\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> `(\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x `'\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x ','\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> ','\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x z;# '\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted>;# '\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x 'a'# '\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> '<redacted>'<redacted> '\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x <# ' ( #>\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <# '<redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x --% ' (\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <redacted> '<redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "bash -c \"net user bob x # '\nsecond.exe h.example run\"",
+    "expected": "bash -c \"net user bob <redacted> <redacted> '\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "bash -c \"net user bob x # \\\nsecond.exe h.example run\"",
+    "expected": "bash -c \"net user bob <redacted> <redacted> <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "bash -c \"net user bob x “\nsecond.exe h.example run\"",
+    "expected": "bash -c \"net user bob <redacted> “\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "cmd /c \"net user bob x '\nsecond.exe h.example run\"",
+    "expected": "cmd /c \"net user bob <redacted> '\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"$x = @'\nit's (\n'@\nnet user bob x\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"$x = @'\nit's (\n'@\nnet user bob <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob '`' # it's 'so\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob '<redacted>' <redacted> <redacted> '<redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob @'\na' (\n'@\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted>'\na' (\n'@\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"$x=@'\na' ( 'b\n'@\nnet user bob x\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"$x=@'\na' ( 'b\n'@\nnet user bob <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "cmd /c net user bob \"x^\" '\nsecond.exe h.example run",
+    "expected": "cmd /c net user bob \"<redacted>\" '\nsecond.exe h.example run",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "tool.exe \"<password>x\nsecond.exe h.example run\"",
+    "expected": "tool.exe \"<password><redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob x\\\"y\\\"`\r\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted>\\\"<redacted>\\\"`\r\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"(net user bob $x#)\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"(net user bob <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"$x# (\nnet user bob x\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"$x# (\nnet user bob <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"tool.exe a<# '\nnet user bob 'x ' y '\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"tool.exe a<# '\nnet user bob 'x ' y '\nsecond.exe h.example run\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob ‘x'\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob ‘<redacted>'\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"$password = #\\\"$v \nsecond.exe h.example run\"",
+    "expected": "powershell -c \"$password = #\\\"$v \nsecond.exe h.example run\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"Set-X -A x, # it's\ny;net user bob x;second.exe h.example run\"",
+    "expected": "powershell -c \"Set-X -A x, # it's\ny;net user bob <redacted>;second.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "bash -c \"tool.exe 'a'# '\nnet user bob ' x ' y '\nsecond.exe h.example run\"",
+    "expected": "bash -c \"tool.exe 'a'# '\nnet user bob ' x ' y '\nsecond.exe h.example run\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "bash -c \"wmic call change 1,2,3,4,5,6,7, \\\"'\\\" # \\\"\nsecond.exe h.example run\"",
+    "expected": "bash -c \"wmic call change 1,2,3,4,5,6,7, \\\"<redacted>\\\" <redacted> \\\"\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"$u.SetPassword( {\nsecond.exe h.example run })\"",
+    "expected": "powershell -c \"$u.SetPassword( <redacted>\nsecond.exe h.example run })\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"net user bob # -u 'a',\nsecond.exe -p run it\"",
+    "expected": "powershell -c \"net user bob <redacted> -u '<redacted>',\nsecond.exe -p run it\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"# it's\nnet user bob x;second.exe h.example run\"",
+    "expected": "powershell -c \"# it's\nnet user bob <redacted>;second.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c net user bob x # '\nsecond.exe h.example run",
+    "expected": "powershell -c net user bob <redacted> <redacted> '\nsecond.exe h.example run",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c net user bob \"#\" x,\nsecond.exe h.example run",
+    "expected": "powershell -c net user bob \"<redacted>\" <redacted>\nsecond.exe h.example run",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "bash -c \"cat <<E\nnet user bob '\nE\nsecond.exe h.example run\"",
+    "expected": "bash -c \"cat <<E\nnet user bob '\nE\nsecond.exe h.example run\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "bash -c \"cat <<-\\\"E\\\" | tool.exe\nnet user bob '\n\tE\nnet user bob x\nsecond.exe h.example run\"",
+    "expected": "bash -c \"cat <<-\\\"E\\\" | tool.exe\nnet user bob '\n\tE\nnet user bob <redacted>\nsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "powershell -c \"#-----BEGIN PRIVATE KEY-----\nnet user bob x /add\nsecond -f C:\\t\\a C:\\t\\b\"",
+    "expected": "powershell -c \"#-----BEGIN PRIVATE KEY-----\nnet user bob <redacted> /add\nsecond -f C:\\t\\a C:\\t\\b\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "python -c \"password=x y\nimport os\nos.system('second.exe h.example')\"",
+    "expected": "python -c \"password=<redacted>\nimport os\nos.system('second.exe h.example')\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "python -c \"password=\nimport os\nos.system('second.exe h.example')\"",
+    "expected": "python -c \"password=\nimport os\nos.system('second.exe h.example')\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "python -c \"password=x y\r\nimport os\r\nos.system('second.exe h.example')\"",
+    "expected": "python -c \"password=<redacted>\r\nimport os\r\nos.system('second.exe h.example')\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
+    "line": "python -c \"cookie=x y\nimport os\nos.system('second.exe h.example')\"",
+    "expected": "python -c \"cookie=<redacted>\nimport os\nos.system('second.exe h.example')\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "tool.exe --password \"Hunter\n2\" --x",
+    "expected": "tool.exe --password \"<redacted>\" --x",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "powershell -c \"tool.exe --password 'Hunter\r\n2' --x\"",
+    "expected": "powershell -c \"tool.exe --password '<redacted>' --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "tool.exe \"password=Hunter\n2\" --x",
+    "expected": "tool.exe \"password=<redacted>\" --x",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "app.exe \"Server=db;User Id=sa;\nPassword=Hunter 2;\nDatabase=app\" --x",
+    "expected": "app.exe \"Server=db;User Id=sa;\nPassword=<redacted>;\nDatabase=app\" --x",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "app.exe \"Server=db;Password=Hunter 2\r\nDatabase=app\"",
+    "expected": "app.exe \"Server=db;Password=<redacted>\r\nDatabase=app\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "mysql -e \"CREATE USER 'a'@'h'\nIDENTIFIED BY 'Hunter2';\nFLUSH PRIVILEGES\"",
+    "expected": "mysql -e \"CREATE USER 'a'@'h'\nIDENTIFIED BY '<redacted>';\nFLUSH PRIVILEGES\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "curl -d \"{\n  \\\"password\\\": \\\"Hunter2\\\",\n  \\\"x\\\": 1\n}\" https://h.example/",
+    "expected": "curl -d \"{\n  \\\"password\\\": \\\"<redacted>\\\",\n  \\\"x\\\": 1\n}\" https://h.example/",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "powershell -c \"net user bob x\rsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted>\rsecond.exe h.example run\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "cmd /c \"net user bob x\rz /add\"",
+    "expected": "cmd /c \"net user bob <redacted>\r<redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "bash -c \"net user bob x\rz /add\"",
+    "expected": "bash -c \"net user bob <redacted>\r<redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "powershell -c \"docker login -u ci`\r\nsecond.exe -p h.example\"",
+    "expected": "powershell -c \"docker login -u ci`\r\nsecond.exe -p h.example\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "powershell -c \"tool.exe -Password`\nsecond.exe h.example\"",
+    "expected": "powershell -c \"tool.exe -Password`\nsecond.exe h.example\"",
+    "redacted": false
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "powershell -c \"$password = @'\nHunter2\n'@\"",
+    "expected": "powershell -c \"$password = @'<redacted>'<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "powershell -c \"$password = @'\nit's Hunter2\n'@\"",
+    "expected": "powershell -c \"$password = @'<redacted>'<redacted> Hunter2\n'@\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "powershell -c \"tool.exe --password @'\nHunter2\n'@\"",
+    "expected": "powershell -c \"tool.exe --password <redacted>'\nHunter2\n'@\"",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "tool.exe \"key=MIIEpAIBAAKCAQEA7bqHunter2\nHunter2Hunter2Q=\n\" --x",
+    "expected": "tool.exe \"key=<redacted>\n\" --x",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "echo -----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\nMIIEpAIBAAKCAQEA7bqHunter2\nHunter2Q=\n-----END RSA PRIVATE KEY-----",
+    "expected": "echo -----BEGIN RSA PRIVATE KEY-----\n<redacted>\n-----END RSA PRIVATE KEY-----",
+    "redacted": true
+  },
+  {
+    "group": "a line break: in quotes, a CR alone, and the rest",
+    "line": "bash -c \"docker login --password-stdin <<E\nHunter2\nE\"",
+    "expected": "bash -c \"docker login --password-stdin <<E\nHunter2\nE\"",
+    "redacted": false
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList @( 'user', 'bob', 'Hunter2' )\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList @( 'user', 'bob', '<redacted>' )\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList @('user' , 'bob' , 'Hunter2') -Wait\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList @('user' , 'bob' , '<redacted>') -Wait\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList ( 'user', 'bob', 'Hunter2' )\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList ( 'user', 'bob', '<redacted>' )\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList:'user', 'bob', 'Hunter2'\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList:'user', 'bob', '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList:@( 'user', 'bob', 'Hunter2' )\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList:@( 'user', 'bob', '<redacted>' )\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList @(\n  'user',\n  'bob',\n  'Hunter2'\n)\nsecond.exe h.example/x run it now\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList @(\n  'user',\n  'bob',\n  '<redacted>'\n)\nsecond.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList @( 'user', 'bob', 'Hunter2' ) -Wait; second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList @( 'user', 'bob', '<redacted>' ) -Wait; second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"& tool @( '--password' , 'Hunter2' ) -Verbose x\"",
+    "expected": "powershell -c \"& tool @( '--password' , '<redacted>' ) -Verbose x\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"& tool '--password' , 'Hunter2'\"",
+    "expected": "powershell -c \"& tool '--password' , '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"[Environment]::SetEnvironmentVariable('API_TOKEN' , 'Hunter2')\"",
+    "expected": "powershell -c \"[Environment]::SetEnvironmentVariable('API_TOKEN' , '<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"[Environment]::SetEnvironmentVariable('API_TOKEN' ,'Hunter2')\"",
+    "expected": "powershell -c \"[Environment]::SetEnvironmentVariable('API_TOKEN' ,'<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "a blank beside the brackets and the commas of a list",
+    "line": "powershell -c \"Start-Process net -ArgumentList ( Get-Content C:\\a.txt ) -Wait\"",
+    "expected": "powershell -c \"Start-Process net -ArgumentList ( Get-Content C:\\a.txt ) -Wait\"",
+    "redacted": false
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "cmd /c \"tool.exe --authorization Basic& second.exe h.example/x run it now\"",
+    "expected": "cmd /c \"tool.exe --authorization Basic& second.exe h.example/x run it now\"",
+    "redacted": false
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "cmd /c \"tool.exe --authorization = Basic& second.exe h.example/x run it now\"",
+    "expected": "cmd /c \"tool.exe --authorization = Basic& second.exe h.example/x run it now\"",
+    "redacted": false
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "cmd /c \"curl -H Authorization: Basic&& second.exe h.example/x run it now\"",
+    "expected": "cmd /c \"curl -H Authorization: Basic&& second.exe h.example/x run it now\"",
+    "redacted": false
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "powershell -c \"tool.exe --authorization Basic;second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"tool.exe --authorization Basic;second.exe h.example/x run it now\"",
+    "redacted": false
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "a||password= Hunter2",
+    "expected": "a||password= <redacted>",
+    "redacted": true
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "powershell -c \"net user bob Hunter2 <# ' #>; second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"net user bob <redacted> <# '<redacted>; second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "powershell -c \"net user bob ‘Hunter2'; second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"net user bob ‘<redacted>'; second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "powershell -c \"net user bob 'Hunter2’; second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"net user bob '<redacted>’; second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "powershell -c \"net user bob ‘Hunter2`'; second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"net user bob ‘<redacted>'; second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "an operator ends the command",
+    "line": "powershell -c \"rabbitmqctl add_user bob Hunter2 --% it's |second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"rabbitmqctl add_user bob <redacted> <redacted> <redacted> |second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "what still hides a second command",
+    "line": "powershell -c \"if(1){net user bob Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> <redacted> <redacted> <redacted> <redacted> <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "what still hides a second command",
+    "line": "powershell -c net user bob \"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "what still hides a second command",
+    "line": "powershell -c \"net user bob Hunter2 2>&1# ,\nsecond.exe run\"",
+    "expected": "powershell -c \"net user bob <redacted> 2>&1# ,\n<redacted> <redacted>\"",
+    "redacted": true
   }
 ]

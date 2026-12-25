@@ -1,14 +1,15 @@
 //! How the words of a line are read, as the C runtime of a Windows program and
 //! the shells do (SPEC-021 §Data contracts §1, *How the line is read*, 1 to 3).
 
+use super::breaks::{closes, line_breaks, stops_parsing, verbatim_end, Break};
 use super::shapes::{
     is_redirected, is_script_switch, is_short_of, is_switch, lone_switch, program_path_end,
     switch_end, switch_name,
 };
 use super::units::{
-    before, every, first, holds, is, is_backslash, is_blank, is_curly_double, is_curly_single,
-    is_dash, is_digit, is_letter, is_letter_or_digit, is_operator, is_pair, is_quote,
-    is_wide_blank, one_of, part, skip, starts_at, within, MARK,
+    before, every, find, first, holds, is, is_backslash, is_blank, is_curly_double,
+    is_curly_single, is_dash, is_digit, is_letter, is_letter_or_digit, is_operator, is_pair,
+    is_quote, is_wide_blank, one_of, skip, starts_at, within, MARK,
 };
 use super::words::{program_of, Place, Shell, Text, Word};
 
@@ -17,9 +18,11 @@ use super::words::{program_of, Place, Shell, Text, Word};
 /// line as cmd takes it.
 pub(super) fn split(t: Text<'_>) -> (Vec<Word>, Option<Text<'_>>) {
     let by_shell = matches!(t.shell, Shell::Cmd | Shell::Pwsh);
+    let breaks = (t.shell != Shell::None).then(|| line_breaks(t, 0, t.shell));
     let mut reader = Reader {
         t,
-        ends: by_shell.then(|| shell_operators(t)),
+        ends: by_shell.then(|| shell_operators(t, breaks.as_deref().unwrap_or_default())),
+        breaks,
         shells: Shells::new(t.shell),
         i: 0,
         command: 0,
@@ -34,6 +37,8 @@ struct Reader<'a> {
     /// Where the shell whose script this is ends a command, when it is cmd or
     /// PowerShell.
     ends: Option<Vec<bool>>,
+    /// What the first shell that reads the text does at its line breaks.
+    breaks: Option<Vec<Break>>,
     shells: Shells,
     i: usize,
     command: usize,
@@ -75,6 +80,7 @@ impl<'a> Reader<'a> {
     fn run(&mut self) -> Option<Text<'a>> {
         while self.skip_blanks() {
             let is_script = self.shells.before(self.t.u, self.i);
+            self.find_breaks();
             let is_first = self.words.last().is_none_or(Word::ends_command);
             let mut draft = Draft {
                 word: Word::new(self.command, self.shells.last, is_script),
@@ -100,6 +106,7 @@ impl<'a> Reader<'a> {
             if is_raw && !is_escaped_script(self.t.u, second) {
                 return self.script(second);
             }
+            self.find_breaks();
         }
         None
     }
@@ -109,15 +116,39 @@ impl<'a> Reader<'a> {
         is_blank(x) || (self.shells.powershell && is_wide_blank(x))
     }
 
-    /// Go to the next word, if there is one. A line break ends a command.
-    fn skip_blanks(&mut self) -> bool {
-        let from = self.i;
-        self.i = skip(self.t.u, from, |x| self.is_end(x));
-        let is_more = self.i < self.t.u.len();
-        if is_more && first(part(self.t.u, from, self.i), 0, b'\n').is_some() {
-            self.command += 1;
+    fn find_breaks(&mut self) {
+        if self.breaks.is_none() && self.shells.last != Shell::None {
+            self.breaks = Some(line_breaks(self.t, self.i, self.shells.last));
         }
-        is_more
+    }
+
+    fn break_at(&self, i: usize) -> Break {
+        let at = self.breaks.as_ref().and_then(|breaks| breaks.get(i));
+        at.copied().unwrap_or(Break::None)
+    }
+
+    /// Go to the next word, if there is one. A line break ends the command of
+    /// the word before it, unless the shell reads on.
+    fn skip_blanks(&mut self) -> bool {
+        let mut ends = false;
+        while let Some(&x) = self.t.u.get(self.i) {
+            let is_caret = is(self.t.u, self.i, b'^');
+            let mut n = 1;
+            match self.break_at(self.i) {
+                Break::Joins(m) if !is_caret || self.is_apart(self.i + m) => n = m,
+                Break::Blank(m) => n = m,
+                _ if !self.is_end(x) => break,
+                Break::GoesOn => {}
+                Break::Ends => ends = true,
+                _ => ends |= x == u16::from(b'\n'),
+            }
+            self.i += n;
+        }
+        if let Some(last) = self.words.last_mut().filter(|_| ends) {
+            last.next_command = self.command + 1;
+            self.command += 2;
+        }
+        self.i < self.t.u.len()
     }
 
     /// The first word, a program's path with blanks and no quotes.
@@ -187,8 +218,35 @@ impl<'a> Reader<'a> {
             d.single = None;
             return false;
         }
+        // What the program that starts the shell reads as one word is read again.
+        let is_passed_on = d.in_double && self.t.shell == Shell::None;
+        match self.break_at(self.i) {
+            _ if is_passed_on => {}
+            Break::Ends | Break::GoesOn if !is_free => {
+                // The shell has no quote open here.
+                d.in_double = false;
+                d.single = None;
+                return false;
+            }
+            Break::Joins(n) => {
+                let is_caret = is(self.t.u, self.i, b'^');
+                self.i += n;
+                d.word.is_closed = false;
+                if is_caret && !self.is_apart(self.i) && !starts_at(self.t.u, self.i, MARK) {
+                    // It takes away the meaning of the next line's first character too.
+                    self.literal(d, 1);
+                }
+                return true;
+            }
+            Break::Blank(n) => {
+                self.i += n;
+                return !is_free;
+            }
+            _ => {}
+        }
         if is_free && self.is_escape() {
-            return self.escaped(d);
+            self.escaped(d);
+            return true;
         }
         if d.single.is_none() && self.backslashes(d) {
             return true;
@@ -214,31 +272,34 @@ impl<'a> Reader<'a> {
     }
 
     /// Whether the character takes away the meaning of the next one: `^` in cmd
-    /// and `` ` `` in PowerShell.
+    /// and `` ` `` in PowerShell. Of a line break, [`Break`] says so.
     fn is_escape(&self) -> bool {
         let (u, i) = (self.t.u, self.i);
-        let escapes =
-            (is(u, i, b'^') && self.shells.cmd) || (is(u, i, b'`') && self.shells.powershell);
+        let by_powershell = self.shells.powershell && !one_of(u, i + 1, b"\n\r");
+        let escapes = (is(u, i, b'^') && self.shells.cmd) || (is(u, i, b'`') && by_powershell);
         escapes && i + 1 < u.len()
     }
 
-    fn escaped(&mut self, d: &mut Draft) -> bool {
-        let (u, i) = (self.t.u, self.i);
-        let is_cmd = is(u, i, b'^');
-        if !is_cmd && one_of(u, i + 1, b"\n\r") {
-            // PowerShell reads on in the next line.
-            self.i += if starts_at(u, i + 1, "\r\n") { 3 } else { 2 };
-            return false;
-        }
-        let is_apart = holds(u, i + 1, is_blank) || holds(u, i + 1, is_quote);
-        if is_cmd && is_apart {
+    fn escaped(&mut self, d: &mut Draft) {
+        if is(self.t.u, self.i, b'^') && self.is_apart(self.i + 1) {
             self.i += 1;
             d.word.is_closed = false;
         } else {
-            let quoted = is_apart || holds(u, i + 1, is_operator) || one_of(u, i + 1, b"<>^");
-            self.put(d, 2, quoted);
+            self.literal(d, 2);
         }
-        true
+    }
+
+    /// The last of the next `n` units, a character without its meaning.
+    fn literal(&mut self, d: &mut Draft, n: usize) {
+        let (u, i) = (self.t.u, self.i + n - 1);
+        let quoted = self.is_apart(i) || holds(u, i, is_operator) || one_of(u, i, b"<>^");
+        self.put(d, n, quoted);
+    }
+
+    /// A blank, a quote or nothing stands at `i`: cmd's `^` before it leaves it
+    /// to the program.
+    fn is_apart(&self, i: usize) -> bool {
+        i >= self.t.u.len() || holds(self.t.u, i, is_blank) || holds(self.t.u, i, is_quote)
     }
 
     /// Backslashes: before a `"`, two are one, and an odd one makes the quote a
@@ -250,6 +311,11 @@ impl<'a> Reader<'a> {
             return false;
         }
         let in_double = d.in_double;
+        if self.break_at(end - 1) != Break::None && count > 1 {
+            // The last one takes a line break away.
+            self.put_run(d, end - 1, in_double);
+            return true;
+        }
         if !is(self.t.u, end, b'"') {
             self.put_run(d, end, in_double);
             return true;
@@ -353,11 +419,15 @@ impl<'a> Reader<'a> {
 
 /// Where a script of cmd or PowerShell ends a command, by that shell's own
 /// quotes: cmd knows the `"` alone, whatever stands before it, and its `^`;
-/// PowerShell the `"`, the `'`, the curly ones and its `` ` ``.
-fn shell_operators(t: Text<'_>) -> Vec<bool> {
+/// PowerShell the `"`, the `'`, the curly ones, which close the straight ones of
+/// their kind, its `` ` `` and its `<# #>`. A quote that is open where a line
+/// break ends a command was none for the shell.
+fn shell_operators(t: Text<'_>, breaks: &[Break]) -> Vec<bool> {
     let u = t.u;
     let is_cmd = t.shell == Shell::Cmd;
     let mut ends = vec![false; u.len()];
+    let ends_comment = |&i: &usize| !is_cmd && starts_at(u, i, "#>");
+    let last_comment = (0..u.len()).rev().find(ends_comment);
     let mut quote: Option<u16> = None;
     let mut i = 0;
     while let Some(&x) = u.get(i) {
@@ -368,8 +438,16 @@ fn shell_operators(t: Text<'_>) -> Vec<bool> {
         let escapes = if is_cmd {
             is(u, i, b'^') && quote.is_none()
         } else {
-            is(u, i, b'`') && quote != Some(u16::from(b'\''))
+            is(u, i, b'`') && !quote.is_some_and(|open| closes(open, u16::from(b'\'')))
         };
+        match breaks.get(i) {
+            Some(Break::Ends | Break::GoesOn) => quote = None,
+            Some(Break::Joins(n) | Break::Blank(n)) => {
+                i += n + usize::from(is_cmd);
+                continue;
+            }
+            _ => {}
+        }
         if starts_at(u, i, MARK) {
             i += MARK.len();
             continue;
@@ -379,8 +457,8 @@ fn shell_operators(t: Text<'_>) -> Vec<bool> {
             continue;
         }
         match quote {
-            Some(open) if is_pair(x, open) => {
-                let is_doubled = u.get(i + 1).is_some_and(|&next| is_pair(next, open));
+            Some(open) if closes(x, open) => {
+                let is_doubled = u.get(i + 1).is_some_and(|&next| closes(next, open));
                 if !is_cmd && is_doubled {
                     i += 1;
                 } else {
@@ -388,6 +466,15 @@ fn shell_operators(t: Text<'_>) -> Vec<bool> {
                 }
             }
             Some(_) => {}
+            None if begins_comment(u, i) && last_comment >= Some(i + 2) => {
+                // What stands in it is no quote and no operator.
+                i = find(u, i + 2, "#>").map_or(u.len(), |end| end + 2);
+                continue;
+            }
+            None if !is_cmd && stops_parsing(u, i) && (i == 0 || holds(u, i - 1, is_blank)) => {
+                i = verbatim_end(u, i);
+                continue;
+            }
             None if is(u, i, b'"') || (!is_cmd && is_quote(x)) => quote = Some(x),
             None => {
                 let ends_command = is_operator(x) && !(is_cmd && is(u, i, b';'));
@@ -397,6 +484,12 @@ fn shell_operators(t: Text<'_>) -> Vec<bool> {
         i += 1;
     }
     ends
+}
+
+/// PowerShell's `<#` at a word's start.
+fn begins_comment(u: &[u16], i: usize) -> bool {
+    let is_start = |x: u16| is_blank(x) || is_operator(x) || within(x, b"(){},");
+    starts_at(u, i, "<#") && (i == 0 || holds(u, i - 1, is_start))
 }
 
 /// `cmd /c "tool \"a b\""`: quoted for a program and not for cmd, so it is a

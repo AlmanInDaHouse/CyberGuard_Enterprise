@@ -69,7 +69,8 @@ pub(super) struct Word {
     pub is_script: bool,
     pub shell: Shell,
     /// The number of its command, and that of the words after it: they differ
-    /// when the word ends its command.
+    /// when the word ends its command. After a line break no word has the
+    /// second, since what an operator ends may go on in the same word.
     pub command: usize,
     pub next_command: usize,
     /// The program that it names, if it is one.
@@ -323,6 +324,21 @@ pub(super) fn command_end(words: &[Word], a: usize) -> usize {
     };
     let rest = words.get(a..).unwrap_or_default();
     a + 1 + rest.windows(2).take_while(|pair| goes_on(pair)).count()
+}
+
+/// The word after word `k`, or none when the line breaks between them.
+pub(super) fn next_word(words: &[Word], k: usize) -> usize {
+    let goes_on = |next: &Word| next.command == words[k].next_command;
+    if words.get(k + 1).is_some_and(goes_on) {
+        k + 1
+    } else {
+        words.len()
+    }
+}
+
+/// The word before word `k` in its command.
+pub(super) fn previous_word(words: &[Word], k: usize) -> Option<&Word> {
+    words.get(before(k)).filter(|w| !w.ends_command())
 }
 
 /// Where the words end that follow word `k` in its command.

@@ -10,7 +10,7 @@ use super::units::{
     before, every, find, first, holds, is, is_backslash, is_dash, is_quote, lower, one_of, part,
     skip, starts_at,
 };
-use super::words::{Shell, Word};
+use super::words::{next_word, Shell, Word};
 
 /// How a program takes what another one writes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,7 +45,7 @@ impl Pass<'_> {
                 if w.len() > 3 {
                     self.hide_part(w, 3, w.core().1);
                 } else {
-                    self.hide_word(words, k + 1);
+                    self.hide_word(words, next_word(words, k));
                 }
             }
             for i in (0..w.len()).filter(|&i| is_bar(w, i)) {

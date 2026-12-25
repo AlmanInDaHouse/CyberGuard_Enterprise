@@ -18,7 +18,7 @@ use super::units::{
     before, every, find_any_case, first, holds, is, is_dash, is_letter_or_digit, is_name_character,
     last, lower, one_of, part, starts_at, within,
 };
-use super::words::{arguments_stop, command_end, Word};
+use super::words::{arguments_stop, command_end, next_word, previous_word, Word};
 
 /// A table's row, which counts once for each command.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,7 +72,7 @@ impl Pass<'_> {
             if program == "identified" && is_new(Row::Sql) {
                 // SQL: IDENTIFIED BY 'X'.
                 if let Some(by) = arguments.iter().take(4).position(|w| w.lower() == "by") {
-                    self.hide_word(words, k + 1 + by + 1);
+                    self.hide_word(words, next_word(words, k + 1 + by));
                 }
             }
         }
@@ -241,9 +241,9 @@ impl Pass<'_> {
                 self.argument(words, (k, at + name.len()), *number);
             }
         }
-        let is_wmic = || words.get(before(k)).is_some_and(|w| w.lower() == "call");
+        let is_wmic = || previous_word(words, k).is_some_and(|w| w.lower() == "call");
         if w.lower() == "change" && is_wmic() {
-            self.argument(words, (k + 1, 0), WMIC_CHANGE);
+            self.argument(words, (next_word(words, k), 0), WMIC_CHANGE);
         }
     }
 
@@ -347,7 +347,7 @@ impl Pass<'_> {
             let flag = lower(switch_name(&words[k].u));
             if matches!(flag.as_str(), "s" | "u" | "p") {
                 if flag == "p" {
-                    self.hide_word(words, k + 1);
+                    self.hide_word(words, next_word(words, k));
                 }
                 k += 1;
             } else if flag.is_empty() {

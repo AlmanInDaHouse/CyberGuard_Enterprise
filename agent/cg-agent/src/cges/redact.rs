@@ -8,7 +8,9 @@
 //!   - `units`   — UTF-16 code units and the classes of characters.
 //!   - `names`   — which names are a secret's.
 //!   - `shapes`  — what the text of a word is: a switch, an address, a port.
-//!   - `words`   — how a line is read: its words, scripts and commands.
+//!   - `words`   — how a line is read: its words, scripts and commands; the
+//!     words are made in `reading`, and `breaks` says where a shell ends one of
+//!     the lines of its script.
 //!   - `parts`   — the parts of a line that are read again.
 //!   - `pass`    — one pass of the rules over a line; the rules are R1 in
 //!     `rule_names`, R2 and R3 in `rule_urls`, R4 in `rule_programs` (its
@@ -18,6 +20,7 @@
 //! what a line holds, each unit is read a bounded number of times, and nothing
 //! of a line goes to a log or an error: no type that holds one derives `Debug`.
 
+mod breaks;
 mod names;
 mod parts;
 mod pass;

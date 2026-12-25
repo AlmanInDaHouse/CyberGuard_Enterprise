@@ -153,13 +153,9 @@ fn launch_of(words: &[Word], a: usize, b: usize) -> Option<Launch> {
     let used = |last: usize| started.program.into_iter().chain(k..last).collect();
     let arguments = given.as_ref().unwrap_or(&words[k]);
     let name = last_segment(program);
-    let is_list = has_comma(arguments) || (arguments.is_item && is(&arguments.u, 0, b'@'));
-    if is_list {
-        let end = if given.is_none() {
-            list_end(words, k, b)
-        } else {
-            k + 1
-        };
+    let end = list_end(words, k, b);
+    let has_items = has_comma(arguments) || words[k + 1..end].iter().any(has_comma);
+    if has_items || (arguments.is_item && is(&arguments.u, 0, b'@')) {
         let rest = words[k + 1..end].iter().flat_map(items);
         let line = std::iter::once(name).chain(items(arguments)).chain(rest);
         return Some(Launch {
@@ -268,16 +264,44 @@ fn ends_in_comma(w: &Word) -> bool {
     is(&w.u, end, b',') && !w.held(end)
 }
 
-/// Where the arguments end that start at word `k`: `'user', 'bob', X` and
-/// `user,bob,X`.
+fn begins_with_comma(w: &Word) -> bool {
+    is(&w.u, 0, b',') && !w.held(0)
+}
+
+/// Where the arguments end that start at word `k`: `'user', 'bob', X`,
+/// `user,bob,X` and `@( 'user' , 'bob' )`.
 fn list_end(words: &[Word], k: usize, stop: usize) -> usize {
-    let mut end = k + 1;
-    if has_comma(&words[k]) {
-        while end < stop && ends_in_comma(&words[end - 1]) {
-            end += 1;
-        }
+    let from = switch_end(&words[k].u);
+    let from = from + usize::from(from > 0);
+    let mut end = brackets_end(words, (k, from), stop);
+    while end < stop && (ends_in_comma(&words[end - 1]) || begins_with_comma(&words[end])) {
+        end += 1;
     }
     end
+}
+
+/// After the word that closes the brackets which `@(` or `(` opens at place
+/// `at.1` of word `at.0`, or after this one when none does.
+fn brackets_end(words: &[Word], at: (usize, usize), stop: usize) -> usize {
+    let (k, from) = at;
+    let bracket = from + usize::from(is(&words[k].u, from, b'@'));
+    let count = |w: &Word, from: usize, c: u8| {
+        let is_bracket = |i: &usize| is(&w.u, *i, c) && !w.held(*i);
+        (from..w.len()).filter(is_bracket).count()
+    };
+    let mut open = 0;
+    if is(&words[k].u, bracket, b'(') && !words[k].held(bracket) {
+        for (m, w) in words.iter().enumerate().take(stop).skip(k) {
+            let from = if m == k { from } else { 0 };
+            open += count(w, from, b'(');
+            open = open.saturating_sub(count(w, from, b')'));
+            if open == 0 {
+                return m + 1;
+            }
+        }
+        return stop;
+    }
+    k + 1
 }
 
 /// Where a list of texts in quotes ends that starts at word `k`, or `k` when
@@ -293,7 +317,33 @@ fn quoted_list_end(words: &[Word], k: usize, stop: usize) -> usize {
         m += 1;
         end = m + 1;
     }
-    end
+    // @( 'a' , 'b' ), with blanks beside its brackets and commas.
+    let mut n = k + 1;
+    let mut has_comma = false;
+    while n < stop && is_list_part(&words[n - 1]) && is_list_part(&words[n]) {
+        let is_joined = ends_in_comma(&words[n - 1]) || begins_with_comma(&words[n]);
+        let is_edge = is_bracket(&words[n - 1], b'(') || is_bracket(&words[n], b')');
+        if !is_joined && !is_edge {
+            break;
+        }
+        has_comma |= is_joined;
+        n += 1;
+    }
+    if has_comma {
+        end.max(n)
+    } else {
+        end
+    }
+}
+
+/// Nothing but texts in quotes, commas and brackets.
+fn is_list_part(w: &Word) -> bool {
+    (0..w.len()).all(|i| w.held(i) || one_of(&w.u, i, b",@()"))
+}
+
+/// Brackets alone, `(` and `@(` or `)`.
+fn is_bracket(w: &Word, c: u8) -> bool {
+    (0..w.len()).all(|i| !w.held(i) && (is(&w.u, i, c) || (c == b'(' && is(&w.u, i, b'@'))))
 }
 
 /// Every list of the command at once, each item a word.

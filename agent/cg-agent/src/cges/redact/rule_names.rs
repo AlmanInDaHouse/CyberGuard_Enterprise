@@ -11,10 +11,10 @@ use super::shapes::{is_harmless, is_key_place, is_path, switch_name};
 use super::units::{
     before, every, first, holds, is, is_any_blank, is_backslash, is_blank, is_dash, is_letter,
     is_name_character, is_operator, is_quote, is_slash, is_wide_blank, one_of, part, skip,
-    starts_at, within, MARK,
+    starts_at, value_lines_end, within, MARK,
 };
 use super::values::{is_scheme, OpenQuotes, Value, Walked};
-use super::words::{is_script, Place, Word};
+use super::words::{is_script, next_word, previous_word, Place, Word};
 
 /// A `=` or a `:` that stands alone as a word, and what counts as one.
 const SIGNS: &[&str] = &["=", ":", ":=", "=>", "==", "+=", "??="];
@@ -213,7 +213,8 @@ impl Pass<'_> {
         }
         if end == name.to && is(u, end, b'>') && is(u, before(name.from), b'<') {
             // <password>X</password>
-            let close = first(u, end, b'<').unwrap_or(u.len());
+            let to = value_lines_end(u, end);
+            let close = first(&u[..to], end, b'<').unwrap_or(to);
             self.hide(w.text(), end + 1, close);
             return close;
         }
@@ -245,10 +246,13 @@ impl Pass<'_> {
             p += 1;
         }
         p = skip(u, p, is_any_blank);
+        if p > value_lines_end(u, sign) {
+            return p;
+        }
         if p >= u.len() {
             // `password= X`, but not `"password=" X`, whose value is empty.
             if !(w.held(before(u.len())) && w.is_closed) {
-                self.assigned(words, k + 1, name.kind, name.is_variable());
+                self.assigned(words, next_word(words, k), name.kind, name.is_variable());
             }
             return u.len();
         }
@@ -277,7 +281,7 @@ impl Pass<'_> {
             }
         }
         let end = self.value(&name.value(sign, true), p);
-        let is_set = words.get(before(k)).is_some_and(|x| x.lower() == "set");
+        let is_set = previous_word(words, k).is_some_and(|x| x.lower() == "set");
         if end >= u.len() && is_set {
             self.rest_of_set(words, k, p);
         }
@@ -289,7 +293,7 @@ impl Pass<'_> {
         let (w, u) = (name.w, name.u());
         let p = skip(u, comma + 1, is_blank);
         if p >= u.len() {
-            self.word_of(name.words, name.k + 1, name.kind);
+            self.word_of(name.words, next_word(name.words, name.k), name.kind);
         } else if holds(u, p, is_quote) || is(u, p, b'\\') {
             if name.kind == Kind::Header {
                 return self.header(&name.value(comma, false), p, name.words, name.k + 1);
@@ -310,10 +314,21 @@ impl Pass<'_> {
             return;
         };
         let is_sign_name = kind == Kind::Sign;
+        if name.gap().has_quote && !is_sign_name && is(&next.u, 0, b',') && !next.held(0) {
+            // ('API_TOKEN' , 'X')
+            if next.len() > 1 {
+                let quotes = OpenQuotes::of(&next.u);
+                self.value(&Value::alone(next, &quotes, 1), 1);
+            } else {
+                self.word_of(words, next_word(words, k + 1), kind);
+            }
+            return;
+        }
         if !next.has_quotes && is_sign(next) {
-            let is_place = words.get(k + 2).is_some_and(|w| is_key_place(&w.u));
+            let value = next_word(words, k + 1);
+            let is_place = words.get(value).is_some_and(|w| is_key_place(&w.u));
             if !(is_sign_name && is_place) {
-                self.assigned(words, k + 2, kind, name.is_variable());
+                self.assigned(words, value, kind, name.is_variable());
             }
             return;
         }
@@ -340,7 +355,7 @@ impl Pass<'_> {
         }
         // npm config set _auth X: after the word set, whatever the name. change_password bob X: a
         // command that sets a secret takes all but the first of the words after it.
-        let is_set = words.get(before(k)).is_some_and(is_setter);
+        let is_set = previous_word(words, k).is_some_and(is_setter);
         let is_command = kind == Kind::Name && is_verb(run);
         if name.from == 0 && !name.is_switch && (is_set || is_command) {
             self.words_after(name, usize::from(!is_set));
@@ -437,7 +452,7 @@ impl Pass<'_> {
         let value = skip(&w.u[..to], blank, is_blank);
         if value < to {
             self.hide(w.text(), value, to);
-        } else {
+        } else if !w.ends_command() {
             self.hide_word(words, m + 1);
         }
     }

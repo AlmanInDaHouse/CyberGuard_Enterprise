@@ -5,8 +5,8 @@ use super::pass::Pass;
 use super::shapes::{is_port, is_switch, switch_end};
 use super::units::{
     before, every, find, find_any_case, first, holds, is, is_blank, is_dash, is_digit,
-    is_hex_digit, is_letter, is_letter_or_digit, is_name_character, is_slash, last, lower, one_of,
-    skip, starts_at, within,
+    is_hex_digit, is_letter, is_letter_or_digit, is_lone_word, is_name_character, is_slash, last,
+    lower, one_of, part, skip, starts_at, within,
 };
 use super::values::OpenQuotes;
 use super::words::{Text, Word};
@@ -278,6 +278,9 @@ impl Pass<'_> {
             let is_key = |x| is_letter_or_digit(x) || is_blank(x) || within(x, b"+/=\\:,-");
             let mut to = from;
             while u.get(to).is_some_and(|&x| is_key(x)) && !starts_at(u, to, "-----END") {
+                if is(u, to, b'\n') && !is_key_line(u, to + 1) {
+                    break;
+                }
                 to += 1;
             }
             let from = skip(&u[..to], from, is_blank);
@@ -319,7 +322,7 @@ impl Pass<'_> {
                 _ => return,
             }
         };
-        let from = skip(&w.u, from, is_blank);
+        let from = skip(&w.u, from, |x| is_blank(x) && x != u16::from(b'\n'));
         let to = skip(&w.u, from, |x| {
             is_letter_or_digit(x) || within(x, b"+/-_.~=")
         });
@@ -327,6 +330,14 @@ impl Pass<'_> {
             self.hide(w.text(), from, to);
         }
     }
+}
+
+/// Whether the line at `i` can be one of a key: a word alone, or a header as
+/// `Proc-Type: 4,ENCRYPTED`. A command with its arguments is none.
+fn is_key_line(u: &[u16], i: usize) -> bool {
+    let line = part(u, i, first(u, i, b'\n').unwrap_or(u.len()));
+    let end = skip(line, skip(line, 0, is_blank), |x| !is_blank(x));
+    is_lone_word(line) || is(line, before(end), b':')
 }
 
 /// What stands before `i` is `%20` or `\n`, and no part of a word.

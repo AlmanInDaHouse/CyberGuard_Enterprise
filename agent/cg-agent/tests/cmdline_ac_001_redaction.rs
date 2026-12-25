@@ -1,8 +1,9 @@
 //! cmdline_ac_001 (SPEC-021 §Data contracts §1): what is hidden in a command
 //! line, by the vectors of `fixtures/redaction_vectors.json` and by lines that
 //! a generator makes from a fixed seed: 100 000 of hostile text, 100 000
-//! scripts with a second command after an operator and 25 000 known forms,
-//! each with a secret of its own.
+//! scripts with a second command after an operator or a line break, and a
+//! third in half of them, and 25 000 known forms, each with a secret of its
+//! own and some over two lines.
 //!
 //! [`render`] also holds every generated line to the two bounds that
 //! cmdline_ac_002 states of them: 3328 units, and 56 units read for each unit
@@ -70,8 +71,8 @@ fn cmdline_ac_001_the_vectors() {
         vectors.len(),
         wrong.join("\n")
     );
-    assert!(vectors.len() >= 634, "only {} vectors", vectors.len());
-    assert!(plain >= 235, "only {plain} with nothing to hide");
+    assert!(vectors.len() >= 1083, "only {} vectors", vectors.len());
+    assert!(plain >= 421, "only {plain} with nothing to hide");
 }
 
 // --- The generator -------------------------------------------------------------------------
@@ -396,6 +397,19 @@ const PIECES: &[&str] = &[
     " ",
     "\t",
     "\n",
+    "\n",
+    "\r\n",
+    "\r",
+    "^\n",
+    "\\\n",
+    "`\n",
+    "# ",
+    "<# ",
+    " #>",
+    "--% ",
+    "<<x\n",
+    "@'\n",
+    "\n'@",
     "\u{a0}",
     "\u{e9}",
     "\u{1f600}",
@@ -579,12 +593,16 @@ const STATEMENTS: &[&str] = &[
     "New-Object Net.NetworkCredential ('u', #)",
     "New-Object Net.NetworkCredential -ArgumentList 'u', #",
     "[Environment]::SetEnvironmentVariable('API_TOKEN', #)",
+    "[Environment]::SetEnvironmentVariable( 'API_TOKEN' , # )",
     "Connect-X -Server h -Credential u -Password # -Force",
     "@{ user = 'u'; password = # }",
     "Invoke-RestMethod h -Headers @{ Authorization = # }",
     "& tool @('-u','bob','-p',#)",
     "& tool @('--password',#,'--x')",
+    "& tool @( '--password' , # , '--x' )",
     "Start-Process net -ArgumentList 'user','bob',#",
+    "Start-Process net -ArgumentList @( 'user', 'bob', # ) -Wait",
+    "Start-Process net -ArgumentList:'user' , 'bob' , #",
     "Start-Process net.exe -Verb RunAs -ArgumentList 'user','bob',#",
     "$p = # | ConvertTo-SecureString -AsPlainText -Force",
     r"$n.MapNetworkDrive('Z:','\\h\s',$false,'bob',#)",
@@ -595,7 +613,7 @@ const STATEMENTS: &[&str] = &[
 /// One of the known forms, with its quotes, and the place of the secret in it.
 struct Form {
     kind: Kind,
-    template: &'static str,
+    template: String,
     /// The quote around the secret, or nothing.
     quote: &'static str,
 }
@@ -609,9 +627,24 @@ impl Form {
         };
         Form {
             kind,
-            template: random.pick(list),
+            template: random.pick(list).to_string(),
             quote: random.pick(quotes),
         }
+    }
+
+    /// The form over two lines: `lines`, a line break and what takes it away,
+    /// after one of its blanks outside quotes.
+    fn break_after_a_blank(&mut self, random: &mut Random, lines: &str) {
+        if !self.template.contains(' ') {
+            return;
+        }
+        let mut in_quotes = false;
+        let is_free = |c: char| {
+            in_quotes ^= c == '"' || c == '\'';
+            c == ' ' && !in_quotes
+        };
+        let blanks: Vec<usize> = self.template.match_indices(is_free).map(|x| x.0).collect();
+        self.template.insert_str(random.pick(&blanks) + 1, lines);
     }
 
     /// The form with `secret` where its `#` or its first `@` stands.
@@ -723,6 +756,18 @@ impl Wrap {
         }
     }
 
+    /// What the shell that reads the form takes away with a line break after it.
+    fn escape(self) -> Option<&'static str> {
+        match self {
+            Wrap::CmdRaw | Wrap::CmdBare | Wrap::CmdEscaped | Wrap::CmdTwice => Some("^"),
+            Wrap::CmdInPowerShell => Some("^"),
+            Wrap::Ssh | Wrap::Bash => Some("\\"),
+            Wrap::PowerShell | Wrap::AfterPowerShell => Some("`"),
+            Wrap::PowerShellInCmd | Wrap::Encoded => Some("`"),
+            Wrap::Alone | Wrap::Task | Wrap::Service | Wrap::Wmic => None,
+        }
+    }
+
     /// One shell's quotes inside another's do not keep an operator from the
     /// outer one: no line with a secret that holds one works.
     fn allows(self, sign: &str, template: &str) -> bool {
@@ -795,20 +840,43 @@ fn cut_line(random: &mut Random, line: &str, first: &str) -> Option<String> {
 #[test]
 fn cmdline_ac_001_no_piece_of_a_secret() {
     let tally = generate(25_000, 2, |random, tally| {
-        let form = Form::any(random);
+        let mut form = Form::any(random);
         let wrap = random.pick(match form.kind {
             Kind::Statement => STATEMENT_WRAPS,
             _ => WRAPS,
         });
         let mut signs = form.signs();
-        signs.retain(|sign| wrap.allows(sign, form.template));
-        let (secret, words) = secret(random, &signs);
+        signs.retain(|sign| wrap.allows(sign, &form.template));
+        let (mut secret, words) = secret(random, &signs);
+        let mut hidden = MARK.to_string();
+        // A " outside a script is not PowerShell's, to which a ' in it opens another text.
+        let is_whole = wrap != Wrap::AfterPowerShell || form.quote == "'";
+        let escape = wrap.escape().filter(|_| is_whole && random.one_in(3));
+        if let Some(escape) = escape {
+            let lines = format!("{escape}{}", random.pick(BREAKS));
+            let is_bare =
+                form.kind == Kind::Command && form.quote.is_empty() && wrap != Wrap::Encoded;
+            // PowerShell's ` is no part of a switch, and in a word it goes with the CR alone.
+            let joins = escape != "`" || (lines == "`\n" && form.template.contains(" #"));
+            if is_bare && joins && random.one_in(4) {
+                // In the middle of the secret, where it stays as quotes do.
+                secret = format!("{}{lines}{}", words[0], words[words.len() - 1]);
+                hidden = format!("{MARK}{lines}{MARK}");
+            } else {
+                // A " right after cmd's ^ is none for cmd.
+                let has_blank = random.one_in(2) || (escape == "^" && !is_bare);
+                let blank = if has_blank { " " } else { "" };
+                form.break_after_a_blank(random, &(lines + blank));
+            }
+        }
         let line = wrap.around(&form.with(&form.quoted(&secret)));
         if units(&line) >= LIMIT {
             return;
         }
         // What tells the secret of `$p = 'X' | …` comes after it: a vector holds that line cut.
-        let may_cut = wrap != Wrap::Encoded && !form.template.starts_with("$p = ");
+        let may_cut = wrap != Wrap::Encoded && !form.template.starts_with("$p ");
+        // After that path, ssh is an argument, and what it passes on is no script.
+        let may_cut = may_cut && !(wrap == Wrap::Ssh && escape.is_some());
         let is_cut = may_cut && random.one_in(4);
         if is_cut {
             let line = cut_line(random, &line, &words[0]).expect("the secret stands in the line");
@@ -834,25 +902,50 @@ fn cmdline_ac_001_no_piece_of_a_secret() {
             return;
         }
         // The secret goes, and nothing else does.
-        let best = wrap.around(&form.with(&format!("{0}{MARK}{0}", form.quote)));
+        let best = wrap.around(&form.with(&format!("{0}{hidden}{0}", form.quote)));
         assert_eq!(out, best, "\n  in   {line}");
     });
     assert!(tally.others > 0, "no line was cut");
 }
 
-// --- A second command after an operator ----------------------------------------------------
+// --- A second command after an operator or a line break ------------------------------------
 
 /// A quote that is a character for a program, and closes the word for cmd.
 const ANOTHER_WORD: &str = r#" "x\"&"#;
+/// A comment with a quote and a bracket, which end with its line.
+const COMMENT: &str = " # it's 'so (\n";
 
 const SECOND: &str = r"second.exe c d /e http://h.example/x.txt C:\t\y.txt";
+const THIRD: &str = "third.exe f g.txt";
+const BREAKS: &[&str] = &["\n", "\r\n"];
 
-/// A script with one of the known forms, an operator and a second command: the
-/// script, and the words of the secret that no one may read in the result.
-fn script(random: &mut Random) -> (String, Vec<String>) {
+/// A script with one of the known forms, an operator or a line break and a
+/// second command, and a third in the next line of some: the script, what must
+/// stay at its end, and the words of the secret that no one may read in the
+/// result.
+fn script(random: &mut Random) -> (String, String, Vec<String>) {
     let form = Form::any(random);
+    let by_line = random.one_in(3);
     let (wraps, operators): (&[Wrap], &[&str]) = match form.kind {
-        Kind::Statement => (&[Wrap::PowerShell], &[";", "; ", " ; ", "|", " | "]),
+        _ if by_line => (
+            match form.kind {
+                Kind::Statement => &[Wrap::PowerShell],
+                _ => &[
+                    Wrap::Alone,
+                    Wrap::CmdRaw,
+                    Wrap::CmdBare,
+                    Wrap::CmdEscaped,
+                    Wrap::PowerShell,
+                    Wrap::Bash,
+                    Wrap::Ssh,
+                ],
+            },
+            &["\n", "\r\n", " \n ", "\n\n\t", COMMENT],
+        ),
+        Kind::Statement => (
+            &[Wrap::PowerShell],
+            &[";", "; ", " ; ", "|", " | ", " <# it's (; #>; "],
+        ),
         _ => (
             &[Wrap::CmdRaw, Wrap::CmdBare, Wrap::CmdEscaped],
             &[
@@ -869,19 +962,36 @@ fn script(random: &mut Random) -> (String, Vec<String>) {
     };
     let wrap = random.pick(wraps);
     let mut operators = operators.to_vec();
-    if wrap == Wrap::CmdBare {
+    if wrap == Wrap::Alone {
+        // No shell reads the line, and it has no comments.
+        operators.pop();
+    }
+    if wrap == Wrap::CmdBare && !by_line {
         // A ' that nothing closes, and cmd's " after a backslash, stay quotes to a program alone.
         operators.extend([" '&", "'&", ANOTHER_WORD]);
     }
     let signs = ["", "", "!", "#", "$", "+", ".", "_", "~", "-"];
     let (secret, mut words) = secret(random, &signs);
-    let first = form.with(&format!("{0}{secret}{0}", form.quote));
+    let mut first = form.with(&format!("{0}{secret}{0}", form.quote));
+    if form.kind == Kind::Command && random.one_in(4) {
+        // Up to its secret: the second command does not hold it.
+        first = form.template.split('#').take(1).collect();
+        if random.one_in(2) {
+            first.truncate(first.trim_end().len());
+        }
+        words.clear();
+    }
     let operator = random.pick(&operators);
-    if operator == ANOTHER_WORD {
+    let mut rest = SECOND.to_string();
+    if random.one_in(2) {
+        rest = format!("{SECOND}{}{THIRD}", random.pick(BREAKS));
+    }
+    if [ANOTHER_WORD, COMMENT].contains(&operator) {
         // With a second word after `add-authtoken`, the first one is a user and stays.
         words.clear();
     }
-    (wrap.around(&format!("{first}{operator}{SECOND}")), words)
+    let line = wrap.around(&format!("{first}{operator}{rest}"));
+    (line, rest, words)
 }
 
 /// Marks that somebody typed, near each other or not, and what stands after
@@ -915,13 +1025,13 @@ fn cmdline_ac_001_a_second_command_stays() {
             assert!(out.ends_with(&end), "\n  in   {line}\n  out  {out}");
             return;
         }
-        let (line, words) = script(random);
+        let (line, rest, words) = script(random);
         if units(&line) >= LIMIT {
             return;
         }
         let out = render(&line, tally);
         let end = out.strip_suffix('"').unwrap_or(&out);
-        assert!(end.ends_with(SECOND), "\n  in   {line}\n  out  {out}");
+        assert!(end.ends_with(&rest), "\n  in   {line}\n  out  {out}");
         for word in &words {
             assert!(!out.contains(word), "{word}\n  in   {line}\n  out  {out}");
         }

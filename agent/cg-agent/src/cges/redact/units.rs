@@ -86,6 +86,28 @@ pub(super) fn last(u: &[u16], to: usize, c: u8) -> Option<usize> {
     (0..to.min(u.len())).rev().find(|&i| is(u, i, c))
 }
 
+/// Where the lines end that can be one value from `from` on: at the first line
+/// break after which more than a word stands, since that may be a command. A
+/// long base64 has breaks in it.
+pub(super) fn value_lines_end(u: &[u16], from: usize) -> usize {
+    let has_more = |i: usize| !is_lone_word(part(u, i, first(u, i, b'\n').unwrap_or(u.len())));
+    let mut at = from;
+    while let Some(end) = first(u, at, b'\n') {
+        if has_more(end + 1) {
+            return end - usize::from(end > from && is(u, end - 1, b'\r'));
+        }
+        at = end + 1;
+    }
+    u.len()
+}
+
+/// Whether the text holds one word at most, with blanks around it or not.
+pub(super) fn is_lone_word(u: &[u16]) -> bool {
+    let word = skip(u, 0, is_blank);
+    let end = skip(u, word, |x| !is_blank(x));
+    skip(u, end, is_blank) == u.len()
+}
+
 /// The first index from `from` on at which no character of the class stands.
 pub(super) fn skip(u: &[u16], from: usize, class: impl Fn(u16) -> bool) -> usize {
     let rest = u.get(from..).unwrap_or_default();
