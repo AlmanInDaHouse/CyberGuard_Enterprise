@@ -73,6 +73,7 @@ fn launch(pid: u32) -> RawProcessRecord {
         subject_user_sid: String::new(),
         // 2026-10-04T00:00:00Z as FILETIME.
         filetime_100ns: 116_444_736_000_000_000 + 17_910_720_000_000_000,
+        create_time_100ns: None,
         exit_status: None,
     }
 }

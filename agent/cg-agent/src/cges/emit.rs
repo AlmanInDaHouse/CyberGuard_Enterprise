@@ -25,6 +25,9 @@
 //! Serialization conventions per the Phase 3.4 RED tests + γ DDL:
 //! - `process.exit_code`: `#[serde(skip_serializing_if = "Option::is_none")]`
 //!   → ABSENT in JSON output when None (AC-005 Launch contract).
+//! - `process.cg_kernel_created_time`: absent when None, as `exit_code`: a
+//!   Terminate, or a Launch whose payload had none (SPEC-037 §Data
+//!   contracts §5).
 //! - `process.created_time`: NO skip_serializing_if → serializes as
 //!   JSON null when None (AC-004 cache-miss contract).
 //! - `process.parent_pid`: similar to created_time; JSON null when
@@ -72,6 +75,11 @@ pub struct CgesProcess {
     /// JSON null when None (cache-miss path); string-encoded integer
     /// nanos when Some. String to avoid IEEE 754 precision loss (> 2^53).
     pub created_time: Option<String>,
+    /// The creation time the kernel records, string-encoded nanos as
+    /// `created_time`; a Launch's alone, absent when its payload had none
+    /// (ADR-0011 Amendment 2026-12-25). CGES extension (ADR-0006).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cg_kernel_created_time: Option<String>,
     /// Absent in JSON output when None (Launch path); integer when Some.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
@@ -321,6 +329,7 @@ fn build(
             uid: process_uid,
             name: process_name,
             created_time: cached_created_time.map(|n| n.to_string()),
+            cg_kernel_created_time: event.kernel_created_time_nanos.map(|n| n.to_string()),
             exit_code: event.exit_status,
             parent_pid,
             command_line: event.command_line.clone(),

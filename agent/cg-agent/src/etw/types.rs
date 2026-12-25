@@ -66,6 +66,10 @@ impl TryFrom<u64> for ActivityId {
 ///   dispatch: the event's own timestamp for Launch; for Terminate, the
 ///   cached Launch timestamp, or `None` on a cache miss (SPEC-005
 ///   §Operational §2, SPEC-017 §Operational §6).
+/// - `kernel_created_time_nanos`: the creation time the kernel records, a
+///   Launch's ETW `CreateTime`, a fraction of a millisecond before its
+///   timestamp, and what a kill is checked against (SPEC-037 §Data
+///   contracts §5); `None` for Terminate, and when the payload has none.
 /// - `exit_status`: ETW `ExitStatus` for Terminate events; `None` for
 ///   Launch (serde-skipped at emit time per AC-005).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +88,7 @@ pub struct CapturedEvent {
     pub subject_user_sid: String,
     pub etw_timestamp_nanos: u64,
     pub created_time_nanos: Option<u64>,
+    pub kernel_created_time_nanos: Option<u64>,
     pub exit_status: Option<i32>,
 }
 

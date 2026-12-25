@@ -45,6 +45,10 @@ pub struct RawProcessRecord {
     pub subject_user_sid: String,
     /// `EVENT_HEADER.TimeStamp`: FILETIME, 100 ns intervals since 1601 UTC.
     pub filetime_100ns: i64,
+    /// ETW `CreateTime`, a FILETIME too: the process's creation time as the
+    /// kernel records it. Read for Launch alone; `None` when the payload has
+    /// none.
+    pub create_time_100ns: Option<i64>,
     /// ETW `ExitCode`; `None` for Launch.
     pub exit_status: Option<i32>,
 }
@@ -57,6 +61,11 @@ pub struct RawProcessRecord {
 /// holds the Launch's whole one (capture_ac_027). A pre-1970 timestamp is
 /// a capture-time anomaly: the event is logged at `error` and dropped
 /// (SPEC-005 §Operational §1).
+///
+/// A Launch keeps the creation time of its payload beside its own timestamp,
+/// which `created_time_nanos` and the cache go on being (SPEC-037 §Data
+/// contracts §5). One that is not after 1970 is no time: it is left out, and
+/// the event stays.
 pub fn dispatch_record(raw: RawProcessRecord, cache: &CreatedTimeCache, ring: &EventRing) {
     let Some(etw_timestamp_nanos) = filetime_to_unix_nanos(raw.filetime_100ns) else {
         tracing::error!(
@@ -85,6 +94,14 @@ pub fn dispatch_record(raw: RawProcessRecord, cache: &CreatedTimeCache, ring: &E
         }),
     };
 
+    let kernel_created_time_nanos = match raw.activity_id {
+        ActivityId::Launch => raw
+            .create_time_100ns
+            .and_then(filetime_to_unix_nanos)
+            .filter(|&nanos| nanos > 0),
+        ActivityId::Terminate => None,
+    };
+
     ring.enqueue_or_drop(CapturedEvent {
         pid: raw.pid,
         event_id: Uuid::now_v7().to_string(),
@@ -95,6 +112,7 @@ pub fn dispatch_record(raw: RawProcessRecord, cache: &CreatedTimeCache, ring: &E
         subject_user_sid: raw.subject_user_sid,
         etw_timestamp_nanos,
         created_time_nanos,
+        kernel_created_time_nanos,
         exit_status: raw.exit_status,
     });
 }
@@ -246,7 +264,9 @@ pub fn dispatch_network_record(
 }
 
 /// Convert ETW FILETIME (100-nanosecond intervals since 1601-01-01 UTC)
-/// to Unix nanoseconds (since 1970-01-01 UTC); `None` before 1970.
+/// to Unix nanoseconds (since 1970-01-01 UTC); `None` before 1970. A kill's
+/// check of a process's creation time converts Windows' answer here too
+/// (`crate::response::kill`), so that the same time is the same number.
 ///
 /// 11_644_473_600 seconds between the 1601 and 1970 epochs × 10_000_000
 /// (100-ns intervals per second) = 116444736000000000. Per SPEC-005
