@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{
-    ERROR_SUCCESS, FWP_E_PROVIDER_NOT_FOUND, FWP_E_SUBLAYER_NOT_FOUND, HANDLE,
+    ERROR_INVALID_SECURITY_DESCR, ERROR_SUCCESS, FWP_E_PROVIDER_NOT_FOUND,
+    FWP_E_SUBLAYER_NOT_FOUND, HANDLE,
 };
 use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::*;
 use windows_sys::Win32::System::Rpc::RPC_C_AUTHN_WINNT;
@@ -29,7 +30,7 @@ use super::filters::{
     Action, Condition, Filter, Found, Layer, Life, Mark, Part, PROVIDER, PROVIDER_SERVICE,
     SUBLAYER, SUBLAYER_WEIGHT,
 };
-use crate::custody::wide;
+use crate::custody::{wide, Descriptor};
 
 /// How long a change waits for another's transaction to end.
 const WAIT_TO_CHANGE: Duration = Duration::from_secs(10);
@@ -38,6 +39,14 @@ const WAIT_TO_CHANGE: Duration = Duration::from_secs(10);
 const WAIT_TO_READ: Duration = Duration::from_millis(1500);
 /// How many filters one step of an enumeration asks for.
 const PAGE: u32 = 128;
+
+/// Who may read, change or remove what the product adds: SYSTEM, which is the
+/// service, and the Administrators, with every right there is
+/// (FWPM_GENERIC_ALL). Without it an object inherits the engine's own list,
+/// which lets the members of Network Configuration Operators and four of
+/// Windows' services remove it, and an isolation is an administrator's to
+/// lift (ADR-0023). Protected, so that it inherits nothing.
+pub const OBJECT_SDDL: &str = "D:P(A;;0xf07ff;;;SY)(A;;0xf07ff;;;BA)";
 
 /// What Windows refused, and with which code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,13 +220,14 @@ pub fn application(path: &Path) -> Done<Vec<u8>> {
 /// Put `set`, a whole one, in place of whatever is left of one, with the
 /// provider and the sublayer.
 pub fn apply(set: &[Filter]) -> Done {
+    let security = security()?;
     let engine = Engine::open(WAIT_TO_CHANGE)?;
     let transaction = Transaction::begin(&engine, 0)?;
     remove_all(&engine)?;
-    add_provider(&engine)?;
-    add_sublayer(&engine)?;
+    add_provider(&engine, &security)?;
+    add_sublayer(&engine, &security)?;
     for filter in set {
-        add(&engine, filter)?;
+        add(&engine, filter, &security)?;
     }
     transaction.commit()
 }
@@ -225,6 +235,7 @@ pub fn apply(set: &[Filter]) -> Done {
 /// Put `server`, the server's permits, in place of the ones there are; the
 /// rest of the set stays as it is.
 pub fn replace_server(server: &[Filter]) -> Done {
+    let security = security()?;
     let engine = Engine::open(WAIT_TO_CHANGE)?;
     let transaction = Transaction::begin(&engine, 0)?;
     for old in found(&engine)? {
@@ -233,7 +244,7 @@ pub fn replace_server(server: &[Filter]) -> Done {
         }
     }
     for filter in server {
-        add(&engine, filter)?;
+        add(&engine, filter, &security)?;
     }
     transaction.commit()
 }
@@ -385,7 +396,15 @@ fn text(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn add_provider(engine: &Engine) -> Done {
+/// [`OBJECT_SDDL`] as the platform takes it.
+fn security() -> Done<Descriptor> {
+    Descriptor::from_sddl(OBJECT_SDDL).map_err(|_| Refusal {
+        step: "build the filters' security",
+        code: ERROR_INVALID_SECURITY_DESCR,
+    })
+}
+
+fn add_provider(engine: &Engine, security: &Descriptor) -> Done {
     let (mut name, mut service) = (text("CyberGuard Agent"), text(PROVIDER_SERVICE));
     // SAFETY: an all-zero FWPM_PROVIDER0 is a valid one, with no data.
     let mut provider: FWPM_PROVIDER0 = unsafe { std::mem::zeroed() };
@@ -393,13 +412,13 @@ fn add_provider(engine: &Engine) -> Done {
     provider.displayData.name = name.as_mut_ptr();
     provider.flags = FWPM_PROVIDER_FLAG_PERSISTENT;
     provider.serviceName = service.as_mut_ptr();
-    // SAFETY: an open session in a transaction; the provider and its strings
-    // live for the call; a null security descriptor is the default one.
-    let code = unsafe { FwpmProviderAdd0(engine.0, &provider, std::ptr::null_mut()) };
+    // SAFETY: an open session in a transaction; the provider, its strings and
+    // its security live for the call.
+    let code = unsafe { FwpmProviderAdd0(engine.0, &provider, security.as_ptr()) };
     check("add the provider", code)
 }
 
-fn add_sublayer(engine: &Engine) -> Done {
+fn add_sublayer(engine: &Engine, security: &Descriptor) -> Done {
     let mut name = text("CyberGuard isolation");
     let mut provider = GUID::from_u128(PROVIDER);
     // SAFETY: an all-zero FWPM_SUBLAYER0 is a valid one, with no data.
@@ -410,13 +429,13 @@ fn add_sublayer(engine: &Engine) -> Done {
     sublayer.providerKey = &mut provider;
     sublayer.weight = SUBLAYER_WEIGHT;
     // SAFETY: as for the provider.
-    let code = unsafe { FwpmSubLayerAdd0(engine.0, &sublayer, std::ptr::null_mut()) };
+    let code = unsafe { FwpmSubLayerAdd0(engine.0, &sublayer, security.as_ptr()) };
     check("add the sublayer", code)
 }
 
 /// Add one filter. Its permits are ordinary ones, which the host's own
 /// firewall can still block: no flag makes them final.
-fn add(engine: &Engine, filter: &Filter) -> Done {
+fn add(engine: &Engine, filter: &Filter, security: &Descriptor) -> Done {
     let mut name = text(filter.name);
     let mut provider = GUID::from_u128(PROVIDER);
     let mut mark = filter.mark.bytes();
@@ -461,17 +480,10 @@ fn add(engine: &Engine, filter: &Filter) -> Done {
         Action::Block => FWP_ACTION_BLOCK,
         Action::Permit => FWP_ACTION_PERMIT,
     };
-    // SAFETY: an open session in a transaction; the filter and all it points
-    // to live for the call; a null security descriptor is the default one, and
-    // no id is asked for.
-    let code = unsafe {
-        FwpmFilterAdd0(
-            engine.0,
-            &native,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
+    // SAFETY: an open session in a transaction; the filter, all it points to
+    // and its security live for the call, and no id is asked for.
+    let code =
+        unsafe { FwpmFilterAdd0(engine.0, &native, security.as_ptr(), std::ptr::null_mut()) };
     check("add a filter", code)
 }
 

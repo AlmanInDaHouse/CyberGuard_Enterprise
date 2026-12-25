@@ -22,10 +22,16 @@ use std::time::{Duration, Instant};
 use cg_agent::response::filters::{PROVIDER, SUBLAYER};
 use cg_agent::response::wfp;
 use windows_sys::core::GUID;
-use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::Foundation::{LocalFree, HANDLE};
 use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
-    FwpmEngineClose0, FwpmEngineOpen0, FwpmFilterDeleteByKey0, FwpmTransactionBegin0,
+    FwpmEngineClose0, FwpmEngineOpen0, FwpmFilterDeleteByKey0, FwpmFilterGetSecurityInfoByKey0,
+    FwpmFreeMemory0, FwpmProviderGetSecurityInfoByKey0, FwpmSubLayerGetSecurityInfoByKey0,
+    FwpmTransactionBegin0,
 };
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSecurityDescriptorToStringSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
 use windows_sys::Win32::System::Rpc::RPC_C_AUTHN_WINNT;
 
 use crate::scm::{refuse_unless_disposable_runner, Scm};
@@ -390,12 +396,73 @@ impl ByHand {
         assert_eq!(code, 0, "delete a filter: {code:#x}");
     }
 
+    /// The access lists, in SDDL, of the product's provider and sublayer and
+    /// of the `filters`.
+    pub fn access_lists(&self, filters: &[u128]) -> Vec<String> {
+        let objects = [(PROVIDER, "provider"), (SUBLAYER, "sublayer")];
+        let filters = filters.iter().map(|key| (*key, "filter"));
+        objects
+            .into_iter()
+            .chain(filters)
+            .map(|(key, what)| {
+                let read = match what {
+                    "provider" => FwpmProviderGetSecurityInfoByKey0,
+                    "sublayer" => FwpmSubLayerGetSecurityInfoByKey0,
+                    _ => FwpmFilterGetSecurityInfoByKey0,
+                };
+                let mut security: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+                let (mut owner, mut group) = (std::ptr::null_mut(), std::ptr::null_mut());
+                let (mut dacl, mut sacl) = (std::ptr::null_mut(), std::ptr::null_mut());
+                // SAFETY: an open session, a key, and out-values that live for
+                // the call; the descriptor is freed below.
+                let code = unsafe {
+                    read(
+                        self.0,
+                        &GUID::from_u128(key),
+                        DACL_SECURITY_INFORMATION,
+                        &mut owner,
+                        &mut group,
+                        &mut dacl,
+                        &mut sacl,
+                        &mut security,
+                    )
+                };
+                assert_eq!(code, 0, "read the security of a {what}: {code:#x}");
+                let sddl = sddl_of(security);
+                // SAFETY: memory the platform returned, freed once.
+                unsafe { FwpmFreeMemory0((&raw mut security).cast()) };
+                sddl
+            })
+            .collect()
+    }
+
     /// Hold the engine's one read-write transaction until this session is
     /// dropped: no other begins.
     pub fn hold_a_transaction(&self) {
         // SAFETY: an open session with no transaction.
         let code = unsafe { FwpmTransactionBegin0(self.0, 0) };
         assert_eq!(code, 0, "begin a transaction: {code:#x}");
+    }
+}
+
+/// `security`'s access list in SDDL.
+fn sddl_of(security: PSECURITY_DESCRIPTOR) -> String {
+    let mut text = std::ptr::null_mut();
+    // SAFETY: a live descriptor, and a pointer the call sets to a
+    // NUL-terminated string LocalFree frees.
+    unsafe {
+        let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            security,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut text,
+            std::ptr::null_mut(),
+        );
+        assert_ne!(ok, 0, "write an access list as SDDL");
+        let length = (0..).take_while(|&at| *text.add(at) != 0).count();
+        let sddl = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        LocalFree(text.cast());
+        sddl
     }
 }
 

@@ -334,10 +334,13 @@ fn lift(channel: &Channel, why: Lift) -> Result<Result<(), Detail>, Halted> {
     Ok(released)
 }
 
-/// An order's release: everything of the product's.
+/// An order's release: everything of the product's. With no filter there it is
+/// `already`, and still ends what the state told of an isolation someone
+/// lifted on the host or the agent undid: whoever ordered it has seen it.
 fn release(channel: &Channel) -> Acted {
     let _held = channel.hold_filters();
     if read_filters(channel) == Filters::None {
+        channel.lock().document.standing = Standing::NONE;
         return Ok((Outcome::Already, None));
     }
     if let Err(detail) = lift(channel, Lift::Release)? {

@@ -309,6 +309,40 @@ fn response_ac_007_filters_removed_by_someone_are_released_locally() {
     assert_eq!(host.calls().len(), 1, "and the agent puts nothing back");
 }
 
+/// SPEC-037's second Amendment 2026-12-25: a release ordered of a host whose
+/// isolation someone had lifted is `already`, and the state is `none` again,
+/// after a restart too.
+#[test]
+fn response_ac_007_a_release_clears_what_the_state_told() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("response.json");
+    let host = Host::new();
+    let (channel, guard) = response::start(response::setup(Some(&path), &host));
+    channel.offer(response::answer(&[response::order(1, "isolate")]).as_bytes());
+    response::wait_results(&channel, 1);
+    host.set_filters(Filters::None);
+    before_a_post(&channel);
+    assert_eq!(state(&channel), IsolationState::ReleasedLocally);
+
+    channel.offer(response::answer(&[response::order(2, "release")]).as_bytes());
+    let results = response::wait_results(&channel, 2);
+    assert_eq!(results[1].outcome, Outcome::Already);
+    assert_eq!(state(&channel), IsolationState::None);
+    assert_eq!(channel.body().0.isolation_since, None);
+    assert_eq!(host.calls().len(), 1, "with nothing done on the host");
+    // The report is in the next body before it is in the file.
+    let written = || std::fs::read_to_string(&path).expect("read the state file");
+    assert!(
+        response::eventually(LONG, || written().contains("\"already\"")),
+        "{}",
+        written()
+    );
+    drop((channel, guard));
+    let (channel, _guard) = response::start(response::setup(Some(&path), &host));
+    before_a_post(&channel);
+    assert_eq!(state(&channel), IsolationState::None);
+}
+
 #[test]
 fn response_ac_007_an_isolation_the_file_does_not_know_is_reported_and_released() {
     let host = Host::new();
