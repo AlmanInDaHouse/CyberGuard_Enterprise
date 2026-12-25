@@ -51,7 +51,10 @@ test("the record holds the dry-run isolation and the sent email", async () => {
     // SPEC-022 Amendment 2026-12-15: the webhook step, with no URL set.
     ["notify_webhook", "notify.webhook", "live", "skipped"],
   ]);
-  expect(execution?.steps[0]?.detail).toContain(`would isolate agent ${agent}`);
+  // SPEC-022 Amendment 2026-12-25: the agent takes a person's orders, never a playbook's.
+  expect(execution?.steps[0]?.detail).toBe(
+    `would isolate agent ${agent}; playbooks isolate in dry run only`,
+  );
   expect(execution?.steps[1]?.detail).toBe("sent");
   expect(execution?.steps[2]?.detail).toBe("webhook is not configured");
 

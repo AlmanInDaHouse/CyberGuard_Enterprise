@@ -166,7 +166,7 @@ test("the shipped playbook posts its request after the email, and SPEC-014 posts
     shippedPlaybooks(),
   );
 
-  expect(execution.playbook_version).toBe(2);
+  expect(execution.playbook_version).toBe(3);
   expect(execution.status).toBe("completed");
   expect(execution.steps.map((s) => [s.step_id, s.outcome])).toEqual([
     ["isolate", "would_do"],
@@ -197,7 +197,7 @@ test("the shipped playbook posts its request after the email, and SPEC-014 posts
     agent_id: agent,
     first_seen: alert?.event_time.toISOString(),
     playbook_id: "pb_high_severity_containment",
-    playbook_version: 2,
+    playbook_version: 3,
     execution_id: execution.execution_id,
     step_id: "notify_webhook",
   });

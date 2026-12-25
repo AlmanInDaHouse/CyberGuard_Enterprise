@@ -155,7 +155,7 @@ test("teams: SPEC-022's step, whose text has more lines, gets a second TextBlock
   ]);
   expect(facts.slice(-4).map((f) => f.value)).toEqual([
     "pb_high_severity_containment",
-    "2",
+    "3",
     execution?.execution_id,
     "notify_webhook",
   ]);
