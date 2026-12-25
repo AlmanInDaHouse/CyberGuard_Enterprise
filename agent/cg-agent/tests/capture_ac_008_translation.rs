@@ -91,6 +91,7 @@ fn capture_ac_008_rendered_event_carries_the_win32_form() {
         subject_user_sid: String::new(),
         etw_timestamp_nanos: 1_791_072_000_000_000_000,
         created_time_nanos: Some(1_791_072_000_000_000_000),
+        kernel_created_time_nanos: None,
         exit_status: None,
     };
 

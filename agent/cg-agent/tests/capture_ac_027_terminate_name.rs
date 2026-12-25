@@ -29,6 +29,7 @@ fn launch(pid: u32, image: &str) -> RawProcessRecord {
         command_line: String::new(),
         subject_user_sid: String::new(),
         filetime_100ns: LAUNCH_FILETIME,
+        create_time_100ns: None,
         exit_status: None,
     }
 }

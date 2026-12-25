@@ -140,6 +140,7 @@ mod imp {
 
     use super::{Opening, Seen};
     use crate::custody::last_error;
+    use crate::etw::filetime_to_unix_nanos;
     use crate::paths::DevicePathMap;
     use crate::response::{Detail, Ending};
 
@@ -147,8 +148,6 @@ mod imp {
     const WAIT_MS: u32 = 5_000;
     /// The exit code an ended process is left with.
     const EXIT_CODE: u32 = 1;
-    /// Between 1601-01-01, a `FILETIME`'s, and 1970-01-01, in units of 100 ns.
-    const EPOCHS_APART: u64 = 116_444_736_000_000_000;
     /// The longest path Windows gives, in UTF-16 units, with its NUL.
     const LONGEST_PATH: usize = 32_768;
 
@@ -223,7 +222,8 @@ mod imp {
             unsafe { WaitForSingleObject(self.0, 0) == WAIT_OBJECT_0 }
         }
 
-        /// Its creation time in Unix nanoseconds, exact.
+        /// Its creation time in Unix nanoseconds, exact, converted as a
+        /// Launch's is.
         fn created_time(&self) -> Option<u64> {
             let zero = FILETIME {
                 dwLowDateTime: 0,
@@ -240,7 +240,7 @@ mod imp {
             }
             let ticks =
                 (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
-            ticks.checked_sub(EPOCHS_APART)?.checked_mul(100)
+            filetime_to_unix_nanos(i64::try_from(ticks).ok()?)
         }
 
         /// The native name of its image, from its start.

@@ -1515,6 +1515,7 @@ pub fn synthetic_launch(pid: u32) -> cg_agent::etw::CapturedEvent {
         subject_user_sid: String::new(),
         etw_timestamp_nanos: ts,
         created_time_nanos: Some(ts),
+        kernel_created_time_nanos: None,
         exit_status: None,
     }
 }

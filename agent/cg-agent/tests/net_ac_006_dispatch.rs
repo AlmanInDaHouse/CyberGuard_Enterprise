@@ -32,6 +32,7 @@ fn launch(pid: u32, filetime: i64) -> RawProcessRecord {
         command_line: String::new(),
         subject_user_sid: String::new(),
         filetime_100ns: filetime,
+        create_time_100ns: None,
         exit_status: None,
     }
 }
@@ -191,6 +192,7 @@ fn net_ac_006_the_empty_name_rule_applies_to_process_events_only() {
         subject_user_sid: String::new(),
         etw_timestamp_nanos: 1,
         created_time_nanos: Some(1),
+        kernel_created_time_nanos: None,
         exit_status: None,
     });
     assert_eq!(ring.len(), 1);

@@ -37,6 +37,7 @@ fn record(
         command_line: String::new(),
         subject_user_sid: String::new(),
         filetime_100ns: filetime(unix_nanos),
+        create_time_100ns: None,
         exit_status,
     }
 }
