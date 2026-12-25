@@ -293,6 +293,7 @@ performed (`docs/security/threat-model.md:269`).
 |---|---|---|
 | The agent's private key (Ed25519), sealed with DPAPI at machine scope, its certificate and identity file | `%ProgramData%\CyberGuard\agent\identity\` | SYSTEM alone (`docs/specs/SPEC-024-agent-installer-service.md:94-100`) |
 | The configuration, and the enrollment token until the agent has enrolled and removed it | `%ProgramData%\CyberGuard\agent\agent.toml` | SYSTEM and Administrators |
+| What the response channel remembers: the server's public command key; the last orders the agent took, by id and sequence, with how each ended; the host's isolation, with the server's addresses and the host's resolvers; no process, path or account | `%ProgramData%\CyberGuard\agent\response.json` | SYSTEM alone (`docs/specs/SPEC-037-response-channel.md`, §Operational §7) |
 | The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes; no user, SID, domain, workstation or logon address | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:44`) |
 | The service's starts and stops | The Application event log, source `CyberGuardAgent` | The host's interactive users |
 
