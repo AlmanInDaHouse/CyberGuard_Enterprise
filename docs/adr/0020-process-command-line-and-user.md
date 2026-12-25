@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-11
-- Last updated: 2026-11-04
+- Last updated: 2026-12-25
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -230,6 +230,28 @@ One session for all the providers, an open question of this ADR's draft, was mea
 3. **Open question 4 stays open, with a new reopen condition:** a buyer asks the product to collect dumps (SPEC-024:662-663). A change to this ADR's boundary needs Manuel's explicit yes (SPEC-024:663-664).
 
 **Effect.** §Decision §2: the last clause of its third bullet (`:53`), as item 2 says; the rest stands, the agent writing no command line to disk or to its own output among it. §Compliance and §Out of scope: none. Roadmap §B2 is parked, so no command line is captured yet; a dump of the agent holds its private key and its events today, and the command lines and user SIDs once §B2 captures them. Open question 4: its reopen condition is replaced by item 3, and the question stays open. The threat model's Amendment 2026-10-13, which gave the same matter to the deployment contract, is superseded on it by the threat model's Amendment 2026-11-03. Proposed by Claude Code on 2026-11-03 (debt #141), and ratified by Manuel on 2026-11-04, in chat: "doy mi si a los textos 141". Status stays `Accepted`.
+
+## Amendment 2026-12-25 (SPEC-021): the backups of the two columns, and two readings of the Amendment 2026-10-23
+
+**What surfaced it.** SPEC-021. §Compliance says that no copy of `process_command_line` or `process_user_uid`, "a backup included", may be kept longer than 365 days from arrival. A backup holds, on the day it is taken, lines of every age up to 365 days. Kept for any time, it comes to hold lines past theirs. No period for backups meets the sentence but none at all. And two sentences of the Amendment 2026-10-23 differ from SPEC-021. The last two points of the amendment below quote them.
+
+**The amendment.** "A backup included" reads: a copy that can be read, which an encrypted archive is once it is restored. Two rules stand for a backup:
+
+1. It is kept at most 365 days, whatever retention the operator sets for the events.
+2. A restore applies the 365 days to what it brings back, in `cges_events` and in `cges_quarantine`, before ingest or the api starts.
+
+The Amendment 2026-10-23 reads:
+
+- "the operator surface takes the retention and pattern-list settings": not in the first release. The 365 days and the list are constants. Reopen: a data-protection officer asks for a shorter period or a pattern.
+- "the columns its routes return": the columns its queries read. A kill's reads the process's kernel creation time to sign the order, and no route returns it (SPEC-037 §Data contracts §5).
+
+**What it accepts.** A line can stay in an encrypted archive up to about 730 days after its arrival. Whoever holds the archive and its passphrase can read it. The data-protection document says so in these words.
+
+**Effect.** §Compliance's last bullet reads as above for backups and stands as it is for every other copy. SPEC-021 §Operational §6 and SPEC-023 §Operational §10 carry the two rules, `restore.sh` the second. The threat model repeats the sentence (its Amendment 2026-10-13, §8) and changes with SPEC-021's code. No other section of this ADR changes. Status stays `Accepted`.
+
+**Alternative.** Leaving the sentence and disclosing that backups do not meet it, in which a restored store may show expired lines until ClickHouse's next merge.
+
+Proposed by Claude Code on 2026-12-25, and ratified by Manuel that day, in chat: "si a las cinco y si expreso ala 4 y 5", the 4 being this amendment.
 
 ## References
 

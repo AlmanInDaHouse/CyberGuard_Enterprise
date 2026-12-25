@@ -262,23 +262,36 @@ This dependency-ordered document supersedes both for planning.
 
 ### B2 — CommandLine + subject_user_sid capture
 
-- **Status: PARKED** (S38, 2026-10-14). Source measured and decided by
-  Manuel (2026-10-11) and recorded in ADR-0020, Accepted on 2026-10-13
-  with its six co-located amendments: the kernel's process events, in a
-  second session of the agent's, joined to Kernel-Process's Launch by PID
-  and timestamp; secrets replaced on the agent; the user on the wire as
-  `process.user.uid`; Windows 10 and Windows Server 2019 covered
-  (`docs/handoff-session-37.md`). Its SPEC, SPEC-021, cannot be written by
-  either party. The platform's safety classifier stopped Claude Code's
-  drafting twice in S37, with the instruction not to produce that content
-  again (handoff-37 §SPEC-021). Manuel no longer holds what it was to say
-  ("no me acuerdo de que va ahi asique es imposible volver a hacerlo",
-  2026-10-14). B2 is not one of the seven MVP criteria. Manuel delegated
-  the pending decisions on 2026-10-14, and Claude Code parked B2 and §B3.
-  **Reopen when** a SPEC-021 text reaches the repository from outside
-  Claude Code, for instance another model given ADR-0020 and handoff-37
-  §SPEC-021. Claude Code then lands it verbatim, reviews it against the
-  repository and implements it.
+- **Status: REOPENED** (S125, 2026-12-25) by Manuel, before the AI's
+  triage (*The order to the AI-native SOC*): "La 3 sigo tu
+  recomendación. Sigo tu recomendación.", read as his answers to the
+  third and the fourth of four questions, the fourth being the capture
+  of the command line before the AI. SPEC-021, drafted in S123 and
+  written again in S125, was ratified by Manuel on 2026-12-25 with its
+  closed list of what is hidden and an amendment of ADR-0020 for the
+  backups: "si a las cinco y si expreso ala 4 y 5". The list was
+  written again after a review found everyday lines whose password the
+  first one left in clear, and closed with one last pass ("1- si
+  hazlo"); what it does not hide is disclosed in SPEC-021 §Data
+  contracts §1. **Next: its code**, on one branch with one elevated
+  gate. No release ships the capture before a rule of §B3 or the AI's
+  triage reads the two fields (SPEC-021 §Operational §8).
+- Source measured and decided by Manuel (2026-10-11) and recorded in
+  ADR-0020, Accepted on 2026-10-13 with its six co-located amendments:
+  the kernel's process events, in a second session of the agent's,
+  joined to Kernel-Process's Launch by PID and timestamp; secrets
+  replaced on the agent; the user on the wire as `process.user.uid`;
+  Windows 10 and Windows Server 2019 covered
+  (`docs/handoff-session-37.md`).
+- Parked from S38 (2026-10-14) to S125. In S37 the platform's safety
+  classifier stopped Claude Code's drafting of SPEC-021 twice, with the
+  instruction not to produce that content again (handoff-37
+  §SPEC-021), Manuel had no text of it, and B2 is not one of the seven
+  MVP criteria. The condition set then to reopen it, a SPEC-021 text
+  from outside Claude Code, was not met: the draft of S123 and its
+  revision of S125 are Claude Code's. **Manuel lifted that condition on
+  2026-12-25:** "Sí, rehaz eso. Quita la condición de octubre y sigue
+  escribiendo tú."
 - Does: give the agent a real capture source for `command_line` and
   `subject_user_sid` (on the wire `process.command_line` and
   `process.user.uid`, ADR-0020), then carry them end-to-end (agent → wire
@@ -326,7 +339,8 @@ This dependency-ordered document supersedes both for planning.
   lineage because the command line was empty (SPEC-006 §Operational §4).
 - Owner-STOP before its SPEC is accepted: which rules, that is which
   threats they cover (Part (b) §9).
-- **Status: PARKED with B2** (S38, 2026-10-14).
+- **Status:** parked with B2 from S38 (2026-10-14); since B2 was reopened
+  (S125, 2026-12-25) it waits for B2 and for the rule set, Manuel's.
 - Blocked by: B2.
 - Sequencing: right after B2, as a phase of its own — owner decision,
   S36 (2026-10-12). B2 delivers the fields and no rule, as D delivered
@@ -835,10 +849,19 @@ since it works on the data the product already has.
    steps and answers questions over the org's events, with read-only access. **The session that
    opens it first asks Manuel how he wants its architecture**, at his request ("que me haga
    preguntas"), before any draft; the questions are below.
-3. **More data:** the command line (SPEC-021, §B2), files, and a first source that is not the agent.
+3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
+   was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
+   the same day (§B2): without it the triage sees no link a program is given. Sending one to a model
+   is the AI's ADR to allow, not SPEC-021's.
 4. **UEBA:** baselines per user, host and process (Blueprint §11), with its 14-day warm-up.
 5. **XDR and SOAR complete:** endpoint, network, identity and mail correlated; live playbooks; the AI
    investigates each alert and leaves the response prepared for a human to approve.
+
+**A second filter comes with the AI step: Manuel's decision of 2026-12-25.** Before any text of an
+event goes to a service outside the client's server, a second and much stricter filter lets through
+only what is known to be harmless. SPEC-021's list is not that filter: it hides the secrets it knows
+from the client's own server, and says which forms it misses. The contract of the AI step specifies
+the second one, and no text of an event leaves before it exists.
 
 What holds in every step: ADR-0005, so no AI output isolates, kills or deletes on its own; an
 evaluation over test incidents before each release of an AI function; the events the AI reads are
@@ -924,8 +947,8 @@ The questions for Manuel, at least:
    Owner decision.
 9. B3's rule set: which threats the rules over the command line and the
    user cover. Owner decision before B3's SPEC is accepted; Claude Code
-   proposes the candidates in its draft. Parked with §B3 (S38,
-   2026-10-14).
+   proposes the candidates in its draft. Open since B2 was reopened
+   (S125, 2026-12-25).
 10. RESOLVED (S51, 2026-11-01) — F2's packaging tool (SPEC-024 Open
     question 3): WiX v7, under Manuel's delegation, with his acceptance of
     its EULA and fee, and its toolchain rows (SPEC-024 Amendment 2026-11-01,
@@ -966,4 +989,5 @@ officer.
 - Those ADR decisions no longer wait for ratification. A new ADR or a new
   amendment still needs Manuel's explicit "sí" before it is Accepted.
 
-§5–§8, §10 and §11 are resolved (above), §9 is parked and §12 is open.
+§5–§8, §10 and §11 are resolved (above). §9 is open again since B2 was
+reopened (S125), and §12 is open.

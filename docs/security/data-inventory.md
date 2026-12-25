@@ -131,7 +131,8 @@ Every row of `cges_events` carries, beside its class's fields:
   (`services/api/src/explore/routes.ts:141-149`).
 - **Command lines and users are not collected.** ADR-0020 designs their capture, with secrets
   replaced on the agent and a 365-day limit on the column, but roadmap §B2, which would build it,
-  is parked (`docs/security/threat-model.md:297`). A release that captures them changes this
+  is not built: it was parked (`docs/security/threat-model.md:297`) and reopened on 2026-12-25, and
+  its contract, SPEC-021, is accepted since that day. A release that captures them changes this
   document, the threat model and `data-protection.md` first. Until then the guarantee rests on the
   provider not having those fields: neither the agent nor ingest refuses a non-empty value
   (`services/ingest/src/schemas.ts:67-68`).

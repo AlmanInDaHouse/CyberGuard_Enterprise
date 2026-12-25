@@ -38,7 +38,7 @@ close.
 
 "Sweep" in a destination is the debt sweep of the latest handoff's *How
 Session N resumes* (at Session 87's close, `docs/handoff-session-87.md#how-session-88-resumes`);
-"parked" is roadmap §B2, which waits for a SPEC-021 text.
+"parked" is roadmap §B2, reopened on 2026-12-25, whose contract, SPEC-021, Manuel ratified that day.
 
 ## Open debts
 
