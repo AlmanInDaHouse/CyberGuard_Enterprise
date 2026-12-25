@@ -21,19 +21,23 @@ const ANALYST = "tok-dashapi008-analyst";
 /** Ingest enrolls the org `default` alone (SPEC-025 §Operational §1). */
 const DEFAULT_ADMIN = "tok-dashapi008-default-admin";
 
-/** §1's `SELECT` grant on `agents`, `org_id` aside; and `response`, what the agent says of the
- *  response channel (SPEC-037 §Data contracts §7; responseapi_ac_006). */
+/** §1's `SELECT` grant on `agents`, `org_id` aside; `response`, what the agent says of the
+ *  response channel (SPEC-037 §Data contracts §7; responseapi_ac_006); and the presence, the kind
+ *  of computer and the admin's mark (SPEC-036 Amendment 2026-12-25 §5; silentapi_ac_001). */
 const COLUMNS = [
   "agent_id",
   "agent_version",
+  "always_on",
   "duplicate_signal",
   "duplicate_signal_at",
   "enrolled_at",
   "enrolled_by_token_id",
   "expires_at",
+  "host_kind",
   "hostname",
   "last_seen",
   "platform",
+  "presence",
   "response",
   "revocation_reason",
   "revoked_at",
@@ -166,7 +170,8 @@ describe("the inventory", () => {
     });
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.headers["cache-control"]).toBe("no-store");
-    expect(detail.json()).toEqual(item);
+    // The detail alone holds the agent's silences (SPEC-036 Amendment 2026-12-25 §5).
+    expect(detail.json()).toEqual({ ...item, silences: [] });
 
     for (const text of [res.body, detail.body]) {
       expect(text).not.toContain("CERTIFICATE");

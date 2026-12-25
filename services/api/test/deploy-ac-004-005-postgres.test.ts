@@ -22,6 +22,7 @@ import {
   signedIn,
   submit,
 } from "./helpers/response.js";
+import { seedRaised, seedSilence } from "./helpers/silence.js";
 
 // deploy_ac_004 and deploy_ac_005 — SPEC-023 §Operational §4: the bundle's Postgres
 // initialisation (deploy/docker/postgres/) and the two services' migrations, run as their
@@ -67,6 +68,9 @@ function as(user: Login, schema?: "ingest" | "api"): pg.Pool {
   }
   return pool;
 }
+
+/** The superuser's pool, for the fixtures of a test that names another thing `as`. */
+const superuser = (): pg.Pool => as("postgres");
 
 /** The statement is refused for want of a privilege (SQLSTATE 42501). */
 async function refused(pool: pg.Pool, text: string): Promise<void> {
@@ -1668,7 +1672,7 @@ describe("the api's code runs as cg_api", () => {
     expect(items[0]).toMatchObject({ action: "audit.read", user_email: "audit@deploy004.test" });
   });
 
-  test("the agents' routes read the inventory and revoke, as cg_api", async () => {
+  test("the agents' routes read the inventory and the silences, mark and revoke, as cg_api", async () => {
     const org = "deploy-004-fleet";
     const agentId = globalThis.crypto.randomUUID();
     await ensureAgent(fixtures, agentId, org);
@@ -1692,8 +1696,31 @@ describe("the api's code runs as cg_api", () => {
     expect(
       (agents.json() as { items: { agent_id: string }[] }).items.map((a) => a.agent_id),
     ).toEqual([agentId]);
+    // SPEC-036 Amendment 2026-12-25 §5: the mark, the silences and an incident's agents.
+    const marked = await app.inject({
+      method: "POST",
+      url: `/v1/agents/${agentId}/always-on`,
+      payload: { always_on: true },
+      ...as,
+    });
+    expect(marked.statusCode, marked.body).toBe(204);
+    const owner = superuser();
+    const raised = await seedRaised(owner, { orgId: org, agentId });
+    await seedSilence(owner, { orgId: org, agentId, since: "2026-12-24T08:00:00.000Z", raised });
     const one = await app.inject({ method: "GET", url: `/v1/agents/${agentId}`, ...as });
     expect(one.statusCode, one.body).toBe(200);
+    expect(one.json()).toMatchObject({
+      presence: "never",
+      always_on: true,
+      silences: [{ silent_since: "2026-12-24T08:00:00.000Z", incident_id: raised.incidentId }],
+    });
+    const away = await app.inject({
+      method: "GET",
+      url: `/v1/incidents/${raised.incidentId}/silences`,
+      ...as,
+    });
+    expect(away.statusCode, away.body).toBe(200);
+    expect(away.json()).toMatchObject({ total: 1, away: 1, silences: [{ agent_id: agentId }] });
     const revoked = await app.inject({
       method: "POST",
       url: `/v1/agents/${agentId}/revoke`,

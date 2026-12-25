@@ -52,7 +52,8 @@ export async function seedAgent(pool: pg.Pool, a: AgentSeed): Promise<string> {
 export interface AlertSeed {
   orgId: string;
   agentId: string;
-  /** `null` for an `ml` alert, which has no rule. */
+  /** `null` for an `ml` alert, which has no rule; a `cg.` one is a built-in rule's, whose alert has
+   *  no source event. */
   ruleId?: string | null;
   /** The server's creation time. */
   createdAt: string;
@@ -67,6 +68,7 @@ export interface AlertSeed {
 export async function seedAlert(pool: pg.Pool, a: AlertSeed): Promise<string> {
   const id = globalThis.crypto.randomUUID();
   const ml = a.ruleId === null;
+  const builtIn = a.ruleId?.startsWith("cg.") ?? false;
   await pool.query(
     `INSERT INTO ingest.alerts
        (alert_id, org_id, agent_id, title, severity_id, cg_detection_source, rule_id, model_id,
@@ -84,7 +86,7 @@ export async function seedAlert(pool: pg.Pool, a: AlertSeed): Promise<string> {
       ml ? "ml" : "rule",
       ml ? null : (a.ruleId ?? "rule.office_spawns_script_host"),
       ml ? "model.test" : null,
-      [globalThis.crypto.randomUUID()],
+      builtIn ? [] : [globalThis.crypto.randomUUID()],
       ml ? null : 0.9,
       ml ? 0.9 : null,
       `${a.agentId}::${id}`,

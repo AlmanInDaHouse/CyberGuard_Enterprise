@@ -172,6 +172,23 @@ const SECTION_3: Route[] = [
   },
   { method: "GET", path: "/v1/agents", roles: TRIAGERS, mutation: false, expect: 200 },
   { method: "GET", path: "/v1/agents/:id", roles: TRIAGERS, mutation: false, expect: 200 },
+  // SPEC-036 Amendment 2026-12-25 §5: the mark is an admin's; the agents of a silence's incident
+  // are read as the inventory is.
+  {
+    method: "POST",
+    path: "/v1/agents/:id/always-on",
+    roles: ADMIN,
+    mutation: true,
+    body: { always_on: true },
+    expect: 204,
+  },
+  {
+    method: "GET",
+    path: "/v1/incidents/:id/silences",
+    roles: TRIAGERS,
+    mutation: false,
+    expect: 200,
+  },
   {
     method: "POST",
     path: "/v1/agents/:id/revoke",
@@ -258,7 +275,7 @@ async function snapshot(): Promise<string> {
             (SELECT count(*) FROM ingest.triage_history WHERE org_id = $1)::text AS history,
             (SELECT string_agg(token_id::text || coalesce(withdrawn_at::text, '-'), ',' ORDER BY token_id)
                FROM ingest.enrollment_tokens WHERE org_id = $1) AS tokens,
-            (SELECT string_agg(agent_id::text || coalesce(revoked_at::text, '-'), ',' ORDER BY agent_id)
+            (SELECT string_agg(agent_id::text || coalesce(revoked_at::text, '-') || coalesce(always_on::text, '-'), ',' ORDER BY agent_id)
                FROM ingest.agents WHERE org_id = $1) AS agents`,
     [ORG],
   );

@@ -16,15 +16,18 @@ import {
   sessionOf,
   single,
 } from "./paging.js";
+import { PRESENCE, type Presence, type SilenceItem, readAgentSilences } from "./silences.js";
 
 /**
  * SPEC-026 §Data contracts §3, *Agents*: the inventory of the org's agents, an admin's and an
  * analyst's, and an agent's revocation, an admin's (§Operational §1). The inventory answers §Data
- * contracts §1's `SELECT` grant on `agents`, `org_id` aside, and what the agent says of its
- * response channel (SPEC-037 §Data contracts §7): never an agent's key or certificate, which the
- * api's runtime role cannot read. A revocation commits with its `audit_log` row
- * (ADR-0022 Amendment 2026-11-20, §Operational §5): a failure of the row rolls it back and
- * answers 503. It is write-once in the database, which takes its own time for it (SPEC-025).
+ * contracts §1's `SELECT` grant on `agents`, `org_id` aside, what the agent says of its
+ * response channel (SPEC-037 §Data contracts §7), and whether it is there, what kind of computer it
+ * is and whether an admin marked it as always on (SPEC-036 Amendment 2026-12-25 §5): never an
+ * agent's key or certificate, which the api's runtime role cannot read. A revocation, and a mark,
+ * commits with its `audit_log` row (ADR-0022 Amendment 2026-11-20, §Operational §5): a failure of
+ * the row rolls it back and answers 503. A revocation is write-once in the database, which takes its
+ * own time for it (SPEC-025).
  */
 
 /** A revocation's reason: 1 to 500 code points, as the column's CHECK counts them, and no
@@ -38,11 +41,16 @@ export const RevokeBody = z
   })
   .strict();
 
+/** An admin's mark: whether the computer is always on, or `null`, its kind decides (SPEC-036
+ *  Amendment 2026-12-25 §2 and §5). */
+export const AlwaysOnBody = z.object({ always_on: z.boolean().nullable() }).strict();
+
 /** §1's `SELECT` grant on `agents`, `org_id` aside: what the inventory answers. */
 const AGENT_COLUMNS = `agent_id, enrolled_at, expires_at, last_seen, enrolled_by_token_id,
               hostname, platform, agent_version, revoked_at, revocation_reason,
               duplicate_signal, duplicate_signal_at, command_key_id, isolation, isolation_since,
-              command_state_at, command_signature_refused_at`;
+              command_state_at, command_signature_refused_at, host_kind, always_on,
+              ${PRESENCE} AS presence`;
 
 /** Whether the agent takes the api's orders, and the last it said of its isolation. */
 export interface AgentResponse {
@@ -66,7 +74,16 @@ export interface AgentItem {
   revocation_reason: string | null;
   duplicate_signal: string | null;
   duplicate_signal_at: string | null;
+  presence: Presence;
+  /** `server` or `workstation`; `null` for an agent that never said it. */
+  host_kind: string | null;
+  always_on: boolean | null;
   response: AgentResponse;
+}
+
+/** An agent's detail: its item, and its last silences, the latest first. */
+export interface AgentDetail extends AgentItem {
+  silences: SilenceItem[];
 }
 
 type AgentRow = Omit<
@@ -98,6 +115,9 @@ function agentItem(row: AgentRow, commandKey: CommandKey): AgentItem {
     revocation_reason: row.revocation_reason,
     duplicate_signal: row.duplicate_signal,
     duplicate_signal_at: iso(row.duplicate_signal_at),
+    presence: row.presence,
+    host_kind: row.host_kind,
+    always_on: row.always_on,
     response: {
       status: channelStatus(row, commandKey.id),
       isolation: row.isolation,
@@ -163,8 +183,8 @@ export function createAgentsService(rawPool: Pool, commandKey: CommandKey) {
       };
     },
 
-    /** `GET /v1/agents/:id`: one agent of the org, else 404. */
-    async getAgent(id: string, ctx: RequestContext): Promise<AgentItem> {
+    /** `GET /v1/agents/:id`: one agent of the org, with its last silences, else 404. */
+    async getAgent(id: string, ctx: RequestContext): Promise<AgentDetail> {
       const session = sessionOf(ctx);
       const r = await fromStore(() =>
         rawPool.query<AgentRow>(
@@ -174,7 +194,43 @@ export function createAgentsService(rawPool: Pool, commandKey: CommandKey) {
       );
       const row = r.rows[0];
       if (!row) throw new NotFoundError();
-      return agentItem(row, commandKey);
+      const silences = await readAgentSilences(rawPool, session.org_id, id);
+      return { ...agentItem(row, commandKey), silences };
+    },
+
+    /** `POST /v1/agents/:id/always-on`: 404 for an agent of no org's or another's, 409
+     *  `agent_revoked`. Its row holds the mark before and after, `""` for none. The next scan of
+     *  ingest judges the agent's silence by it, one that lasts already included. */
+    async setAlwaysOn(
+      id: string,
+      body: z.infer<typeof AlwaysOnBody>,
+      ctx: RequestContext,
+    ): Promise<void> {
+      const session = sessionOf(ctx);
+      await inTransaction(pool, async (db) => {
+        const r = await db.query<{ revoked: boolean; always_on: boolean | null }>(
+          `SELECT revoked_at IS NOT NULL AS revoked, always_on FROM ingest.agents
+            WHERE agent_id = $1 AND org_id = $2 FOR UPDATE`,
+          [id, session.org_id],
+        );
+        const row = r.rows[0];
+        if (!row) throw new NotFoundError();
+        if (row.revoked) throw new ConflictError("agent revoked", "agent_revoked");
+        await db.query(
+          "UPDATE ingest.agents SET always_on = $3 WHERE agent_id = $1 AND org_id = $2",
+          [id, session.org_id, body.always_on],
+        );
+        await appendAudit(db, {
+          userId: session.user_id,
+          orgId: session.org_id,
+          action: "agent.always_on",
+          targetId: id,
+          outcome: "ok",
+          sourceIp: ctx.sourceIp,
+          correlationId: ctx.correlationId,
+          detail: { from: String(row.always_on ?? ""), to: String(body.always_on ?? "") },
+        });
+      });
     },
 
     /** `POST /v1/agents/:id/revoke`: 404 for an agent of no org's or another's, 409

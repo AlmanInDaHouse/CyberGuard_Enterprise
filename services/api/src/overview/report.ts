@@ -209,7 +209,10 @@ function agentLines(o: Overview): ReactElement[] {
   const a = o.agents;
   return [
     line("ag-active", `Active agents: ${a.active}`),
-    line("ag-silent", `Silent agents: ${a.silent} (no heartbeat for ${a.stale_minutes} minutes)`),
+    line(
+      "ag-silent",
+      `Silent agents: ${a.silent} (no heartbeat for ${a.stale_minutes} minutes), ${a.silent_announced} of them shut down or asleep`,
+    ),
     a.versions === null
       ? line("ag-versions", "Versions: not compared, the server has no release version X.Y.Z")
       : line(
