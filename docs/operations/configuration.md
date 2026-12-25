@@ -9,6 +9,7 @@ Commands run as root, in the bundle's directory, the one that holds `docker-comp
 - One Linux x86-64 host. The images are built for `linux/amd64`.
 - Rootful Docker Engine **29.1.2 or later**, with Compose plugin **2.40.3 or later** (`docker compose`), on a maintained, patched release. These are the support floors, not a recommendation to keep an old patch indefinitely. Docker Desktop and nested developer daemons are separate test environments, not production-host certification.
 - `gpg` 2.2.7 or later, which `backup.sh` and `restore.sh` run.
+- The kernel's `vm.overcommit_memory` at 1, for the key-value store ([install.md](install.md#the-server)).
 - A POSIX `sh`, and root. `setup.sh` uses `cp`, `mv`, `od`, `tr`, `sed`, `grep`, `chmod` and `chown`; in `provided` mode it gives the dashboard's key to the proxy's user, which takes root. `.env` is root's, mode `0600`, so `docker compose` and the bundle's scripts run as root too.
 
 ### Ports to open

@@ -14,6 +14,7 @@ On the endpoint the setup installs the agent as the Windows service `CyberGuardA
 - `gpg` 2.2.7 or later, which `backup.sh` and `restore.sh` use ([backup and restore](backup-and-restore.md)).
 - The GitHub CLI, `gh`, which verifies the release's attestations.
 - GNU coreutils (`sha256sum`), `tar`, a POSIX shell and `iproute2` (`ip route`).
+- The kernel set to allow memory overcommit: the line `vm.overcommit_memory = 1` in `/etc/sysctl.d/90-cyberguard.conf`, which `sysctl -p /etc/sysctl.d/90-cyberguard.conf` applies at once and each start of the host applies again. Without it the key-value store, Valkey, warns at each start, and its saves to disk can fail while memory is short. The setting is the whole host's: weigh it where the host runs other software.
 - A clock kept in time by NTP, as on the endpoint: ingest refuses a heartbeat whose time is more than 5 minutes from its own.
 
 Check the installed versions before continuing:
