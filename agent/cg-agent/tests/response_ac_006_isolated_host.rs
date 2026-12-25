@@ -190,7 +190,7 @@ fn response_ac_006_a_server_that_is_a_virtual_machine_is_reached() {
             .output()
             .expect("run a program of the machine's")
     };
-    let shown = run("ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1");
+    let shown = run("/sbin/ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1");
     let address: IpAddr = String::from_utf8_lossy(&shown.stdout)
         .trim()
         .parse()
