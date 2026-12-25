@@ -36,7 +36,7 @@ const data = (value: string | null) => (
   </span>
 );
 
-/** What the agent's list shows of it. */
+/** The host's facts, those the agents' list shows. */
 export function HostFacts({ agent }: { agent: AgentItem }) {
   return (
     <Section title="Host">

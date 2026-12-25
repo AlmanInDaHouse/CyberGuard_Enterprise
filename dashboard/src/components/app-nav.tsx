@@ -74,9 +74,18 @@ export function AppNav({ user, section }: { user: SessionUser; section?: string 
     <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-sm">
       <div className="mx-auto flex max-w-[88rem] flex-wrap items-center px-6 pt-2.5">
         <BrandMark />
+        <div className="ml-auto flex items-center gap-4">
+          <div className="hidden flex-col items-end leading-tight sm:flex">
+            <span translate="no" className="text-[12.5px] font-medium">
+              {user.email}
+            </span>
+            <span className="cg-eyebrow text-[9.5px]">{user.role}</span>
+          </div>
+          <SignOutButton />
+        </div>
         <nav
           aria-label="Main"
-          className="-mx-3 order-last mt-1.5 flex h-9 min-w-0 basis-[calc(100%+1.5rem)] items-stretch overflow-x-auto text-[13px] [scrollbar-width:none]"
+          className="-mx-3 mt-1.5 flex h-9 min-w-0 basis-[calc(100%+1.5rem)] items-stretch overflow-x-auto text-[13px] [scrollbar-width:none]"
         >
           {navEntries(user.role).map((entry) => {
             const current = entry.href === section;
@@ -86,7 +95,7 @@ export function AppNav({ user, section }: { user: SessionUser; section?: string 
                 href={entry.href}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "relative flex shrink-0 items-center px-3 font-semibold tracking-[0.02em] [font-stretch:108%] transition-colors",
+                  "relative flex shrink-0 items-center px-3 font-semibold tracking-[0.02em] [font-stretch:108%] transition-colors focus-visible:-outline-offset-2",
                   current ? "text-ink" : "text-ink-muted hover:text-ink",
                   "after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:rounded-full",
                   current ? "after:bg-accent" : "after:bg-transparent hover:after:bg-line-strong",
@@ -97,15 +106,6 @@ export function AppNav({ user, section }: { user: SessionUser; section?: string 
             );
           })}
         </nav>
-        <div className="ml-auto flex items-center gap-4">
-          <div className="hidden flex-col items-end leading-tight sm:flex">
-            <span translate="no" className="text-[12.5px] font-medium">
-              {user.email}
-            </span>
-            <span className="cg-eyebrow text-[9.5px]">{user.role}</span>
-          </div>
-          <SignOutButton />
-        </div>
       </div>
     </header>
   );
