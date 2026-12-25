@@ -2,7 +2,7 @@ import type pg from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { INCIDENT_CORRELATION_WINDOW_SECONDS } from "../detect/types.js";
 import { sendFailureCode } from "../notify/errors.js";
-import { type NotifyConfig, notifyIncidentCreated } from "../notify/index.js";
+import { NOTIFY_SEND_LIMIT_MS, type NotifyConfig, notifyIncidentCreated } from "../notify/index.js";
 import { runPlaybooks } from "../soar/run.js";
 import type { SoarConfig } from "../soar/types.js";
 import type { HealthGuard } from "./health.js";
@@ -14,6 +14,8 @@ import {
   SILENCE_THRESHOLD_MINUTES,
   STOP_THRESHOLD_MINUTES,
 } from "./rules.js";
+import { ALWAYS_ON, inTransaction, isoOf, lockAgents } from "./sql.js";
+import { dueSummaries, sendSummary } from "./summary.js";
 
 // SPEC-036 §Operational §1 and its Amendment 2026-12-25 §2 and §3 — one scan for silent agents.
 //
@@ -40,8 +42,6 @@ const STOPPED = "(a.leaving IS NOT DISTINCT FROM 'stop')";
 const LINE_TIME = `CASE WHEN ${STOPPED} THEN interval '${STOP_THRESHOLD_MINUTES} minutes'
                         ELSE interval '${SILENCE_THRESHOLD_MINUTES} minutes' END`;
 const GROUP_SPAN = "interval '2 minutes'";
-/** A computer always on: an admin's word for it, or else a server (§2, §5). */
-const ALWAYS_ON = "COALESCE(a.always_on, a.host_kind = 'server', false)";
 /** The agents a scan judges: silent unless announced, without an alert for this silence. */
 const JUDGED = `a.revoked_at IS NULL AND a.last_seen IS NOT NULL
   AND (a.leaving IS NULL OR a.leaving = 'stop')
@@ -50,9 +50,6 @@ const JUDGED = `a.revoked_at IS NULL AND a.last_seen IS NOT NULL
                      AND s.alert_id IS NOT NULL)`;
 /** A name for a silence, for this process to tell two of one agent apart. */
 const nameOf = (since: string) => `extract(epoch FROM ${since})::text`;
-/** A time in the log: ISO 8601, in UTC, to the microsecond. */
-const isoOf = (time: string) =>
-  `to_char(${time} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /**
  * Line 5's alert: of a rule file, Medium or higher and not suppressed, in the hour before the
@@ -120,28 +117,6 @@ interface Raised {
 
 /** The column of `agents` a silence starts at: the current one's, or the one the agent is back from. */
 type Since = "last_seen" | "last_silence_since";
-
-/** Runs `work` in a transaction, rolled back when it gives null or fails. */
-async function inTransaction<T>(
-  pool: pg.Pool,
-  work: (client: pg.PoolClient) => Promise<T | null>,
-): Promise<T | null> {
-  const client = await pool.connect();
-  let broken = false;
-  try {
-    await client.query("BEGIN");
-    const result = await work(client);
-    await client.query(result === null ? "ROLLBACK" : "COMMIT");
-    return result;
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {
-      broken = true;
-    });
-    throw err;
-  } finally {
-    client.release(broken);
-  }
-}
 
 /**
  * The alert and the incident of a silence, which `agentId` carries, and a row for the silence of each
@@ -228,14 +203,6 @@ async function insertSilences(
   return written.rowCount ?? 0;
 }
 
-/** Locks the agents' rows until the transaction ends, in one order, whoever scans. */
-async function lockAgents(client: pg.PoolClient, agentIds: string[]): Promise<void> {
-  await client.query(
-    "SELECT 1 FROM agents WHERE agent_id = ANY($1::uuid[]) ORDER BY agent_id FOR UPDATE",
-    [agentIds],
-  );
-}
-
 /** The agents a group is a part of: heard from in the last 24 hours, and not revoked. */
 const HEARD = "h.revoked_at IS NULL AND h.last_seen >= now() - interval '24 hours'";
 
@@ -250,7 +217,8 @@ const enoughTogether = (n: number, heard: number): boolean =>
  * that read `agent_started` (line 7); then, once the health guard is as old as each line's time, the
  * groups (lines 1 and 3) and the agents one by one (lines 1, 4 and 5), and a row for each silence
  * that raises nothing (line 6); then the incidents a network's return closes and the rows past their
- * time. Each alert, its incident and its silences are one transaction, notified once it commits.
+ * time; and last, once a day, the summary of the silences that raise nothing (§4). Each alert, its
+ * incident and its silences are one transaction, notified once it commits.
  */
 export function createSilenceScan(deps: SilenceScanDeps): SilenceScan {
   const { pool, health, log } = deps;
@@ -560,6 +528,24 @@ export function createSilenceScan(deps: SilenceScanDeps): SilenceScan {
   }
 
   /**
+   * §4: the summaries of the day that are due, when the email is set. They wait for the guard as
+   * lines 3 to 5 do: after a store's fault, or ingest's own start, every computer looks silent. A
+   * relay that does not answer keeps the next scan's alerts waiting for about one send, not one for
+   * each org: the other orgs' summaries are left to the scans that follow.
+   */
+  async function summarise(stopped: () => boolean): Promise<void> {
+    const { notify } = deps;
+    if (notify?.email === undefined) return;
+    if (health.healthyMs() < SILENCE_THRESHOLD_MINUTES * MINUTE_MS) return;
+    const limitMs = notify.sendLimitMs ?? NOTIFY_SEND_LIMIT_MS;
+    const startedAt = performance.now();
+    for (const due of await dueSummaries(pool)) {
+      if (stopped() || performance.now() - startedAt >= limitMs) return;
+      await housekeeping("summary", () => sendSummary(pool, notify, due));
+    }
+  }
+
+  /**
    * A step no silence waits for. Its failure is logged and leaves the health guard as it was: a right
    * or a function missing, which would fail it in every scan, must not keep every alert back.
    */
@@ -580,6 +566,7 @@ export function createSilenceScan(deps: SilenceScanDeps): SilenceScan {
       if (!stopped()) await judge(MAX_SILENCES_PER_SCAN - tried, stopped);
       if (!stopped()) await housekeeping("incidents", resolveIncidents);
       if (!stopped()) await housekeeping("expiry", expireRows);
+      if (!stopped()) await housekeeping("summary", () => summarise(stopped));
     } catch (err) {
       health.reset();
       log.error({ code: sendFailureCode(err) }, "silence_scan_failed");

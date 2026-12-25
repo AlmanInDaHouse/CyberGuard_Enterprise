@@ -42,6 +42,44 @@ export async function silenceDatabase(base: Config, name: string): Promise<Silen
   };
 }
 
+export interface DatabaseClock {
+  /** A pool on `url` whose `now()` is this clock's; its session's time zone is not UTC. */
+  through(url: string): pg.Pool;
+  /** Stops the clock at `at`, a time in ISO 8601. */
+  set(at: string): Promise<void>;
+}
+
+/**
+ * A database's clock that a test sets, for what happens at an hour of the day: a `now()` found
+ * before Postgres's own in the search path of the pools it gives, those of `cg_ingest` included. The
+ * columns' defaults and the functions with a search path of their own keep the real one.
+ */
+export async function databaseClock(owner: pg.Pool): Promise<DatabaseClock> {
+  await owner.query(`
+    CREATE SCHEMA test_clock;
+    CREATE TABLE test_clock.present (at timestamptz NOT NULL);
+    INSERT INTO test_clock.present VALUES (pg_catalog.now());
+    CREATE FUNCTION test_clock.now() RETURNS timestamptz LANGUAGE sql STABLE
+      AS 'SELECT at FROM test_clock.present';
+    GRANT USAGE ON SCHEMA test_clock TO cg_ingest;
+    GRANT SELECT ON test_clock.present TO cg_ingest`);
+  return {
+    through(url) {
+      const timed = new URL(url);
+      timed.searchParams.set(
+        "options",
+        "-c search_path=test_clock,pg_catalog,ingest,public -c timezone=Asia/Tokyo",
+      );
+      const pool = new pg.Pool({ connectionString: timed.toString() });
+      pool.on("error", () => {});
+      return pool;
+    },
+    async set(at) {
+      await owner.query("UPDATE test_clock.present SET at = $1", [at]);
+    },
+  };
+}
+
 /** A `host_state` of §1's form: a workstation up for a day, its agent with it. */
 export function hostState(members: Partial<HostState> = {}): HostState {
   return { kind: "workstation", windows_seconds: 86_400, agent_seconds: 86_400, ...members };
@@ -92,6 +130,8 @@ export interface AgentFixture {
   leaving?: "stop" | "shutdown" | "suspend";
   alwaysOn?: boolean;
   revoked?: boolean;
+  /** The computer's name, as its agent sent it. */
+  hostname?: string;
 }
 
 /** Agents as the route and an admin would have left their rows; returns their ids, in order. */
@@ -99,11 +139,13 @@ export async function insertAgents(pool: pg.Pool, agents: AgentFixture[]): Promi
   const ids = agents.map(() => globalThis.crypto.randomUUID());
   await pool.query(
     `INSERT INTO agents (agent_id, org_id, pubkey, cert_pem, expires_at, last_seen, host_kind, leaving,
-                         always_on, revoked_at, revocation_reason)
+                         always_on, revoked_at, revocation_reason, hostname)
      SELECT id, org, '\\x00', 'c', now() + interval '1 year', now() - make_interval(secs => ago), kind,
-            leaving, always_on, CASE WHEN revoked THEN now() END, CASE WHEN revoked THEN 'r' END
+            leaving, always_on, CASE WHEN revoked THEN now() END, CASE WHEN revoked THEN 'r' END,
+            hostname
        FROM unnest($1::uuid[], $2::text[], $3::float8[], $4::text[], $5::text[], $6::boolean[],
-                   $7::boolean[]) AS a (id, org, ago, kind, leaving, always_on, revoked)`,
+                   $7::boolean[], $8::text[])
+              AS a (id, org, ago, kind, leaving, always_on, revoked, hostname)`,
     [
       ids,
       agents.map((a) => a.orgId ?? "default"),
@@ -112,6 +154,7 @@ export async function insertAgents(pool: pg.Pool, agents: AgentFixture[]): Promi
       agents.map((a) => a.leaving ?? null),
       agents.map((a) => a.alwaysOn ?? null),
       agents.map((a) => a.revoked ?? false),
+      agents.map((a) => a.hostname ?? null),
     ],
   );
   return ids;
@@ -135,6 +178,7 @@ export async function emptied(pool: pg.Pool): Promise<void> {
       "incidents",
       "alerts",
       "agents",
+      "silence_summaries",
     ]) {
       await client.query(`DELETE FROM ${table}`);
     }
