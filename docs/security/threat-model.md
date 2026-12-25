@@ -1407,10 +1407,15 @@ answers is who can give such an order, and what someone gains by taking a part o
     itself. Destination: with R6's, the separation of the agents' keys from ingest (debt #99), since
     the api could check the agent's own signature only against a key ingest does not hold.
   - **R21 — An isolation is not a physical disconnection.** While isolated, a program can still put
-    data in the names it asks the host's resolvers; a virtual machine bridged to the network card, one
-    behind the host's own address translation if E15 shows that the forwarding filters miss it, a
+    data in the names it asks the host's resolvers; a virtual machine bridged to the network card, a
     kernel driver, and another product's filters evaluated first can still reach it; and what the
     start of Windows lets through before its filtering is read on a real machine (E15), not proved.
+    A Hyper-V machine behind the host's own address translation, WSL 2's included, escaped the
+    forwarding filters, and those of its frames now cut it by the hardware addresses Hyper-V gives,
+    as read with WSL 2 on a hosted runner; one that an administrator of the host gave another address
+    is not cut (SPEC-037's Amendment 2026-12-25, the second, point 1). WSL with its mirrored
+    networking and the machines of products other than Hyper-V are not read yet: the form of an
+    isolation names them. (Corrected on 2026-12-25, after the runners' readings, with Manuel's yes.)
     Destination: E15's readings, and SPEC-037's Open questions.
 - **Threats explicitly accepted in MVP**:
   - *Containment is not performed* reads: **Containment is a person's act.** A playbook records the
@@ -1435,6 +1440,39 @@ answers is who can give such an order, and what someone gains by taking a part o
 **Effect on other sections.** *Root-level local compromise* stands, and covers the agent's file and its
 pin. R6, R7, R9 and R11 are unchanged: the CA's key orders nothing, and the api still writes no event
 and no alert.
+
+## Amendment 2026-12-25, the second (SPEC-036): a computer that is off is not a silent agent
+
+**Status.** Proposed by Claude Code on 2026-12-25, with SPEC-036's Amendment of the same date and those of ADR-0004, ADR-0017 and ADR-0022. Ratified by Manuel the same day ("si a las 5"). It changes what the Amendment 2026-12-18 (SPEC-036) says of the points below; the rest of that one stands, and no code of either exists yet. The threat model remains `Accepted`.
+
+**Context.** The signal ratified on 2026-12-25 alerted on every silence of 15 minutes, a laptop shut down at night included. An alert that comes every evening is not read, and the real one is lost among them. The agent now says why it leaves, and the server judges a silence by that and by the kind of computer.
+
+**The amendment.**
+
+- **§1 Agent, Denial of Service**, *the agent silenced on its host*, reads:
+  - A service told to stop says so. If it is not back in 5 minutes, ingest raises a High alert, on any computer.
+  - A server, or a computer an admin marked as always on, that goes silent for 15 minutes without a goodbye raises a Medium alert. So does any computer with an alert of a detection rule, Medium or higher and not suppressed, in the hour before, and so do, in one alert for all, the agents of an org that go silent within 2 minutes of each other, when they are at least 5 and a tenth of those heard from in the last day.
+  - A silence that ended because the agent started again, while Windows had been running all along, raises a High alert when the agent returns, whatever it had said, unless the silence already has its alert, which then stays open and shows how it ended.
+  - Agents stopped together by their service give one High alert for all, by the same measure.
+  - A shutdown or a suspend that was announced raises nothing.
+- **§1, not mitigated**, *a silence shorter than 15 minutes* reads *shorter than 5 minutes*: from 5 on, an agent that returns with a process newer than its silence, on a Windows that never stopped, raises the alert. An agent killed and back within a minute of its last request, just as the network fails, is not told apart from that failure. Add:
+  - *An agent killed on a workstation.* Its process ended without a stop of the service, with no alert in the hour before, and it never started again, or Windows was restarted first: no alert. The dashboard shows it silent, and the next daily summary lists it if it still is. Not alerting on it is what lets the product not alert on every laptop that loses its network.
+  - *A laptop with Modern Standby, its display off.* Every request it makes then announces a sleep, so an agent killed at that moment raises nothing until it comes back.
+  - *A computer shut down or asleep right after an alert.* Its silence was announced and raises nothing; the alert before it stands.
+  - *A forged goodbye.* Whoever is SYSTEM on the host can take the agent's key and announce a suspend that did not happen. The computer then shows as asleep until it comes back; the next summary lists it if it is an always-on one, and any other after 7 days. The same attacker could keep the agent alive and blind.
+- **§1 and §2, ingest's 15 minutes.** The guard after ingest's start or a store's failure is 5 minutes for a stopped agent's alert, and none for the alert on an agent's return. It stays 15 for the others.
+- **§1, assets**, add: when a computer sleeps and wakes says when its user works. The agent sends the reason of a suspend and no more, the server keeps the last one on the agent's row and no list of them, but for an absence whose end shows that the agent was stopped. The heartbeats, which showed as much before, keep the period the operator sets, 30 days by default.
+- **§2 cg-ingest, Tampering**, add: *an alert that closes itself.* A Medium alert of a silence is set to resolved by the server when the agent returns, had been running all along, and no one has taken the incident. One whose computer restarted, whose agent did, or that followed another alert stays open. Ingest gets no right to change a status: a function of the database does that one change. A compromised ingest could use it on a silence's incident, and could as well have raised none.
+- **§3 cg-api**, add: an admin can mark a server as not always on, and its silence then goes to the summary. The act is audited, asks for no fresh code, as a suppression does not, and hides none of the High alerts.
+- **§2, Information Disclosure**, add: the daily summary's email holds computers' names, which can name a person. It goes to the operator's mailbox alone and never to the webhook.
+- **Threats explicitly accepted**, of the Amendment 2026-12-18:
+  - *A silence alert can be a normal shutdown* is **withdrawn**. In its place: **a computer that loses its power or its network says no goodbye.** On an always-on one it raises an alert, which closes itself only after a network's failure.
+  - *A site outage raises one incident per agent* is **withdrawn**: it raises one for all when they are 5 or more and a tenth of the org's heard from in the last day. Fewer raise one each, where each would raise one alone.
+  - *An operator's playbook can act on a silent host* reads: the shipped playbook runs on a High alert, so on an agent that was stopped. Its actions reach no host.
+  - *No one can mute the signal in v1* reads: no one can mute the High alerts, nor the one for several agents. An admin can move a server's own to the summary; and by suppressing a rule's alerts, or turning the rule off, an admin also takes away the recent alert that would have made a workstation's silence count.
+  - Manuel's ratification of this amendment is their acceptance.
+
+**Effect on other sections.** R19's data about people in Postgres without a period: rows of silences without an alert are deleted 30 days after the silence ends or the agent is revoked, and those with one stay as alerts do.
 
 ## References
 

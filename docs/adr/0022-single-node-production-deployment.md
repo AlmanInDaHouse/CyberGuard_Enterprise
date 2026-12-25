@@ -313,6 +313,23 @@ creation, and cannot change an alert's suppression or matched attributes.
 
 **Effect on other sections.** §4's other rights stand, and no grant reaches `ca`. R3 stays closed (the threat model's Amendment 2026-12-25). Status stays `Accepted`.
 
+## Amendment 2026-12-25, the second (SPEC-036): the rights for the silent agents
+
+**Status.** Proposed by Claude Code on 2026-12-25, with SPEC-036's Amendment of the same date. Ratified by Manuel the same day ("si a las 5").
+
+**What surfaced it.** An admin marks a computer as always on, or not, and the mark decides whether its silence raises an alert. It is a right with which the api changes what ingest does, Manuel's to give.
+
+**The amendment.** The list gains an item 7, granted through ingest's migration and asserted by deploy_ac_004:
+
+- **On `agents`**, the api's `UPDATE` gains one column, the mark, and its `SELECT` that column, the kind of computer, what the agent last said on leaving and how its last silence ended. Ingest's `UPDATE` gains its own new columns and never the mark.
+- **On `agent_silences`**, the api has `SELECT`; ingest's runtime role has `SELECT`, `INSERT` and `UPDATE`.
+- **On `silence_summaries`**, ingest's runtime role has `SELECT`, `INSERT` and `UPDATE`, and the api nothing.
+- **Two functions of ingest's owner role**, which its runtime role alone may execute: one resolves an incident of silent agents, and its alert, under the conditions of SPEC-036, which the function itself checks; the other deletes the rows of `agent_silences` without an alert, 30 days after the silence ended or the agent was revoked. The runtime role gains no `DELETE` and no right on a status.
+
+**What a compromised api can now do**, besides what the earlier amendments list: mark every server as not always on, so that one that goes silent without a goodbye is in the daily summary and in no alert of its own, and one whose shutdown was announced is in the summary after 7 days and not the next morning. The alert of an agent that was stopped, that of a silence after a recent alert and that of several agents at once do not depend on the mark. Each change through the api is an audit row, which a compromised api would not write.
+
+**Effect on other sections.** §4's other rights stand. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0001](0001-monorepo-layout.md) — the repository layout; its Amendment 2026-10-19 places the production compose.

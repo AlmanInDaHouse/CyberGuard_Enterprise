@@ -2,9 +2,10 @@
 
 - **ID:** SPEC-036
 - **Title:** A silent agent raises an alert: the built-in rule `cg.agent_silent`, its incident and its notification
-- **Status:** Accepted (its ADR-0012 and threat model amendments ratified by Manuel on 2026-12-25: "Si a A2")
+- **Status:** Accepted (its ADR-0012 and threat model amendments ratified by Manuel on 2026-12-25: "Si a A2"; its Amendment 2026-12-25 changes what raises an alert)
 - **Depends on:**
   - ADR-0012's Amendment 2026-12-18 (a built-in rule's alert without a source event) and the threat model's Amendment 2026-12-18, both proposed on 2026-12-18 and ratified by Manuel on 2026-12-25.
+  - The Amendments 2026-12-25 for this SPEC of ADR-0004, ADR-0017 and ADR-0022, and the threat model's second of that date.
   - ADR-0012 §4, §5 and §6; ADR-0013 §1; ADR-0017 and its Amendment 2026-12-15; ADR-0022 §4 (`docs/adr/0022-single-node-production-deployment.md:48`); SPEC-007 §Data contracts §4; SPEC-014 and its Amendment 2026-12-15; SPEC-022; SPEC-031; SPEC-033 §Operational §2.
   - It delivers SPEC-017's *Out of scope* item "Server-side offline detection (ADR-0004 §Heartbeat and degraded mode) [a later agent-health SPEC]" (`docs/specs/SPEC-017-agent-capture-normal-run-path.md:47`). It amends **by scope** SPEC-007, SPEC-014, SPEC-031, SPEC-033 and SPEC-023 (*Effect on other documents*).
 - **Authors:** Claude Code (drafts), Manuel (owner)
@@ -332,6 +333,136 @@ Amended **by scope**, with this SPEC's code:
 - **The dashboard, a follow-up.** A built-in id's link to `/rules/<id>` (`dashboard/src/components/alert-detail.tsx:139`) shows the id without a link, or a page that says the rule is built in; SPEC-026's pages, amended by scope with that change.
 - **SPEC-023.** deploy_ac_004 asserts `agent_silences`' grants.
 - **SPEC-006 and ADR-0012 §6** change through ADR-0012's Amendment 2026-12-18.
+
+## Amendment 2026-12-25: a computer that is off is not a silent agent
+
+**Status.** Proposed by Claude Code on 2026-12-25, with ADR-0004's, ADR-0017's and ADR-0022's Amendments of the same date for this SPEC and the threat model's. Ratified by Manuel the same day ("si a las 5").
+
+**What surfaced it.** Manuel, on 2026-12-25, of a rule that alerts on every laptop shut down at night: "Es una mala decisión, es una mala práctica". An alert that comes every evening is one nobody reads. No code of this SPEC was written. A review of how other products do it found the same answer in the ones that alert at all: the agent says goodbye, and a silence is judged by whether it was announced and by what kind of computer it is. He agreed the same day ("me parece bien") to three cases: an alert and an email for a server silent without a goodbye for 15 minutes; a High alert for an agent stopped for 5 while Windows goes on; and a laptop silent without a goodbye in the dashboard alone, with a daily summary by email. The rest of this text is Claude Code's.
+
+**What stays.** The built-in rule without a source event, the silence's own incident and key, the scan and its period, the health guard, the cap for silences raised one by one, idempotence, clocks, orgs, the off-switch, the logs, and §Operational §6 for both built-in rules: neither is in the catalog, no suppression names it and no rule state turns it off. What follows replaces §Data contracts §1's condition, §3's table and grants, §Operational §1's statement of the returns, and what the *Out of scope*, *Risks*, *Open questions* and Decision records 5, 7 and 8 say of the same points.
+
+### 1. What the agent says
+
+On Windows, the body of every heartbeat of the secure path gains an optional member, `host_state`, read afresh at each attempt, as `sent_at` is:
+
+| Member | Value | Read from |
+|---|---|---|
+| `kind` | `server` or `workstation` | Windows' product type; a domain controller is a `server` |
+| `windows_seconds` | whole seconds since Windows started, the time asleep or hibernating included | Windows' tick count |
+| `agent_seconds` | whole seconds since the agent's process started, on the same count | the same |
+| `leaving` | `stop`, `shutdown` or `suspend`; absent while the agent goes on | below |
+
+- **`stop`**: the service was told to stop, or ends itself because its log fails; from a console, Ctrl+C. It goes in the final `going_offline` request.
+- **`shutdown`**: Windows is shutting down or restarting (`PRESHUTDOWN` or `SHUTDOWN`). It goes in the same final request. Windows alone sends a service those controls.
+- **`suspend`**: the computer is going to sleep or to hibernate. The service accepts Windows' power events. When a suspend is announced it makes one request at once, with the batch that is due if there is one, `status` `online`, and holds Windows back at most 1.5 seconds for it. On a computer with Modern Standby, the state begins when the console's display turns off, and every request made while it is off carries `suspend`: any of them can be the last. The member goes away when Windows resumes, or the display turns on.
+
+With fast startup, the default of client computers, "Shut down" hibernates the services instead of stopping them (SPEC-024's Amendment 2026-12-25). Developers report that a service is then told of a suspend, and that Modern Standby announces none. Microsoft documents neither, so E16 reads both (§6). **That a laptop shut down at night raises no alert does not depend on them:** §2 raises none for a workstation that said nothing.
+
+Nothing else is sent: not the time asleep, not who is at the computer, not the lid or the battery. An older server drops the member, whose signature still verifies. A member of another form is logged at `warn` and taken as absent; the request goes on.
+
+A goodbye is one attempt, and one the server answers with a `5xx` is lost. A computer that loses its battery, its power or its network says none, and no silence is called an attack for the lack of it.
+
+### 2. What raises an alert
+
+A **silence** begins at the agent's `last_seen`. It is *announced* when the last request accepted said `shutdown` or `suspend`. A computer is **always on** when an admin said so (§5), and otherwise when its `kind` is `server`. An agent that never sent a `kind` is not. Each silence raises at most one alert, by the first of these lines that applies. One that has none is judged again at each scan while it lasts, so an admin's mark or a late alert counts:
+
+| | The agent | Alert | When |
+|---|---|---|---|
+| 1 | said `stop`, and has not come back | `cg.agent_stopped`, High (4); one for all when several did together (below) | after 5 minutes, on any computer |
+| 2 | said `shutdown` or `suspend`, and is away | none | |
+| 3 | said nothing, together with others (below) | one `cg.agent_silent`, Medium (3), for all | after 15 minutes |
+| 4 | said nothing, on an always-on computer | `cg.agent_silent`, Medium (3) | after 15 minutes |
+| 5 | said nothing, on any computer with an alert of a rule file, Medium or higher and not suppressed, in the hour before the silence | `cg.agent_silent`, Medium (3) | after 15 minutes |
+| 6 | said nothing, on any other computer | none: the dashboard and the daily summary (§4) | |
+| 7 | comes back after 5 minutes or more, its silence has no alert, and the return reads `agent_started` (§3), whatever it had said | `cg.agent_stopped`, High (4) | on its return |
+
+- **`cg.agent_stopped`** is the second built-in rule: title `Agent stopped while the computer was on`, `heuristic_score` 0.8, the same `cg_mitre`, detection source, empty `source_events`, dedup form and incident key as `cg.agent_silent`, with its own id. An incident of either rule takes its alert's title and severity. An upgrade stops the service for less than 5 minutes and raises nothing. An uninstallation raises it, unless the agent was revoked before. At High, the shipped playbook runs on it, so its notice comes with the playbook's own.
+- **Together.** When at least 5 agents of an org, and at least a tenth of those it heard from in the last 24 hours, fell silent within 2 minutes of the first of them, all without a goodbye or all with a `stop`, one alert and one incident stand for all: `cg.agent_silent` with the title `<n> agents stopped reporting at once`, or `cg.agent_stopped` with `<n> agents were stopped at once`. Agents report every 30 seconds, so an outage's last requests are that close. When the first reaches its line's time the others are at most 2 minutes short of it, and are taken with it. The cap does not apply: the group is taken whole, in one transaction that locks its agents' rows and leaves out those that reported or were revoked meanwhile; if what is left is no longer enough, the other lines judge each. The alert and the incident carry one agent, the always-on one silent the longest or, with none, the one silent the longest, and take their time and keys from it; every agent has its row in `agent_silences` with the same ids; one notification goes out. A site that lost its network and an attacker who kills every agent of a domain look alike from here, and both are told.
+- **The health guard** (§Operational §2) holds for each line, and must be as old as the line's time: 5 minutes for line 1, 15 for 3 to 5. Line 7 needs none: a process that is not the one that went silent is not a store's fault. The guard also resets on the `503` the heartbeat route answers when it cannot record an agent's response state (SPEC-037 §Operational §3).
+
+### 3. How a silence ended
+
+When a request is accepted 5 minutes or more after the previous one, the server knows how long the silence was, by the database's clock. It compares that length with the two counts of the request, so no clock of the endpoint is trusted:
+
+| The counts | Reading |
+|---|---|
+| Windows' is shorter than the silence | `windows_started`: the computer was off, or restarted |
+| Windows' is not, and the agent's is shorter than the silence by more than a minute | `agent_started`: the agent that came back is not the one that went silent, and Windows never stopped |
+| neither | `reached_again`: the same process all along, asleep or without a network |
+| no `host_state` | `unknown` |
+
+The minute covers a request slow on its way. The reading, with the silence's two ends and the goodbye before it, is written on the agent's row by the statement that writes `last_seen`, and the scan takes it from there before it raises anything, setting the row's `resumed_at` and `ended` together; the heartbeat route makes no other write. If scans failed for so long that a second reading arrives before the first was taken, an `agent_started` is the one kept, and the silence whose reading was lost ends `unknown`.
+
+A new migration gives `agents` the columns for `host_state`'s `kind` and `leaving`, the last reading, the admin's mark (§5) and, for each part of the summary, the silence last listed (§4). `agent_silences` gains `leaving` (what the agent had said, or `NULL`), `after_alert` (whether line 5's alert came before it) and `ended` (the reading, `NULL` while the silence lasts), and its `alert_id` and `incident_id` become optional. It holds a row for each silence without a goodbye of 15 minutes, each one after a `stop` of 5, and each one that ended `agent_started`. **No other announced absence gets a row:** when a person shuts their computer down or closes it is not the product's to keep. A row without an alert is deleted 30 days after its silence ended or its agent was revoked.
+
+**A network's alert closes itself.** When every agent of a `cg.agent_silent` incident has come back, every one ended `reached_again` and none had line 5's alert before it, whatever the line that raised it, and the incident is still `open` with no one assigned, the scan sets it to `resolved`, and its alert if that is still `new`. An incident someone took is left to them. One whose computer restarted stays open, with that reading beside it: an always-on computer that restarts without a goodbye lost its power, crashed, or had its agent killed first. So does one that followed another alert, and every `cg.agent_stopped`.
+
+Ingest's role keeps no right to change a status nor to delete a row: two functions of the database, which it may call, do the closing and the deletion above and nothing else. The history shows ingest's role as who closed.
+
+### 4. The daily summary
+
+Once a day, at the first scan after 06:00 UTC, ingest sends one email per org that has something to list, when the email is set:
+
+1. computers that are not always on, silent for an hour or more without a goodbye, and still silent;
+2. always-on computers that said `shutdown` or `suspend` an hour ago or more, and are still away;
+3. computers not heard from for 7 days, whatever they said.
+
+Each silence is listed once in each part, in the first summary it meets; the summary says how many older ones go on. A line has the computer's name, its agent id, since when, and what it said. A part lists 50 at most and says how many more. A name is the agent's to write, so it is cut to 64 characters and anything but printable text is replaced; the subject holds none. The webhook does not carry the summary.
+
+A table, `silence_summaries`, holds one row per org and day, written before the send, so that neither a restart nor a second ingest sends twice, and its outcome after it. A failed send is logged and not tried again: a silence is marked as listed only once an email with it was accepted, so the next day's lists those that still go on.
+
+### 5. The mark an admin sets
+
+`POST /v1/agents/:id/always-on`, body `{ "always_on": true | false | null }`, admins alone, with the CSRF token, answers `204`; `null` goes back to the `kind`. It writes `agent.always_on` in the audit log with `from` and `to`, in the same transaction, and `409 agent_revoked` for a revoked agent. It is for a client Windows that works as a server, and for a server that is turned off on purpose. It asks for no fresh code, as a suppression asks for none: it takes away line 4 alone.
+
+`GET /v1/agents` and `/v1/agents/:id` gain `presence` (`reporting`, `asleep`, `shut_down`, `stopped`, `silent` or `never`), `host_kind` and `always_on`. An agent is `reporting` when it was heard in the last 5 minutes and said no goodbye. `/v1/agents/:id` gains its last 20 rows of `agent_silences`. The overview's silent figure keeps its definition and gains, beside it, how many of those announced it.
+
+The dashboard shows the presence in words in the list and on the agent's page, with the silences and how each ended, and the admin's mark there. An alert of a built-in rule shows its rule without a link and says that it has no source event because the server raised it; the incident of a group lists its agents.
+
+### 6. Acceptance criteria
+
+silent_ac_001 to 009 stand, on always-on agents that do not fall silent together (§2), 006's 100 and 120 included. 007 makes its inserts with `cg.agent_stopped` too. 004's returns are made through the heartbeat route. Each criterion below is seen failing first.
+
+- **silent_ac_010 (each line of §2's table;** ingest). For each line, an agent a minute before its time raises nothing, and at its time what the line says, with the rule, severity, title and key; a goodbye of each kind on a server and on a workstation; a `kind` never sent; an admin's `true` on a workstation and `false` on a server; a recent alert that is Low, suppressed, of a built-in rule or 61 minutes old raises nothing; a silence that two lines fit has one alert.
+- **silent_ac_011 (together;** ingest). 5 of 40 agents: one alert, one incident, five rows, one email. 4 of 40, and 5 of 60: none for the workstations. 8 that fell silent within 2 minutes: one incident with the 8; a ninth, 3 minutes later, is judged apart. 150 at once: one incident with the 150. One of 5 that reports between the read and the transaction: no group. 6 that said `stop` within 2 minutes: one `cg.agent_stopped`; 3 that did and 3 that said nothing: no group. Two orgs: one each.
+- **silent_ac_012 (the end of a silence;** ingest). Requests through the route after silences of 4 and 6 minutes and 10 hours, with each reading of §3 on each side of its limit. An agent killed and started again while the server could not be reached, and heard an hour later, reads `agent_started`. The endpoint's clock an hour wrong changes none. `agent_started` raises once, right after ingest's start too, and not when the silence had an alert. A second reading before the scan took the first.
+- **silent_ac_013 (closing;** ingest, as the runtime role). Closed on `reached_again`; not on the other three, nor with a person assigned or a status changed, nor in a group with one agent still away or ended otherwise, nor when any of its agents had line 5's alert before, a server among them; an alert someone triaged keeps its status. The role can change no other status and delete no row but §3's.
+- **silent_ac_014 (the summary;** ingest). The three parts, once each, and not again the next day, an announced absence among them; nothing to list, no email; a send refused, and the same lines the next day; a name with a line break, 300 characters or a bidirectional control; the 51st line; 05:59 and 06:00 UTC; a restart before and after the send, and two ingests.
+- **silent_ac_015 (rows and their life;** ingest). An announced absence leaves no row, but for one that ended `agent_started`; a row without an alert goes 30 days after its end, one with an alert stays, and so does one whose silence goes on.
+- **silent_ac_016 (the wire;** agent). `host_state` in every body; `leaving` for `STOP`, `SHUTDOWN`, `PRESHUTDOWN` and a failing log; a suspend makes a request at once with a batch waiting, while a request is in flight, and while the server does not answer, and never holds more than 1.5 seconds; Modern Standby's display off and on; the member gone after a resume; the counts of a request retried. The counts and the kind read from Windows on rust-ci's Windows job, and `RUNNING` with the power events, read from the SCM.
+- **silent_ac_017 (the wire;** ingest). An old agent's body and one with a member of another form are accepted as before; the schema before this one accepts the new body.
+- **silentapi_ac_001, silentdash_ac_001.** §5's route by role, org and state, with its audit row; the presences, each side of 5 minutes; the forms and the words.
+- **silent_ac_018 (a real agent,** in the elevated gate). The agent from a console, ended with Ctrl+C: its goodbye, its row, and `cg.agent_stopped` once its `last_seen` is set 6 minutes back.
+- **E16 (on the lab's computer,** by Manuel). What each of these really sends and what the server reads on return: Start's "Shut down" with fast startup on and off, restart, sleep, the lid, hibernation, Modern Standby where the computer has it, the power cut, the network unplugged, `sc stop`, the process killed, an upgrade. The code lands before E16 and the release waits for it.
+
+### 7. Risks
+
+- **What a workstation's silence can hide.** Whoever kills the agent on a workstation without stopping the service, with no alert in the hour before, and never lets it start again or restarts Windows before it does, is in the dashboard and, while it lasts, in the summary, and in no alert. This is the price of not alerting on every laptop that loses its Wi-Fi.
+- **E16 finds that a goodbye does not leave** at a shutdown with fast startup or at a suspend. Then laptops are silent without a goodbye every evening: no alert still, but the summary fills with them. Its first part would then wait longer than an hour, by an amendment of this one.
+- **A computer shut down right after an alert** raises nothing for it: line 5 is for a silence that no one announced.
+- **A laptop with Modern Standby whose display is off** has announced its absence. An agent killed then raises nothing until it comes back, on a workstation marked as always on too, which the summary lists.
+- **A goodbye can be forged** by someone who already is SYSTEM on the host and takes the agent's key. They can also keep the agent alive and blind (the threat model's Amendment 2026-12-18).
+- **An agent killed and back within a minute of its last request,** just as the network fails, reads `reached_again`.
+- **A restart of the agent while it could not reach the server,** by a crash or an upgrade, reads `agent_started` and raises one High alert that is true and harmless.
+- **An agent without the member** (older than this change) has no `kind` and no goodbye: only lines 3 and 5 raise for it, or 4 with an admin's mark, until it is upgraded.
+- **A slow upgrade**, over 5 minutes, raises one `cg.agent_stopped`, and so does the third crash in a day, after which Windows waits 300 seconds to restart the service.
+
+### 8. Decisions
+
+Claude Code's, with what was discarded. The three cases of the opening, with their times, their High and their summary, are Manuel's.
+
+1. **The goodbye's reason in a member of its own.** Discarded: new values of `status`, which an older server refuses with a `400`.
+2. **Counts, not times, to read a return.** Discarded: the time Windows started, which moves with every correction of the endpoint's clock.
+3. **The agent's count against the whole silence.** Discarded: a return within 2 minutes of the agent's start, which whoever kills the agent passes by keeping the network cut a little longer (review round 1).
+4. **Modern Standby by the display.** Discarded: leaving it out. Those laptops, the newest ones, would be silent without a goodbye every evening and fill the summary.
+5. **Announced absences are not stored.** Discarded: a row for each, which would be a record of when people work.
+6. **5 minutes for a stop.** Discarded: at once, which every upgrade would raise.
+7. **A server is always on unless an admin says otherwise.** Discarded: a list of critical computers to fill in, empty on the day it is needed.
+8. **06:00 UTC, fixed.** Discarded: a deployment variable, which is Manuel's. Reopen when a client asks for another hour.
+9. **High, against Decision record 5.** Its first reason, an isolation recorded that no channel could carry, is a line of a dry run whose text sends the reader to the dashboard; its second, that a silence is often a normal shutdown, does not hold for an agent that was stopped.
+
+**Effect.** SPEC-001's and SPEC-017's bodies gain `host_state`, which is new data about the computer. §Test scenarios' manual check, a service stopped, raises after 5 minutes and not 16. SPEC-024's Amendment 2026-12-25 point 1 and install_ac_020 gain the power events among what `RUNNING` accepts, which that SPEC leaves to Manuel. SPEC-007's silence key serves both built-in rules. SPEC-014 gains the summary, beside the incident's email. SPEC-023's deploy_ac_004 asserts the grants ADR-0022's amendment lists. SPEC-026 gains §5's route and the words. SPEC-033's overview gains the announced figure, and its Amendment 2026-12-18 already leaves both built-in ids out of `not_loaded`. The lines this SPEC cites are those of 2026-12-18 and are corrected with its code. The code lands after a green elevated run. Status stays `Accepted`.
 
 ## References
 

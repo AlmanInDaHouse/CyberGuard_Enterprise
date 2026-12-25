@@ -152,7 +152,7 @@ decide which become obligations]:
   (`docs/security/data-inventory.md:82-84`);
 - which endpoints take orders, who may give them, and what an order does to the Customer's work:
   the Software does not know which host others depend on, nor which process holds unsaved work
-  (`docs/security/threat-model.md:1428-1429`; `docs/operations/response.md`, *Before you isolate*);
+  (`docs/security/threat-model.md:1433-1434`; `docs/operations/response.md`, *Before you isolate*);
 - keeping at least two dashboard admins and reviewing the audit view
   (`docs/security/product-incident-response.md:152-157`).
 
@@ -165,8 +165,8 @@ is a consumer, which is not the expected market.] The Vendor does not warrant th
 detects every threat. [Product fact to keep accurate: the Software stops no attack by itself. An
 admin or an analyst of the Customer orders the isolation of a host, its release or the end of a
 process, on the endpoints whose administrator gave the Agent the Server's command key
-(`docs/security/threat-model.md:1416-1417`; `docs/operations/response.md`). An isolation is not a
-physical disconnection, and does not cut every virtual machine (`docs/security/threat-model.md:1409-1414`).]
+(`docs/security/threat-model.md:1421-1422`; `docs/operations/response.md`). An isolation is not a
+physical disconnection, and does not cut every virtual machine (`docs/security/threat-model.md:1409-1419`).]
 
 ## 10. Liability
 

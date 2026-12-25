@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-07
-- Last updated: 2026-12-15
+- Last updated: 2026-12-25
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -200,6 +200,23 @@ operator.
   (item 8); `webhook.post` stays in its §Out of scope, and §4's bounds hold for the new action.
 - §Context and the landing checklist are records and stand.
 - The threat model follows by its Amendment 2026-12-15.
+
+## Amendment 2026-12-25 (SPEC-036): a daily summary of silent computers
+
+**Status.** Proposed by Claude Code on 2026-12-25, with SPEC-036's Amendment of the same date, on Manuel's agreement of that day to a daily email in place of an alert for each laptop that goes silent. Ratified by Manuel the same day ("si a las 5").
+
+**What surfaced it.** §Compliance lets a notification fire on an incident's creation alone. A workstation that goes silent alone and without a goodbye opens no incident, unless an admin marked it as always on or it had an alert in the hour before (SPEC-036), and someone still has to be told of it once.
+
+**The amendment.**
+
+1. **A second email, not tied to an incident.** At most one a day for each org, at a fixed hour, and none when there is nothing to list. SPEC-036 states what it lists.
+2. **The email alone.** The webhook does not carry it: it goes to a chat tool, often a third party's, and item 3 would send computers' names there.
+3. **It names the computers.** An incident's notification holds no field an endpoint writes (Amendment 2026-12-15, item 2), and that stands. The summary holds each computer's name, without which it cannot be used, cut and cleaned as SPEC-036 states. A computer's name can name a person; it goes to the one mailbox the operator chose, through the operator's own relay.
+4. **The same contract otherwise.** One bounded attempt, a failure logged by its code, never in the way of detection. The incident's rule stands: an incident notifies on its creation alone.
+
+**Alternatives.** An incident for each silent workstation: rejected, it is what Manuel refused. A summary in the dashboard alone: rejected, it tells only who opens it. The summary by agent id, without the name: rejected, the reader would have to look each one up.
+
+**Effect on other sections.** §Compliance's third bullet reads "an incident's notification **MUST** fire only on incident creation". Status stays `Accepted`.
 
 ## References
 

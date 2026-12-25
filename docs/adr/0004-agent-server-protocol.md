@@ -236,6 +236,18 @@ Cross-reference convention applied: each rewritten bullet cites SPEC-003 §Drift
 
 **Effect on other sections.** The wire's members are SPEC-037 §Data contracts §1 to §3. An older agent ignores the answer's new member, and an older server the body's, whose signature it still verifies. Status stays `Accepted`.
 
+## Amendment 2026-12-25, the second (SPEC-036): the agent says why it leaves
+
+**Status.** Proposed by Claude Code on 2026-12-25, with SPEC-036's Amendment of the same date. Ratified by Manuel the same day ("si a las 5").
+
+**The amendment.** §Heartbeat and degraded mode gains:
+
+- The signed body carries what the server needs to judge a silence: whether the computer is a server or a workstation, how long Windows and the agent have been running, and, when the agent is stopping or the computer is going to sleep, the reason: a stop of the service, a shutdown of Windows, or a suspend. The members are SPEC-036's.
+- "An agent is considered offline after three consecutive missed heartbeats" stands as a description of the agent's state. It raises nothing: what a silence raises, and when, is SPEC-036's.
+- The reason is the agent's word, signed like the rest of the body. The server checks it, on the agent's return, against how long each had been running.
+
+**Effect on other sections.** No check of §Server validation order changes. An older agent sends no such member and an older server ignores it. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0001](0001-monorepo-layout.md) — Monorepo layout
