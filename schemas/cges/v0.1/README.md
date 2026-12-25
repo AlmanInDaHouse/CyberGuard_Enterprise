@@ -39,7 +39,8 @@ schemas/cges/v0.1/
 │   ├── 03_process_start_unresolved_parent.json  class 1007, its parent unresolved
 │   ├── 04_alert_rule_source.json        alert with detection_source = "rule"
 │   ├── 05_alert_ml_source.json          alert with detection_source = "ml" + cg_raw_ref
-│   └── 06_incident_grouped.json         incident grouping alerts 04 and 05
+│   ├── 06_incident_grouped.json         incident grouping alerts 04 and 05
+│   └── 07_alert_built_in_rule.json      alert of a built-in rule (cg.agent_silent), with no source event
 └── examples-invalid/                    events the schema must refuse; CI fails if one validates
 ```
 

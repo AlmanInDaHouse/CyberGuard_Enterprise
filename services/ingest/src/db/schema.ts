@@ -42,6 +42,19 @@ export interface AgentsTable {
   isolation_since: Date | null;
   command_state_at: Date | null;
   command_signature_refused_at: Date | null;
+  /** SPEC-036 Amendment 2026-12-25 §3 to §5 (migration 0016). `last_seen` and every start of a
+   *  silence are compared in SQL alone: a `Date` cuts their microseconds. */
+  host_kind: "server" | "workstation" | null;
+  leaving: "stop" | "shutdown" | "suspend" | null;
+  always_on: boolean | null;
+  last_silence_since: Date | null;
+  last_silence_until: Date | null;
+  last_silence_leaving: "stop" | "shutdown" | "suspend" | null;
+  last_silence_ended: "windows_started" | "agent_started" | "reached_again" | "unknown" | null;
+  last_silence_taken: boolean | null;
+  summary_silent_since: Date | null;
+  summary_announced_since: Date | null;
+  summary_unheard_since: Date | null;
 }
 
 export type TokenState = "issued" | "consumed" | "expired";
