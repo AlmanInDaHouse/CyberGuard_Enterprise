@@ -97,6 +97,7 @@ describe("responsedash_ac_002 — the form of an isolation", () => {
     // What it does to a virtual machine, and the one it does not cut.
     expect(says).toMatch(/virtual machines .* lose the network too/);
     expect(says).toMatch(/address of its own on the network, .* is not cut/);
+    expect(says).toMatch(/WSL with mirrored networking may not be/);
     // A server others depend on, and that the product does not know what the host is for.
     expect(says).toMatch(/other computers depend on .* stops serving them/);
     expect(says).toMatch(/CyberGuard does not know what .* for/);

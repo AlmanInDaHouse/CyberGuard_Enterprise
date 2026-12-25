@@ -60,8 +60,8 @@ function IsolationNotes({ several }: { several: boolean }) {
       </li>
       <li>
         {several ? "Their" : "Its"} virtual machines and Linux subsystems (WSL) lose the network
-        too. A virtual machine with an address of its own on the network, a bridged one, is not cut:
-        isolate it as another host, or turn it off.
+        too, with two exceptions to turn off: a virtual machine with an address of its own on the
+        network, a bridged one, is not cut, and WSL with mirrored networking may not be.
       </li>
       <li>
         If other computers depend on {several ? "one of them" : "it"}, a file server for example, it

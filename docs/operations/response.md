@@ -188,7 +188,7 @@ These are **not** cut:
 - **A virtual machine whose hardware address an administrator set by hand,** outside the range Hyper-V gives (`00-15-5D`).
 - **WSL with mirrored networking,** and the virtual machines of products other than Hyper-V. Nobody has tested yet whether an isolation cuts them: count them as not cut, and turn them off.
 
-To know what a host runs, ask its administrator, or look at the host.
+To know what a host runs, ask its administrator, or look at the host. To keep mirrored networking out of an organization, disable Microsoft's policy *Allow custom networking configuration* for WSL ([WSL's settings in Intune](https://learn.microsoft.com/en-us/windows/wsl/intune), where a group policy is linked too): users then keep the default network, which an isolation cuts.
 
 A host that is itself a virtual machine is isolated as any other. The computer that runs it is not touched.
 
