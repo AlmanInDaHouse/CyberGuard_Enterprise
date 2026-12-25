@@ -59,6 +59,11 @@ function IsolationNotes({ several }: { several: boolean }) {
         Work open over the network is lost: remote sessions, files on shares, downloads, calls.
       </li>
       <li>
+        {several ? "Their" : "Its"} virtual machines and Linux subsystems (WSL) lose the network
+        too. A virtual machine with an address of its own on the network, a bridged one, is not cut:
+        isolate it as another host, or turn it off.
+      </li>
+      <li>
         If other computers depend on {several ? "one of them" : "it"}, a file server for example, it
         stops serving them. CyberGuard does not know what{" "}
         {several ? "the hosts are" : "the host is"} for: make sure before you confirm.
@@ -145,7 +150,7 @@ function Answer({
                     <Timestamp value={item.order?.expires_at ?? "—"} />.
                   </>
                 ) : (
-                  `: Not ordered. ${refusalText(refused)}`
+                  `: ${refused === "unavailable" ? "" : "Not ordered. "}${refusalText(refused)}`
                 )}
               </span>
             </li>
@@ -156,7 +161,7 @@ function Answer({
         <Button variant="secondary" size="sm" onClick={onClose}>
           Done
         </Button>
-        {ordered.length > 0 && (
+        {(ordered.length > 0 || items.some((i) => i.refused === "unavailable")) && (
           <Link href="/response" className="cg-link">
             Follow the orders
           </Link>
