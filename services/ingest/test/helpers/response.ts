@@ -1,5 +1,16 @@
 import type pg from "pg";
 import { v7 as uuidv7 } from "uuid";
+import { vi } from "vitest";
+import type { Config } from "../../src/config.js";
+import { issueToken } from "./db.js";
+import type { RenewHarness } from "./renew.js";
+import {
+  type AgentIdentity,
+  type EnvelopeOptions,
+  buildSignedEnvelope,
+  enroll,
+  postHeartbeat,
+} from "./test-client.js";
 
 // SPEC-037 — the response channel's fixtures: a command of §Data contracts §1's form and the
 // order's row the api writes with it. Ingest verifies no command's signature (the agent does), so
@@ -169,4 +180,58 @@ export function commandResult(
     at: "2026-12-25T10:00:01.234Z",
     ...members,
   };
+}
+
+/** An enrolled agent of the harness's. */
+export async function enrolled(harness: RenewHarness, config: Config): Promise<AgentIdentity> {
+  return enroll(harness.enrollUrl, await issueToken(config));
+}
+
+export interface ChannelAnswer {
+  status: number;
+  retryAfter?: string;
+  body: { status?: string; error?: string; commands?: Command[] };
+}
+
+/** One heartbeat of an agent, its answer parsed. The body has the channel's members only when
+ *  `opts.body` gives them. */
+export async function heartbeat(
+  harness: RenewHarness,
+  identity: AgentIdentity,
+  opts: EnvelopeOptions = {},
+): Promise<ChannelAnswer> {
+  const result = await postHeartbeat(harness.heartbeatUrl, {
+    caCertPem: harness.caCertPem,
+    identity,
+    envelope: await buildSignedEnvelope(identity, opts),
+  });
+  return {
+    status: result.status,
+    ...(result.retryAfter === undefined ? {} : { retryAfter: result.retryAfter }),
+    body: JSON.parse(result.bodyText) as ChannelAnswer["body"],
+  };
+}
+
+/** The text of each statement the harness's pool ran during `body`, in order; one `fails`
+ *  accepts is refused instead of sent. */
+export async function statementsDuring(
+  harness: RenewHarness,
+  body: () => Promise<void>,
+  fails: (text: string) => boolean = () => false,
+): Promise<string[]> {
+  const pool = harness.services.pool;
+  const query = pool.query.bind(pool) as (...args: unknown[]) => unknown;
+  const texts: string[] = [];
+  const spy = vi.spyOn(pool, "query").mockImplementation(((...args: unknown[]) => {
+    const text = String(args[0]);
+    texts.push(text);
+    if (fails(text)) return Promise.reject(new Error("a test's injected Postgres failure"));
+    return query(...args);
+  }) as never);
+  try {
+    await body();
+  } finally {
+    spy.mockRestore();
+  }
+  return texts;
 }

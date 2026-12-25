@@ -204,6 +204,59 @@ const SafeNonNegativeIntegerSchema = NonNegativeIntegerSchema.refine(
   (v) => v <= Number.MAX_SAFE_INTEGER,
 );
 
+/** A UUID in the canonical lowercase form a command's id has (SPEC-037 §Data contracts §1). */
+const CanonicalUuidSchema = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+/** SPEC-037 §Data contracts §2 — `command_state`: what the agent says of its response channel. */
+export const CommandStateSchema = z.object({
+  /** The pinned command key's id; null with no pin. */
+  key_id: z
+    .string()
+    .regex(/^sha256:[0-9a-f]{64}$/)
+    .nullable(),
+  last_sequence: SafeNonNegativeIntegerSchema,
+  isolation: z.enum(["none", "isolated", "partial", "released_locally", "undone", "unknown"]),
+  /** By the agent's clock; null when it does not say since when. */
+  isolation_since: SentAtSchema.nullable(),
+});
+export type CommandState = z.infer<typeof CommandStateSchema>;
+
+/**
+ * SPEC-037 §Data contracts §2 — an element of `command_results`: how one order ended, in the
+ * words the checks of `response_orders` hold (migration 0015_response_channel), so that Postgres
+ * refuses none this schema takes.
+ */
+export const CommandResultSchema = z.object({
+  command_id: CanonicalUuidSchema,
+  outcome: z.enum([
+    "done",
+    "already",
+    "not_found",
+    "protected",
+    "denied",
+    "failed",
+    "interrupted",
+    "refused",
+  ]),
+  detail: z
+    .enum([
+      "no_address",
+      "filtering_platform",
+      "server_unreachable",
+      "still_ending",
+      "state_not_written",
+      "not_installed",
+      "windows_error",
+    ])
+    .nullable(),
+  step: z.enum(["signature", "agent", "time", "replay", "form"]).nullable(),
+  /** By the agent's clock. */
+  at: SentAtSchema,
+});
+export type CommandResult = z.infer<typeof CommandResultSchema>;
+
 /**
  * The inner envelope. Its `uptime_seconds` may not put its process's start before 1900, the
  * earliest `sent_at` (SPEC-017 Amendment 2026-12-08, item 1.3).
@@ -224,6 +277,13 @@ const InnerEnvelopeSchema = z
      * Authentication (SPEC-020).
      */
     events: z.array(CgesEventSchema).optional().default([]),
+    /**
+     * SPEC-037 §Data contracts §2, absent from an older agent's body. Taken here as they come:
+     * the channel reads them once the agent is authenticated (`response/channel.ts`), and drops
+     * what is not of its form, so that neither refuses the request and its events.
+     */
+    command_state: z.unknown().optional(),
+    command_results: z.unknown().optional(),
   })
   .refine((b) => b.uptime_seconds * 1000 <= Date.parse(b.sent_at) - SENT_AT_MIN_MS);
 

@@ -6,6 +6,7 @@ import {
   raiseCopySignal,
   serialOf,
 } from "../agent-request.js";
+import { dueCommands, recordAgentResponse } from "../response/channel.js";
 import { type CgesEvent, OuterEnvelopeSchema, wellFormedStrings } from "../schemas.js";
 import type { Services } from "../services.js";
 import { type Isolation, insertIsolating, isStateError } from "./isolate.js";
@@ -193,7 +194,9 @@ function isConnectivityError(e: unknown): boolean {
  * certificate it presents checked before the nonce is spent, every row it writes under the
  * row's org, and its first accepted request under its pending certificate making that
  * certificate the agent's. The mTLS handshake (FR-008) is enforced by Node TLS before this
- * handler runs.
+ * handler runs. For an agent with the response channel, what it reports is recorded before any
+ * insert, and each answer from there on, whatever its status, carries its orders (SPEC-037
+ * §Operational §3).
  */
 export function registerHeartbeatRoutes(app: FastifyInstance, services: Services): void {
   const { pool, ch } = services;
@@ -223,6 +226,32 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     if (checked === null) return reply;
     const { row, presented } = checked;
 
+    // SPEC-037 §Operational §3: the agent's state and its reports, then its orders, for a body of
+    // an agent with the channel, before anything is inserted: a 2xx means that the reports it
+    // answers are recorded, and an order reaches its host while ClickHouse is down.
+    let commands: unknown[] = [];
+    if (env.body.command_state !== undefined) {
+      try {
+        await recordAgentResponse({
+          pool,
+          log: req.log,
+          agentId: env.agent_id,
+          row,
+          state: env.body.command_state,
+          results: env.body.command_results,
+        });
+      } catch (err) {
+        req.log.error({ backend: "postgres", error: String(err) }, "backend unavailable");
+        return reply.code(503).send({ error: "unavailable" });
+      }
+      if (env.body.status !== "going_offline") {
+        commands = await dueCommands(pool, req.log, env.agent_id);
+      }
+    }
+    /** An answer's body, with the orders when there are any (§Data contracts §3). */
+    const withCommands = (body: Record<string, string>) =>
+      commands.length === 0 ? body : { ...body, commands };
+
     // FR-010 step 6 / §Behavior cross-store order: ClickHouse insert
     // (synchronous, SHOULD-2) → Postgres.
     try {
@@ -245,7 +274,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
       // Nonce already burned in Redis; the heartbeat is lost (accepted data
       // loss). The agent retries next interval with a fresh nonce.
       req.log.error({ backend: "clickhouse", error: String(err) }, "backend unavailable");
-      return reply.code(503).send({ error: "unavailable" });
+      return reply.code(503).send(withCommands({ error: "unavailable" }));
     }
 
     // SPEC-005 events[] persistence path. Inserts to cges_events per the
@@ -324,15 +353,19 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
       }
       if (isolation.kind === "unavailable") {
         reply.header("Retry-After", "5");
-        return reply.code(503).send({
-          error: "cges_events persistence unavailable; retry",
-        });
+        return reply.code(503).send(
+          withCommands({
+            error: "cges_events persistence unavailable; retry",
+          }),
+        );
       }
       if (isolation.kind === "failed") {
         req.log.error(insertFailureLogFields(isolation.error), "cges_events insert failed");
-        return reply.code(500).send({
-          error: "cges_events insert failed",
-        });
+        return reply.code(500).send(
+          withCommands({
+            error: "cges_events insert failed",
+          }),
+        );
       }
     }
 
@@ -388,7 +421,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
           { agent_id: env.agent_id, reason: "promotion_not_recorded", response_status: 503 },
           "heartbeat rejected",
         );
-        return reply.code(503).send({ error: "unavailable" });
+        return reply.code(503).send(withCommands({ error: "unavailable" }));
       }
       req.log.info(
         {
@@ -409,6 +442,6 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
       { agent_id: env.agent_id, sequence_number: env.body.sequence_number, response_status: 200 },
       "heartbeat accepted",
     );
-    return reply.code(200).send({ status: "ok" });
+    return reply.code(200).send(withCommands({ status: "ok" }));
   });
 }
