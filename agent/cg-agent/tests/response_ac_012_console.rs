@@ -50,11 +50,12 @@ async fn console(orders: &[Value], host: Option<Arc<Host>>, path: &Path) -> Vec<
         Capture::Ring(Arc::new(EventRing::new(16))),
         async move {
             let _ = stopped.await;
-            None
+            None.into()
         },
         SecureOptions {
             sets: None,
             response: setup,
+            power: Arc::default(),
         },
     ));
     let reports = |mock: &common::TlsMockServer| -> usize {

@@ -219,7 +219,7 @@ Session 112 measured it on the development host; its handoff records the runs.
 - The agent polls the session's lost-events counter every 60 s and logs an increase at `warn`,
   "ETW reported lost events" (`agent/cg-agent/src/etw/hygiene.rs:13`, `:45` to `:50`). The
   ring holds 65 536 events and counts what it drops as `events_dropped_total`
-  (`agent/cg-agent/src/lib.rs:588`, SPEC-005 NFR-005-002 and NFR-005-003).
+  (`agent/cg-agent/src/lib.rs:625`, SPEC-005 NFR-005-002 and NFR-005-003).
 
 ### What is measured
 

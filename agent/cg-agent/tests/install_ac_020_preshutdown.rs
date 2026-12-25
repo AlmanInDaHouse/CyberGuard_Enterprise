@@ -52,6 +52,7 @@ async fn install_ac_020_a_stop_by_preshutdown_ends_within_nine_seconds() {
     let options = SecureOptions {
         sets: None,
         response: Setup::console(&config),
+        power: Arc::default(),
     };
     let run = tokio::spawn(cg_agent::run_secure_with(
         config,
@@ -119,7 +120,7 @@ async fn install_ac_020_each_cause_has_its_own_time() {
             service::request_stop(&stop, *cause);
         }
         assert_eq!(
-            run.await.expect("join"),
+            run.await.expect("join").budget,
             Some(seconds(budget)),
             "{causes:?}"
         );

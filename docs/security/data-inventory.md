@@ -50,13 +50,13 @@ be corrected.
 ## How the data moves
 
 1. On the endpoint, the agent reads three Windows sources (below) and keeps what it captures in
-   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:588`), sent in
-   batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:72`). It writes no event to
+   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:625`), sent in
+   batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:89`). It writes no event to
    disk (`docs/operations/data-protection.md:44`): ADR-0004's encrypted disk buffer is superseded
    by the in-memory ring of ADR-0009 and not built (`docs/adr/0004-agent-server-protocol.md:167`).
    An event still in memory when the agent stops is lost. When the ring is full, as while the
    server is unreachable, each new event drops the oldest (`agent/cg-agent/src/etw/ring.rs:88-91`),
-   and a batch the server refuses repeatedly is dropped (`agent/cg-agent/src/delivery.rs:890-904`);
+   and a batch the server refuses repeatedly is dropped (`agent/cg-agent/src/delivery.rs:948-962`);
    the agent counts what it dropped in its own memory and tells the server nothing of it.
 2. Each batch travels inside an envelope signed with the agent's Ed25519 key, over TLS 1.3 with
    mutual authentication, to ingest ([security-overview.md](security-overview.md)).
@@ -82,6 +82,10 @@ The agent opens three sources and no other:
 - Whether 4624 and 4625 are written at all is the host's audit policy, which the product neither
   reads at installation nor changes (`docs/specs/SPEC-024-agent-installer-service.md:124-125`); a
   host that does not audit logons sends none (`docs/operations/data-protection.md:48`).
+- For its heartbeats it also asks Windows whether the computer is a server or a workstation, how
+  long it has been running, whether it has Modern Standby and, as a service, when it goes to
+  sleep, to hibernate or, with Modern Standby, turns its display off
+  (`docs/specs/SPEC-036-agent-silence-alert.md`, Amendment 2026-12-25, §1).
 - A logon written while the agent is not running is not reported: the subscription takes only
   events written after it opens, and keeps no position on disk
   (`docs/adr/0019-cges-authentication-v0-1.md:89`).
@@ -143,7 +147,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `actor.process.pid` | `process_pid` | `PID` | The local process the connection belongs to |
 | `actor.process.uid` | `process_uid` | Built by the agent | Only when the agent knew the process's creation time |
 
-- The agent does not report its own connections (`agent/cg-agent/src/lib.rs:541`;
+- The agent does not report its own connections (`agent/cg-agent/src/lib.rs:578`;
   `docs/adr/0018-cges-network-activity-v0-1.md:71-76`).
 - Not kept: the payload, the byte counts, the connection's end, TCP options, UDP and DNS
   (`docs/adr/0018-cges-network-activity-v0-1.md:67-69`, `:105-111`).
@@ -214,6 +218,7 @@ What the agent leaves out before anything leaves the endpoint
 | Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:38-50`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
 | The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:389-396`) | No period |
 | The start of the agent's process, from its last heartbeats, for the copy signal | The agent's row in Postgres | No period |
+| What the agent says of the computer with every heartbeat: whether it is a server or a workstation, how many seconds Windows and the agent's process have been running, and, when it may not be heard again, why: the service stopped, Windows shutting down, or the computer going to sleep. When a computer sleeps can say when its user works. Not sent: how long it slept, who is at it, its lid or its battery | The kind and the last reason in the agent's row in Postgres, the last values only; the two counts are compared on arrival (SPEC-036's Amendment 2026-12-25, §3) | No period |
 | What the agent says of the orders it takes: the id of the command key it was given (`command_key_id`), the last order it accepted (`command_sequence`), whether its host is isolated (`isolation`) and since when (`isolation_since`); with the time the server last recorded a change of these (`command_state_at`), and when the agent last refused an order for its signature (`command_signature_refused_at`) | The agent's row in Postgres, the last values only | No period |
 
 A host name can name a person (`docs/operations/data-protection.md:32`).
@@ -303,7 +308,7 @@ It takes no order until its endpoint's administrator gives it the server's comma
 | The agent's private key (Ed25519), sealed with DPAPI at machine scope, its certificate and identity file | `%ProgramData%\CyberGuard\agent\identity\` | SYSTEM alone (`docs/specs/SPEC-024-agent-installer-service.md:94-100`) |
 | The configuration, and the enrollment token until the agent has enrolled and removed it | `%ProgramData%\CyberGuard\agent\agent.toml` | SYSTEM and Administrators |
 | What the response channel remembers: the server's public command key; the last orders the agent took, by id and sequence, with how each ended; the host's isolation, with the server's addresses and the host's resolvers; no process, path or account | `%ProgramData%\CyberGuard\agent\response.json` | SYSTEM alone (`docs/specs/SPEC-037-response-channel.md`, §Operational §7). An agent run from a console, for development and tests, keeps it in the file that the `[response]` table of its own configuration names (`state_path`, beside `command_key`), with the access that file's directory gives it; the service refuses a configuration with that table |
-| The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes, and each order taken or refused, by its id, with what it asked and how it ended; no process or path of an order; no user, SID, domain, workstation or logon address | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:44`) |
+| The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes, when the computer went to sleep and was back, and each order taken or refused, by its id, with what it asked and how it ended; no process or path of an order; no user, SID, domain, workstation or logon address | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:44`) |
 | The service's starts and stops | The Application event log, source `CyberGuardAgent` | The host's interactive users |
 
 What a default uninstallation and the purge leave behind is in

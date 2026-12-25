@@ -45,6 +45,21 @@
 //! none (`crate::response`). A report makes a POST due at once: it takes the
 //! events that wait, as any POST does, and leaves the heartbeat ticks where
 //! they were.
+//!
+//! Every body on Windows says what the computer is and how long it and the
+//! agent have been running, and the last ones why the agent leaves (SPEC-036
+//! Amendment 2026-12-25, §1; `crate::host_state`). A computer going to sleep
+//! asks for one POST at once (`crate::power`), which waits for nothing:
+//!
+//! - with none in flight it is formed as a report's is, before a renewal that
+//!   is due or under way, which is then tried again in an hour;
+//! - an attempt in flight, whose body was made before the suspend was told,
+//!   is let go, and the wait before a retry is cut short: the POST in
+//!   flight is sent again, which is the retry above, the same
+//!   `sequence_number` and events in a new envelope. The server may have had
+//!   the attempt let go, as it may one that timed out, and takes the second
+//!   as it takes any retry's. It counts as no failure, and nothing is lost:
+//!   the batch leaves the loop when an answer comes, as always.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -61,9 +76,11 @@ use crate::crypto::AgentKeypair;
 use crate::envelope::{build_envelope, AgentBlock, HeartbeatStatus};
 use crate::errors::{AgentError, SigningError, TlsError};
 use crate::etw::{EventRing, OverflowWarning, RingEvent};
+use crate::host_state::{Host, Leaving};
 use crate::identity::sets::IdentitySets;
 use crate::identity::Identity;
 use crate::paths::{DevicePathMap, UnresolvedPathLog};
+use crate::power::Power;
 use crate::response::channel::OBSERVE_BOUND;
 use crate::response::{Channel, CommandResult};
 use crate::tls::{SecureSender, SendResult};
@@ -101,6 +118,24 @@ pub(crate) struct Pending {
     transient_failures: u32,
     rejections: u32,
     backoff_ms: u64,
+}
+
+/// Which POST an attempt is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Post {
+    /// One of an agent that goes on, whatever the computer does.
+    Online,
+    /// The stop's last one, with its reason.
+    Final(Leaving),
+}
+
+impl Post {
+    fn status(self) -> HeartbeatStatus {
+        match self {
+            Post::Online => HeartbeatStatus::Online,
+            Post::Final(_) => HeartbeatStatus::GoingOffline,
+        }
+    }
 }
 
 /// How the final POST ended.
@@ -323,6 +358,8 @@ pub(crate) struct Delivery<'a> {
     overflow: OverflowWarning,
     sequence: u64,
     channel: Arc<Channel>,
+    host: Host,
+    power: Arc<Power>,
 }
 
 impl<'a> Delivery<'a> {
@@ -335,6 +372,7 @@ impl<'a> Delivery<'a> {
         ring: Option<Arc<EventRing>>,
         paths: DevicePathMap,
         channel: Arc<Channel>,
+        power: Arc<Power>,
     ) -> Self {
         Self {
             agent_id: pairs.active.identity.agent_id.clone(),
@@ -348,6 +386,8 @@ impl<'a> Delivery<'a> {
             overflow: OverflowWarning::new(),
             sequence: 0,
             channel,
+            host: Host::system(),
+            power,
         }
     }
 
@@ -367,6 +407,9 @@ impl<'a> Delivery<'a> {
         let mut heartbeat_due = false;
         let mut batch_post_since_tick = false;
         let mut in_flight: Option<Pending> = None;
+        let power = Arc::clone(&self.power);
+        // Until this loop ends, a suspend's request is made.
+        let _attending = power.attend();
 
         loop {
             let now = Instant::now();
@@ -390,18 +433,25 @@ impl<'a> Delivery<'a> {
                 let batch_due = self.batch_due(now);
                 // SPEC-037 §Operational §4.
                 let report_due = self.channel.report_due();
-                if heartbeat_due || batch_due || report_due {
+                let asked = power.is_asked();
+                if heartbeat_due || batch_due || report_due || asked {
                     // SPEC-025 §Operational §8: at the start and before each
-                    // POST, with no other request in flight.
-                    let renewed = tokio::select! {
-                        renewed = self.renew_if_due() => Some(renewed),
-                        _ = &mut shutdown => None,
-                    };
-                    match renewed {
-                        None => return Ok(None),
-                        Some(renewed) => renewed?,
+                    // POST, with no other request in flight; but a suspend's
+                    // does not wait for it. A renewal let go is one that timed
+                    // out: its attempt is spent and its key discarded.
+                    if !asked {
+                        tokio::select! {
+                            biased;
+                            renewed = self.renew_if_due() => renewed?,
+                            _ = &mut shutdown => return Ok(None),
+                            _ = power.asked() => tracing::warn!(
+                                error = "the computer is going to sleep",
+                                "certificate renewal failed; tried again in an hour"
+                            ),
+                        }
                     }
-                    // One a report alone made due stands for no tick.
+                    // One a report or a suspend alone made due stands for no
+                    // tick.
                     if !heartbeat_due && batch_due {
                         batch_post_since_tick = true;
                     }
@@ -421,18 +471,21 @@ impl<'a> Delivery<'a> {
                 tokio::select! {
                     _ = tokio::time::sleep_until(wake.into()) => {}
                     _ = self.channel.report_ready() => {}
+                    _ = power.asked() => {}
                     _ = &mut shutdown => return Ok(None),
                 }
                 continue;
             };
 
+            // An answer that is there is taken, whatever came with it.
             let attempt = tokio::select! {
-                attempt = self.attempt(&pending.batch, HeartbeatStatus::Online) => Some(attempt),
-                _ = &mut shutdown => None,
+                biased;
+                attempt = self.attempt(&pending.batch) => attempt,
+                _ = &mut shutdown => return Ok(in_flight),
+                // Let go, and sent again by the next turn.
+                _ = power.asked() => continue,
             };
-            let Some(attempt) = attempt else {
-                return Ok(in_flight);
-            };
+            power.attempt_ended();
 
             let retry = match attempt? {
                 Attempt::Delivered => false,
@@ -495,6 +548,7 @@ impl<'a> Delivery<'a> {
             pending.backoff_ms = next_backoff(pending.backoff_ms, self.heartbeat);
             let stopped = tokio::select! {
                 _ = tokio::time::sleep(backoff) => false,
+                _ = power.asked() => false,
                 _ = &mut shutdown => true,
             };
             if stopped {
@@ -514,11 +568,13 @@ impl<'a> Delivery<'a> {
     /// With a `deadline` (the service's stop, SPEC-024 §Operational §3)
     /// the attempt's timeout is the request timeout or the time left,
     /// whichever is shorter; an attempt cut short by the deadline is
-    /// reported as `expired`.
+    /// reported as `expired`. `leaving` is what the body says of the stop,
+    /// whatever the computer was doing when it began.
     pub(crate) async fn finish(
         &mut self,
         in_flight: Option<Pending>,
         deadline: Option<tokio::time::Instant>,
+        leaving: Leaving,
     ) -> Finished {
         let batch = match in_flight {
             Some(pending) => pending.batch,
@@ -541,7 +597,7 @@ impl<'a> Delivery<'a> {
         );
         let started = Instant::now();
         let attempt = self
-            .attempt_within(&batch, HeartbeatStatus::GoingOffline, timeout)
+            .attempt_within(&batch, Post::Final(leaving), timeout)
             .await;
         let delivered = matches!(attempt, Ok(Attempt::Delivered));
         log_final_failure(batch.sequence, started.elapsed(), attempt);
@@ -624,16 +680,12 @@ impl<'a> Delivery<'a> {
         }
     }
 
-    /// Seal and send one attempt at `batch` with `status`: a fresh
-    /// envelope (`sent_at`, `uptime_seconds`), nonce and signature around
-    /// the same events.
-    async fn attempt(
-        &mut self,
-        batch: &Batch,
-        status: HeartbeatStatus,
-    ) -> Result<Attempt, AgentError> {
+    /// Seal and send one attempt at `batch`, `online`: a fresh envelope
+    /// (`sent_at`, `uptime_seconds`, `host_state`), nonce and signature
+    /// around the same events.
+    async fn attempt(&mut self, batch: &Batch) -> Result<Attempt, AgentError> {
         let timeout = Duration::from_secs(self.heartbeat.request_timeout_seconds);
-        self.attempt_within(batch, status, timeout).await
+        self.attempt_within(batch, Post::Online, timeout).await
     }
 
     /// SPEC-025 §Operational §8 and §9: when the presented certificate ends
@@ -750,14 +802,14 @@ impl<'a> Delivery<'a> {
     async fn attempt_within(
         &mut self,
         batch: &Batch,
-        status: HeartbeatStatus,
+        post: Post,
         timeout: Duration,
     ) -> Result<Attempt, AgentError> {
         let deadline = tokio::time::Instant::now() + timeout;
         // SPEC-037 §Operational §7: before each POST, which filters are there.
         self.channel.observe(OBSERVE_BOUND.min(timeout)).await;
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let mut sent = self.send_batch(batch, status, left).await?;
+        let mut sent = self.send_batch(batch, post, left).await?;
         if let SendResult::KeptClosed(m) = &sent.result {
             tracing::debug!(
                 sequence_number = batch.sequence,
@@ -765,7 +817,7 @@ impl<'a> Delivery<'a> {
                 "the kept connection closed before the answer; sent again over a new one"
             );
             let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            sent = self.send_batch(batch, status, left).await?;
+            sent = self.send_batch(batch, post, left).await?;
         }
         let Sent {
             result,
@@ -779,7 +831,7 @@ impl<'a> Delivery<'a> {
             }
             // SPEC-037 §Operational §4: orders come in an answer of any
             // status, but the final request's are not taken.
-            if status == HeartbeatStatus::Online {
+            if post == Post::Online {
                 self.channel.offer(body);
             }
         }
@@ -788,7 +840,7 @@ impl<'a> Delivery<'a> {
                 self.pairs.accepted();
                 tracing::info!(
                     sequence_number = batch.sequence,
-                    status = ?status,
+                    status = ?post.status(),
                     sent_at = %sent_at,
                     events_count = batch.events.len(),
                     body_size_bytes = size,
@@ -845,12 +897,13 @@ impl<'a> Delivery<'a> {
     }
 
     /// One send of `batch` as a new envelope, with a fresh `nonce`, `sent_at`
-    /// and signature (SPEC-017 §Operational §3) and the response channel's
-    /// state and reports as they are now, timed out after `timeout`.
+    /// and signature (SPEC-017 §Operational §3), the response channel's state
+    /// and reports and the computer's state as they are now, timed out after
+    /// `timeout`.
     async fn send_batch(
         &self,
         batch: &Batch,
-        status: HeartbeatStatus,
+        post: Post,
         timeout: Duration,
     ) -> Result<Sent, AgentError> {
         let mut inner = build_envelope(
@@ -858,8 +911,13 @@ impl<'a> Delivery<'a> {
             batch.sequence,
             self.start_time,
             Utc::now(),
-            status,
+            post.status(),
         );
+        let leaving = match post {
+            Post::Online => self.power.leaving(),
+            Post::Final(leaving) => Some(leaving),
+        };
+        inner.host_state = self.host.state(leaving);
         inner.events = batch.events.clone();
         let (state, results) = self.channel.body();
         inner.command_state = Some(state);

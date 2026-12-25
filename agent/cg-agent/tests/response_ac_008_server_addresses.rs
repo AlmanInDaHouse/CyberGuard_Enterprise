@@ -354,11 +354,12 @@ async fn response_ac_008_the_agent_follows_a_server_that_moves_and_not_one_that_
         Capture::Ring(Arc::new(EventRing::new(16))),
         async move {
             let _ = stopped.await;
-            Some(Duration::from_secs(10))
+            Some(Duration::from_secs(10)).into()
         },
         SecureOptions {
             sets: None,
             response: setup,
+            power: Arc::default(),
         },
     ));
     let isolated_at = |mock: &common::TlsMockServer| {
