@@ -86,6 +86,10 @@ pub const CONSOLE_DATA_ROOT: [&str; 6] = [CONFIG, ANCHOR, CERT, KEY, IDENTITY, T
 /// The purge's first step, the staged configuration before `agent.toml`
 /// (the Amendment 2026-11-15, point 6).
 pub const CONFIGURATION: [&str; 3] = [STAGED_CONFIG, CONFIG, TEMPORARY];
+/// The response channel's files, which the purge removes after the
+/// configuration and before the identity (the second Amendment 2026-12-25,
+/// point 4).
+pub const RESPONSE_FILES: [&str; 2] = [RESPONSE, RESPONSE_TEMPORARY];
 /// The service's data root's other files.
 pub const REST: [&str; 5] = [ANCHOR, STAGED_ANCHOR, ATTEMPT, RECORD, RECORD_TEMPORARY];
 /// The log directory's files: the active file, its five archives and the

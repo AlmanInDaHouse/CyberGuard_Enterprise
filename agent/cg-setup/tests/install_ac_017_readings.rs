@@ -515,6 +515,49 @@ fn install_ac_017_readings_the_setups_names() {
     );
 }
 
+/// The second Amendment 2026-12-25, point 4: `response.json` and its
+/// rewrite's temporary are the product's. SYSTEM alone reads them, so that
+/// their owner is not read on a host in order: as `identity` is, they are
+/// then the agent's beside a SYSTEM mark, and a purge's leftover without one.
+#[test]
+fn install_ac_017_readings_the_response_channels_files() {
+    for name in ["response.json", "response.json.rewrite-tmp"] {
+        for kept in [
+            unread(file(name, &SYSTEM)),
+            file(name, &SYSTEM),
+            file(name, &ADMINISTRATORS),
+        ] {
+            let mut data = enrolled();
+            data.push(kept.clone());
+            let tree = host(vec![], data);
+            assert_eq!(data_verdict(&tree, name), Verdict::Agent, "{kept:?}");
+            assert_eq!(mode(&tree), Some(Mode::InPlace), "{kept:?}");
+        }
+        for planted in [
+            file(name, &OTHER),
+            directory(name, &SYSTEM),
+            unread(directory(name, &SYSTEM)),
+            entry(name, FILE | REPARSE, &SYSTEM, closed(&[&SYSTEM])),
+        ] {
+            let mut data = enrolled();
+            data.push(planted.clone());
+            assert_eq!(
+                data_verdict(&host(vec![], data), name),
+                Verdict::Foreign,
+                "{planted:?}"
+            );
+        }
+        // Without a mark, what the purge left, or a name another account
+        // planted whose owner it hides.
+        let leftover = host(vec![], vec![unread(file(name, &SYSTEM))]);
+        assert_eq!(data_verdict(&leftover, name), Verdict::Foreign);
+        assert_eq!(mode(&leftover), Some(Mode::InPlace));
+        // Neither is itself a mark.
+        let tree = host(vec![], vec![file(name, &SYSTEM)]);
+        assert!(!read(&tree, &accounts()).mark);
+    }
+}
+
 /// Every other name is foreign, in `<P>` and in the data root, a product
 /// name of another place among them.
 #[test]

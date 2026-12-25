@@ -12,8 +12,8 @@ use cg_agent::service::names::{
     self, product_name, product_name_str, same, same_str, ANCHOR, ATTEMPT, CERT, CONFIG,
     CONFIGURATION, CONSOLE_DATA_ROOT, DATA_ROOT, EXECUTABLE, IDENTITY, IDENTITY_DIRECTORY,
     IDENTITY_FILES, IDENTITY_SETS, KEY, LEGACY, LOGS, LOGS_DIRECTORY, NEXT_FILES, NEXT_SUFFIX,
-    PRODUCT_ROOT, RECORD, RECORD_TEMPORARY, REQUIRED, REST, SERVICE_DIRECTORY, STAGED_ANCHOR,
-    STAGED_CONFIG, STAGING, TEMPORARY,
+    PRODUCT_ROOT, RECORD, RECORD_TEMPORARY, REQUIRED, RESPONSE_FILES, REST, SERVICE_DIRECTORY,
+    STAGED_ANCHOR, STAGED_CONFIG, STAGING, TEMPORARY,
 };
 use cg_agent::service::rotation::{archive_name, ACTIVE, ARCHIVES, ROTATING};
 
@@ -92,6 +92,12 @@ fn install_ac_017_names_lists_are_the_services() {
     assert_eq!(
         CONFIGURATION,
         ["agent.toml.setup", "agent.toml", "agent.toml.hygiene-tmp"]
+    );
+    // The response channel's, between the two (the second Amendment
+    // 2026-12-25, point 4).
+    assert_eq!(
+        RESPONSE_FILES,
+        ["response.json", "response.json.rewrite-tmp"]
     );
     assert_eq!(
         REST,
@@ -236,6 +242,7 @@ fn install_ac_017_names_all_is_complete() {
         &IDENTITY_SETS[..],
         &CONSOLE_DATA_ROOT[..],
         &CONFIGURATION[..],
+        &RESPONSE_FILES[..],
         &REST[..],
         &LOGS[..],
     ] {
