@@ -16,7 +16,7 @@ const userId = z
   .regex(CANONICAL_UUID)
   .transform((s) => s.toLowerCase());
 
-const totpCode = z.string().regex(/^[0-9]{6}$/);
+export const totpCode = z.string().regex(/^[0-9]{6}$/);
 
 /** A password at the login or a current password: whatever was set, bounded. */
 const anyPassword = z.string().min(1).max(1024);

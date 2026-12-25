@@ -30,8 +30,12 @@ export interface IngestHarness {
   enrollUrl: string;
   /** Enroll a new agent with `token`; throws on any answer but 200. */
   enroll(token: string, opts?: { hostname?: string }): Promise<AgentIdentity>;
-  /** The agent's heartbeat, signed by its key over mTLS: its status and its body. */
-  heartbeat(identity: AgentIdentity): Promise<{ status: number; body: string }>;
+  /** The agent's heartbeat, signed by its key over mTLS, with `body`'s members added to its
+   *  own (SPEC-037's `command_state` and `command_results`): its status and its body. */
+  heartbeat(
+    identity: AgentIdentity,
+    body?: Record<string, unknown>,
+  ): Promise<{ status: number; body: string }>;
   close(): Promise<void>;
 }
 
@@ -59,7 +63,11 @@ export async function startIngestHarness(config: Config): Promise<IngestHarness>
     enroll: (url: string, token: string, opts?: { hostname?: string }) => Promise<AgentIdentity>;
     buildSignedEnvelope: (
       identity: AgentIdentity,
-      opts: { nonceB64url: string; events: Record<string, unknown>[] },
+      opts: {
+        nonceB64url: string;
+        events: Record<string, unknown>[];
+        body?: Record<string, unknown>;
+      },
     ) => Promise<unknown>;
     postHeartbeat: (
       url: string,
@@ -80,7 +88,7 @@ export async function startIngestHarness(config: Config): Promise<IngestHarness>
   return {
     enrollUrl: harness.enrollUrl,
     enroll: (token, opts) => client.enroll(harness.enrollUrl, token, opts),
-    async heartbeat(identity) {
+    async heartbeat(identity, body) {
       const nonce = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(16))).toString(
         "base64url",
       );
@@ -90,6 +98,7 @@ export async function startIngestHarness(config: Config): Promise<IngestHarness>
         envelope: await client.buildSignedEnvelope(identity, {
           nonceB64url: nonce,
           events: [renew.processEvent(globalThis.crypto.randomUUID())],
+          ...(body === undefined ? {} : { body }),
         }),
       });
       return { status: res.status, body: res.bodyText };

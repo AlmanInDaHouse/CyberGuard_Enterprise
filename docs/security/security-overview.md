@@ -179,6 +179,8 @@ test of the repository reads the proxy's outbound traffic.
   admin's own authenticator, accepted once, so a stolen admin session alone does none of them
   (SPEC-037 §Operational §2; `services/api/src/auth/service.ts`, `requireCode`). A refused code
   writes a `denied` row of the act. Disabling a user and withdrawing an invitation take none.
+  Each order to an endpoint's agent, an isolation, a release or the end of a process, takes a code
+  of whoever orders it, on the same count of refused codes.
 - **Sessions** are opaque tokens in Valkey: 480 minutes idle and 24 hours at most, both settable
   lower (`services/api/src/auth/session.ts:21-22`; `docs/operations/configuration.md:148-155`). A
   role change, a disable, a reset or a password change deletes the user's sessions
@@ -189,7 +191,7 @@ test of the repository reads the proxy's outbound traffic.
   (`docs/security/threat-model.md:310`).
 - **Rate limits**: 5 failed sign-ins per account and 10 per address within 15 minutes; the TOTP
   confirmation, an invitation's two routes, the password change and the codes of the acts above
-  (5 refused per admin) are limited too
+  (5 refused per user) are limited too
   (`services/api/src/auth/ratelimit.ts:11-13`; `docs/security/threat-model.md:301`). There is no
   progressive back-off.
 - **Not built**: WebAuthn, per-org session policy, more than three roles, more than one org.
@@ -209,6 +211,7 @@ Three fixed roles, enforced by the api on every route
 | Forensic export and PDF report | no | yes | yes | `services/api/src/read/routes.ts:40`, `:121-168` |
 | Change an incident's status or assignee, an alert's status | no | yes | yes | `services/api/src/triage/routes.ts:34`, `:48-58` |
 | Read agents, their host names and revocations | no | yes | yes | `services/api/src/fleet/routes.ts:31`, `:65-75` |
+| Order an isolation, a release or the end of a process, each submission with a fresh code; read the orders | no | yes | yes | `services/api/src/response/routes.ts:27`, `:36-63` |
 | Revoke an agent | no | no | yes | `services/api/src/fleet/routes.ts:77-84` |
 | Issue, list and withdraw enrollment tokens | no | no | yes | `services/api/src/fleet/routes.ts:40-62` |
 | Create users, change roles, disable, invite, reset | no | no | yes | `services/api/src/auth/routes.ts:118-217` |
@@ -221,7 +224,8 @@ The first admin is created with a command on the server host (`docs/operations/i
 
 - `api.audit_log` records sign-ins and their failures, sign-outs, password and TOTP events,
   invitations, user creation, role and status changes, token issue and withdrawal, agent
-  revocation, triage changes, each forensic export and report (with the events signed, the chain
+  revocation, each order to an agent (its id and, for a process, its event's id, never the
+  reason), triage changes, each forensic export and report (with the events signed, the chain
   head and the PDF's SHA-256), each period report (its dates and the PDF's SHA-256), each search
   of the explorer (its range and filters, before it runs), each creation, change of expiry and
   revocation of a suppression and each change of a rule's state (with no condition's value and no
