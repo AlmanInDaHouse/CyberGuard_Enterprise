@@ -10,19 +10,23 @@
 //! SPEC-005 NFR-005-001 by scope): it converts the timestamp, generates
 //! the UUIDv7 `event_id` (ADR-0009 §1), inserts into the cache on Launch
 //! or consults and purges it on Terminate (SPEC-005 §Operational §2),
-//! and enqueues. No I/O and no lock of its own beyond the cache's and the
-//! ring's (the locks inside ferrisetw and the uuid crate are taken on both
-//! paths alike, SPEC-019 Amendment 2026-10-10); the one exception is the
-//! `error` line of a dropped anomaly.
+//! enqueues, and gives a Launch that entered the ring to the join table
+//! (`join.rs`, SPEC-021 §Operational §2). No I/O and no lock of its own
+//! beyond the cache's, the ring's and the table's, one at a time (the locks
+//! inside ferrisetw and the uuid crate are taken on both paths alike,
+//! SPEC-019 Amendment 2026-10-10); the one exception is the `error` line of
+//! a dropped anomaly.
 //!
 //! Keeping this platform-independent lets the harness drive it with
 //! synthetic records on every platform (capture_ac_007).
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use uuid::Uuid;
 
 use super::cache::CreatedTimeCache;
+use super::join::{JoinTable, LaunchSlot};
 use super::network::{connection_direction, decode_connection, decode_pid};
 use super::ring::EventRing;
 use super::types::{ActivityId, CapturedEvent, NetworkEvent};
@@ -41,8 +45,6 @@ pub struct RawProcessRecord {
     /// (`\Device\HarddiskVolumeN\...`); on Terminate (ProcessStop) only
     /// the image's base name, cut to 14 characters.
     pub image_file_name: String,
-    pub command_line: String,
-    pub subject_user_sid: String,
     /// `EVENT_HEADER.TimeStamp`: FILETIME, 100 ns intervals since 1601 UTC.
     pub filetime_100ns: i64,
     /// ETW `CreateTime`, a FILETIME too: the process's creation time as the
@@ -66,7 +68,15 @@ pub struct RawProcessRecord {
 /// which `created_time_nanos` and the cache go on being (SPEC-037 §Data
 /// contracts §5). One that is not after 1970 is no time: it is left out, and
 /// the event stays.
-pub fn dispatch_record(raw: RawProcessRecord, cache: &CreatedTimeCache, ring: &EventRing) {
+///
+/// A Launch enters the ring with an empty slot for its kernel record and
+/// then the join table. One the ring refuses never reaches the table.
+pub fn dispatch_record(
+    raw: RawProcessRecord,
+    cache: &CreatedTimeCache,
+    join: &JoinTable,
+    ring: &EventRing,
+) {
     let Some(etw_timestamp_nanos) = filetime_to_unix_nanos(raw.filetime_100ns) else {
         tracing::error!(
             pid = raw.pid,
@@ -102,19 +112,26 @@ pub fn dispatch_record(raw: RawProcessRecord, cache: &CreatedTimeCache, ring: &E
         ActivityId::Terminate => None,
     };
 
-    ring.enqueue_or_drop(CapturedEvent {
+    let slot = match raw.activity_id {
+        ActivityId::Launch => Some(Arc::new(LaunchSlot::default())),
+        ActivityId::Terminate => None,
+    };
+
+    let entered = ring.enqueue_or_drop(CapturedEvent {
         pid: raw.pid,
         event_id: Uuid::now_v7().to_string(),
         activity_id: raw.activity_id,
         image_file_name,
         parent_pid: raw.parent_pid,
-        command_line: raw.command_line,
-        subject_user_sid: raw.subject_user_sid,
+        slot: slot.clone(),
         etw_timestamp_nanos,
         created_time_nanos,
         kernel_created_time_nanos,
         exit_status: raw.exit_status,
     });
+    if let Some(slot) = slot.filter(|_| entered) {
+        join.launch(raw.pid, raw.filetime_100ns, slot);
+    }
 }
 
 /// The raw properties the dispatch callback reads from one Kernel-Network

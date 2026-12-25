@@ -34,7 +34,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cg_agent::etw::{events_lost, SESSION_NAME};
+use cg_agent::etw::{events_lost, KERNEL_TRACE_SESSION_NAME, SESSION_NAME, SESSION_NAMES};
 use cg_agent::instance_lock::{self, LockOutcome, STDERR_ANOTHER_INSTANCE};
 use scm::*;
 use windows_sys::Win32::System::Services::{
@@ -49,19 +49,19 @@ use windows_sys::Win32::System::Services::{
 /// install_ac_007: the service reports `RUNNING` accepting `STOP`,
 /// `SHUTDOWN`, `PRESHUTDOWN` and the power events alone; `STOP` during normal
 /// delivery is prompt, stops the capture before one final `going_offline` POST, reports
-/// `STOPPED` with code 0 and leaves no agent ETW session; a second start
+/// `STOPPED` with code 0 and leaves neither of the agent's ETW sessions; a second start
 /// succeeds. Entries 1000 (with the version) and 1001 are written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn install_ac_007_stop_during_delivery_is_clean_and_permits_restart() {
     let pki = common::generate_test_pki(common::TEST_AGENT_ID);
     let enroll = common::TlsEnrollMock::start(&pki, common::TlsMockMode::Normal).await;
     // When each final going_offline request arrives, whether the agent's
-    // ETW session still runs: the capture stops before the final send.
+    // ETW sessions still run: the capture stops before the final send.
     let at_final_send = Arc::new(std::sync::Mutex::new(Vec::new()));
     let seen = Arc::clone(&at_final_send);
     let responder: common::Responder = Arc::new(move |envelope| {
         if common::envelope_status(envelope) == "going_offline" {
-            seen.lock().unwrap().push(events_lost(SESSION_NAME));
+            seen.lock().unwrap().push(SESSION_NAMES.map(events_lost));
         }
         None
     });
@@ -101,8 +101,8 @@ async fn install_ac_007_stop_during_delivery_is_clean_and_permits_restart() {
             "start {round}: the service delivers heartbeats"
         );
         assert!(
-            events_lost(SESSION_NAME).is_ok(),
-            "start {round}: the agent's ETW session runs while the service does"
+            SESSION_NAMES.iter().all(|name| events_lost(name).is_ok()),
+            "start {round}: the agent's ETW sessions run while the service does"
         );
 
         let stop_sent = Instant::now();
@@ -144,14 +144,14 @@ async fn install_ac_007_stop_during_delivery_is_clean_and_permits_restart() {
             "start {round}: the service was going on"
         );
         assert_eq!(
-            events_lost(SESSION_NAME),
-            Err(4201),
+            SESSION_NAMES.map(events_lost),
+            [Err(4201); 2],
             "start {round}: a normal stop leaves no agent ETW session"
         );
         assert_eq!(
             at_final_send.lock().unwrap().last().copied(),
-            Some(Err(4201)),
-            "start {round}: the session was stopped when the final request arrived"
+            Some([Err(4201); 2]),
+            "start {round}: the sessions were stopped when the final request arrived"
         );
     }
     assert_eq!(
@@ -417,8 +417,8 @@ async fn install_ac_007_a_stalled_final_request_expires_the_deadline_with_code_1
         "the final going_offline request was sent and stalled"
     );
     assert_eq!(
-        events_lost(SESSION_NAME),
-        Err(4201),
+        SESSION_NAMES.map(events_lost),
+        [Err(4201); 2],
         "the capture stopped before the final request"
     );
     let entries = wait_entries(baseline, &[1003]);
@@ -528,8 +528,9 @@ async fn install_ac_009_a_held_lock_stops_the_service_with_code_10() {
         &Knobs::default(),
     );
     // The live instance this lock stands for has the agent's own fixed-name
-    // session: a refused instance must neither reclaim it nor stop another.
+    // sessions: a refused instance must neither reclaim one nor stop another.
     const OTHER: &str = "CGAgent-UnrelatedSession-install-ac-007";
+    const RUNNING: [&str; 3] = [OTHER, SESSION_NAME, KERNEL_TRACE_SESSION_NAME];
     let logman = |args: &[&str]| {
         std::process::Command::new("logman")
             .args(args)
@@ -537,7 +538,7 @@ async fn install_ac_009_a_held_lock_stops_the_service_with_code_10() {
             .map(|o| o.status.success())
             .unwrap_or(false)
     };
-    for name in [OTHER, SESSION_NAME] {
+    for name in RUNNING {
         let _ = logman(&["stop", name, "-ets"]);
         assert!(logman(&["start", name, "-ets", "-rt"]), "start {name}");
     }
@@ -551,11 +552,11 @@ async fn install_ac_009_a_held_lock_stops_the_service_with_code_10() {
     drop(held);
     // Debt #154: each query with its retry, and logman's answers in the
     // message.
-    let survived: Vec<(bool, String)> = [OTHER, SESSION_NAME]
+    let survived: Vec<(bool, String)> = RUNNING
         .iter()
         .map(|name| common::etw_session_query(name))
         .collect();
-    for name in [OTHER, SESSION_NAME] {
+    for name in RUNNING {
         let _ = logman(&["stop", name, "-ets"]);
     }
     assert_eq!(
@@ -563,8 +564,8 @@ async fn install_ac_009_a_held_lock_stops_the_service_with_code_10() {
             .iter()
             .map(|(running, _)| *running)
             .collect::<Vec<_>>(),
-        vec![true, true],
-        "a refused instance stops no ETW session, the agent's own name included: {survived:#?}"
+        vec![true; 3],
+        "a refused instance stops no ETW session, the agent's own names included: {survived:#?}"
     );
     assert_stopped_with(&stopped, 10);
     assert_eq!(

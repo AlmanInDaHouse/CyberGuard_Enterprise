@@ -181,8 +181,14 @@ impl SigningError {
 pub const STDERR_INSUFFICIENT_PRIVILEGE: &str = "cg-agent: insufficient privilege to open \
      Microsoft-Windows-Kernel-Process ETW session; run as elevated user or LocalSystem";
 
+/// The stderr line for a privilege failure of the second session, the
+/// kernel's process events (SPEC-021 §Operational §1).
+pub const STDERR_KERNEL_TRACE_PRIVILEGE: &str = "cg-agent: insufficient privilege to open the \
+     kernel process ETW session; run as elevated user or LocalSystem";
+
 /// ETW session-start failure (SPEC-017 §Operational §1, SPEC-005
-/// §Failure modes, ADR-0010 §Decision part 1). Terminal at startup:
+/// §Failure modes, ADR-0010 §Decision part 1), of the agent's first session
+/// or of its second (SPEC-021 §Operational §1). Terminal at startup:
 /// exit code 9 for a privilege failure, 1 for any other.
 #[derive(Debug, Error)]
 pub enum EtwError {
@@ -195,6 +201,12 @@ pub enum EtwError {
     #[error("ETW session open failed: {code} {message}")]
     Failed { code: u32, message: String },
 
+    #[error("kernel process ETW session open refused: insufficient privilege")]
+    KernelTracePrivilege,
+
+    #[error("kernel process ETW session open failed: {code} {message}")]
+    KernelTraceFailed { code: u32, message: String },
+
     #[error("ETW capture is not available on this platform")]
     Unsupported,
 }
@@ -204,8 +216,12 @@ impl EtwError {
     /// part 1), 1 otherwise (SPEC-005 §Failure modes).
     pub fn exit_code(&self) -> u8 {
         match self {
-            EtwError::PrivilegeNotHeld | EtwError::AccessDenied => 9,
-            EtwError::Failed { .. } | EtwError::Unsupported => 1,
+            EtwError::PrivilegeNotHeld
+            | EtwError::AccessDenied
+            | EtwError::KernelTracePrivilege => 9,
+            EtwError::Failed { .. }
+            | EtwError::KernelTraceFailed { .. }
+            | EtwError::Unsupported => 1,
         }
     }
 
@@ -215,6 +231,7 @@ impl EtwError {
             EtwError::PrivilegeNotHeld | EtwError::AccessDenied => {
                 STDERR_INSUFFICIENT_PRIVILEGE.to_string()
             }
+            EtwError::KernelTracePrivilege => STDERR_KERNEL_TRACE_PRIVILEGE.to_string(),
             other => format!("cg-agent: {other}"),
         }
     }
@@ -227,6 +244,24 @@ impl From<crate::etw::OpenError> for EtwError {
             crate::etw::OpenError::AccessDenied => EtwError::AccessDenied,
             crate::etw::OpenError::Failed { code, message } => EtwError::Failed { code, message },
             crate::etw::OpenError::Unsupported => EtwError::Unsupported,
+        }
+    }
+}
+
+impl From<crate::etw::CaptureOpenError> for EtwError {
+    fn from(err: crate::etw::CaptureOpenError) -> Self {
+        use crate::etw::{CaptureOpenError, OpenError};
+        match err {
+            CaptureOpenError::Process(cause) => cause.into(),
+            CaptureOpenError::KernelTrace(cause) => match cause {
+                OpenError::PrivilegeNotHeld | OpenError::AccessDenied => {
+                    EtwError::KernelTracePrivilege
+                }
+                OpenError::Failed { code, message } => {
+                    EtwError::KernelTraceFailed { code, message }
+                }
+                OpenError::Unsupported => EtwError::Unsupported,
+            },
         }
     }
 }

@@ -11,7 +11,9 @@
 //!   — what the agent sends: the dispatch-resolved `created_time_nanos`
 //!   and `image_file_name` translated to Win32 form when it is a device
 //!   path the map resolves (SPEC-017 §Operational §5); a Terminate's base
-//!   name passes through unchanged.
+//!   name passes through unchanged. A Launch's command line has its secrets
+//!   replaced here, before anything serializes it (`redact`, SPEC-021
+//!   §Data contracts §1).
 //! - `emit_process_activity(&CapturedEvent, agent_id)` — the same with
 //!   no drive map (device paths stay verbatim; UNC still applies).
 //! - `emit_process_activity_with_cache(&CapturedEvent, Option<u64>,
@@ -28,6 +30,9 @@
 //! - `process.cg_kernel_created_time`: absent when None, as `exit_code`: a
 //!   Terminate, or a Launch whose payload had none (SPEC-037 §Data
 //!   contracts §5).
+//! - `process.user`: absent when None: a Terminate, a Launch without its
+//!   kernel record, or one whose record has no SID (SPEC-021 §Data contracts
+//!   §2).
 //! - `process.created_time`: NO skip_serializing_if → serializes as
 //!   JSON null when None (AC-004 cache-miss contract).
 //! - `process.parent_pid`: similar to created_time; JSON null when
@@ -36,6 +41,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::redact::render_command_line;
 use crate::etw::{ActivityId, CapturedEvent, Direction, NetworkEvent};
 use crate::logon::{hex_code, LogonEvent, LogonStatus};
 use crate::paths::{base_name, DevicePathMap};
@@ -54,8 +60,8 @@ pub enum CgesEvent {
 
 /// CGES Process Activity event — wire shape per SPEC-005 §AC + OCSF
 /// Process Activity (class_uid 1007). The full shape mirrors the
-/// cges_events ClickHouse table DDL from Phase 3.5.E γ, with the column
-/// SPEC-037 §Data contracts §5 adds.
+/// cges_events ClickHouse table DDL from Phase 3.5.E γ, with the columns
+/// SPEC-037 §Data contracts §5 and SPEC-021 §Data contracts §4 add.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CgesProcessActivity {
     pub event_id: String,
@@ -87,9 +93,62 @@ pub struct CgesProcess {
     /// JSON null when None (ETW reported ParentProcessID 0); integer when
     /// Some. Never a `parent_process` object (SPEC-017 §Data contracts).
     pub parent_pid: Option<u32>,
+    /// The kernel record's, its secrets replaced; empty on a Terminate, on a
+    /// Launch without its record, and when the record's was.
     pub command_line: String,
-    pub subject_user_sid: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<CgesProcessUser>,
+    /// A secret of `command_line` was replaced. This and the two after it are
+    /// CGES extensions (ADR-0006), false on a Terminate.
+    pub cg_cmd_line_redacted: bool,
+    /// The line as delivered has the source's 1024 UTF-16 code units or more.
+    pub cg_cmd_line_possibly_truncated: bool,
+    /// The Launch went without its kernel record: its line and its user are
+    /// unknown, not empty.
+    pub cg_kernel_record_unavailable: bool,
     pub image_file_name: String,
+}
+
+/// The process's own user: its SID, and no name (ADR-0020 §3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CgesProcessUser {
+    pub uid: String,
+}
+
+/// What a kernel record gives an event, as the wire has it (SPEC-021 §Data
+/// contracts §2). The default is a Terminate's.
+#[derive(Default)]
+struct KernelFields {
+    command_line: String,
+    user: Option<CgesProcessUser>,
+    redacted: bool,
+    possibly_truncated: bool,
+    record_unavailable: bool,
+}
+
+impl KernelFields {
+    fn of(event: &CapturedEvent) -> Self {
+        if event.activity_id == ActivityId::Terminate {
+            return Self::default();
+        }
+        let Some(record) = event.slot.as_ref().and_then(|slot| slot.record()) else {
+            return Self {
+                record_unavailable: true,
+                ..Self::default()
+            };
+        };
+        let line = render_command_line(&record.command_line);
+        let user = (!record.user_sid.is_empty()).then(|| CgesProcessUser {
+            uid: record.user_sid.clone(),
+        });
+        Self {
+            command_line: line.text,
+            user,
+            redacted: line.redacted,
+            possibly_truncated: line.possibly_truncated,
+            record_unavailable: false,
+        }
+    }
 }
 
 const CGES_PROCESS_ACTIVITY_CLASS_UID: u32 = 1007;
@@ -319,6 +378,7 @@ fn build(
     // that was never observed — consistent with created_time = null).
     let uid_nanos = cached_created_time.unwrap_or(event.etw_timestamp_nanos);
     let process_uid = crate::etw::format_process_uid(agent_id, event.pid, uid_nanos);
+    let kernel = KernelFields::of(event);
 
     CgesProcessActivity {
         event_id: event.event_id.clone(),
@@ -333,8 +393,11 @@ fn build(
             cg_kernel_created_time: event.kernel_created_time_nanos.map(|n| n.to_string()),
             exit_code: event.exit_status,
             parent_pid,
-            command_line: event.command_line.clone(),
-            subject_user_sid: event.subject_user_sid.clone(),
+            command_line: kernel.command_line,
+            user: kernel.user,
+            cg_cmd_line_redacted: kernel.redacted,
+            cg_cmd_line_possibly_truncated: kernel.possibly_truncated,
+            cg_kernel_record_unavailable: kernel.record_unavailable,
             image_file_name,
         },
     }

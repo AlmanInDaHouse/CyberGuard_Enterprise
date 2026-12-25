@@ -3,9 +3,13 @@
 //! One POST is in flight at a time and POSTs go out in order. A POST is
 //! formed, when none is in flight, as soon as 1024 events are buffered,
 //! a buffered event is 5000 ms old, or a heartbeat tick is due; it
-//! carries at most 1024 events, rendered once (SPEC-017 §Data contracts),
-//! and takes the next `sequence_number`. Events of both classes (process
-//! and network, SPEC-019) share the ring and leave it in order. Heartbeat
+//! carries at most 1024 events and 3 MiB of them, rendered once (SPEC-017
+//! §Data contracts, SPEC-021 §Data contracts §3), and takes the next
+//! `sequence_number`. Events of the three classes (process, network,
+//! logon) share the ring and leave it in order. A Launch may still wait for
+//! its kernel record: a POST carries the events before the first that does,
+//! and one that the buffer alone made due is not formed while that is none
+//! (SPEC-021 §Operational §3). No POST waits for a Launch. Heartbeat
 //! ticks follow SPEC-001 FR-011's absolute timeline; a tick sends a POST
 //! without events only if no batch POST was formed since the previous
 //! tick.
@@ -75,7 +79,7 @@ use crate::config::HeartbeatConfig;
 use crate::crypto::AgentKeypair;
 use crate::envelope::{build_envelope, AgentBlock, HeartbeatStatus};
 use crate::errors::{AgentError, SigningError, TlsError};
-use crate::etw::{EventRing, OverflowWarning, RingEvent};
+use crate::etw::{EventRing, OverflowWarning, RingEvent, Waits};
 use crate::host_state::{Host, Leaving};
 use crate::identity::sets::IdentitySets;
 use crate::identity::Identity;
@@ -87,6 +91,10 @@ use crate::tls::{SecureSender, SendResult};
 
 /// A POST carries at most this many events (SPEC-005 NFR-005-002).
 pub const MAX_BATCH_EVENTS: usize = 1024;
+
+/// The most JSON bytes of events a POST carries, inside the 4 MiB the server
+/// takes of a body (SPEC-021 §Data contracts §3).
+pub const MAX_BATCH_BYTES: usize = 3 * 1024 * 1024;
 
 /// A buffered event older than this triggers a POST (SPEC-005
 /// NFR-005-002).
@@ -430,7 +438,7 @@ impl<'a> Delivery<'a> {
             }
 
             if in_flight.is_none() {
-                let batch_due = self.batch_due(now);
+                let batch_due = self.batch_due();
                 // SPEC-037 §Operational §4.
                 let report_due = self.channel.report_due();
                 let asked = power.is_asked();
@@ -450,18 +458,23 @@ impl<'a> Delivery<'a> {
                             ),
                         }
                     }
-                    // One a report or a suspend alone made due stands for no
-                    // tick.
-                    if !heartbeat_due && batch_due {
-                        batch_post_since_tick = true;
+                    let events = self.take_events(Waits::Running);
+                    // The buffer alone makes no POST due without events, and
+                    // what was ready may have been dropped meanwhile.
+                    if heartbeat_due || report_due || asked || !events.is_empty() {
+                        // One a report or a suspend alone made due stands for
+                        // no tick.
+                        if !heartbeat_due && batch_due {
+                            batch_post_since_tick = true;
+                        }
+                        heartbeat_due = false;
+                        in_flight = Some(Pending {
+                            batch: self.form_batch(events),
+                            transient_failures: 0,
+                            rejections: 0,
+                            backoff_ms: self.heartbeat.backoff_initial_ms,
+                        });
                     }
-                    heartbeat_due = false;
-                    in_flight = Some(Pending {
-                        batch: self.form_batch(),
-                        transient_failures: 0,
-                        rejections: 0,
-                        backoff_ms: self.heartbeat.backoff_initial_ms,
-                    });
                 }
             }
 
@@ -583,7 +596,10 @@ impl<'a> Delivery<'a> {
     ) -> Finished {
         let batch = match in_flight {
             Some(pending) => pending.batch,
-            None => self.form_batch(),
+            None => {
+                let events = self.take_events(Waits::Over);
+                self.form_batch(events)
+            }
         };
         let request_timeout = Duration::from_secs(self.heartbeat.request_timeout_seconds);
         let (timeout, bounded) = match deadline {
@@ -641,43 +657,53 @@ impl<'a> Delivery<'a> {
             + in_flight.map_or(0, |pending| pending.batch.events.len())
     }
 
-    /// A batch trigger holds: 1024 events buffered, or the oldest is
-    /// 5000 ms old.
-    fn batch_due(&self, now: Instant) -> bool {
+    /// A batch trigger holds, 1024 events buffered or the oldest 5000 ms
+    /// old, and the oldest does not wait for its kernel record.
+    fn batch_due(&self) -> bool {
         let Some(ring) = &self.ring else {
             return false;
         };
-        if ring.len() >= MAX_BATCH_EVENTS {
-            return true;
-        }
-        ring.oldest_enqueued_at()
-            .is_some_and(|at| now.saturating_duration_since(at) >= MAX_BATCH_LATENCY)
+        let due = ring.len() >= MAX_BATCH_EVENTS
+            || ring
+                .oldest_enqueued_at()
+                .is_some_and(|at| ring.now().saturating_duration_since(at) >= MAX_BATCH_LATENCY);
+        due && ring.head_is_ready()
     }
 
-    /// Drain up to 1024 events, render each once in its class's shape
-    /// (SPEC-019 §Operational §5), and take the next sequence number.
-    /// Path translation applies to process events only.
-    fn form_batch(&mut self) -> Batch {
-        let captured = self
-            .ring
-            .as_ref()
-            .map(|ring| ring.drain_up_to(MAX_BATCH_EVENTS))
-            .unwrap_or_default();
-        let events = captured
-            .iter()
-            .map(|event| match event {
-                RingEvent::Process(event) => {
-                    let rendered = render_process_activity(event, &self.agent_id, &self.paths);
-                    self.unresolved
-                        .note(&event.image_file_name, &rendered.process.image_file_name);
-                    CgesEvent::Process(rendered)
+    /// Take the ring's oldest events, up to 1024 and 3 MiB and before the
+    /// first Launch that waits, each rendered once in its class's shape
+    /// (SPEC-019 §Operational §5). The one that would pass the 3 MiB stays at
+    /// the head for the next POST; the first is always taken.
+    fn take_events(&mut self, waits: Waits) -> Vec<CgesEvent> {
+        let Some(ring) = &self.ring else {
+            return Vec::new();
+        };
+        let mut events = Vec::new();
+        let mut size = 0;
+        while events.len() < MAX_BATCH_EVENTS {
+            let Some((at, event)) = ring.take_ready(waits) else {
+                break;
+            };
+            let rendered = render(&event, &self.agent_id, &self.paths);
+            size += json_bytes(&rendered);
+            if size > MAX_BATCH_BYTES && !events.is_empty() {
+                ring.put_back(at, event);
+                break;
+            }
+            if let (RingEvent::Process(event), CgesEvent::Process(rendered)) = (&event, &rendered) {
+                self.unresolved
+                    .note(&event.image_file_name, &rendered.process.image_file_name);
+                if rendered.process.cg_kernel_record_unavailable {
+                    ring.count_unjoined();
                 }
-                RingEvent::Network(event) => {
-                    CgesEvent::Network(render_network_activity(event, &self.agent_id))
-                }
-                RingEvent::Logon(event) => CgesEvent::Authentication(render_authentication(event)),
-            })
-            .collect();
+            }
+            events.push(rendered);
+        }
+        events
+    }
+
+    /// A POST of `events`, with the next sequence number.
+    fn form_batch(&mut self, events: Vec<CgesEvent>) -> Batch {
         self.sequence += 1;
         Batch {
             sequence: self.sequence,
@@ -965,6 +991,37 @@ impl<'a> Delivery<'a> {
             "batch dropped after repeated rejections"
         );
     }
+}
+
+/// Render one captured event as the agent sends it. Path translation and the
+/// replacement of secrets apply to process events only.
+fn render(event: &RingEvent, agent_id: &str, paths: &DevicePathMap) -> CgesEvent {
+    match event {
+        RingEvent::Process(event) => {
+            CgesEvent::Process(render_process_activity(event, agent_id, paths))
+        }
+        RingEvent::Network(event) => CgesEvent::Network(render_network_activity(event, agent_id)),
+        RingEvent::Logon(event) => CgesEvent::Authentication(render_authentication(event)),
+    }
+}
+
+/// The length of an element's JSON.
+fn json_bytes(event: &CgesEvent) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // Members that are text and numbers always serialize; one that did not
+    // would fail the envelope's own serialization.
+    let _ = serde_json::to_writer(&mut count, event);
+    count.0
 }
 
 /// Why the final request was not delivered, at `warn`: the server's answer,

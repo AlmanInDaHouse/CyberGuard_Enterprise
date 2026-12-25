@@ -1,11 +1,11 @@
 //! Capture hygiene every 60 s (SPEC-017 §Operational §6): the cache
 //! sweep of SPEC-005 NFR-005-006, the `events_lost` poll of SPEC-005
-//! §Failure modes, and the network-discard check of SPEC-019
-//! §Operational §1.
+//! §Failure modes, the network-discard check of SPEC-019 §Operational §1,
+//! and the join check of SPEC-021 §Operational §1.
 //!
-//! `EventsLostMonitor` is the platform-independent decision; on Windows
-//! the session's dedicated hygiene thread (`HygieneThread`) runs the
-//! sweep, with `process_is_alive` as its liveness probe, and the poll.
+//! The monitors are the platform-independent decisions; on Windows a
+//! thread of the capture's own (`spawn`) runs the sweep, with
+//! `process_is_alive` as its liveness probe, and the rest.
 
 use std::time::Duration;
 
@@ -107,6 +107,43 @@ impl DiscardMonitor {
     }
 }
 
+/// Tracks, across hygiene passes, the kernel records dropped without a Launch
+/// and the Launches sent without their record (SPEC-021 §Operational §1): an
+/// increase of either is logged at `warn`, as counts alone.
+#[derive(Debug, Default)]
+pub struct JoinMonitor {
+    records_dropped: u64,
+    launches_unjoined: u64,
+}
+
+impl JoinMonitor {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record one pass; returns whether either count grew, after logging it.
+    pub fn observe(&mut self, join: &super::JoinTable, ring: &super::EventRing) -> bool {
+        let records_dropped = join.records_dropped();
+        let launches_unjoined = ring.launches_unjoined();
+        let records_delta = records_dropped.saturating_sub(self.records_dropped);
+        let launches_delta = launches_unjoined.saturating_sub(self.launches_unjoined);
+        self.records_dropped = records_dropped;
+        self.launches_unjoined = launches_unjoined;
+        if records_delta == 0 && launches_delta == 0 {
+            return false;
+        }
+        tracing::warn!(
+            target: "cg_agent::etw",
+            kernel_records_dropped = records_dropped,
+            kernel_records_dropped_since_last_pass = records_delta,
+            launches_without_record = launches_unjoined,
+            launches_without_record_since_last_pass = launches_delta,
+            "process starts not joined to their kernel record",
+        );
+        true
+    }
+}
+
 /// Whether a process with this PID exists. `OpenProcess` fails with
 /// `ERROR_INVALID_PARAMETER` only when no such process exists; any other
 /// failure (e.g. access denied to a protected process) means it does.
@@ -127,65 +164,44 @@ pub fn process_is_alive(pid: u32) -> bool {
     unsafe { GetLastError() != ERROR_INVALID_PARAMETER }
 }
 
-/// The session's hygiene thread: every `HYGIENE_INTERVAL` it sweeps the
-/// cache and polls `events_lost`, until stopped.
+/// Start the capture's hygiene thread: every `HYGIENE_INTERVAL` it sweeps
+/// the cache, polls `events_lost` of both sessions by name, and checks the
+/// discards and the join.
 #[cfg(windows)]
-pub(super) struct HygieneThread {
-    stop_tx: std::sync::mpsc::Sender<()>,
-    join: std::thread::JoinHandle<()>,
-}
-
-#[cfg(windows)]
-impl HygieneThread {
-    pub(super) fn spawn(
-        cache: std::sync::Arc<super::cache::CreatedTimeCache>,
-        discards: std::sync::Arc<super::dispatch::NetworkDiscards>,
-        session_name: &'static str,
-    ) -> std::io::Result<Self> {
-        use std::sync::mpsc::RecvTimeoutError;
-
-        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
-        let join = std::thread::Builder::new()
-            .name("cg-etw-hygiene".to_string())
-            .spawn(move || {
-                let mut lost = EventsLostMonitor::new();
-                let mut discarded = DiscardMonitor::new();
-                loop {
-                    match stop_rx.recv_timeout(HYGIENE_INTERVAL) {
-                        Err(RecvTimeoutError::Timeout) => {}
-                        // Stopped, or the session was dropped.
-                        _ => return,
-                    }
-                    let started = std::time::Instant::now();
-                    let swept = cache.len();
-                    let evicted = cache.sweep(process_is_alive);
-                    tracing::debug!(
-                        target: "cg_agent::etw",
-                        entries_swept = swept,
-                        entries_evicted = evicted,
-                        duration_ms = started.elapsed().as_millis() as u64,
-                        "cache sweep complete",
-                    );
-                    match super::events_lost(session_name) {
-                        Ok(current) => {
-                            lost.observe(current, session_name);
-                        }
-                        Err(rc) => tracing::warn!(
-                            target: "cg_agent::etw",
-                            session_name,
-                            win32_status = rc,
-                            "events_lost query failed",
-                        ),
-                    }
-                    discarded.observe(&discards, session_name);
+pub(super) fn spawn(
+    cache: std::sync::Arc<super::CreatedTimeCache>,
+    discards: std::sync::Arc<super::NetworkDiscards>,
+    join: std::sync::Arc<super::JoinTable>,
+    ring: std::sync::Arc<super::EventRing>,
+) -> std::io::Result<super::PeriodicThread> {
+    let mut lost = super::SESSION_NAMES.map(|name| (name, EventsLostMonitor::new()));
+    let mut discarded = DiscardMonitor::new();
+    let mut joined = JoinMonitor::new();
+    super::PeriodicThread::spawn("cg-etw-hygiene", HYGIENE_INTERVAL, move || {
+        let started = std::time::Instant::now();
+        let swept = cache.len();
+        let evicted = cache.sweep(process_is_alive);
+        tracing::debug!(
+            target: "cg_agent::etw",
+            entries_swept = swept,
+            entries_evicted = evicted,
+            duration_ms = started.elapsed().as_millis() as u64,
+            "cache sweep complete",
+        );
+        for (session_name, monitor) in &mut lost {
+            match super::events_lost(session_name) {
+                Ok(current) => {
+                    monitor.observe(current, session_name);
                 }
-            })?;
-        Ok(Self { stop_tx, join })
-    }
-
-    /// Wake the thread to stop, and wait for it.
-    pub(super) fn stop(self) {
-        let _ = self.stop_tx.send(());
-        let _ = self.join.join();
-    }
+                Err(rc) => tracing::warn!(
+                    target: "cg_agent::etw",
+                    session_name,
+                    win32_status = rc,
+                    "events_lost query failed",
+                ),
+            }
+        }
+        discarded.observe(&discards, super::SESSION_NAME);
+        joined.observe(&join, &ring);
+    })
 }

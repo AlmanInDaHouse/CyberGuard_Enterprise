@@ -2013,7 +2013,9 @@ impl Drop for ConsoleAgent {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        system_tool("logman.exe", &["stop", cg_agent::etw::SESSION_NAME, "-ets"]);
+        for name in cg_agent::etw::SESSION_NAMES {
+            system_tool("logman.exe", &["stop", name, "-ets"]);
+        }
     }
 }
 

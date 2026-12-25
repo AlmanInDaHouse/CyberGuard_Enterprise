@@ -14,8 +14,8 @@
 use cg_agent::cges::{emit_process_activity, render_network_activity};
 use cg_agent::etw::{
     dispatch_network_record, dispatch_record, filetime_to_unix_nanos, ActivityId, CapturedEvent,
-    CreatedTimeCache, Direction, DiscardMonitor, EventRing, NetworkDiscards, RawNetworkRecord,
-    RawProcessRecord, RingEvent,
+    CreatedTimeCache, Direction, DiscardMonitor, EventRing, JoinTable, NetworkDiscards,
+    RawNetworkRecord, RawProcessRecord, RingEvent,
 };
 
 const AGENT_ID: &str = "01934abc-def0-7000-89ab-000000000006";
@@ -29,8 +29,6 @@ fn launch(pid: u32, filetime: i64) -> RawProcessRecord {
         pid,
         parent_pid: 4,
         image_file_name: format!("\\Device\\HarddiskVolume3\\probe\\p{pid}.exe"),
-        command_line: String::new(),
-        subject_user_sid: String::new(),
         filetime_100ns: filetime,
         create_time_100ns: None,
         exit_status: None,
@@ -69,7 +67,12 @@ fn net_ac_006_event_id_time_and_uid_from_a_dispatched_launch() {
     let cache = CreatedTimeCache::new();
     let discards = NetworkDiscards::new();
 
-    dispatch_record(launch(4321, FILETIME_BASE), &cache, &ring);
+    dispatch_record(
+        launch(4321, FILETIME_BASE),
+        &cache,
+        &JoinTable::new(),
+        &ring,
+    );
     dispatch_network_record(
         connect(4321, FILETIME_BASE + 10),
         None,
@@ -122,7 +125,12 @@ fn net_ac_006_the_lookup_leaves_the_entry_for_the_terminate() {
     let cache = CreatedTimeCache::new();
     let discards = NetworkDiscards::new();
 
-    dispatch_record(launch(4321, FILETIME_BASE), &cache, &ring);
+    dispatch_record(
+        launch(4321, FILETIME_BASE),
+        &cache,
+        &JoinTable::new(),
+        &ring,
+    );
     dispatch_network_record(
         connect(4321, FILETIME_BASE + 10),
         None,
@@ -131,7 +139,12 @@ fn net_ac_006_the_lookup_leaves_the_entry_for_the_terminate() {
         &discards,
     );
     assert_eq!(cache.len(), 1, "the network lookup does not purge");
-    dispatch_record(terminate(4321, FILETIME_BASE + 50), &cache, &ring);
+    dispatch_record(
+        terminate(4321, FILETIME_BASE + 50),
+        &cache,
+        &JoinTable::new(),
+        &ring,
+    );
 
     let events = drained(&ring);
     let terminate_event = events[2].as_process().expect("the Terminate");
@@ -188,8 +201,7 @@ fn net_ac_006_the_empty_name_rule_applies_to_process_events_only() {
         activity_id: ActivityId::Launch,
         image_file_name: String::new(),
         parent_pid: 4,
-        command_line: String::new(),
-        subject_user_sid: String::new(),
+        slot: None,
         etw_timestamp_nanos: 1,
         created_time_nanos: Some(1),
         kernel_created_time_nanos: None,
