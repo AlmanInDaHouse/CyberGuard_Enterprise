@@ -115,7 +115,7 @@ and why, and nobody can delete that record in the current version.
   addresses or program paths (`docs/security/data-inventory.md:339-340`).
 - [Where [Customer] has set up email for the system:] a daily email to [recipient] that lists the
   devices that have stopped reporting, each with its name, which may include yours, since when, and
-  whether it had said that it was shutting down or going to sleep
+  whether it had said that it was shutting down, going to sleep or being stopped
   (`docs/security/data-inventory.md:339`).
 - [Service providers that operate or support the system for [Customer], under a data-processing
   agreement.]
@@ -135,6 +135,9 @@ and why, and nobody can delete that record in the current version.
   days, settable from 7 to 3650 by [Customer]). Of what it said as it left, and of the last time it
   stopped reporting for 5 minutes or more, only the latest, with no automatic deletion in the current
   version (`docs/security/data-inventory.md:221-222`).
+- On the device itself, the agent's log also notes when the device went to sleep and came back. Only
+  its administrators can read it, and its oldest entries go when it reaches its size limit, not after
+  a set time (`docs/security/data-inventory.md:319`).
 - The times a device stopped reporting without saying why, for 15 minutes or more; those of 5 or
   more after the agent was stopped; and those of 5 or more after which the agent had started again
   while Windows had not: when each began and ended, and how. One that raised no alert is deleted 30

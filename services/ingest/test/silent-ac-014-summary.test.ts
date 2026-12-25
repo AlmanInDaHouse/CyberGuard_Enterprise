@@ -326,6 +326,7 @@ describe("silent_ac_014 — the names", () => {
       `https${REPLACED}${REPLACED}${REPLACED}sign-in[.]example${REPLACED}a`,
     ],
     ["a mail address", "help@corp.example", `help${REPLACED}corp[.]example`],
+    ["a share", `${code(92)}${code(92)}srv${code(92)}a`, `${REPLACED}${REPLACED}srv${REPLACED}a`],
   ])("%s", async (_, hostname, shown) => {
     const agentId = await insertAgent(owner, laptop(2 * HOUR, { hostname }));
     const [summary] = summariesOf(await scan());

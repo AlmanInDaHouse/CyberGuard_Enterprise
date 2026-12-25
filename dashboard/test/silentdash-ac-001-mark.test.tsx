@@ -75,7 +75,7 @@ afterEach(() => {
 /** What §2 and §4 do with a silence that no reason came before, on each kind of computer. */
 const RAISED = "If it goes silent for 15 minutes without giving a reason, an alert is raised.";
 const SUMMARY =
-  "The daily summary email, sent only when the server has email set up, lists it if it has gone on for an hour or more.";
+  "The daily summary email, sent only when the server has email set up, lists it if it is still going on then, an hour or more after it began.";
 const NOT_RAISED = `If it goes silent without giving a reason, that alone raises no alert. ${SUMMARY}`;
 
 describe("silentdash_ac_001 — whether the computer counts as always on", () => {

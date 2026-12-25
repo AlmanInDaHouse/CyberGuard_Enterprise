@@ -82,7 +82,7 @@ describe("silentapi_ac_001 — an admin's mark", () => {
     expect(await rowsOf(id)).toEqual([row("", "false"), row("false", "true"), row("true", "")]);
   });
 
-  // Second Amendment 2026-12-25, point 11.
+  // Second Amendment 2026-12-25, point 12.
   test.each([
     [true, "true"],
     [false, "false"],

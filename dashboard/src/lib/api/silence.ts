@@ -124,7 +124,7 @@ export function alwaysOn(agent: Marked): boolean {
 
 /** Who is told of a silence that raises no alert (§4): nobody, where no email is configured. */
 export const SUMMARY_NOTE =
-  "The daily summary email, sent only when the server has email set up, lists it if it has gone on for an hour or more.";
+  "The daily summary email, sent only when the server has email set up, lists it if it is still going on then, an hour or more after it began.";
 
 /** The same in words, with why, and what its silence then does. */
 export function alwaysOnWords(agent: Marked): { counts: string; note: string } {

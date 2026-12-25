@@ -168,7 +168,7 @@ describe("silentapi_ac_001 — the agents of a silence's incident", () => {
     }
   });
 
-  // Second Amendment 2026-12-25, point 10: a viewer reads how many they are, and not which.
+  // Second Amendment 2026-12-25, point 11: a viewer reads how many they are, and not which.
   test("a viewer reads the group's number in the incident's title, and no agent but the incident's", async () => {
     const [raised, ids] = await group(ORG, ["SRV-9", "WS-10", "WS-11"]);
     for (const agentId of ids) {
