@@ -53,9 +53,9 @@ fn agent(
         Capture::Ring(Arc::clone(ring)),
         async move {
             let _ = stopped.await;
+            Some(Duration::from_secs(20))
         },
         SecureOptions {
-            stop_budget: Some(Duration::from_secs(20)),
             sets: None,
             response: setup,
         },

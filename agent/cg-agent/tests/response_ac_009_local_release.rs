@@ -140,9 +140,9 @@ async fn response_ac_009_the_agent_reports_it_and_puts_nothing_back() {
         Capture::Ring(Arc::new(EventRing::new(16))),
         async move {
             let _ = stopped.await;
+            Some(Duration::from_secs(20))
         },
         SecureOptions {
-            stop_budget: Some(Duration::from_secs(20)),
             sets: None,
             response: Setup::service(response::pinned(None), Arc::clone(&acts) as Arc<dyn Acts>),
         },

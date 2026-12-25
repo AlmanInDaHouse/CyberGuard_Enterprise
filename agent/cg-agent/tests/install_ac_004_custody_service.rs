@@ -33,7 +33,8 @@ use base64::Engine as _;
 use scm::*;
 use windows_sys::Win32::Security::WinLocalSystemSid;
 use windows_sys::Win32::System::Services::{
-    SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_RUNNING, SERVICE_STOPPED,
+    SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_RUNNING,
+    SERVICE_STOPPED,
 };
 
 /// A token value no entry, log line or remaining file may carry.
@@ -495,8 +496,8 @@ async fn install_ac_004_the_identity_is_systems_alone_and_others_cannot_reach_it
     assert_pending_progress(&running, "START_PENDING");
     assert_eq!(
         running.status.dwControlsAccepted,
-        SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN,
-        "RUNNING accepts STOP and SHUTDOWN and no other control"
+        SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_PRESHUTDOWN,
+        "install_ac_020: RUNNING accepts STOP, SHUTDOWN and PRESHUTDOWN and no other control"
     );
     assert!(
         common::wait_until(Duration::from_secs(60), || enroll.enroll_received_count()

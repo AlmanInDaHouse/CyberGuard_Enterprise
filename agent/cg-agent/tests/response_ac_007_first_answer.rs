@@ -389,9 +389,9 @@ fn agent(pki: &common::TlsTestPki, url: &str, setup: Setup) -> Run {
         Capture::Ring(Arc::new(EventRing::new(16))),
         async move {
             let _ = stopped.await;
+            Some(Duration::from_secs(10))
         },
         SecureOptions {
-            stop_budget: Some(Duration::from_secs(10)),
             sets: None,
             response: setup,
         },

@@ -354,9 +354,9 @@ async fn response_ac_008_the_agent_follows_a_server_that_moves_and_not_one_that_
         Capture::Ring(Arc::new(EventRing::new(16))),
         async move {
             let _ = stopped.await;
+            Some(Duration::from_secs(10))
         },
         SecureOptions {
-            stop_budget: Some(Duration::from_secs(10)),
             sets: None,
             response: setup,
         },
