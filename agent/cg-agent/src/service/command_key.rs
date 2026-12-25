@@ -24,8 +24,15 @@ const REMOVED: &str = "none";
 /// What an administrator gives in place of the key the agent has: the
 /// server's public key, or `none`, with which the agent has no key from here
 /// on and takes no order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandKey(Option<Pin>);
+#[derive(Clone, PartialEq, Eq)]
+pub struct CommandKey(Option<Box<Pin>>);
+
+/// Its text, which says it all: the key's own form is its curve's numbers.
+impl std::fmt::Debug for CommandKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("CommandKey").field(&self.text()).finish()
+    }
+}
 
 impl CommandKey {
     /// The key of `text`: a public key as `command-key.js` prints it, or
@@ -34,7 +41,7 @@ impl CommandKey {
         if text == REMOVED {
             return Some(CommandKey(None));
         }
-        Pin::parse(text).map(|pin| CommandKey(Some(pin)))
+        Pin::parse(text).map(|pin| CommandKey(Some(Box::new(pin))))
     }
 
     /// The value, as given.
@@ -49,7 +56,7 @@ impl CommandKey {
 
     /// The key to pin; `None` for `none`.
     pub fn pin(&self) -> Option<&Pin> {
-        self.0.as_ref()
+        self.0.as_deref()
     }
 }
 

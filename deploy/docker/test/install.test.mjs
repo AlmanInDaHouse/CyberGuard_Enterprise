@@ -167,9 +167,10 @@ test("SPEC-024: the setup's result lists every code cg-setup exits with, and Bur
     assert.equal(rows.get(code), hex, code);
   }
   // The uninstallation's own table: what its Purge step exits with (the Amendment 2026-11-15,
-  // point 3, and its Effect: 20, 21, 26, 27, 28, 31, 40, 46 and 47) and Burn's.
+  // point 3, and its Effect: 20, 21, 26, 27, 28, 31, 40, 46 and 47; and its second Amendment
+  // 2026-12-25, point 6: 50) and Burn's.
   const uninstallation = codeRows(text, "### The uninstallation's result");
-  const expected = ["0", "3010", "3017", "1602", "1603", "20", "21", "26", "27", "28", "31", "40", "46", "47"];
+  const expected = ["0", "3010", "3017", "1602", "1603", "20", "21", "26", "27", "28", "31", "40", "46", "47", "50"];
   assert.deepEqual([...uninstallation.keys()], expected, "the uninstallation's codes, and no other");
   for (const code of expected) {
     assert.equal(uninstallation.get(code), `0x${Number(code).toString(16)}`, `the uninstallation's ${code}`);
@@ -178,6 +179,17 @@ test("SPEC-024: the setup's result lists every code cg-setup exits with, and Bur
   const before = readFileSync(join(REPO, "agent/cg-setup/src/service.rs"), "utf8").match(/^pub const PURGE_BEFORE_REMOVAL: \[u32; \d+\] = \[([\d, ]+)\];/m)[1];
   const row46 = section(text, "### The uninstallation's result").split("\n").find((line) => line.startsWith("| 46 |"));
   assert.ok(row46.includes(`(${before})`), row46);
+});
+
+test("SPEC-024 install_ac_023: the runbook says what an uninstallation does with an isolation, and gives the local release", () => {
+  const text = readFileSync(FILE, "utf8").replaceAll("\r", "");
+  const row = section(text, "### The uninstallation's result").split("\n").find((line) => line.startsWith("| 50 |"));
+  // The second Amendment 2026-12-25, point 6: nothing changed, and point 5's verb.
+  assert.ok(row.includes("Installed, nothing changed"), row);
+  assert.ok(row.includes("cg-agent.exe\" --release-isolation"), row);
+  assert.ok(section(text, "### The purge").includes("1. removes the filters of an isolation of this endpoint, if there are any, before it reads or changes anything else (50 when Windows refuses);"));
+  // Point 7: what runs none of the step leaves the filters until the next start.
+  assert.ok(section(text, "#### What the purge is not").includes("Release the endpoint first, from the dashboard or with `cg-agent.exe --release-isolation`, or restart it afterwards"));
 });
 
 test("#167: a retry that runs a registered setup again without -repair is marked unread, the uninstallation checks the inputs' directory, and a C:\\CyberGuardSetup that existed before is not removed", () => {

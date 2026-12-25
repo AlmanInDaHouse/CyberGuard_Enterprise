@@ -10,23 +10,25 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use cg_agent::custody;
+use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::layout::{classify, HostState};
 use cg_agent::service::migration::DEFAULT_REFUSAL;
 use cg_agent::service::names;
 use cg_agent::service::InstalledPaths;
 use windows_sys::Win32::Foundation::ERROR_SERVICE_SPECIFIC_ERROR;
 
+use crate::cli::PurgeStep;
 use crate::codes::{
-    Refusal, CONSOLE_LAYOUT, OPERATIONAL, OWN_STATE, PURGE_INCOMPLETE, PURGE_REFUSED,
-    UNTRUSTED_PATH,
+    Refusal, CONSOLE_LAYOUT, OPERATIONAL, OWN_STATE, PURGE_INCOMPLETE, PURGE_ISOLATION_KEPT,
+    PURGE_REFUSED, UNTRUSTED_PATH,
 };
 use crate::dialog::SystemWizard;
 use crate::observer::{self, LogPosition};
 use crate::preflight::{self, decide_again, take_fields, Host, Plan, Request};
 use crate::scm::{self, Ended, Manager, Product, Route};
-use crate::service::{start_arguments, PRODUCT_SERVICE, PURGE, PURGE_BEFORE_REMOVAL};
+use crate::service::{start_arguments, PRODUCT_SERVICE, PURGE, PURGE_BEFORE_REMOVAL, PURGE_WITHIN};
 use crate::staging::{self, Files, Setup};
-use crate::version::{self, numeric, SETUP_VERSION};
+use crate::version::{self, numeric, InstalledVersion, SETUP_VERSION};
 use crate::wizard::{Again, Answer, Choice, Closed, Offer, Wizard};
 
 /// Where the verbs act.
@@ -92,8 +94,10 @@ fn own_numeric() -> [u16; 3] {
 
 /// `preflight` (the Amendment 2026-11-09, item 3, with the Amendment
 /// 2026-11-10, items 2 to 6, and the Amendment 2026-11-11, point 1): the
-/// state, the request and, on a route that stages, its inputs; the
-/// conflicting service; the downgrade; on the wizard's route, the wizard and
+/// state, the request and, on a route that stages, its inputs, and on every
+/// route the command key, which goes to the record for configure (the second
+/// Amendment 2026-12-25, points 1 and 3); the conflicting service; the
+/// downgrade; on the wizard's route, the wizard and
 /// the second reading (the Amendment 2026-11-13, points 2 and 3); the
 /// staging and its record; the stop; then, after it, the record's rewrite
 /// and a refusal's removal. A migration variable is 28 at `assess`, before
@@ -105,15 +109,19 @@ pub fn preflight(machine: &Machine<'_>, request: &Request) -> Result<(), Refusal
         None => request.clone().with_ui(None),
     };
     let plan = preflight::assess(&machine.host, &request)?;
+    let given = request.checked_command_key()?;
     let scm = Manager::open()?;
     let product = check(machine, &scm, Route::Other)?;
-    let (plan, product) = match (plan, machine.wizard) {
+    let (plan, product, typed) = match (plan, machine.wizard) {
         (Plan::Ask(offer), Some(wizard)) => ask(machine, wizard, &scm, offer)?,
         (Plan::Ask(_), None) => return Err(inconsistent("a wizard to ask on a machine with none")),
-        (plan, _) => (plan, product),
+        (plan, _) => (plan, product, None),
     };
+    // What the operator typed is what they gave last; a field left empty
+    // leaves the variable's.
+    let command_key = typed.or(given);
     let attempt = match &plan {
-        Plan::Start => staging::stage(&machine.setup, None, product.running())?,
+        Plan::Start => staging::stage(&machine.setup, None, product.running(), command_key)?,
         Plan::Stage(staged) => staging::stage(
             &machine.setup,
             Some(Files {
@@ -122,6 +130,7 @@ pub fn preflight(machine: &Machine<'_>, request: &Request) -> Result<(), Refusal
                 fingerprints: &staged.fingerprints,
             }),
             product.running(),
+            command_key,
         )?,
         Plan::Ask(_) => return Err(inconsistent("the wizard's answer, which stages or starts")),
     };
@@ -158,19 +167,23 @@ fn check(machine: &Machine<'_>, scm: &Manager, route: Route) -> Result<Product, 
 /// or a choice to keep (22 when it closes otherwise), that process still
 /// running (22), then the state, the conflicting service and the downgrade
 /// read again; the plan and the service the record reads are this second
-/// reading's.
+/// reading's. With them, the command key the operator typed, on a submission
+/// and on a choice to keep (the second Amendment 2026-12-25, point 2).
 fn ask(
     machine: &Machine<'_>,
     wizard: &dyn Wizard,
     scm: &Manager,
     offer: Offer,
-) -> Result<(Plan, Product), Refusal> {
+) -> Result<(Plan, Product, Option<CommandKey>), Refusal> {
     let starter = wizard.hold_starter()?;
     let mut take = |fields: &_| take_fields(&machine.host, fields);
-    let (choice, staged) = match wizard.ask(offer, starter.as_ref(), &mut take)? {
-        Answer::Input(staged) => (Choice::Input, Some(staged)),
-        Answer::Keep if offer == Offer::Pending => (Choice::Keep, None),
-        Answer::Keep => return Err(inconsistent("a choice to keep on a fresh host")),
+    let (choice, staged, typed) = match wizard.ask(offer, starter.as_ref(), &mut take)? {
+        Answer::Input(mut staged) => {
+            let typed = staged.command_key.take();
+            (Choice::Input, Some(staged), typed)
+        }
+        Answer::Keep(typed) if offer == Offer::Pending => (Choice::Keep, None, typed),
+        Answer::Keep(_) => return Err(inconsistent("a choice to keep on a fresh host")),
         Answer::Closed(closed) => return Err(closed.refusal()),
     };
     if !starter.running() {
@@ -188,7 +201,7 @@ fn ask(
         (Again::Start, None) => Plan::Start,
         _ => return Err(inconsistent("the second reading of the wizard's answer")),
     };
-    Ok((plan, product))
+    Ok((plan, product, typed))
 }
 
 /// `configure` (the Amendment 2026-11-09, items 5, 7 and 8, with the
@@ -196,11 +209,16 @@ fn ask(
 /// migration variable refused with 40 before anything (the Amendment
 /// 2026-11-20, point 2); `<P>` and the data root held and the record and the
 /// staged files checked; the installed binary's version; the
-/// failure actions; the log's position; the start; the record's deletion;
+/// failure actions; the log's position; the start, with the record's
+/// fingerprints and command key; the record's deletion;
 /// then the outcome, observed for 60 seconds from the start request. A
 /// deletion of the record that fails keeps the outcome's code, its line
 /// naming the record left: with 0, `Err` carries code 0 and that line (the
 /// Amendment 2026-11-11 (second), point 4).
+///
+/// An endpoint whose service already ran gets its command key by the same
+/// start, preflight having stopped it. One started by another meanwhile
+/// refuses this start (41), so that no key passes for given that was not.
 pub fn configure(machine: &Machine<'_>, request: &Request) -> Result<(), Refusal> {
     // The Amendment 2026-11-20, point 2: configure no longer takes a
     // migration variable's value; in the chain, preflight refused it first.
@@ -218,7 +236,10 @@ pub fn configure(machine: &Machine<'_>, request: &Request) -> Result<(), Refusal
     scm::set_failure_actions(&scm, &machine.service)?;
     let log_dir = machine.log_dir();
     let position = LogPosition::record(&log_dir)?;
-    let arguments = start_arguments(&held.record().fingerprints);
+    let arguments = start_arguments(
+        &held.record().fingerprints,
+        held.record().command_key.as_ref(),
+    );
     let started = Instant::now();
     scm::start(&scm, &machine.service, &arguments)?;
     let deleted = held.delete_record(&machine.setup);
@@ -254,6 +275,61 @@ pub fn reverse(machine: &Machine<'_>) -> Result<(), Refusal> {
     staging::reverse(&machine.setup)?.finish(|| {
         let scm = Manager::open()?;
         scm::start_if_stopped(&scm, &machine.service).map(drop)
+    })
+}
+
+/// Whether the purge step removes the filters of an isolation (SPEC-024's
+/// second Amendment 2026-12-25, point 6), whatever `CG_PURGE` is: when it is
+/// Burn's uninstallation and the agent in place, `installed`, is this setup's
+/// own. So an isolated host stays isolated through an installation's step,
+/// which has no action, and its rollback, which has another; through an
+/// administrator's own `cg-setup purge`; and through the uninstallation of a
+/// setup that an upgrade replaced, which finds the newer agent. An agent whose
+/// version cannot be read is not shown to be this setup's.
+pub fn lifts_isolation(step: PurgeStep, installed: Option<&InstalledVersion>) -> bool {
+    step.uninstallation
+        && installed
+            .is_some_and(|found| version::is_this_packages(found, own_numeric(), SETUP_VERSION))
+}
+
+/// The purge step in its order: the isolation's filters, when it removes them,
+/// before anything else changes, so that no host is left cut and without an
+/// agent; then the purge, when it was confirmed. A removal that fails is 50:
+/// it stops the uninstallation with the product installed.
+pub fn purge_step(
+    step: PurgeStep,
+    installed: impl FnOnce() -> Option<InstalledVersion>,
+    lift_isolation: impl FnOnce() -> Result<(), String>,
+    purge: impl FnOnce() -> Result<(), Refusal>,
+) -> Result<(), Refusal> {
+    // The agent in place is read by Burn's uninstallation alone.
+    if step.uninstallation && lifts_isolation(step, installed().as_ref()) {
+        lift_isolation().map_err(|reason| {
+            Refusal::new(
+                PURGE_ISOLATION_KEPT,
+                format!(
+                    "the filters of the host's isolation could not be removed: {reason}; \
+                     nothing else was changed, and the agent stays installed"
+                ),
+            )
+        })?;
+    }
+    if !step.confirmed {
+        return Ok(());
+    }
+    purge()
+}
+
+/// The purge step on this machine.
+pub fn run_purge_step(step: PurgeStep) -> Result<(), Refusal> {
+    let installed = || {
+        let program_files = custody::program_files().ok()?;
+        version::read_installed(&installed_binary(&program_files)).ok()?
+    };
+    let lift_isolation =
+        || cg_agent::response::wfp::remove().map_err(|refusal| refusal.to_string());
+    purge_step(step, installed, lift_isolation, || {
+        purge(&Machine::system()?, PURGE_WITHIN)
     })
 }
 

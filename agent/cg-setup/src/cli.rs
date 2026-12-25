@@ -3,11 +3,13 @@
 //! bundle variables of the Amendment 2026-11-09, item 2, as options of the
 //! form `--name=value`, each at most once, an empty value as not given.
 //! `--version` answers the setup's version. Preflight takes `--ui` too, the
-//! setup's `WixBundleUILevel` (the Amendment 2026-11-13, point 1), which
-//! configure and reverse do not. `purge` takes `--confirm=`, empty or `yes`
-//! (the Amendment 2026-11-15, point 3), and `--action=`, the setup's
-//! `WixBundleAction`, of digits, with which `yes` confirms only Burn's
-//! uninstallation (the Amendment 2026-11-16, item 2). `custody` is the
+//! setup's `WixBundleUILevel` (the Amendment 2026-11-13, point 1), and
+//! `--command-key`, `CG_COMMAND_KEY` (the second Amendment 2026-12-25, points
+//! 1 and 3), which configure and reverse do not. `purge` takes `--confirm=`,
+//! empty or `yes` (the Amendment 2026-11-15, point 3), and `--action=`, the
+//! setup's `WixBundleAction`, of digits, with which `yes` confirms only Burn's
+//! uninstallation (the Amendment 2026-11-16, item 2), and with which alone the
+//! step lifts an isolation (that second Amendment, point 6). `custody` is the
 //! operator's (the Amendment 2026-11-19, point 1, and the Amendment
 //! 2026-12-03, A): `--mode=`, `in-place` or `aside`, and `--plan=`, 32
 //! lowercase hexadecimal digits, only with a mode; `legacy` and `executable`
@@ -27,25 +29,38 @@ use crate::preflight::Request;
 pub enum Command {
     /// `cg-setup --version`.
     Version,
-    /// `cg-setup preflight [--bootstrap=] [--migrate-legacy=] [--trust-anchors=] [--ui=]`.
+    /// `cg-setup preflight [--bootstrap=] [--migrate-legacy=] [--trust-anchors=] [--ui=]
+    /// [--command-key=]`.
     Preflight(Request),
     /// `cg-setup configure [--migrate-legacy=] [--trust-anchors=]`.
     Configure(Request),
     /// `cg-setup reverse`.
     Reverse,
     /// `cg-setup purge [--confirm=] [--action=]` (SPEC-024 Amendment
-    /// 2026-11-15, point 3, and Amendment 2026-11-16, item 2): whether
-    /// `--confirm=yes` was given with no action, or with Burn's uninstallation.
-    Purge { confirmed: bool },
+    /// 2026-11-15, point 3, and Amendment 2026-11-16, item 2).
+    Purge(PurgeStep),
     /// `cg-setup custody [--mode=] [--plan=]` (SPEC-024 Amendment 2026-11-19,
     /// point 1, and Amendment 2026-12-03, A): the operator's, not Burn's.
     Custody(CustodyRequest),
+}
+
+/// What the purge step was asked (SPEC-024 Amendment 2026-11-15, point 3, its
+/// Amendment 2026-11-16, item 2, and its second Amendment 2026-12-25, point
+/// 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PurgeStep {
+    /// `--confirm=yes` was given with no action, or with Burn's
+    /// uninstallation: the agent's data is removed.
+    pub confirmed: bool,
+    /// `--action=` was given and is Burn's uninstallation.
+    pub uninstallation: bool,
 }
 
 const BOOTSTRAP: &str = "--bootstrap";
 const MIGRATE_LEGACY: &str = "--migrate-legacy";
 const TRUST_ANCHORS: &str = "--trust-anchors";
 const UI: &str = "--ui";
+const COMMAND_KEY: &str = "--command-key";
 const CONFIRM: &str = "--confirm";
 const ACTION: &str = "--action";
 const MODE: &str = "--mode";
@@ -88,27 +103,31 @@ pub fn parse(arguments: &[OsString]) -> Result<Command, Refusal> {
                 Some("yes") => true,
                 Some(_) => return Err(refused("--confirm= is neither empty nor yes")),
             };
-            // An action other than the uninstallation, an installation's
-            // rollback of the step included, makes yes not given.
-            let uninstallation = match action.filter(|value| !value.is_empty()) {
-                None => true,
+            // Whether the action given is the uninstallation.
+            let action = match action.filter(|value| !value.is_empty()) {
+                None => None,
                 Some(value) if value.bytes().all(|b| b.is_ascii_digit()) => {
-                    value.parse::<u64>() == Ok(BURN_UNINSTALL)
+                    Some(value.parse::<u64>() == Ok(BURN_UNINSTALL))
                 }
                 Some(_) => return Err(refused("--action= is not of digits")),
             };
-            Ok(Command::Purge {
-                confirmed: yes && uninstallation,
-            })
+            Ok(Command::Purge(PurgeStep {
+                // Another action, an installation's rollback of the step
+                // included, makes yes not given.
+                confirmed: yes && action != Some(false),
+                uninstallation: action == Some(true),
+            }))
         }
         "preflight" => {
-            let [bootstrap, migrate_legacy, trust_anchors, ui] = take(
+            let [bootstrap, migrate_legacy, trust_anchors, ui, command_key] = take(
                 verb,
                 options,
-                [BOOTSTRAP, MIGRATE_LEGACY, TRUST_ANCHORS, UI],
+                [BOOTSTRAP, MIGRATE_LEGACY, TRUST_ANCHORS, UI, COMMAND_KEY],
             )?;
             Ok(Command::Preflight(
-                Request::new(bootstrap, migrate_legacy, trust_anchors).with_ui(ui),
+                Request::new(bootstrap, migrate_legacy, trust_anchors)
+                    .with_ui(ui)
+                    .with_command_key(command_key),
             ))
         }
         "configure" => {

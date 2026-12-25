@@ -1,13 +1,21 @@
 //! `setup-attempt.json`, the record of one preflight (SPEC-024 Amendment
 //! 2026-11-10, item 5): what it created or is about to create, the anchor's
-//! fingerprints and whether the product service was running. It names no
-//! path and holds no secret, so a record cannot direct a deletion elsewhere:
-//! each name it holds stands for one fixed path under the data root's parent.
+//! fingerprints, whether the product service was running and, when the setup
+//! was given one, the command key (its second Amendment 2026-12-25, point 3).
+//! It names no path and holds no secret, so a record cannot direct a deletion
+//! elsewhere: each name it holds stands for one fixed path under the data
+//! root's parent.
+//!
+//! The key's member is there only when a key was given, so that the format is
+//! still 1: a record without it is one every setup writes and reads, an
+//! earlier one's that a crash left included.
 
 use std::collections::BTreeSet;
 
 use cg_agent::service::anchor::is_fingerprint;
+use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::names;
+use serde::de::IgnoredAny;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -53,7 +61,7 @@ impl Created {
     }
 }
 
-/// The record's keys, each exactly once.
+/// The record's keys, each exactly once, `command_key` or not at all.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Keys {
@@ -61,6 +69,8 @@ struct Keys {
     created: Value,
     fingerprints: Value,
     service_running: Value,
+    #[serde(default, rename = "command_key")]
+    _command_key: Option<IgnoredAny>,
 }
 
 /// One preflight's record.
@@ -73,10 +83,13 @@ pub struct Record {
     /// Whether the product service was in a state other than `STOPPED`
     /// before preflight stopped it.
     pub service_running: bool,
+    /// `CG_COMMAND_KEY`, which configure passes to the service's start; `None`
+    /// when none was given.
+    pub command_key: Option<CommandKey>,
 }
 
 impl Record {
-    /// The record as JSON: exactly its four keys.
+    /// The record as JSON: exactly its keys.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut object = Map::new();
         object.insert("format".into(), Value::from(FORMAT));
@@ -99,15 +112,19 @@ impl Record {
             ),
         );
         object.insert("service_running".into(), Value::Bool(self.service_running));
+        if let Some(key) = &self.command_key {
+            object.insert("command_key".into(), Value::from(key.text()));
+        }
         // A map of strings, numbers, arrays and a boolean always serializes.
         serde_json::to_vec(&Value::Object(object)).expect("a JSON value")
     }
 
     /// The record of `bytes`, if they have its form: a JSON object of at
-    /// most 64 KiB with exactly its four keys, `format` the number 1,
-    /// `created` an array of its names, `fingerprints` an array of
-    /// fingerprints and `service_running` a boolean. The error is the reason,
-    /// which quotes no value of the file.
+    /// most 64 KiB with exactly its keys, `format` the number 1, `created` an
+    /// array of its names, `fingerprints` an array of fingerprints,
+    /// `service_running` a boolean and `command_key`, if it is there, a
+    /// command key. The error is the reason, which quotes no value of the
+    /// file.
     pub fn parse(bytes: &[u8]) -> Result<Record, String> {
         if bytes.len() > RECORD_LIMIT {
             return Err(format!("it is larger than {RECORD_LIMIT} bytes"));
@@ -120,7 +137,8 @@ impl Record {
         // A key missing, another key or a key given twice: the derived
         // reader refuses each, where a map keeps the last of two.
         let keys: Keys = serde_json::from_slice(bytes).map_err(|_| {
-            "its keys are not exactly format, created, fingerprints and service_running, each once"
+            "its keys are not exactly format, created, fingerprints and service_running, each \
+             once, with command_key at most once"
                 .to_string()
         })?;
         // `1.0` is a float, which `as_u64` does not read.
@@ -158,10 +176,19 @@ impl Record {
         let Some(service_running) = keys.service_running.as_bool() else {
             return Err("its service_running is not a boolean".to_string());
         };
+        let command_key = match value.get("command_key") {
+            None => None,
+            Some(key) => Some(
+                key.as_str()
+                    .and_then(CommandKey::parse)
+                    .ok_or_else(|| "its command_key is not a command key".to_string())?,
+            ),
+        };
         Ok(Record {
             created,
             fingerprints,
             service_running,
+            command_key,
         })
     }
 }

@@ -18,6 +18,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
+use cg_agent::service::command_key::CommandKey;
+use cg_setup::cli::PurgeStep;
 use cg_setup::codes;
 use cg_setup::preflight::{Request, Staged};
 use cg_setup::record::{Created, Record};
@@ -25,7 +27,7 @@ use cg_setup::scm::{self, Manager, Product, Route};
 use cg_setup::staging::{self, read_record, Name, Setup, SetupCustody, Step, Watch};
 use cg_setup::starter::{own_creation, Process};
 use cg_setup::verbs::{self, Machine};
-use cg_setup::version::{numeric, SETUP_VERSION};
+use cg_setup::version::{numeric, InstalledVersion, SETUP_VERSION};
 use cg_setup::wizard::{asks_again, Answer, Closed, Fields, Offer, Starter, Wizard};
 use cg_setup::Refusal;
 use zeroize::Zeroizing;
@@ -189,6 +191,7 @@ fn package_verbs_preflight_stages_a_fresh_host() {
                 created: Created::ALL.into_iter().collect(),
                 fingerprints,
                 service_running: false,
+                command_key: None,
             }),
             "binary present: {binary_present}"
         );
@@ -255,6 +258,7 @@ fn package_verbs_preflight_the_routes_that_stage_nothing() {
             created: BTreeSet::new(),
             fingerprints: BTreeSet::new(),
             service_running: false,
+            command_key: None,
         })
     );
     assert!(!exists(&root.paths.staged_config()));
@@ -276,6 +280,214 @@ fn package_verbs_preflight_the_routes_that_stage_nothing() {
     );
     assert!(recorder.steps().is_empty(), "{:?}", recorder.steps());
     assert_eq!(root.tree(), before);
+}
+
+// --- The command key (SPEC-024's second Amendment 2026-12-25, points 1 to 3) -----------
+
+/// A command key as `command-key.js` prints it.
+const KEY: &str = "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY";
+
+fn the_key() -> Option<CommandKey> {
+    Some(CommandKey::parse(KEY).expect("a key"))
+}
+
+/// Each host a route takes with no migration, and the request for it: a fresh
+/// one with a bootstrap file, a pending one with one and with none, and an
+/// enrolled one.
+fn routes() -> Vec<(&'static str, Root, Request)> {
+    let fresh = Root::bare();
+    let (fresh_request, _) = bootstrap(&fresh);
+    let replaced = Root::empty();
+    replaced.touch("agent.toml");
+    let (replaced_request, _) = bootstrap(&replaced);
+    let pending = Root::empty();
+    pending.touch("agent.toml");
+    let enrolled = Root::empty();
+    enrolled.touch("agent.toml");
+    std::fs::create_dir(enrolled.paths.data_root.join("identity")).unwrap();
+    vec![
+        ("fresh", fresh, fresh_request),
+        ("pending, replaced", replaced, replaced_request),
+        ("pending", pending, Request::default()),
+        ("enrolled", enrolled, Request::default()),
+    ]
+}
+
+/// On every route the key, or `none`, goes to the record for configure, and
+/// changes nothing else; an empty one is none.
+#[test]
+fn install_ac_021_preflight_records_the_command_key_on_every_route() {
+    for given in [Some(KEY), Some("none"), Some(""), None] {
+        for (what, root, request) in routes() {
+            let what = format!("{what}, {given:?}");
+            let on = machine(&root, &quiet, root.operator.join("absent.exe"));
+            assert_eq!(
+                verbs::preflight(&on, &request.with_command_key(given)),
+                Ok(()),
+                "{what}"
+            );
+            let record = read_record(&on.setup).unwrap().expect("a record");
+            let expected = given
+                .filter(|text| !text.is_empty())
+                .map(|text| CommandKey::parse(text).expect("a key"));
+            assert_eq!(record.command_key, expected, "{what}");
+            assert!(
+                !program_data(&root)
+                    .iter()
+                    .any(|name| name.contains("response.json")),
+                "{what}: the service writes it, not the setup"
+            );
+        }
+    }
+}
+
+/// Any other value is 24 on every route, naming the variable and not the
+/// value, with nothing changed.
+#[test]
+fn install_ac_021_a_malformed_command_key_is_24_with_nothing_changed() {
+    let short = &KEY[..42];
+    let padded = format!("{KEY}=");
+    let spaced = format!("{KEY} ");
+    for value in [short, &padded, &spaced, "NONE", "yes", TOKEN] {
+        for (what, root, request) in routes() {
+            let before = root.tree();
+            let recorder = Recorder::new();
+            let on = machine(&root, &recorder, root.operator.join("absent.exe"));
+            let refusal = assert_code(
+                verbs::preflight(&on, &request.with_command_key(Some(value))),
+                codes::INVALID_INPUT,
+                &["CG_COMMAND_KEY", "none"],
+            );
+            assert!(!refusal.line.contains(value), "{what}: {}", refusal.line);
+            assert!(recorder.steps().is_empty(), "{what}");
+            assert_eq!(root.tree(), before, "{what}");
+        }
+    }
+}
+
+/// What the state refuses comes first, as for any input: an enrolled host's
+/// 30, an untrusted path's 27 and a fresh host's 22; the downgrade's 29 comes
+/// after it, and so does the wizard, which asks nothing on such a command
+/// line.
+#[test]
+fn install_ac_021_the_command_key_is_checked_with_the_inputs() {
+    let bad = |request: Request| request.with_command_key(Some("no key"));
+    let enrolled = Root::empty();
+    std::fs::create_dir(enrolled.paths.data_root.join("identity")).unwrap();
+    let (request, _) = bootstrap(&enrolled);
+    let on = machine(&enrolled, &quiet, enrolled.operator.join("absent.exe"));
+    assert_code(
+        verbs::preflight(&on, &bad(request)),
+        codes::ALREADY_CONFIGURED,
+        &[],
+    );
+    let untrusted = Root::empty();
+    std::fs::create_dir(untrusted.paths.legacy()).unwrap();
+    let on = machine(&untrusted, &quiet, untrusted.operator.join("absent.exe"));
+    assert_code(
+        verbs::preflight(&on, &bad(Request::default())),
+        codes::UNTRUSTED_PATH,
+        &[],
+    );
+    let fresh = Root::bare();
+    let on = machine(&fresh, &quiet, fresh.operator.join("absent.exe"));
+    assert_code(
+        verbs::preflight(&on, &bad(Request::default())),
+        codes::NO_INPUT,
+        &[],
+    );
+
+    let newer = Root::empty();
+    newer.touch("agent.toml");
+    let [x, y, z, _] = own_numbers();
+    let binary = installed(&newer, [x, y, z, 1], "9.9.9");
+    let on = machine(&newer, &quiet, binary);
+    assert_code(
+        verbs::preflight(&on, &bad(Request::default())),
+        codes::INVALID_INPUT,
+        &["CG_COMMAND_KEY"],
+    );
+
+    let root = Root::bare();
+    let wizard = FakeWizard::new(|_, _| panic!("no dialog shows"));
+    let on = with_wizard(&root, &quiet, root.operator.join("absent.exe"), &wizard);
+    assert_code(
+        verbs::preflight(&on, &bad(full_window())),
+        codes::INVALID_INPUT,
+        &["CG_COMMAND_KEY"],
+    );
+    assert!(wizard.offers().is_empty());
+}
+
+/// Point 2: the wizard's field, on a submission and on a choice to keep. Left
+/// empty, the variable's value stands; typed, it is what the operator gave
+/// last.
+#[test]
+fn install_ac_021_the_wizards_command_key_goes_to_the_record() {
+    let other = "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg";
+    let asked = |given: Option<&str>| full_window().with_command_key(given);
+    for (typed, given, expected) in [
+        (KEY, None, Some(KEY)),
+        ("none", None, Some("none")),
+        ("", None, None),
+        ("", Some(other), Some(other)),
+        (KEY, Some(other), Some(KEY)),
+        ("none", Some(other), Some("none")),
+    ] {
+        let what = format!("typed {typed:?}, given {given:?}");
+        let expected = expected.map(|text| CommandKey::parse(text).expect("a key"));
+
+        let root = Root::bare();
+        let (fields, _) = wizard_fields(&root);
+        let fields = Fields {
+            command_key: typed.to_string(),
+            ..fields
+        };
+        let wizard = FakeWizard::new(|take, _| submit(take, &fields));
+        let on = with_wizard(&root, &quiet, root.operator.join("absent.exe"), &wizard);
+        assert_eq!(verbs::preflight(&on, &asked(given)), Ok(()), "{what}");
+        let record = read_record(&on.setup).unwrap().expect("a record");
+        assert_eq!(record.command_key, expected, "{what}: submitted");
+
+        let root = Root::empty();
+        root.touch("agent.toml");
+        let wizard = FakeWizard::new(|_, _| Ok(Answer::Keep(CommandKey::parse(typed))));
+        let on = with_wizard(&root, &quiet, root.operator.join("absent.exe"), &wizard);
+        assert_eq!(verbs::preflight(&on, &asked(given)), Ok(()), "{what}");
+        let record = read_record(&on.setup).unwrap().expect("a record");
+        assert_eq!(record.command_key, expected, "{what}: kept");
+        assert!(!exists(&root.paths.staged_config()), "{what}");
+    }
+}
+
+/// A malformed field is 24, which the dialog shows and asks again, naming the
+/// field and not its value.
+#[test]
+fn install_ac_021_a_malformed_wizards_command_key_is_asked_again() {
+    let root = Root::bare();
+    let (fields, _) = wizard_fields(&root);
+    let wizard = FakeWizard::new(|take, _| {
+        let refusal = take(&Fields {
+            command_key: TOKEN.to_string(),
+            ..copy(&fields)
+        })
+        .expect_err("a refused field");
+        assert!(asks_again(&refusal), "{}", refusal.line);
+        assert_eq!(refusal.code, codes::INVALID_INPUT, "{}", refusal.line);
+        assert!(refusal.line.contains("CG_COMMAND_KEY"), "{}", refusal.line);
+        fixtures::assert_clean(&refusal.line);
+        submit(
+            take,
+            &Fields {
+                command_key: KEY.to_string(),
+                ..copy(&fields)
+            },
+        )
+    });
+    let on = with_wizard(&root, &quiet, root.operator.join("absent.exe"), &wizard);
+    assert_eq!(verbs::preflight(&on, &full_window()), Ok(()));
+    let record = read_record(&on.setup).unwrap().expect("a record");
+    assert_eq!(record.command_key, the_key());
 }
 
 // --- The wizard (SPEC-024 Amendment 2026-11-13) --------------------------------------
@@ -358,6 +570,7 @@ fn wizard_fields(root: &Root) -> (Fields, BTreeSet<String>) {
             anchor_path: anchor.to_str().expect("a Unicode path").to_string(),
             fingerprints: format!("{}\r\n", certificate.fingerprint),
             token: Zeroizing::new(TOKEN.to_string()),
+            command_key: String::new(),
         },
         BTreeSet::from([certificate.fingerprint]),
     )
@@ -404,6 +617,7 @@ fn package_verbs_wizard_a_fresh_host_stages_its_input() {
             created: Created::ALL.into_iter().collect(),
             fingerprints,
             service_running: false,
+            command_key: None,
         })
     );
     let config = std::fs::read_to_string(root.paths.staged_config()).unwrap();
@@ -484,6 +698,7 @@ fn copy(fields: &Fields) -> Fields {
         anchor_path: fields.anchor_path.clone(),
         fingerprints: fields.fingerprints.clone(),
         token: fields.token.clone(),
+        command_key: fields.command_key.clone(),
     }
 }
 
@@ -527,7 +742,7 @@ fn package_verbs_wizard_closed_or_a_late_submission_is_22_with_nothing_changed()
     let before = root.tree();
     let wizard = FakeWizard::new(|_, running| {
         running.set(false);
-        Ok(Answer::Keep)
+        Ok(Answer::Keep(None))
     });
     let recorder = Recorder::new();
     let on = with_wizard(&root, &recorder, root.operator.join("absent.exe"), &wizard);
@@ -562,7 +777,7 @@ fn package_verbs_wizard_a_starter_not_held_is_40_and_no_dialog() {
 #[test]
 fn package_verbs_wizard_an_answer_it_cannot_take_is_40() {
     let root = Root::bare();
-    let wizard = FakeWizard::new(|_, _| Ok(Answer::Keep));
+    let wizard = FakeWizard::new(|_, _| Ok(Answer::Keep(None)));
     let recorder = Recorder::new();
     let on = with_wizard(&root, &recorder, root.operator.join("absent.exe"), &wizard);
     assert_code(
@@ -664,7 +879,7 @@ fn package_verbs_wizard_shows_only_where_point_2_says() {
 fn package_verbs_wizard_a_pending_host_kept_or_replaced() {
     let root = Root::empty();
     root.touch("agent.toml");
-    let wizard = FakeWizard::new(|_, _| Ok(Answer::Keep));
+    let wizard = FakeWizard::new(|_, _| Ok(Answer::Keep(None)));
     let on = with_wizard(&root, &quiet, root.operator.join("absent.exe"), &wizard);
     assert_eq!(verbs::preflight(&on, &full_window()), Ok(()));
     assert_eq!(wizard.offers(), vec![Offer::Pending]);
@@ -674,6 +889,7 @@ fn package_verbs_wizard_a_pending_host_kept_or_replaced() {
             created: BTreeSet::new(),
             fingerprints: BTreeSet::new(),
             service_running: false,
+            command_key: None,
         })
     );
     assert!(!exists(&root.paths.staged_config()));
@@ -738,7 +954,7 @@ fn package_verbs_wizard_the_state_is_read_again_after_the_dialog() {
         let binary = root.operator.join("cg-agent.exe");
         let wizard = FakeWizard::new(|take, _| {
             let answer = if keep {
-                Answer::Keep
+                Answer::Keep(None)
             } else {
                 submit(take, &fields)?
             };
@@ -1007,6 +1223,7 @@ fn package_verbs_reverse_starts_only_from_the_record() {
                 fingerprints: &BTreeSet::from([staged.fingerprint.clone()]),
             }),
             true,
+            None,
         )
         .unwrap(),
     );
@@ -1033,6 +1250,7 @@ fn package_verbs_reverse_starts_only_from_the_record() {
                 fingerprints: &BTreeSet::from([staged.fingerprint.clone()]),
             }),
             true,
+            None,
         )
         .unwrap(),
     );
@@ -1207,6 +1425,108 @@ const PURGE_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// A purge refusal's line is one sentence: no run of spaces inside it.
 fn assert_one_line(refusal: &Refusal) {
     assert!(!refusal.line.contains("  "), "{}", refusal.line);
+}
+
+/// The second Amendment 2026-12-25, point 6 (install_ac_023): the step lifts an
+/// isolation when Burn's action is the uninstallation and the agent in place is
+/// this setup's own, whatever `CG_PURGE` is; so an installation's step, which
+/// has no action, its rollback, whose action is another, an administrator's
+/// own purge and the uninstallation of a setup an upgrade replaced lift none.
+#[test]
+fn install_ac_023_the_step_lifts_the_isolation_of_its_own_uninstallation() {
+    use cg_setup::verbs::lifts_isolation;
+    let [x, y, z] = numeric(SETUP_VERSION).expect("X.Y.Z");
+    let version = |file_version: [u16; 4], product_version: Option<&str>| InstalledVersion {
+        file_version,
+        product_version: product_version.map(str::to_string),
+    };
+    let own = version([x, y, z, 0], Some(SETUP_VERSION));
+    for confirmed in [true, false] {
+        let step = |uninstallation| PurgeStep {
+            confirmed,
+            uninstallation,
+        };
+        assert!(lifts_isolation(step(true), Some(&own)));
+        assert!(!lifts_isolation(step(false), Some(&own)));
+        for other in [
+            version([x, y, z + 1, 0], Some("9.9.9")),
+            version([x, y, z, 1], Some(SETUP_VERSION)),
+            // A development build beside a release of the same numbers.
+            version([x, y, z, 0], Some("another build")),
+            version([x, y, z, 0], None),
+        ] {
+            assert!(!lifts_isolation(step(true), Some(&other)), "{other:?}");
+        }
+        // No agent in place, or one whose version cannot be read.
+        assert!(!lifts_isolation(step(true), None));
+    }
+}
+
+/// Point 6's order and its code: the filters go before anything else, the
+/// purge after them; a removal that fails is 50, its line naming what Windows
+/// refused and that nothing else changed, and no purge runs.
+#[test]
+fn install_ac_023_the_isolation_is_lifted_before_anything_else() {
+    let [x, y, z] = numeric(SETUP_VERSION).expect("X.Y.Z");
+    let own = || {
+        Some(InstalledVersion {
+            file_version: [x, y, z, 0],
+            product_version: Some(SETUP_VERSION.to_string()),
+        })
+    };
+    let refused = || Refusal::new(codes::PURGE_INCOMPLETE, "the purge's own");
+    for (confirmed, uninstallation, installed, lift_fails, expected, code) in [
+        (true, true, own(), false, &["lift", "purge"][..], 47),
+        (false, true, own(), false, &["lift"], 0),
+        (true, true, own(), true, &["lift"], 50),
+        (false, true, own(), true, &["lift"], 50),
+        (true, true, None, true, &["purge"], 47),
+        (false, true, None, true, &[], 0),
+        (true, false, own(), true, &["purge"], 47),
+        (false, false, own(), true, &[], 0),
+    ] {
+        let did = RefCell::new(Vec::new());
+        let what = format!("{confirmed} {uninstallation} {installed:?} {lift_fails}");
+        let result = verbs::purge_step(
+            PurgeStep {
+                confirmed,
+                uninstallation,
+            },
+            || {
+                assert!(uninstallation, "{what}: the agent is not read otherwise");
+                installed.clone()
+            },
+            || {
+                did.borrow_mut().push("lift");
+                if lift_fails {
+                    Err("remove a filter: Win32 error 5".to_string())
+                } else {
+                    Ok(())
+                }
+            },
+            || {
+                did.borrow_mut().push("purge");
+                Err(refused())
+            },
+        );
+        assert_eq!(*did.borrow(), expected, "{what}");
+        match result {
+            Ok(()) => assert_eq!(code, 0, "{what}"),
+            Err(refusal) => {
+                assert_eq!(refusal.code, code, "{what}: {}", refusal.line);
+                if code == codes::PURGE_ISOLATION_KEPT {
+                    for fragment in [
+                        "isolation",
+                        "remove a filter: Win32 error 5",
+                        "nothing else was changed",
+                    ] {
+                        assert!(refusal.line.contains(fragment), "{}", refusal.line);
+                    }
+                    assert_one_line(&refusal);
+                }
+            }
+        }
+    }
 }
 
 /// With `<P>` absent there is nothing to remove: 0, with nothing created.

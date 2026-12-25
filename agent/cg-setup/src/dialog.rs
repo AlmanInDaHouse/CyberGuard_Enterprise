@@ -3,7 +3,8 @@
 //! the user32 controls alone (no common controls library, so no manifest and
 //! nothing the loader takes outside the system directory). It is topmost,
 //! shown normally, asks for the foreground and flashes its taskbar button when
-//! Windows refuses it. Its fields are the bootstrap file's keys, none
+//! Windows refuses it. Its fields are the bootstrap file's keys and the
+//! optional command key (its second Amendment 2026-12-25, point 2), none
 //! pre-filled; the token's is a single-line masked field, from which nothing
 //! can be copied or cut and whose text another process cannot read, as
 //! Windows' masked fields have it, and into which pasting is allowed. Each
@@ -33,6 +34,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use zeroize::Zeroizing;
 
 use crate::codes::{Refusal, INVALID_INPUT, OWN_STATE};
+use crate::inputs;
 use crate::preflight::Staged;
 use crate::starter::Process;
 use crate::wizard::{asks_again, Answer, Closed, Fields, Offer, Starter, Wizard};
@@ -48,6 +50,8 @@ pub const ID_MESSAGE: i32 = 106;
 pub const ID_INTRO: i32 = 107;
 /// A pending host's choice to keep its configuration.
 pub const ID_KEEP: i32 = 108;
+/// `CG_COMMAND_KEY`, optional.
+pub const ID_COMMAND_KEY: i32 = 109;
 /// The submission.
 pub const ID_SUBMIT: i32 = IDOK;
 pub const ID_CANCEL: i32 = IDCANCEL;
@@ -193,7 +197,7 @@ fn template(offer: Offer) -> Vec<u32> {
     let mut t = Template::new(
         DS_MODALFRAME as u32 | DS_CENTER as u32 | WS_POPUP | WS_CAPTION | WS_SYSMENU,
         WS_EX_TOPMOST | WS_EX_APPWINDOW,
-        (320, 250),
+        (320, 285),
         TITLE,
     );
     let intro = match offer {
@@ -203,28 +207,33 @@ fn template(offer: Offer) -> Vec<u32> {
     let label = SS_LEFT | SS_NOPREFIX;
     let field = WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32;
     t.item(STATIC, ID_INTRO, label, (7, 7, 306, 26), intro);
-    let rows: [(i32, &str, u32, i16); 5] = [
+    // Each field's label, the label's height, and the field's style and height.
+    let rows: [(i32, &str, i16, u32, i16); 6] = [
         (
             ID_SERVER_URL,
             "Enrollment server URL (server.url):",
+            8,
             field,
             12,
         ),
         (
             ID_HEARTBEAT_URL,
             "Heartbeat URL (server.heartbeat_url):",
+            8,
             field,
             12,
         ),
         (
             ID_ANCHOR_PATH,
             "Trust anchor file, its full path (server.trust_anchor_path):",
+            8,
             field,
             12,
         ),
         (
             ID_FINGERPRINTS,
             "Trust anchor fingerprints, one per line (setup.trust_anchor_sha256):",
+            8,
             WS_BORDER
                 | WS_TABSTOP
                 | WS_VSCROLL
@@ -236,15 +245,24 @@ fn template(offer: Offer) -> Vec<u32> {
         (
             ID_TOKEN,
             "Enrollment token (enrollment.token):",
+            8,
             field | ES_PASSWORD as u32,
+            12,
+        ),
+        (
+            ID_COMMAND_KEY,
+            "Command key (optional, CG_COMMAND_KEY), or none to remove the one the agent has. \
+             Without a key, the agent takes no order from the server:",
+            16,
+            field,
             12,
         ),
     ];
     let mut y = 36;
-    for (id, text, style, height) in rows {
-        t.item(STATIC, -1, label, (7, y, 306, 8), text);
-        t.item(EDIT, id, style, (7, y + 9, 306, height), "");
-        y += 9 + height + 6;
+    for (id, text, text_height, style, height) in rows {
+        t.item(STATIC, -1, label, (7, y, 306, text_height), text);
+        t.item(EDIT, id, style, (7, y + text_height + 1, 306, height), "");
+        y += text_height + 1 + height + 6;
     }
     // Room for four lines of a refusal, above the buttons.
     t.item(STATIC, ID_MESSAGE, label, (7, y, 306, 32), "");
@@ -342,15 +360,48 @@ fn close(dialog: HWND, state: &mut State<'_>, outcome: Result<Answer, Refusal>) 
     }
 }
 
+fn invalid(reason: impl std::fmt::Display) -> Refusal {
+    Refusal::new(INVALID_INPUT, format!("invalid input: {reason}"))
+}
+
+fn unreadable(field: &str) -> Refusal {
+    invalid(format!("{field} is not valid text"))
+}
+
+/// The command key's field as typed.
+fn typed_command_key(dialog: HWND) -> Result<String, Refusal> {
+    read(dialog, ID_COMMAND_KEY)
+        .map(|text| text.to_string())
+        .ok_or_else(|| unreadable("CG_COMMAND_KEY"))
+}
+
+/// A refusal the dialog shows, asking again; any other closes it.
+fn show_or_close(dialog: HWND, state: &mut State<'_>, refusal: Refusal) {
+    if !asks_again(&refusal) {
+        close(dialog, state, Err(refusal));
+        return;
+    }
+    let text = refusal
+        .line
+        .strip_prefix("cg-setup: ")
+        .unwrap_or(&refusal.line);
+    set_text(dialog, ID_MESSAGE, text);
+}
+
+/// A pending host's choice to keep its configuration, with the command key's
+/// field, the one it takes: what the others hold is not read.
+fn keep(dialog: HWND, state: &mut State<'_>) {
+    let key =
+        typed_command_key(dialog).and_then(|text| inputs::command_key(&text).map_err(invalid));
+    match key {
+        Ok(key) => close(dialog, state, Ok(Answer::Keep(key))),
+        Err(refusal) => show_or_close(dialog, state, refusal),
+    }
+}
+
 /// A submission: the fields read, checked by `take`, then the token's memory
 /// zeroed.
 fn submit(dialog: HWND, state: &mut State<'_>) {
-    let unreadable = |field: &str| {
-        Refusal::new(
-            INVALID_INPUT,
-            format!("invalid input: {field} is not valid text"),
-        )
-    };
     let fields = (|| {
         Ok(Fields {
             server_url: read(dialog, ID_SERVER_URL)
@@ -366,6 +417,7 @@ fn submit(dialog: HWND, state: &mut State<'_>) {
                 .ok_or_else(|| unreadable("setup.trust_anchor_sha256"))?
                 .to_string(),
             token: read(dialog, ID_TOKEN).ok_or_else(|| unreadable("enrollment.token"))?,
+            command_key: typed_command_key(dialog)?,
         })
     })();
     let taken = fields.and_then(|mut fields| {
@@ -375,15 +427,7 @@ fn submit(dialog: HWND, state: &mut State<'_>) {
     });
     match taken {
         Ok(staged) => close(dialog, state, Ok(Answer::Input(staged))),
-        Err(refusal) if asks_again(&refusal) => {
-            let text = refusal
-                .line
-                .strip_prefix("cg-setup: ")
-                .unwrap_or(&refusal.line)
-                .to_string();
-            set_text(dialog, ID_MESSAGE, &text);
-        }
-        Err(refusal) => close(dialog, state, Err(refusal)),
+        Err(refusal) => show_or_close(dialog, state, refusal),
     }
 }
 
@@ -428,7 +472,7 @@ unsafe extern "system" fn procedure(
     match message {
         WM_COMMAND => match (wparam & 0xFFFF) as i32 {
             ID_SUBMIT => submit(dialog, state),
-            ID_KEEP if state.offer == Offer::Pending => close(dialog, state, Ok(Answer::Keep)),
+            ID_KEEP if state.offer == Offer::Pending => keep(dialog, state),
             ID_KEEP => {}
             _ => close(dialog, state, Ok(Answer::Closed(Closed::Cancelled))),
         },

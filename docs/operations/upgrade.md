@@ -330,7 +330,7 @@ $run = Start-Process -FilePath "$dir\cyberguard-agent-<version>-x64-setup.exe" -
 $run.ExitCode
 ```
 
-It runs `Preflight`, the MSI and `Configure`, as an upgrade does, and its codes are [The setup's result](install.md#the-setups-result)'s. Run without `-repair`, the installed version's setup has not been read. A second build of the same version, which a rebuild of a release would be, replaces the first as an upgrade does (read).
+It runs `Preflight`, the MSI and `Configure`, as an upgrade does, and its codes are [The setup's result](install.md#the-setups-result)'s. Run without `-repair`, the installed version's setup has not been read. A second build of the same version, which a rebuild of a release would be, replaces the first as an upgrade does (read), and lifts an isolation of the endpoint, as an uninstallation does and an upgrade does not.
 
 ### No downgrade
 

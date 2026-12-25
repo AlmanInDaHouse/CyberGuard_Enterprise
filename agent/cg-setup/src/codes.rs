@@ -54,6 +54,10 @@ pub const PURGE_REFUSED: u8 = 46;
 /// The purge may have removed some of the data, or its outcome is unread.
 pub const PURGE_INCOMPLETE: u8 = 47;
 
+/// The purge step could not remove the isolation's filters, and changed
+/// nothing else (SPEC-024's second Amendment 2026-12-25, point 6).
+pub const PURGE_ISOLATION_KEPT: u8 = 50;
+
 // The custody verb, `cg-setup`'s alone, which the setup never exits with
 // (SPEC-024 Amendment 2026-11-19, point 10).
 /// Refused, nothing changed.

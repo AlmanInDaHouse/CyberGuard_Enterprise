@@ -11,10 +11,11 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cg_agent::service::command_key::CommandKey;
 use cg_setup::codes;
 use cg_setup::dialog::{
-    self, Observe, Settings, ID_ANCHOR_PATH, ID_CANCEL, ID_FINGERPRINTS, ID_HEARTBEAT_URL,
-    ID_INTRO, ID_KEEP, ID_MESSAGE, ID_SERVER_URL, ID_SUBMIT, ID_TOKEN,
+    self, Observe, Settings, ID_ANCHOR_PATH, ID_CANCEL, ID_COMMAND_KEY, ID_FINGERPRINTS,
+    ID_HEARTBEAT_URL, ID_INTRO, ID_KEEP, ID_MESSAGE, ID_SERVER_URL, ID_SUBMIT, ID_TOKEN,
 };
 use cg_setup::preflight::Staged;
 use cg_setup::wizard::{Answer, Closed, Fields, Offer, Starter};
@@ -31,13 +32,16 @@ use zeroize::Zeroizing;
 const TOKEN: &str = "s71-dialog-enrollment-token-QUJDREVGR0g";
 const EM_SETSEL: u32 = 0x00B1;
 const EM_GETPASSWORDCHAR: u32 = 0x00D2;
-const FIELDS: [i32; 5] = [
+const FIELDS: [i32; 6] = [
     ID_SERVER_URL,
     ID_HEARTBEAT_URL,
     ID_ANCHOR_PATH,
     ID_FINGERPRINTS,
     ID_TOKEN,
+    ID_COMMAND_KEY,
 ];
+/// A command key as `command-key.js` prints it.
+const KEY: &str = "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY";
 
 /// The starting process's stand-in.
 struct StandIn(Arc<AtomicBool>);
@@ -152,6 +156,7 @@ fn staged(marker: &str) -> Staged {
         config: Zeroizing::new(String::new()),
         anchor: Vec::new(),
         fingerprints: BTreeSet::from([marker.to_string()]),
+        command_key: None,
     }
 }
 
@@ -163,6 +168,7 @@ struct Taken {
     anchor_path: String,
     fingerprints: String,
     token: String,
+    command_key: String,
 }
 
 impl Taken {
@@ -173,6 +179,7 @@ impl Taken {
             anchor_path: fields.anchor_path.clone(),
             fingerprints: fields.fingerprints.clone(),
             token: fields.token.to_string(),
+            command_key: fields.command_key.clone(),
         }
     }
 }
@@ -335,6 +342,7 @@ fn package_dialog_a_valid_submission_gives_the_fields_input() {
             anchor_path: anchor.into(),
             fingerprints: fingerprints.into(),
             token: token.into(),
+            command_key: String::new(),
         }]
     );
     match &run.outcome {
@@ -408,6 +416,80 @@ fn package_dialog_a_refused_field_is_shown_and_asked_again() {
         other => panic!("40 was expected: {other:?}"),
     }
     the_token_is_cleared(&run);
+}
+
+// --- The command key (SPEC-024's second Amendment 2026-12-25, point 2) -----------
+
+/// The key's field is single-line and shows what it holds, which is public;
+/// its label says that it is optional, that without a key the agent takes no
+/// order from the server, and which variable it is.
+#[test]
+fn install_ac_021_the_dialog_asks_for_an_optional_command_key() {
+    for offer in [Offer::Fresh, Offer::Pending] {
+        let texts = Mutex::new(Vec::new());
+        show(offer, MINUTE, running(), vec![], |dialog| {
+            let style = dialog.style(ID_COMMAND_KEY);
+            assert_eq!(style & ES_PASSWORD as u32, 0, "{offer:?}: not masked");
+            assert_eq!(style & ES_MULTILINE as u32, 0, "{offer:?}: single-line");
+            *texts.lock().unwrap() = labels(dialog);
+            dialog.click(ID_CANCEL);
+        });
+        let texts = texts.into_inner().unwrap();
+        let label = texts
+            .iter()
+            .find(|text| text.contains("CG_COMMAND_KEY"))
+            .unwrap_or_else(|| panic!("the key's label in {texts:#?}"));
+        for fragment in ["Command key (optional", "Without", "takes no order"] {
+            assert!(label.contains(fragment), "{fragment}: {label}");
+        }
+    }
+}
+
+/// A submission gives the key as typed, with the other fields.
+#[test]
+fn install_ac_021_a_submission_gives_the_command_key() {
+    let run = show(
+        Offer::Fresh,
+        MINUTE,
+        running(),
+        vec![Ok(staged("accepted"))],
+        |dialog| {
+            dialog.fill(&valid());
+            dialog.set(ID_COMMAND_KEY, KEY);
+            dialog.click(ID_SUBMIT);
+        },
+    );
+    assert_eq!(run.taken.len(), 1);
+    assert_eq!(run.taken[0].command_key, KEY);
+}
+
+/// A choice to keep gives the key too, and none when the field is empty; a
+/// malformed one shows its refusal, as a submission's does, and keeps the
+/// dialog open.
+#[test]
+fn install_ac_021_a_choice_to_keep_gives_the_command_key() {
+    for typed in [KEY, "none", ""] {
+        let run = show(Offer::Pending, MINUTE, running(), vec![], |dialog| {
+            dialog.set(ID_TOKEN, TOKEN);
+            dialog.set(ID_COMMAND_KEY, &KEY[..42]);
+            dialog.click(ID_KEEP);
+            let message = dialog.text(ID_MESSAGE);
+            assert!(message.starts_with("invalid input: "), "{message}");
+            assert!(message.contains("CG_COMMAND_KEY"), "{message}");
+            assert!(!message.contains(&KEY[..42]), "{message}");
+            assert_eq!(dialog.text(ID_TOKEN), TOKEN, "the fields as they were");
+            dialog.set(ID_COMMAND_KEY, typed);
+            dialog.click(ID_KEEP);
+        });
+        match &run.outcome {
+            Ok(Answer::Keep(key)) => {
+                assert_eq!(key, &CommandKey::parse(typed), "{typed:?}")
+            }
+            other => panic!("{typed:?}: {other:?}"),
+        }
+        assert!(run.taken.is_empty());
+        the_token_is_cleared(&run);
+    }
 }
 
 // --- Closing -------------------------------------------------------------------
@@ -522,6 +604,7 @@ fn package_dialog_a_pending_host_offers_to_keep() {
             ID_ANCHOR_PATH,
             ID_FINGERPRINTS,
             ID_TOKEN,
+            ID_COMMAND_KEY,
             ID_MESSAGE,
         ];
         for pair in ids.windows(2) {
@@ -542,7 +625,7 @@ fn package_dialog_a_pending_host_offers_to_keep() {
         dialog.set(ID_TOKEN, TOKEN);
         dialog.click(ID_KEEP);
     });
-    assert!(matches!(run.outcome, Ok(Answer::Keep)));
+    assert!(matches!(run.outcome, Ok(Answer::Keep(None))));
     assert!(run.taken.is_empty());
     the_token_is_cleared(&run);
 }
@@ -553,6 +636,22 @@ unsafe extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
     // SAFETY: `list` is the Vec `controls` passes, for the call.
     unsafe { (*(list as *mut Vec<isize>)).push(window as isize) };
     1
+}
+
+/// The dialog's texts, its labels among them.
+fn labels(dialog: Dialog) -> Vec<String> {
+    let mut list: Vec<isize> = Vec::new();
+    // SAFETY: the callback writes into `list`, which outlives the call.
+    unsafe {
+        EnumChildWindows(
+            dialog.hwnd(),
+            Some(collect),
+            std::ptr::addr_of_mut!(list) as LPARAM,
+        )
+    };
+    list.into_iter()
+        .map(|window| text_of(window as HWND))
+        .collect()
 }
 
 /// Each control of the dialog: its class and its identifier.
@@ -581,7 +680,7 @@ fn controls(dialog: Dialog) -> Vec<(String, i32)> {
         .collect()
 }
 
-/// The dialog's controls are its five fields, its buttons and its texts
+/// The dialog's controls are its six fields, its buttons and its texts
 /// alone: no control shows the token and none picks a file (points 4 and 6).
 #[test]
 fn package_dialog_its_controls_are_the_fields_the_buttons_and_texts_alone() {
@@ -606,7 +705,7 @@ fn package_dialog_its_controls_are_the_fields_the_buttons_and_texts_alone() {
         };
         let mut fields = FIELDS.to_vec();
         fields.sort();
-        assert_eq!(of("Edit"), fields, "{offer:?}: the five fields");
+        assert_eq!(of("Edit"), fields, "{offer:?}: the six fields");
         let mut buttons = buttons;
         buttons.sort();
         assert_eq!(of("Button"), buttons, "{offer:?}: its buttons");

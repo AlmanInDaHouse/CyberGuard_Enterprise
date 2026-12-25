@@ -246,6 +246,9 @@ fn package_setup_executable_a_command_line_burn_did_not_form_is_40() {
         &["purge", "--bootstrap=x"],
         &["purge", "--confirm=yes", "--action=x"],
         &["purge", "--action=4", "--action=4"],
+        &["preflight", "--command-key=none", "--command-key=none"],
+        &["configure", "--command-key=none"],
+        &["purge", "--command-key=none"],
     ] {
         let run = run_filtered(arguments, &[]);
         assert_eq!(run.code, 40, "{arguments:?}: {run:?}");
@@ -282,6 +285,9 @@ fn package_setup_executable_each_verb_checks_the_elevation_first() {
         &["purge", "--confirm=yes"],
         &["purge", "--confirm=yes", "--action=6"],
         &["purge", "--confirm=yes", "--action=4"],
+        &["purge", "--confirm=", "--action=4"],
+        &["preflight", "--command-key=none"],
+        &["preflight", "--command-key=of no form"],
     ] {
         let run = run_filtered(arguments, &[]);
         assert_eq!(run.code, 21, "{arguments:?}: {run:?}");
