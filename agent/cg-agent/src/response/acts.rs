@@ -10,7 +10,9 @@ use std::sync::Mutex;
 
 use super::filters::{self, Filter};
 use super::wfp::{self, Refusal};
-use super::{kill, resolvers, Acts, Detail, Ending, Filters, KillTarget, NotInstalled, Plan};
+use super::{
+    adapters, kill, resolvers, Acts, Detail, Ending, Filters, KillTarget, NotInstalled, Plan,
+};
 use crate::paths::DevicePathMap;
 
 /// The acts of the installed service.
@@ -88,13 +90,15 @@ impl Acts for InstalledActs {
     }
 
     fn isolate(&self, plan: &Plan) -> Result<(), Detail> {
-        for_this_program(|program| filters::set(plan, program))
+        let adapters = adapters::to(&plan.server);
+        for_this_program(|program| filters::set(plan, program, &adapters))
             .and_then(|set| wfp::apply(&set))
             .map_err(refused)
     }
 
     fn replace_server(&self, server: &[SocketAddr]) -> Result<(), Detail> {
-        for_this_program(|program| filters::server(server, program))
+        let adapters = adapters::to(server);
+        for_this_program(|program| filters::server(server, program, &adapters))
             .and_then(|permits| wfp::replace_server(&permits))
             .map_err(refused)
     }

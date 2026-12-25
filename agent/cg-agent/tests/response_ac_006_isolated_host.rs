@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use cg_agent::response::acts::InstalledActs;
 use cg_agent::response::filters::{self, Part};
-use cg_agent::response::{wfp, Acts, Filters, Plan};
+use cg_agent::response::{adapters, wfp, Acts, Filters, Plan};
 use response_runner::*;
 use windows_sys::Win32::Foundation::FWP_E_ALREADY_EXISTS;
 
@@ -36,6 +36,8 @@ const SERVER: &str = "github.com";
 const OTHER: &str = "www.microsoft.com";
 /// A resolver outside that is not this host's.
 const OUTSIDE_RESOLVER: &str = "1.1.1.1:53";
+/// The variable with the name of the WSL 2 distribution the job made.
+const GUEST: &str = "CG_RESPONSE_TESTS_GUEST";
 
 #[test]
 #[ignore = "a helper process of these tests, not a test"]
@@ -150,6 +152,83 @@ fn response_ac_006_an_isolated_host_reaches_its_server_alone() {
     assert_eq!(echoes(outside_resolver.ip()), echoed);
 }
 
+/// A machine behind this host's own address translation, a WSL 2 distribution
+/// the job makes: its traffic is no program's of the host, and the layers of
+/// the connections and of the forwarding let it through.
+#[test]
+fn response_ac_006_a_machine_behind_the_host_is_cut() {
+    let name = std::env::var(GUEST).expect("the name of a WSL 2 distribution");
+    let elsewhere = resolved(OTHER, 80);
+    let reaches = |when: &str| {
+        let output = std::process::Command::new("wsl.exe")
+            .args(["-d", &name, "-e", "nc", "-z", "-w", "5"])
+            .args([elsewhere.ip().to_string(), elsewhere.port().to_string()])
+            .output()
+            .expect("run a program of the machine's");
+        note(&format!("a machine behind the host, {when}"), &output);
+        output.status.success()
+    };
+    let acts = InstalledActs::new();
+    assert!(reaches("before"));
+    let _isolation = Isolation::allowed();
+    acts.isolate(&whole_plan()).expect("isolate");
+    assert!(!reaches("isolated"));
+    assert!(connects(resolved(SERVER, 443)), "the agent goes on");
+    acts.release().expect("release");
+    assert!(reaches("after"));
+}
+
+/// The adapter the server is reached through stays open to its frames: a host
+/// whose server is a virtual machine beside it is not cut from it. The server
+/// is here the machine behind the host itself.
+#[test]
+fn response_ac_006_a_server_that_is_a_virtual_machine_is_reached() {
+    let name = std::env::var(GUEST).expect("the name of a WSL 2 distribution");
+    let run = |command: &str| {
+        std::process::Command::new("wsl.exe")
+            .args(["-d", &name, "-e", "sh", "-c", command])
+            .output()
+            .expect("run a program of the machine's")
+    };
+    let shown = run("ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1");
+    let address: IpAddr = String::from_utf8_lossy(&shown.stdout)
+        .trim()
+        .parse()
+        .expect("the machine's address");
+    let listens = |port: &str| {
+        std::process::Command::new("wsl.exe")
+            .args(["-d", &name, "-e", "nc", "-lk", "-p", port, "-e", "true"])
+            .spawn()
+            .expect("listen in the machine")
+    };
+    let mut listening = [listens("8443"), listens("8444")];
+    let (server, other) = (
+        SocketAddr::new(address, 8443),
+        SocketAddr::new(address, 8444),
+    );
+    for to in [server, other] {
+        let since = std::time::Instant::now();
+        while !connects(to) {
+            assert!(since.elapsed() < Duration::from_secs(20), "before: {to}");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+    let _isolation = Isolation::allowed();
+    let acts = InstalledActs::new();
+    let plan = Plan {
+        server: vec![server],
+        resolvers: Vec::new(),
+    };
+    acts.isolate(&plan).expect("isolate");
+    assert!(connects(server), "isolated");
+    assert!(!connects(other), "and no other port of the same machine");
+    acts.release().expect("release");
+    for listening in &mut listening {
+        let _ = listening.kill();
+        let _ = listening.wait();
+    }
+}
+
 /// Without a resolver in the plan, a server given by address, no DNS leaves.
 #[test]
 fn response_ac_006_a_server_by_address_leaves_no_dns() {
@@ -179,7 +258,7 @@ fn response_ac_006_a_transaction_that_fails_half_way_leaves_nothing() {
     let _isolation = Isolation::allowed();
     let program = wfp::application(&std::env::current_exe().expect("this executable"))
         .expect("name this executable");
-    let mut set = filters::set(&whole_plan(), &program);
+    let mut set = filters::set(&whole_plan(), &program, &[]);
     // The last one has the key of the first, which Windows refuses.
     set.push(set[0].clone());
     let refusal = wfp::apply(&set).expect_err("the transaction fails");
@@ -206,7 +285,7 @@ fn response_ac_006_a_partial_isolation_is_made_whole() {
     let acts = InstalledActs::new();
     let plan = whole_plan();
     acts.isolate(&plan).expect("isolate");
-    let set = filters::set(&plan, &[]);
+    let set = filters::set(&plan, &[], &adapters::to(&plan.server));
     let keys = |mut keys: Vec<u128>| {
         keys.sort_unstable();
         keys
@@ -282,5 +361,8 @@ fn response_ac_006_the_permits_follow_the_server() {
         .iter()
         .filter(|filter| filter.mark.is_some_and(|mark| mark.part == Part::Server))
         .count();
-    assert_eq!(servers, 2, "one address at both layers");
+    assert_eq!(
+        servers, 4,
+        "one address at both layers, and the adapter to it at the frames' two"
+    );
 }

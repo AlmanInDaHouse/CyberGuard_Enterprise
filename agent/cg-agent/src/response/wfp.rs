@@ -28,7 +28,7 @@ use windows_sys::Win32::System::Rpc::RPC_C_AUTHN_WINNT;
 
 use super::filters::{
     Action, Condition, Filter, Found, Layer, Life, Mark, Part, PROVIDER, PROVIDER_SERVICE,
-    SUBLAYER, SUBLAYER_WEIGHT,
+    SUBLAYER, SUBLAYER_WEIGHT, VIRTUAL_MACHINES,
 };
 use crate::custody::{wide, Descriptor};
 
@@ -198,6 +198,8 @@ fn layer_key(layer: Layer) -> GUID {
         Layer::AcceptV6 => FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6,
         Layer::ForwardV4 => FWPM_LAYER_IPFORWARD_V4,
         Layer::ForwardV6 => FWPM_LAYER_IPFORWARD_V6,
+        Layer::FrameIn => FWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET,
+        Layer::FrameOut => FWPM_LAYER_OUTBOUND_MAC_FRAME_ETHERNET,
     }
 }
 
@@ -439,17 +441,10 @@ fn add(engine: &Engine, filter: &Filter, security: &Descriptor) -> Done {
     let mut name = text(filter.name);
     let mut provider = GUID::from_u128(PROVIDER);
     let mut mark = filter.mark.bytes();
-    // What the conditions point to: a filter has at most one of each.
-    let mut address = FWP_BYTE_ARRAY16 {
-        byteArray16: [0; 16],
-    };
-    let mut program = FWP_BYTE_BLOB {
-        size: 0,
-        data: std::ptr::null_mut(),
-    };
+    let mut values = Values::new();
     let mut conditions = Vec::with_capacity(filter.conditions.len());
     for condition in &filter.conditions {
-        conditions.push(native(condition, &raw mut address, &raw mut program));
+        conditions.push(native(condition, &raw mut values));
     }
 
     // SAFETY: an all-zero FWPM_FILTER0 is a valid one, with no condition, no
@@ -487,14 +482,29 @@ fn add(engine: &Engine, filter: &Filter, security: &Descriptor) -> Done {
     check("add a filter", code)
 }
 
+/// What the values of a filter's conditions point to: a filter has at most one
+/// condition of each kind.
+struct Values {
+    address: FWP_BYTE_ARRAY16,
+    program: FWP_BYTE_BLOB,
+    first: FWP_BYTE_ARRAY6,
+    last: FWP_BYTE_ARRAY6,
+    range: FWP_RANGE0,
+    adapter: u64,
+}
+
+impl Values {
+    fn new() -> Self {
+        // SAFETY: all of it is numbers and pointers, for which zero is a
+        // value.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
 /// `condition` as the platform takes it: what its value points to is written
-/// at `address` or at `program`, which are the caller's to keep until the
-/// filter is added. A port and an IPv4 address are in the host's byte order.
-fn native(
-    condition: &Condition,
-    address: *mut FWP_BYTE_ARRAY16,
-    program: *mut FWP_BYTE_BLOB,
-) -> FWPM_FILTER_CONDITION0 {
+/// at `values`, which is the caller's to keep where it is until the filter is
+/// added. A port and an IPv4 address are in the host's byte order.
+fn native(condition: &Condition, values: *mut Values) -> FWPM_FILTER_CONDITION0 {
     let (field, matches, kind, value) = match condition {
         Condition::Loopback => (
             FWPM_CONDITION_FLAGS,
@@ -505,13 +515,15 @@ fn native(
             },
         ),
         Condition::Application(id) => {
-            // SAFETY: the caller's blob; the platform only reads through it.
-            unsafe {
-                *program = FWP_BYTE_BLOB {
+            // SAFETY: the caller's values; the platform only reads through
+            // the blob.
+            let program = unsafe {
+                (*values).program = FWP_BYTE_BLOB {
                     size: id.len() as u32,
                     data: id.as_ptr().cast_mut(),
                 };
-            }
+                &raw mut (*values).program
+            };
             (
                 FWPM_CONDITION_ALE_APP_ID,
                 FWP_MATCH_EQUAL,
@@ -534,8 +546,11 @@ fn native(
             },
         ),
         Condition::RemoteAddress(std::net::IpAddr::V6(v6)) => {
-            // SAFETY: the caller's array.
-            unsafe { (*address).byteArray16 = v6.octets() };
+            // SAFETY: the caller's values.
+            let address = unsafe {
+                (*values).address.byteArray16 = v6.octets();
+                &raw mut (*values).address
+            };
             (
                 FWPM_CONDITION_IP_REMOTE_ADDRESS,
                 FWP_MATCH_EQUAL,
@@ -559,6 +574,39 @@ fn native(
             FWP_UINT16,
             FWP_CONDITION_VALUE0_0 { uint16: *number },
         ),
+        Condition::VirtualMachine => {
+            let (first, last) = VIRTUAL_MACHINES;
+            // SAFETY: the caller's values, among them the two ends the range
+            // points to.
+            let range = unsafe {
+                (*values).first.byteArray6 = first;
+                (*values).last.byteArray6 = last;
+                (*values).range = FWP_RANGE0 {
+                    valueLow: hardware_address(&raw mut (*values).first),
+                    valueHigh: hardware_address(&raw mut (*values).last),
+                };
+                &raw mut (*values).range
+            };
+            (
+                FWPM_CONDITION_MAC_REMOTE_ADDRESS,
+                FWP_MATCH_RANGE,
+                FWP_RANGE_TYPE,
+                FWP_CONDITION_VALUE0_0 { rangeValue: range },
+            )
+        }
+        Condition::Adapter(luid) => {
+            // SAFETY: the caller's values.
+            let adapter = unsafe {
+                (*values).adapter = *luid;
+                &raw mut (*values).adapter
+            };
+            (
+                FWPM_CONDITION_IP_LOCAL_INTERFACE,
+                FWP_MATCH_EQUAL,
+                FWP_UINT64,
+                FWP_CONDITION_VALUE0_0 { uint64: adapter },
+            )
+        }
     };
     FWPM_FILTER_CONDITION0 {
         fieldKey: field,
@@ -566,6 +614,15 @@ fn native(
         conditionValue: FWP_CONDITION_VALUE0 {
             r#type: kind,
             Anonymous: value,
+        },
+    }
+}
+
+fn hardware_address(address: *mut FWP_BYTE_ARRAY6) -> FWP_VALUE0 {
+    FWP_VALUE0 {
+        r#type: FWP_BYTE_ARRAY6_TYPE,
+        Anonymous: FWP_VALUE0_0 {
+            byteArray6: address,
         },
     }
 }

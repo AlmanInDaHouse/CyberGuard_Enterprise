@@ -55,10 +55,27 @@ pub enum Layer {
     /// `_V6`).
     ForwardV4,
     ForwardV6,
+    /// An Ethernet frame that arrives at one of its adapters, or leaves it
+    /// (`FWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET` and `_OUTBOUND_`): the one
+    /// place that sees what a machine behind the host's own address
+    /// translation sends through it.
+    FrameIn,
+    FrameOut,
 }
 
 impl Layer {
-    pub const ALL: [Layer; 6] = [
+    pub const ALL: [Layer; 8] = [
+        Layer::ConnectV4,
+        Layer::ConnectV6,
+        Layer::AcceptV4,
+        Layer::AcceptV6,
+        Layer::ForwardV4,
+        Layer::ForwardV6,
+        Layer::FrameIn,
+        Layer::FrameOut,
+    ];
+    /// Those an isolation blocks whole, at boot too.
+    const CLOSED: [Layer; 6] = [
         Layer::ConnectV4,
         Layer::ConnectV6,
         Layer::AcceptV4,
@@ -66,6 +83,8 @@ impl Layer {
         Layer::ForwardV4,
         Layer::ForwardV6,
     ];
+    /// Those of the frames, where Windows takes no boot-time filter.
+    const FRAMES: [Layer; 2] = [Layer::FrameIn, Layer::FrameOut];
     /// The two of each family where a connection is authorised. Windows
     /// checks an open one again at the layer where it was opened, whichever
     /// way the packet goes, so each permit is at both.
@@ -106,14 +125,28 @@ pub enum Condition {
     RemotePort(u16),
     LocalPort(u16),
     IcmpType(u16),
+    /// The other end's hardware address is of the range Microsoft gives
+    /// virtual machines, [`VIRTUAL_MACHINES`].
+    VirtualMachine,
+    /// The host's adapter, by its LUID, which stays across restarts.
+    Adapter(u64),
 }
+
+/// The first and the last hardware address of the range Hyper-V takes those of
+/// its machines from: a WSL 2 distribution's, a container's with a kernel of
+/// its own, a sandbox's.
+pub const VIRTUAL_MACHINES: ([u8; 6], [u8; 6]) = (
+    [0x00, 0x15, 0x5d, 0x00, 0x00, 0x00],
+    [0x00, 0x15, 0x5d, 0xff, 0xff, 0xff],
+);
 
 /// The part of the set a filter belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
     /// All that stays from an isolation to its release.
     Frame,
-    /// The server's permits, which follow its addresses.
+    /// The server's permits, and those of the adapters the host reaches it
+    /// through, which follow its addresses.
     Server,
 }
 
@@ -177,9 +210,19 @@ impl Mark {
     }
 }
 
-/// The exact set of `plan`, for the agent that Windows names `executable`.
-pub fn set(plan: &Plan, executable: &[u8]) -> Vec<Filter> {
+/// The exact set of `plan`, for the agent that Windows names `executable` and
+/// that reaches its server through the `adapters`.
+pub fn set(plan: &Plan, executable: &[u8], adapters: &[u64]) -> Vec<Filter> {
     let mut frame = always(Life::Persistent);
+    for layer in Layer::FRAMES {
+        frame.push(filter(
+            "CyberGuard isolation: block the virtual machines behind this host",
+            layer,
+            Life::Persistent,
+            Action::Block,
+            vec![Condition::VirtualMachine],
+        ));
+    }
     for resolver in distinct(plan.resolvers.iter().copied()) {
         for protocol in [UDP, TCP] {
             for layer in Layer::of(resolver) {
@@ -198,13 +241,18 @@ pub fn set(plan: &Plan, executable: &[u8]) -> Vec<Filter> {
     }
     frame.extend(always(Life::Boot));
     let mut set = marked(Part::Frame, frame);
-    set.extend(server(&plan.server, executable));
+    set.extend(server(&plan.server, executable, adapters));
     set
 }
 
 /// The server's permits alone: what is put in place of others when its
 /// addresses change (§Operational §5, *Following the server*).
-pub fn server(server: &[SocketAddr], executable: &[u8]) -> Vec<Filter> {
+///
+/// The adapters are there for a host that is a virtual machine itself, whose
+/// server or gateway may be another one of the range that is blocked. Their
+/// permit is of the frames alone: what a program sends through them still
+/// meets the blocks above.
+pub fn server(server: &[SocketAddr], executable: &[u8], adapters: &[u64]) -> Vec<Filter> {
     let addresses = distinct(server.iter().map(|to| (to.ip().to_canonical(), to.port())));
     let permits = addresses.into_iter().flat_map(|(address, port)| {
         Layer::of(address).map(|layer| {
@@ -221,13 +269,24 @@ pub fn server(server: &[SocketAddr], executable: &[u8]) -> Vec<Filter> {
             )
         })
     });
-    marked(Part::Server, permits.collect())
+    let mut permits: Vec<Filter> = permits.collect();
+    for adapter in distinct(adapters.iter().copied()) {
+        for layer in Layer::FRAMES {
+            permits.push(permit(
+                "CyberGuard isolation: permit the adapter to the server",
+                layer,
+                Life::Persistent,
+                vec![Condition::Adapter(adapter)],
+            ));
+        }
+    }
+    marked(Part::Server, permits)
 }
 
 /// What an isolation has whatever its server is, at boot too: the blocks, and
 /// the permits of loopback, DHCP and ICMPv6's neighbour discovery.
 fn always(life: Life) -> Vec<Filter> {
-    let mut filters: Vec<Filter> = Layer::ALL
+    let mut filters: Vec<Filter> = Layer::CLOSED
         .into_iter()
         .map(|layer| {
             filter(
@@ -326,6 +385,8 @@ fn key(layer: Layer, life: Life, action: Action, conditions: &[Condition]) -> u1
         Layer::AcceptV6 => "accept-v6",
         Layer::ForwardV4 => "forward-v4",
         Layer::ForwardV6 => "forward-v6",
+        Layer::FrameIn => "frame-in",
+        Layer::FrameOut => "frame-out",
     };
     let life = match life {
         Life::Persistent => "persistent",
@@ -346,6 +407,8 @@ fn key(layer: Layer, life: Life, action: Action, conditions: &[Condition]) -> u1
             Condition::RemotePort(port) => format!("remote-port={port}"),
             Condition::LocalPort(port) => format!("local-port={port}"),
             Condition::IcmpType(number) => format!("icmp-type={number}"),
+            Condition::VirtualMachine => "virtual-machine".to_string(),
+            Condition::Adapter(luid) => format!("adapter={luid}"),
         });
     }
     let digest = Sha256::digest(words.as_bytes());

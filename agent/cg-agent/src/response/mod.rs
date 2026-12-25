@@ -28,6 +28,8 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(windows)]
 pub mod acts;
+#[cfg(windows)]
+pub mod adapters;
 pub mod channel;
 pub mod command;
 pub mod filters;
