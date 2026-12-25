@@ -168,11 +168,37 @@ describe("silentapi_ac_001 — the agents of a silence's incident", () => {
     }
   });
 
-  test("a viewer answers 403, and a request without a session 401", async () => {
-    const [raised] = await group(ORG, ["SRV-9"]);
+  // Second Amendment 2026-12-25, point 10: a viewer reads how many they are, and not which.
+  test("a viewer reads the group's number in the incident's title, and no agent but the incident's", async () => {
+    const [raised, ids] = await group(ORG, ["SRV-9", "WS-10", "WS-11"]);
+    for (const agentId of ids) {
+      await seedSilence(pool, {
+        orgId: ORG,
+        agentId,
+        since: "2026-12-24T08:00:00.000Z",
+        raised,
+      });
+    }
     const res = await read(viewer, raised.incidentId);
     expect(res.statusCode, res.body).toBe(403);
-    expect(res.body).not.toContain("SRV-9");
+    expect(res.json()).toEqual({ error: "forbidden" });
+
+    const title = "3 agents stopped reporting at once";
+    const detail = await request(apph.app, viewer, "GET", `/v1/incidents/${raised.incidentId}`);
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json()).toMatchObject({ title, alerts: [{ title }] });
+    const list = await request(apph.app, viewer, "GET", "/v1/incidents?limit=200");
+    const items = (list.json() as { items: { incident_id: string; title: string }[] }).items;
+    expect(items.find((i) => i.incident_id === raised.incidentId)?.title).toBe(title);
+    for (const body of [detail.body, list.body]) {
+      for (const hidden of ["SRV-9", "WS-10", "WS-11", ...ids.slice(1)]) {
+        expect(body).not.toContain(hidden);
+      }
+    }
+  });
+
+  test("a request without a session answers 401", async () => {
+    const [raised] = await group(ORG, ["SRV-12"]);
     const none = await apph.app.inject({
       method: "GET",
       url: `/v1/incidents/${raised.incidentId}/silences`,

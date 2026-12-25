@@ -82,6 +82,26 @@ describe("silentapi_ac_001 — an admin's mark", () => {
     expect(await rowsOf(id)).toEqual([row("", "false"), row("false", "true"), row("true", "")]);
   });
 
+  // Second Amendment 2026-12-25, point 11.
+  test.each([
+    [true, "true"],
+    [false, "false"],
+    [null, ""],
+  ])("%j set again on a computer that has it answers 204 and leaves its row", async (set, word) => {
+    const id = await seedAgent(pool, { orgId: ORG, alwaysOn: set });
+    const res = await mark(id, { always_on: set });
+    expect(res.statusCode, res.body).toBe(204);
+    expect(await markOf(pool, id)).toBe(set);
+    expect(await rowsOf(id)).toEqual([
+      {
+        action: "agent.always_on",
+        user_id: admin.userId,
+        outcome: "ok",
+        detail: { from: word, to: word },
+      },
+    ]);
+  });
+
   test("an audit row that cannot be written answers 503 and leaves the mark as it was", async () => {
     const id = await seedAgent(pool, { orgId: ORG, alwaysOn: true });
     await refuseAudit(pool, { targetId: id });

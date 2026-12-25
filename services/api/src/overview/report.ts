@@ -154,12 +154,27 @@ function incidentLines(o: Overview): ReactElement[] {
   ];
 }
 
+/** The built-in rules' titles (SPEC-036), as ingest writes them in `services/ingest/src/silence/rules.ts`:
+ *  the catalog holds none of them, so the overview answers a null title. */
+const BUILT_IN_TITLES: Readonly<Record<string, string>> = {
+  "cg.agent_silent": "Agent stopped reporting",
+  "cg.agent_stopped": "Agent stopped while the computer was on",
+};
+
+/** A rule's title, or why it has none in the catalog: it is built into the server, or it is gone. */
+function ruleTitle(r: Overview["top_rules"][number]): string {
+  if (r.title !== null) return r.title;
+  if (!r.rule_id.startsWith("cg.")) return "not in the catalog";
+  const title = BUILT_IN_TITLES[r.rule_id];
+  return title === undefined ? "built into the server" : `${title}, built into the server`;
+}
+
 function topRuleLines(o: Overview): ReactElement[] {
   if (o.top_rules.length === 0) return [line("tr-none", "No alert of a rule in the period.")];
   return o.top_rules.map((r) =>
     line(
       `tr-${r.rule_id}`,
-      `${r.rule_id}: ${r.title ?? "not in the catalog"}, ${r.alerts} alerts, ${r.suppressed} suppressed`,
+      `${r.rule_id}: ${ruleTitle(r)}, ${r.alerts} alerts, ${r.suppressed} suppressed`,
     ),
   );
 }
