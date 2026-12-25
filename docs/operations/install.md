@@ -964,7 +964,7 @@ No agent's service is left to run the purge. Run a setup of the same version or 
 
 ### An endpoint that is isolated
 
-An uninstallation with the agent's setup, the default one or the purge, gives an isolated endpoint its network back: its `Purge` step removes the isolation's filters before anything else. When Windows refuses, the uninstallation stops there with 50: the agent stays installed, and the endpoint isolated ([The uninstallation's result](#the-uninstallations-result)).
+An uninstallation with the agent's setup, the default one or the purge, gives an isolated endpoint its network back: its `Purge` step removes the isolation's filters before anything else. When Windows refuses, the uninstallation stops there with 50: the agent stays installed, and the endpoint isolated ([The uninstallation's result](#the-uninstallations-result)). One that stops later, with any other code of that table, leaves the agent installed and the endpoint released: the dashboard shows it as released on the host, and only a new order isolates it again.
 
 These leave the endpoint isolated, with no agent on it to obey a release:
 

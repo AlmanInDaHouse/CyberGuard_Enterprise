@@ -106,7 +106,7 @@ When the dashboard answers that nothing was ordered, the code is used up all the
 2. On the host's page, or on **Agents** for several, choose **Release**. Write the reason and the code, and choose **Confirm release**.
 3. The order goes to **Done** and the state to **Not isolated**.
 
-A host marked **Released on the host** or **Isolation undone** keeps that mark until its next order. When you have read it, a release clears it: the order ends **Already so**.
+A host marked **Released on the host** or **Isolation undone** keeps that mark until it is next isolated or released; the end of a process does not clear it. When you have read it, a release does: the order ends **Already so**.
 
 ## What an order's state means
 
@@ -156,7 +156,7 @@ It is what the agent last said. Read it with **Last heartbeat**: a host that is 
 |---|---|---|
 | **Not isolated** | The host has its network. | Nothing. |
 | **Isolated** | The host keeps only its connection to CyberGuard, until it is released. | Go on with the investigation. Release it when it is over. |
-| **Partly isolated** | Some of the filters that isolate it are missing, so part of the traffic may pass. Someone removed them, the agent's service no longer starts with Windows, or the agent was installed again on a host that was still isolated. | Isolate it again, which puts them all back, or release it. |
+| **Partly isolated** | Some of the filters that isolate it are missing, so part of the traffic may pass. Someone removed them, the agent's service no longer starts with Windows, or the agent was installed again on a host that was still isolated and had been restarted in between. | Isolate it again, which puts them all back, or release it. |
 | **Released on the host** | An administrator of that computer lifted the isolation there. The host is not isolated. | Ask who did it. If none of yours did, take it that the attacker is an administrator of that computer, who can lift the next isolation too: cut it off at its switch or its cable. |
 | **Isolation undone** | The agent lifted the isolation, since no answer of the server reached it in the first 5 minutes. The host is not isolated. | Read [A laptop behind a VPN](#a-laptop-behind-a-vpn). |
 | **Isolation unknown** | The agent could not read the host's network filters. | Wait for the next heartbeat. If it goes on, check on the host that `sc.exe query BFE` says it runs. |
@@ -188,9 +188,11 @@ These are **not** cut:
 - **A virtual machine whose hardware address an administrator set by hand,** outside the range Hyper-V gives (`00-15-5D`).
 - **WSL with mirrored networking,** and the virtual machines of products other than Hyper-V. Nobody has tested yet whether an isolation cuts them: count them as not cut, and turn them off.
 
+In the seconds of a start of Windows before its filtering runs, a machine behind the host could still send something.
+
 To know what a host runs, ask its administrator, or look at the host. To keep mirrored networking out of an organization, disable Microsoft's policy *Allow custom networking configuration* for WSL ([WSL's settings in Intune](https://learn.microsoft.com/en-us/windows/wsl/intune), where a group policy is linked too): users then keep the default network, which an isolation cuts.
 
-A host that is itself a virtual machine is isolated as any other. The computer that runs it is not touched.
+A host that is itself a virtual machine is isolated as any other. The computer that runs it is not touched. Two things differ in one that runs on Hyper-V: a virtual machine of its own that shares the network card it reaches the server through is not cut, and if that host comes to reach the server through another card while it is isolated, its agent may lose the server, and the host needs a [release on the host itself](#release-on-the-host-itself).
 
 ## The warning of a false signature
 
@@ -231,13 +233,14 @@ For a host that no order reaches: the server is gone, the agent is revoked, stop
 | 9 | PowerShell does not run as administrator. Nothing was removed. | Open it with **Run as administrator**, and run it again. |
 | 16 | Windows refused, and the host stays isolated. The message gives the step and Windows' code. | Run it again. Then check Windows' filtering service with `sc.exe query BFE`. Then restart the computer and run it once more. |
 
-If code 16 goes on, uninstall the agent with its setup ([install.md](install.md#remove-the-agent-from-an-endpoint)), which removes the filters too and says why when it cannot.
+If code 16 goes on, uninstalling the agent does not help: its setup asks Windows the same, and stops with code 50. The last resort is to disable the agent's service and restart the computer, as [install.md](install.md#release-an-isolated-endpoint-on-the-host) says, with what to do afterwards.
 
 A release on the host is no order: **Response** does not list it, and no code or reason is asked. The host's state and the agent's log are what tell of it.
 
 ## An isolated host whose agent was removed
 
-- **Uninstalled with its setup.** The network is back: the setup removes the isolation first, and when Windows refuses it stops with code 50 and removes nothing ([install.md](install.md#the-uninstallations-result)).
+- **Uninstalled with its setup.** The network is back: the setup removes the isolation first, and when Windows refuses it stops with code 50 and removes nothing ([install.md](install.md#the-uninstallations-result)). It is not when the agent's program was missing or had been replaced, since the setup then cannot tell that the agent is its own ([install.md](install.md#an-endpoint-that-is-isolated)): restart the computer.
+- **An uninstallation that stopped half-way,** with a code other than 50. The agent is still there and the isolation is not: the host reads **Released on the host**. Isolate it again.
 - **Removed in another way,** with `msiexec` for instance. The host stays cut off until Windows starts again. Restart the computer.
 - **Installed again before a restart.** The new agent finds what was left, and the host reads **Partly isolated** or **Isolated**. Release it, on the host itself if the new agent was given no key.
 
@@ -260,7 +263,7 @@ Before you take a server out of service, release every host. **Agents** shows wh
 On the host, in a PowerShell opened with **Run as administrator**. It prints what the agent did with orders and isolations, and changes nothing:
 
 ```powershell
-Get-ChildItem "$env:ProgramData\CyberGuard\agent\logs\agent*.jsonl" | Select-String -SimpleMatch -Pattern 'an order', 'isolation' | ForEach-Object Line
+Get-ChildItem "$env:ProgramData\CyberGuard\agent\logs\agent*.jsonl" | Select-String -SimpleMatch -Pattern 'an order', 'isolation', 'of a kill', 'response channel' | ForEach-Object Line
 ```
 
 Each line has its time, the order's id, what was ordered and how it ended. When Windows refused something, `step` and `code` say what and why. No line names a process, a path or a person.
@@ -270,7 +273,7 @@ Each line has its time, the order's id, what was ordered and how it ended. When 
 | Record | Where | What it holds | Who reads it |
 |---|---|---|---|
 | The order | **Response**, and the host's page; Postgres, `ingest.response_orders` | The host, what was ordered, the reason, who ordered it, the times and how it ended; for a process, its number and its program's path | An admin or an analyst |
-| The act of ordering | **Audit**: `response.isolate`, `response.release` and `response.kill`, with the outcome `ok`, or `denied` for a refused code | Who, when, from which address, on which host, and the order's id; for a process, its event's id. No reason, no path | An admin |
+| The act of ordering | **Audit**: `response.isolate`, `response.release` and `response.kill`, with the outcome `ok`, or `denied` for a refused code | Who, when and from which address; for an order that was made, on which host and the order's id, and for a process its event's id. A refused code made none, so its row names no host. No reason, no path | An admin |
 | The host's state | The host's page; the agent's row in Postgres | The last one alone, with no history | An admin or an analyst |
 | What the agent did | The agent's log on the host | Each order it took or refused, by its id, and each change of the isolation | An administrator of the host |
 
