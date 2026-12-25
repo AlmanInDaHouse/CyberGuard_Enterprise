@@ -38,6 +38,9 @@ const OTHER: &str = "www.microsoft.com";
 const OUTSIDE_RESOLVER: &str = "1.1.1.1:53";
 /// The variable with the name of the WSL 2 distribution the job made.
 const GUEST: &str = "CG_RESPONSE_TESTS_GUEST";
+/// The one with the name of the container the job made, in a machine of its own
+/// whose hardware address is outside Hyper-V's range.
+const OTHER_GUEST: &str = "CG_RESPONSE_TESTS_OTHER_GUEST";
 
 #[test]
 #[ignore = "a helper process of these tests, not a test"]
@@ -169,6 +172,34 @@ fn response_ac_006_a_machine_behind_the_host_is_cut() {
     };
     let acts = InstalledActs::new();
     // Resolved once: a second answer may give another of its addresses.
+    let plan = whole_plan();
+    assert!(reaches("before"));
+    let _isolation = Isolation::allowed();
+    acts.isolate(&plan).expect("isolate");
+    assert!(!reaches("isolated"));
+    assert!(connects(plan.server[0]), "the agent goes on");
+    acts.release().expect("release");
+    assert!(reaches("after"));
+}
+
+/// The same for a machine whose hardware address someone set by hand: what is
+/// of the range then is the host's own adapter toward it.
+#[test]
+fn response_ac_006_a_machine_with_an_address_of_its_own_is_cut() {
+    let name = std::env::var(OTHER_GUEST).expect("the name of a container");
+    let to = format!("http://{}/", resolved(OTHER, 80).ip());
+    let reaches = |when: &str| {
+        let output = std::process::Command::new("docker.exe")
+            .args(["exec", &name, "curl.exe", "-s", "-o", "NUL", "-m", "5", &to])
+            .output()
+            .expect("run a program of the machine's");
+        note(
+            &format!("a machine with an address of its own, {when}"),
+            &output,
+        );
+        output.status.success()
+    };
+    let acts = InstalledActs::new();
     let plan = whole_plan();
     assert!(reaches("before"));
     let _isolation = Isolation::allowed();
