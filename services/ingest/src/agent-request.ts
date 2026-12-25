@@ -51,6 +51,12 @@ export interface AgentRequestRow {
   process_started_at: Date | null;
   previous_process_started_at: Date | null;
   duplicate_signal: string | null;
+  /** The response channel's state as last recorded (SPEC-037 §Data contracts §4); the sequence,
+   *  a bigint, as text. */
+  command_key_id: string | null;
+  command_sequence: string | null;
+  isolation: string | null;
+  isolation_since: Date | null;
 }
 
 /** The certificate a request presented, and the key its envelope is verified under. */
@@ -216,7 +222,8 @@ export async function authenticateAgentRequest(args: {
   try {
     const found = await pool.query<AgentRequestRow>(
       `SELECT pubkey, cert_pem, pending_cert_pem, org_id, revoked_at, process_started_at,
-              previous_process_started_at, duplicate_signal
+              previous_process_started_at, duplicate_signal, command_key_id, command_sequence,
+              isolation, isolation_since
          FROM agents WHERE agent_id = $1`,
       [agentId],
     );
