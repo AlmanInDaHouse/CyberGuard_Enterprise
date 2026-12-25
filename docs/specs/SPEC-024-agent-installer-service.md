@@ -5916,6 +5916,28 @@ with points 1 to 6. A second build of the same version, which only a developer i
 host. §Context's "it adds no sensor or remote command channel" is a record of F2: the channel is
 SPEC-037's. No account, privilege, dependency or service setting changes.
 
+## Amendment 2026-12-25 (third): the command key and the isolation, in the cases the text left open
+
+**Status.** Claude Code's, inside the two amendments Manuel ratified that day. No input, code, route or privilege is added.
+
+**What surfaced it.** The implementation of the second Amendment 2026-12-25 and of the first.
+
+**The amendment.** The points are the second Amendment's, unless said.
+
+1. **The record (point 3).** `setup-attempt.json` stays at format 1, and `command_key` is in it only when a key was given. A record without it is the one earlier setups write and read.
+2. **Its way to a running service (point 3).** Preflight stops the service, as on every route, and Configure's own start carries the argument. If another program started the service in between, that start is refused and Configure exits 41, so a key that did not arrive never passes for one that did.
+3. **The start with a key (point 3)** takes the instance lock, reads the layout of the data directories and checks them, and only then writes the key: 1 or 10 of the lock, 13 of the directories and 5 of a migration's leave `response.json` as it was, and so does code 2 for a console installation's layout. What the start reads after it, the configuration (2), the anchor (6) and the identity (5), can still stop it with the key already written, which harms nothing: the key is the one the operator gave. A `response.json` that is not SYSTEM's alone is replaced by one with the key given; with `none` it is left, since the agent already takes no key from it.
+4. **The wizard (point 2).** The field's label is *Command key (optional, CG_COMMAND_KEY)*, with what `none` does, in the form of the dialog's others. A pending host's choice to keep its configuration takes the key too. A value typed wins over `CG_COMMAND_KEY`; an empty field leaves the variable's.
+5. **The order of 24 (point 1).** It comes with the inputs: what the state of the host refuses comes before it (22, 27, 28, 30), and 26 and 29 after. Nothing has changed at any of them.
+6. **The custody verb (point 4)** reads `response.json` as it reads the identity: an administrator cannot read its owner, so it is the agent's beside a mark of SYSTEM's and foreign without one.
+7. **The uninstallation (point 6).**
+   - An agent's executable that is missing, or whose version cannot be read, does not meet the condition: nothing is lifted and no 50 is answered, and an isolated host stays cut until Windows restarts (point 7). Refusing instead would leave a damaged product that can be neither repaired nor removed.
+   - When the condition holds, code 50 is also the answer when the filtering platform cannot be opened, with its service, the Base Filtering Engine, stopped. It then stops the uninstallation of an isolated host or not, since nothing can say whether filters are left.
+   - The filters go first, while the agent still runs. An `isolate` obeyed between that and the removal of the service leaves the host cut until Windows restarts, which is how an uninstallation that meets the condition and fails after the service is gone (point 7) can still leave filters; a purge refused or cut short after it (26, 27, 28, 31, 40, 46 or 47) leaves the product installed and the host released, which the agent reports as `released_locally`.
+8. **A `SHUTDOWN` with no `PRESHUTDOWN` before it** (the first Amendment 2026-12-25), which can reach a service that became `RUNNING` between the two, keeps the 60 and 58 seconds; Windows ends it at its own time.
+
+**Effect.** install_ac_021 and install_ac_023 assert points 1 to 7 where a test can hold them. The runbook has point 7's cases. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.
