@@ -3,6 +3,7 @@ import { z } from "zod";
 import { appendAudit } from "../auth/audit.js";
 import type { RequestContext } from "../auth/service.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../errors.js";
+import { type ChannelColumns, type ChannelStatus, channelStatus } from "../response/channel.js";
 import { asStore, fromStore, inTransaction } from "../stores.js";
 import {
   UUID,
@@ -18,8 +19,9 @@ import {
 /**
  * SPEC-026 §Data contracts §3, *Agents*: the inventory of the org's agents, an admin's and an
  * analyst's, and an agent's revocation, an admin's (§Operational §1). The inventory answers §Data
- * contracts §1's `SELECT` grant on `agents`, `org_id` aside: never an agent's key or certificate,
- * which the api's runtime role cannot read. A revocation commits with its `audit_log` row
+ * contracts §1's `SELECT` grant on `agents`, `org_id` aside, and what the agent says of its
+ * response channel (SPEC-037 §Data contracts §7): never an agent's key or certificate, which the
+ * api's runtime role cannot read. A revocation commits with its `audit_log` row
  * (ADR-0022 Amendment 2026-11-20, §Operational §5): a failure of the row rolls it back and
  * answers 503. It is write-once in the database, which takes its own time for it (SPEC-025).
  */
@@ -38,7 +40,17 @@ export const RevokeBody = z
 /** §1's `SELECT` grant on `agents`, `org_id` aside: what the inventory answers. */
 const AGENT_COLUMNS = `agent_id, enrolled_at, expires_at, last_seen, enrolled_by_token_id,
               hostname, platform, agent_version, revoked_at, revocation_reason,
-              duplicate_signal, duplicate_signal_at`;
+              duplicate_signal, duplicate_signal_at, command_key_id, isolation, isolation_since,
+              command_state_at, command_signature_refused_at`;
+
+/** Whether the agent takes the api's orders, and the last it said of its isolation. */
+export interface AgentResponse {
+  status: ChannelStatus;
+  isolation: string | null;
+  isolation_since: string | null;
+  state_changed_at: string | null;
+  signature_refused_at: string | null;
+}
 
 export interface AgentItem {
   agent_id: string;
@@ -53,20 +65,25 @@ export interface AgentItem {
   revocation_reason: string | null;
   duplicate_signal: string | null;
   duplicate_signal_at: string | null;
+  response: AgentResponse;
 }
 
 type AgentRow = Omit<
   AgentItem,
-  "enrolled_at" | "expires_at" | "last_seen" | "revoked_at" | "duplicate_signal_at"
-> & {
-  enrolled_at: Date;
-  expires_at: Date;
-  last_seen: Date | null;
-  revoked_at: Date | null;
-  duplicate_signal_at: Date | null;
-};
+  "enrolled_at" | "expires_at" | "last_seen" | "revoked_at" | "duplicate_signal_at" | "response"
+> &
+  ChannelColumns & {
+    enrolled_at: Date;
+    expires_at: Date;
+    last_seen: Date | null;
+    revoked_at: Date | null;
+    duplicate_signal_at: Date | null;
+    isolation: string | null;
+    isolation_since: Date | null;
+    command_signature_refused_at: Date | null;
+  };
 
-function agentItem(row: AgentRow): AgentItem {
+function agentItem(row: AgentRow, commandKeyId: string): AgentItem {
   return {
     agent_id: row.agent_id,
     enrolled_at: row.enrolled_at.toISOString(),
@@ -80,10 +97,18 @@ function agentItem(row: AgentRow): AgentItem {
     revocation_reason: row.revocation_reason,
     duplicate_signal: row.duplicate_signal,
     duplicate_signal_at: iso(row.duplicate_signal_at),
+    response: {
+      status: channelStatus(row, commandKeyId),
+      isolation: row.isolation,
+      isolation_since: iso(row.isolation_since),
+      state_changed_at: iso(row.command_state_at),
+      signature_refused_at: iso(row.command_signature_refused_at),
+    },
   };
 }
 
-export function createAgentsService(rawPool: Pool) {
+/** `commandKeyId` is the api's own command key's, which an agent takes orders of. */
+export function createAgentsService(rawPool: Pool, commandKeyId: string) {
   const pool = asStore(rawPool);
 
   return {
@@ -131,7 +156,7 @@ export function createAgentsService(rawPool: Pool) {
       const rows = r.rows.slice(0, limit);
       const last = rows.at(-1);
       return {
-        items: rows.map(agentItem),
+        items: rows.map((row) => agentItem(row, commandKeyId)),
         next_cursor:
           r.rows.length > limit && last ? encodeCursor(last.micros, last.agent_id) : null,
       };
@@ -148,7 +173,7 @@ export function createAgentsService(rawPool: Pool) {
       );
       const row = r.rows[0];
       if (!row) throw new NotFoundError();
-      return agentItem(row);
+      return agentItem(row, commandKeyId);
     },
 
     /** `POST /v1/agents/:id/revoke`: 404 for an agent of no org's or another's, 409

@@ -26,3 +26,40 @@ export async function throwawayDatabase(
   await runMigrations({ API_PG_URL: url.toString() });
   return { url: url.toString(), drop };
 }
+
+export interface ChannelAgent {
+  orgId: string;
+  hostname?: string;
+  /** The pin it reports; `null` for none. Absent, the agent never had the channel. */
+  keyId?: string | null;
+  /** The last sequence it accepted; 0 by default. */
+  sequence?: number;
+  isolation?: string;
+  isolationSince?: string | null;
+  revoked?: boolean;
+}
+
+/** An agent of `orgId` whose response columns are as ingest writes them (migration 0015). */
+export async function seedAgent(pool: pg.Pool, a: ChannelAgent): Promise<string> {
+  const id = globalThis.crypto.randomUUID();
+  const channel = a.keyId !== undefined;
+  await pool.query(
+    `INSERT INTO ingest.agents
+            (agent_id, org_id, pubkey, cert_pem, expires_at, hostname, revoked_at,
+             command_key_id, command_sequence, isolation, isolation_since, command_state_at)
+     VALUES ($1, $2, '\\x00', 'c', now() + interval '90 days', $3,
+             CASE WHEN $4 THEN now() END, $5, $6, $7, $8, CASE WHEN $9 THEN now() END)`,
+    [
+      id,
+      a.orgId,
+      a.hostname ?? `host-${id.slice(0, 8)}`,
+      a.revoked ?? false,
+      a.keyId ?? null,
+      channel ? (a.sequence ?? 0) : null,
+      channel ? (a.isolation ?? "none") : null,
+      a.isolationSince ?? null,
+      channel,
+    ],
+  );
+  return id;
+}

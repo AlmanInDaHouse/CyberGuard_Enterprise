@@ -23,7 +23,7 @@ import { TokenIssueBody, type TokensService, createTokensService } from "./token
 export function registerFleetRoutes(
   app: FastifyInstance,
   services: Services,
-  agents: AgentsService = createAgentsService(services.pg),
+  agents: AgentsService = createAgentsService(services.pg, services.commandKey.id),
   tokens: TokensService = createTokensService(services.pg),
 ): void {
   const requireSession = makeRequireSession(services);

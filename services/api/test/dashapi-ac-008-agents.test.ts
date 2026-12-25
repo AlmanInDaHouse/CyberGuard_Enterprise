@@ -21,7 +21,8 @@ const ANALYST = "tok-dashapi008-analyst";
 /** Ingest enrolls the org `default` alone (SPEC-025 §Operational §1). */
 const DEFAULT_ADMIN = "tok-dashapi008-default-admin";
 
-/** §1's `SELECT` grant on `agents`, `org_id` aside. */
+/** §1's `SELECT` grant on `agents`, `org_id` aside; and `response`, what the agent says of the
+ *  response channel (SPEC-037 §Data contracts §7; responseapi_ac_006). */
 const COLUMNS = [
   "agent_id",
   "agent_version",
@@ -33,6 +34,7 @@ const COLUMNS = [
   "hostname",
   "last_seen",
   "platform",
+  "response",
   "revocation_reason",
   "revoked_at",
 ];
