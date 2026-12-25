@@ -40,6 +40,7 @@ use windows_sys::Win32::System::Services::{
 };
 
 use super::adoption;
+use super::command_key;
 use super::migration::{self, Environment, Injected, Point, Prepared, Start, Stop, Watch};
 use super::purge;
 use super::{
@@ -309,9 +310,10 @@ async fn serve(
     // parent, as the file log checks them (code 13); absent, `agent.toml` is
     // absent too. The Amendment 2026-11-09, item 6: an adoption asked for
     // comes first, under the lock, and the start goes on from what it
-    // committed.
-    let start = match migration::parse_start(&arguments) {
-        Ok(start) => start,
+    // committed. SPEC-024's second Amendment 2026-12-25, point 3: a command
+    // key comes next, under the lock too.
+    let (start, key) = match command_key::parse_start(&arguments) {
+        Ok(asked) => asked,
         Err(line) => return failed(2, line),
     };
     // SPEC-024 Amendment 2026-11-15, point 4: the purge reads no
@@ -321,6 +323,7 @@ async fn serve(
         return tokio::task::block_in_place(|| purge_start(paths));
     }
     let mut _instance_lock = None;
+    let mut given = None;
     let prepared = {
         let environment = Environment::service(paths.clone(), &SERVICE_WATCH);
         let mut lock = || {
@@ -332,10 +335,11 @@ async fn serve(
                     _instance_lock = Some(lock);
                     Ok(())
                 }
-                // The adoption changes the host only under the lock.
+                // The adoption and the key change the host only under the
+                // lock.
                 LockOutcome::Unprivileged => Err(Stop::Refused {
                     code: 1,
-                    line: stderr_lock_failed("the adoption's token cannot create the lock", 5),
+                    line: stderr_lock_failed("the start's token cannot create the lock", 5),
                 }),
                 outcome => Err(Stop::Refused {
                     code: outcome.exit_code().unwrap_or(1),
@@ -346,6 +350,16 @@ async fn serve(
         tokio::task::block_in_place(|| {
             if let Start::Adopt(fingerprints) = &start {
                 adoption::adopt(&environment, fingerprints, &mut lock)?;
+            }
+            if let Some(key) = &key {
+                let file = StateFile::installed(&environment.paths);
+                given = Some(command_key::prepare_start(
+                    &environment,
+                    file,
+                    key,
+                    &mut lock,
+                )?);
+                return Ok(Prepared::Plain);
             }
             migration::prepare_start(&environment)
         })
@@ -413,6 +427,9 @@ async fn serve(
     }
     crate::log_agent_starting(&config);
     tracing::info!(component = "service", "running as the Windows service");
+    if let Some(given) = &given {
+        given.log();
+    }
 
     if status.running() {
         events.write(&running_entry());
@@ -454,12 +471,13 @@ async fn serve(
     // custody, for SPEC-025's renewal.
     let sets = crate::identity::sets::IdentitySets::installed(&config, &identity_custody);
     // SPEC-037 §Operational §7: the response channel on its own state, in
-    // SYSTEM's custody.
+    // SYSTEM's custody, the one a key given to this start was written in.
     let response = tokio::task::block_in_place(|| {
-        Setup::service(
-            State::open(StateFile::installed(&paths)),
-            Arc::new(InstalledActs::new()),
-        )
+        let state = given.map_or_else(
+            || State::open(StateFile::installed(&paths)),
+            |given| given.state,
+        );
+        Setup::service(state, Arc::new(InstalledActs::new()))
     });
     let options = crate::SecureOptions { sets, response };
     let outcome = crate::run_secure_with(

@@ -98,7 +98,7 @@ pub enum Choice {
 /// item 6).
 const ADOPT: &str = "--adopt-staged-config";
 /// The start argument that asks for the purge (Amendment 2026-11-15, point 4).
-const PURGE: &str = "--purge";
+pub(super) const PURGE: &str = "--purge";
 
 /// What the start arguments ask for (item 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,9 +173,10 @@ pub enum Start {
 
 /// The SCM start arguments after the service's name (item 1, item 6 of the
 /// Amendment 2026-11-09, point 4 of the Amendment 2026-11-15 and point 2 of
-/// the Amendment 2026-11-20, which refuses the migration's argument): the
-/// error is code 2's whole line, which never repeats a value. The migration's
-/// own `parse_start_arguments` is no longer the start's.
+/// the Amendment 2026-11-20, which refuses the migration's argument), but the
+/// command key's, which `command_key::parse_start` takes out first: the error
+/// is code 2's whole line, which never repeats a value. The migration's own
+/// `parse_start_arguments` is no longer the start's.
 pub fn parse_start(arguments: &[String]) -> Result<Start, String> {
     if arguments.iter().any(|argument| argument == PURGE) {
         if arguments.len() != 1 {

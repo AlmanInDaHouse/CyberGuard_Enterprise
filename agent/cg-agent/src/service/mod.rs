@@ -14,10 +14,10 @@
 //! `ERROR_SERVICE_SPECIFIC_ERROR` and the cause's code. The Application log
 //! gets entries 1000 to 1003 under the source `CyberGuardAgent`. A start
 //! asked to by its SCM start arguments adopts the configuration the setup
-//! staged (`adoption`), or removes the product's data from the host
-//! (`purge`, never reporting `RUNNING`); none migrates a console
-//! installation, whose code `migration` keeps unreachable from the start
-//! (SPEC-024 Amendment 2026-11-20, point 2).
+//! staged (`adoption`), pins the server's command key (`command_key`), or
+//! removes the product's data from the host (`purge`, never reporting
+//! `RUNNING`); none migrates a console installation, whose code `migration`
+//! keeps unreachable from the start (SPEC-024 Amendment 2026-11-20, point 2).
 //!
 //! This module holds what is portable: the codes, the lines, the outcome
 //! and its entry, the stop's cause and its time, and the enrollment rounds.
@@ -39,6 +39,7 @@ use crate::StopOutcome;
 #[cfg(windows)]
 pub mod adoption;
 pub mod anchor;
+pub mod command_key;
 #[cfg(windows)]
 pub mod layout;
 #[cfg(windows)]
