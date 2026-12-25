@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-05
-- Last updated: 2026-12-25
+- Last updated: 2026-12-26
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -215,8 +215,8 @@ too.
 
 ## Amendment 2026-12-25: the api reads through a view
 
-**Status.** Proposed by Claude Code on 2026-12-25, for Manuel's ratification. Status stays
-`Accepted`.
+**Status.** Proposed by Claude Code on 2026-12-25, and ratified by Manuel on 2026-12-26, in chat: "1- si",
+the 1 being this amendment. Status stays `Accepted`.
 
 **What surfaced it.** SPEC-021 keeps a process's command line and its user from the api (its §Data
 contracts §7). By item 6 of the Amendment 2026-12-15 the api's ClickHouse user reads the table
