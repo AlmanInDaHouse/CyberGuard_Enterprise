@@ -31,7 +31,7 @@
 
 #![cfg(windows)]
 
-use cg_agent::etw::{events_lost, stop_session};
+use cg_agent::etw::{events_lost, stop_zombie};
 use ferrisetw::provider::Provider;
 use ferrisetw::schema_locator::SchemaLocator;
 use ferrisetw::trace::{TraceProperties, TraceTrait, UserTrace};
@@ -54,7 +54,7 @@ const MAX_PRESSURE: Duration = Duration::from_secs(90);
 fn ac_009_events_lost_under_deliberate_etw_buffer_pressure() {
     // A session of this name left by an earlier run would make the start
     // fail with ERROR_ALREADY_EXISTS.
-    let _ = stop_session(SESSION_NAME);
+    let _ = stop_zombie(SESSION_NAME);
 
     let callback_invocations = Arc::new(AtomicU32::new(0));
     let stopping = Arc::new(AtomicBool::new(false));
@@ -154,7 +154,7 @@ fn ac_009_events_lost_under_deliberate_etw_buffer_pressure() {
     // Stop the session (process_from_handle returns) before asserting, so
     // a failure leaves nothing behind.
     stopping.store(true, Ordering::Relaxed);
-    let _ = stop_session(SESSION_NAME);
+    let _ = stop_zombie(SESSION_NAME);
     let deadline = Instant::now() + Duration::from_secs(30);
     while !pump.is_finished() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(50));

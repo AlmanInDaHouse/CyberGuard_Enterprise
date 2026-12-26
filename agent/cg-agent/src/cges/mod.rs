@@ -7,10 +7,11 @@
 //! and sends it inside the signed envelope's `body.events`.
 
 mod emit;
+pub mod redact;
 
 pub use emit::{
     emit_process_activity, emit_process_activity_with_cache, render_authentication,
     render_network_activity, render_process_activity, CgesActor, CgesActorProcess,
     CgesAuthentication, CgesConnectionInfo, CgesEvent, CgesLogonSource, CgesLogonUser,
-    CgesNetworkActivity, CgesNetworkEndpoint, CgesProcess, CgesProcessActivity,
+    CgesNetworkActivity, CgesNetworkEndpoint, CgesProcess, CgesProcessActivity, CgesProcessUser,
 };

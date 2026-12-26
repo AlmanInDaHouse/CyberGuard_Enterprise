@@ -1,13 +1,14 @@
-//! SPEC-017 capture_ac_001 — startup failure.
+//! SPEC-017 capture_ac_001 — startup failure — and SPEC-021
+//! cmdline_ac_008, the same with the agent's two sessions.
 //!
 //! A privilege failure of the ETW session start maps to exit code 9 with
 //! the SPEC-005 AC-002 line; any other start failure maps to exit code 1
 //! with `cg-agent: ETW session open failed: <code> <message>`; a build
 //! without a capture backend continues startup. `EtwSession::open`
 //! returns the start result itself: on unelevated Windows it is a
-//! privilege failure; elevated, the session opens. Either way no session
-//! of the agent's name is left behind: the failed start stops it (SPEC-017
-//! Amendment 2026-10-13), and so does `stop`.
+//! privilege failure; elevated, the sessions open. Either way no session
+//! of either of the agent's names is left behind: the failed start stops it
+//! (SPEC-017 Amendment 2026-10-13), and so does `stop`.
 //!
 //! On unelevated Windows the real binary enrolls, then exits with code 9
 //! and the AC-002 line on stderr (and in its log) without a single
@@ -18,7 +19,7 @@
 mod common;
 
 use cg_agent::errors::{AgentError, EtwError, STDERR_INSUFFICIENT_PRIVILEGE};
-use cg_agent::etw::{win32_from_os_error, EtwSession, OpenError, StartMode};
+use cg_agent::etw::{win32_from_os_error, CaptureOpenError, EtwSession, OpenError, StartMode};
 use cg_agent::startup::handle_etw_open_result;
 
 const AC_002_LINE: &str = "cg-agent: insufficient privilege to open \
@@ -87,7 +88,7 @@ fn capture_ac_001_no_backend_continues_startup() {
 
 /// Real ETW, either way: unelevated, `open` reports the privilege failure
 /// (it no longer returns `Ok` before the start runs) and leaves no session
-/// of the agent's name; elevated, the session opens and `stop` leaves
+/// of either of the agent's names; elevated, both open and `stop` leaves
 /// none. The unlocked case (SPEC-024 §1): an unelevated token runs without
 /// the lock, so its start does not reclaim.
 #[cfg(windows)]
@@ -101,8 +102,8 @@ fn capture_ac_001_open_returns_the_start_result() {
         }
         Err(e) => {
             assert!(
-                e.is_privilege(),
-                "unelevated: open must report the privilege failure, got {e:?}"
+                matches!(&e, CaptureOpenError::Process(cause) if cause.is_privilege()),
+                "unelevated: open must report the first session's privilege failure, got {e:?}"
             );
             assert_no_session("unelevated: the failed start must leave no session behind");
         }
@@ -114,7 +115,7 @@ fn capture_ac_001_open_returns_the_start_result() {
 fn capture_ac_001_open_reports_no_backend() {
     assert!(matches!(
         EtwSession::open(16, StartMode::Unlocked),
-        Err(OpenError::Unsupported)
+        Err(CaptureOpenError::Process(OpenError::Unsupported))
     ));
 }
 
@@ -125,19 +126,21 @@ fn capture_ac_001_open_reports_no_backend() {
 #[cfg(windows)]
 static ETW_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// No ETW session of the agent's name exists: a query by name answers
-/// ERROR_WMI_INSTANCE_NOT_FOUND (4201).
+/// No ETW session of either of the agent's names exists: a query by name
+/// answers ERROR_WMI_INSTANCE_NOT_FOUND (4201).
 #[cfg(windows)]
 fn assert_no_session(context: &str) {
-    assert_eq!(
-        cg_agent::etw::events_lost(cg_agent::etw::SESSION_NAME),
-        Err(4201),
-        "{context}"
-    );
+    for name in cg_agent::etw::SESSION_NAMES {
+        assert_eq!(
+            cg_agent::etw::events_lost(name),
+            Err(4201),
+            "{context}: {name}"
+        );
+    }
 }
 
-/// `true` when this process may open the agent's ETW session (elevated):
-/// the session is then stopped at once. The caller holds `ETW_LOCK`.
+/// `true` when this process may open the agent's ETW sessions (elevated):
+/// they are then stopped at once. The caller holds `ETW_LOCK`.
 #[cfg(windows)]
 fn elevated() -> bool {
     match EtwSession::open(16, StartMode::Unlocked) {

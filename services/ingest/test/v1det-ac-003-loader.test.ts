@@ -103,7 +103,7 @@ test("a logon's account is refused: TargetUserName, TargetUserSid, TargetDomainN
 test("CommandLine is refused in every category", () => {
   for (const category of [NET, AUTH, "process_creation"]) {
     expect(refusal(oneBlock(category, { "CommandLine|contains": "-enc" })), category).toMatch(
-      /field "CommandLine" in block "probe" .*B2/,
+      /field "CommandLine" in block "probe" is not in the rule vocabulary/,
     );
   }
 });

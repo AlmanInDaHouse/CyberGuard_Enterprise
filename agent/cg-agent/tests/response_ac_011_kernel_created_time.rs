@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use cg_agent::cges::{render_process_activity, CgesProcessActivity};
 use cg_agent::etw::{
-    dispatch_record, ActivityId, CreatedTimeCache, EventRing, RawProcessRecord, RingEvent,
+    dispatch_record, ActivityId, CreatedTimeCache, EventRing, JoinTable, RawProcessRecord,
+    RingEvent,
 };
 use cg_agent::paths::DevicePathMap;
 use serde_json::Value;
@@ -43,8 +44,6 @@ fn record(activity_id: ActivityId, pid: u32, create_time_100ns: Option<i64>) -> 
         pid,
         parent_pid: 4,
         image_file_name: "\\Device\\HarddiskVolume3\\Users\\somebody\\tool.exe".to_string(),
-        command_line: String::new(),
-        subject_user_sid: String::new(),
         filetime_100ns: filetime(EVENT_NS),
         create_time_100ns,
         exit_status: (activity_id == ActivityId::Terminate).then_some(0),
@@ -55,10 +54,10 @@ fn record(activity_id: ActivityId, pid: u32, create_time_100ns: Option<i64>) -> 
 fn sent(records: impl IntoIterator<Item = RawProcessRecord>) -> Vec<Value> {
     let (ring, cache) = (EventRing::new(16), CreatedTimeCache::new());
     for raw in records {
-        dispatch_record(raw, &cache, &ring);
+        dispatch_record(raw, &cache, &JoinTable::new(), &ring);
     }
     let paths = DevicePathMap::from_pairs([("\\Device\\HarddiskVolume3", "C:")]);
-    ring.drain_up_to(16)
+    ring.drain_events()
         .iter()
         .filter_map(RingEvent::as_process)
         .map(|event| render_process_activity(event, AGENT_ID, &paths))
@@ -131,7 +130,12 @@ async fn response_ac_011_the_signed_body_carries_it() {
     let ring = Arc::new(EventRing::new(16));
     let cache = CreatedTimeCache::new();
     for (pid, created) in [(100, Some(filetime(CREATED_NS))), (104, None)] {
-        dispatch_record(record(ActivityId::Launch, pid, created), &cache, &ring);
+        dispatch_record(
+            record(ActivityId::Launch, pid, created),
+            &cache,
+            &JoinTable::new(),
+            &ring,
+        );
     }
     let agent = common::start_secure_agent(
         &pki,

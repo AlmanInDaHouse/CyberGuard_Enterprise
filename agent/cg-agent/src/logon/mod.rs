@@ -382,7 +382,9 @@ impl UnusableMonitor {
 /// log a pre-1970 record at `error` by its event id alone.
 pub fn dispatch_logon_record(raw: &RawLogonRecord, ring: &EventRing, counters: &LogonCounters) {
     match decode_logon(raw) {
-        LogonDecode::Report(event) => ring.enqueue_or_drop(event),
+        LogonDecode::Report(event) => {
+            ring.enqueue_or_drop(event);
+        }
         LogonDecode::Excluded => {}
         LogonDecode::Unusable => counters.record_unusable(UnusableSample {
             event_id: Some(raw.event_id),

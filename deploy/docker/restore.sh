@@ -12,10 +12,14 @@
 # generates a CA or a forensic key first, the migration one-shots not having run; restores
 # the dump as the superuser (pg_restore --clean --if-exists), over the roles and schemas the
 # initialisation created, and the ClickHouse archive, decrypted onto ClickHouse's backup
-# disk, restored, and deleted from it; then starts the stack, whose one-shots find every
-# migration applied. Redis is not restored: users sign in again. The passphrase reaches gpg
-# on a file descriptor. docker compose reads COMPOSE_PROJECT_NAME and COMPOSE_FILE, when
-# set, as it always does.
+# disk, restored, and deleted from it. Before any service reads the stores, it applies the
+# events' retention, the 365 days of a process's command line and user among it (SPEC-021
+# §Operational §6): the migration one-shots, which find every migration applied, give the
+# restored tables this release's time-to-live, whatever the archive's was, and ClickHouse
+# applies it to every part. Then it starts the stack. When the run ends before that start,
+# whatever ended it, what it restored is not to be started. Redis is not restored: users sign
+# in again. The passphrase reaches gpg on a file descriptor. docker compose reads
+# COMPOSE_PROJECT_NAME and COMPOSE_FILE, when set, as it always does.
 set -eu
 umask 077
 
@@ -104,8 +108,60 @@ first_ok || fail "decrypting $ch_file failed"
 docker compose exec -T clickhouse clickhouse-client \
   -q "RESTORE DATABASE cyberguard FROM Disk('backups', '$archive')" >/dev/null ||
   fail "RESTORE DATABASE failed"
-docker compose exec -T clickhouse rm -f "/backups/$archive" ||
-  fail "the archive could not be deleted from the backup disk: remove /backups/$archive in the clickhouse container"
+archive_left=""
+docker compose exec -T clickhouse rm -f "/backups/$archive" || {
+  say "the archive could not be deleted from the backup disk: remove /backups/$archive in the clickhouse container"
+  archive_left=1
+}
+
+discard="do not start this stack: discard its volumes and restore again"
+
+say "the migrations"
+for one_shot in ingest-migrate api-migrate; do
+  docker compose up --no-deps --force-recreate --exit-code-from "$one_shot" "$one_shot" ||
+    fail "$one_shot failed; $discard"
+done
+
+say "the retention"
+# Each ALTER returns once ClickHouse has the mutation, which then runs in the background for as
+# long as it takes: what waits is a read of system.mutations every five seconds, not a client.
+for table in cges_events cges_quarantine; do
+  docker compose exec -T clickhouse clickhouse-client \
+    -q "ALTER TABLE cyberguard.$table MATERIALIZE TTL" >/dev/null ||
+    fail "the retention of $table could not be applied; $discard"
+done
+
+# The two tables' mutations not done, in one line: how many, the parts they have left, and one
+# whose last try failed. Of its failure, the error's number and name alone: the reason
+# ClickHouse gives can quote a row, and a row can hold a command line.
+mutations() {
+  docker compose exec -T clickhouse clickhouse-client -q "
+    WITH extract(latest_fail_reason, 'Code: ([0-9]+)') AS code
+    SELECT count(), sum(parts_to_do),
+           anyIf(concat(table, ' (ClickHouse error ', code, ', ', errorCodeToName(toInt32OrZero(code)), ')'),
+                 latest_fail_reason != '')
+    FROM system.mutations
+    WHERE database = 'cyberguard' AND table IN ('cges_events', 'cges_quarantine') AND NOT is_done"
+}
+# ClickHouse tries a failed mutation again for ever, so a wait alone might not end. A failure
+# that six reads in a row find, half a minute of tries, is taken as one that will not pass.
+reads=0
+failures=0
+while :; do
+  answer=$(mutations) || fail "system.mutations could not be read; $discard"
+  read -r unfinished parts failed <<EOF
+$answer
+EOF
+  [ "$unfinished" != 0 ] || break
+  if [ -n "$failed" ]; then failures=$((failures + 1)); else failures=0; fi
+  [ "$failures" -lt 6 ] || fail "the retention failed on $failed; $discard"
+  [ $((reads % 12)) -ne 0 ] || say "the retention: parts left to rewrite: $parts"
+  reads=$((reads + 1))
+  sleep 5
+done
+
+[ -z "$archive_left" ] ||
+  fail "the stack is not started: remove /backups/$archive in the clickhouse container, then run docker compose up -d --wait"
 
 say "starting the stack"
 docker compose up -d --wait || fail "the stack did not start"

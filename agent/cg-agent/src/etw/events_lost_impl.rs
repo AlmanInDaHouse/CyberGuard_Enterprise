@@ -4,16 +4,25 @@
 //! (registry inspection confirms `query.rs` only handles
 //! TRACE_PROFILE_INTERVAL sampling, not session-lost-events; and
 //! `stop_if_exist` exists on master but not in the 1.2.0 release).
-//! Two helpers live here:
+//! Two helpers live here, under the names ADR-0008 gives them:
 //!
 //! - `events_lost`: `EVENT_TRACE_CONTROL_QUERY` → `EventsLost` field
 //!   (ADR-0008 §Decision part 2).
-//! - `stop_session` / `reclaim_zombie`: `EVENT_TRACE_CONTROL_STOP` by
-//!   session name, treating "no such session" as success (Phase 0 spike
-//!   pattern).
+//! - `stop_zombie`: `EVENT_TRACE_CONTROL_STOP` by session name, treating
+//!   "no such session" as success (Phase 0 spike pattern).
+
+/// What a stop by name found (ADR-0008 §Decision part 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopOutcome {
+    /// A session of the name ran, and was stopped.
+    Stopped,
+    /// None did.
+    NotFound,
+}
 
 #[cfg(target_os = "windows")]
 mod windows_impl {
+    use super::StopOutcome;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::Diagnostics::Etw::{
@@ -80,16 +89,16 @@ mod windows_impl {
         Ok(events_lost)
     }
 
-    /// Stop an ETW session by name. Returns `Ok(true)` if a session was
-    /// stopped, `Ok(false)` if no session existed (clean state),
-    /// `Err(win32_status)` on unexpected failure.
+    /// Stop an ETW session by name, whoever started it. Returns what it
+    /// found, or `Err(win32_status)` on unexpected failure.
     ///
     /// Used at startup to reclaim a zombie session left by a prior crash
-    /// or force-kill (ferrisetw 1.2 lacks `stop_if_exist`), and by
-    /// `EtwSession::stop` to end the agent's own session: the session
-    /// object lives on the pump thread, so it is reached by name (the
-    /// same side-channel as `events_lost`, per the Phase 0 spike pattern).
-    pub fn stop_session(session_name: &str) -> Result<bool, u32> {
+    /// or force-kill (ferrisetw 1.2 lacks `stop_if_exist`), after a start
+    /// that failed, and by `EtwSession::stop` to end the agent's own
+    /// sessions: each session's object lives on its pump thread, so it is
+    /// reached by name (the same side-channel as `events_lost`, per the
+    /// Phase 0 spike pattern).
+    pub fn stop_zombie(session_name: &str) -> Result<StopOutcome, u32> {
         let mut session_name_wide: Vec<u16> = OsStr::new(session_name).encode_wide().collect();
         session_name_wide.push(0);
 
@@ -117,46 +126,31 @@ mod windows_impl {
         };
 
         match status {
-            0 => Ok(true),     // session existed and was stopped
-            4201 => Ok(false), // ERROR_WMI_INSTANCE_NOT_FOUND — clean state
+            0 => Ok(StopOutcome::Stopped),
+            // ERROR_WMI_INSTANCE_NOT_FOUND — clean state
+            4201 => Ok(StopOutcome::NotFound),
             other => Err(other),
         }
-    }
-
-    /// Startup reclaim of a zombie session: `stop_session` by name.
-    pub fn reclaim_zombie(session_name: &str) -> Result<bool, u32> {
-        stop_session(session_name)
     }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod stub_impl {
+    use super::StopOutcome;
+
     /// Non-Windows stub. Always returns Err(0); the AC-009 test is
     /// cfg-gated to Windows so this branch is never invoked from a test.
     pub fn events_lost(_session_name: &str) -> Result<u32, u32> {
         Err(0)
     }
 
-    /// Non-Windows stub. Always returns Ok(false) (no session to stop).
-    pub fn stop_session(_session_name: &str) -> Result<bool, u32> {
-        Ok(false)
-    }
-
-    /// Non-Windows stub. Always returns Ok(false) (no zombie to reclaim).
-    pub fn reclaim_zombie(_session_name: &str) -> Result<bool, u32> {
-        Ok(false)
+    /// Non-Windows stub: there is no session to stop.
+    pub fn stop_zombie(_session_name: &str) -> Result<StopOutcome, u32> {
+        Ok(StopOutcome::NotFound)
     }
 }
 
 #[cfg(not(target_os = "windows"))]
-pub use stub_impl::events_lost;
-#[cfg(not(target_os = "windows"))]
-pub use stub_impl::reclaim_zombie;
-#[cfg(not(target_os = "windows"))]
-pub use stub_impl::stop_session;
+pub use stub_impl::{events_lost, stop_zombie};
 #[cfg(target_os = "windows")]
-pub use windows_impl::events_lost;
-#[cfg(target_os = "windows")]
-pub use windows_impl::reclaim_zombie;
-#[cfg(target_os = "windows")]
-pub use windows_impl::stop_session;
+pub use windows_impl::{events_lost, stop_zombie};

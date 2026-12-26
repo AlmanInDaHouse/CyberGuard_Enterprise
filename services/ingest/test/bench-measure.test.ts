@@ -24,6 +24,7 @@ import {
 } from "../bench/measure/analysis.js";
 import { analyzeRun61, analyzeRunR, nodeListedAs } from "../bench/measure/lab-analyze.js";
 import {
+  SESSIONS,
   agentIdFrom,
   logFiles,
   parseArgs,
@@ -31,6 +32,7 @@ import {
   selectLogLines,
   serverPortsFromToml,
 } from "../bench/measure/lab-endpoint.mjs";
+import { AGENT_ETW_SESSIONS } from "./helpers/marquee-agent.js";
 
 const BENCH = fileURLToPath(new URL("../bench/measure/", import.meta.url));
 const ENDPOINT = join(BENCH, "lab-endpoint.mjs");
@@ -266,6 +268,23 @@ describe("P2.3: the agent's log and logman, read", () => {
     expect(parseLogmanLost("Name: x\nBuffers Written: 10\n")).toEqual({ lines: [], lost: null });
   });
 
+  test("parseLogmanLost: the losses of the agent's two sessions, or none when one was not read", () => {
+    const reading = (...texts: string[]) =>
+      SESSIONS.map((name, i) => `== ${name}\r\n${texts[i]}`).join("\r\n");
+    expect(
+      parseLogmanLost(reading("Buffers Lost:   12\r\nEvents Lost: 1", "Buffers Lost:   30")),
+    ).toEqual({ lines: ["Buffers Lost:   12", "Events Lost: 1", "Buffers Lost:   30"], lost: 42 });
+    expect(parseLogmanLost(reading("Buffers Lost: 12", "logman failed: Error"))).toEqual({
+      lines: ["Buffers Lost: 12"],
+      lost: null,
+    });
+  });
+
+  test("the endpoint's instrument reads the agent's two sessions, by the harness's list", () => {
+    expect(SESSIONS).toEqual(AGENT_ETW_SESSIONS);
+    expect(SESSIONS).toHaveLength(2);
+  });
+
   test("summarizeAgentLog: the id, the heartbeats, ETW's losses and the ring's drops", () => {
     const line = (level: string | null, message: string, fields: Record<string, unknown> = {}) =>
       JSON.stringify({
@@ -492,15 +511,17 @@ describe("P2.6 and P2.7: the dry mode and the record", () => {
 describe("P2.4: the server's export", () => {
   test("it reads every class as the administrator, read-only, with no password in an argument", () => {
     const sh = source("lab-export.sh");
-    // cg_api reads the rows of classes 1007, 4001 and 3002 alone (SPEC-032 §Data contracts
-    // §7); the administrator reads every row.
+    // cg_api reads the rows of classes 1007, 4001 and 3002 alone, through its view's user
+    // (SPEC-032 §Data contracts §7, SPEC-021 §Data contracts §7); the administrator reads every row.
     const users = readFileSync(
       fileURLToPath(
         new URL("../../../deploy/docker/clickhouse/initdb/10-users.sh", import.meta.url),
       ),
       "utf8",
     );
-    expect(users).toMatch(/ROW POLICY [^;]* USING class_uid IN \(1007, 4001, 3002\) TO cg_api;/);
+    expect(users).toMatch(
+      /ROW POLICY [^;]* USING class_uid IN \(1007, 4001, 3002\) TO cg_api_view;/,
+    );
     expect(users).toMatch(/ROW POLICY [^;]* USING 1 TO [^;]*cg_admin;/);
     // The administrator's name and password are the clickhouse container's environment.
     const compose = readFileSync(

@@ -188,7 +188,7 @@ One attempt is made, with no retry. A failure is logged at `warn` by ingest, `in
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CG_RETENTION_PROCESS_DAYS` | `365` | Days a process event (class 1007) is kept after its arrival. |
+| `CG_RETENTION_PROCESS_DAYS` | `365` | Days a process event (class 1007) is kept after its arrival. Its command line and its user's SID are kept 365 days at most, whatever this says ([data-protection.md](data-protection.md)). |
 | `CG_RETENTION_NETWORK_DAYS` | `365` | Days a network connection event (class 4001) is kept after its arrival. |
 | `CG_RETENTION_LOGON_DAYS` | `365` | Days a logon event (class 3002) is kept after its arrival. |
 | `CG_RETENTION_HEARTBEAT_DAYS` | `30` | Days an agent's heartbeat is kept after its arrival. |
@@ -346,7 +346,7 @@ The `ingest-migrate` one-shot has the same ClickHouse URL and database, the four
 | `API_CH_URL` | `http://clickhouse:8123` |
 | `API_CH_USER` | `cg_api` |
 | `API_CH_PASSWORD` | `${CG_CH_API_PASSWORD:?run setup.sh}` |
-| `API_CH_DB` | `cyberguard` |
+| `API_CH_DB` | `cyberguard_api`: it holds the view through which the api reads the events of `cyberguard` |
 | `API_DB_ENC_PASSPHRASE` | `${CG_API_DB_ENC_PASSPHRASE:?run setup.sh}` |
 | `API_FORENSIC_PASSPHRASE` | `${CG_API_FORENSIC_PASSPHRASE:?run setup.sh}` |
 | `API_BIND_HOST` | `0.0.0.0` |

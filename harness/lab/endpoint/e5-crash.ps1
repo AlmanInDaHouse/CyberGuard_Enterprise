@@ -255,7 +255,9 @@ try {
             if ($watch) { Add-LabResult -Name "deliberate stop: processes started over $ObserveSeconds s" -Observed @($watch.NewPids).Count -Expected 0 }
             if (-not (Test-LabDry)) {
                 $etw = Test-LabEtwSession
-                Add-LabResult -Name 'no agent ETW session after the normal stop (logman exit nonzero)' -Observed ($etw['logmanExit'] -ne 0) -Expected $true -Note "logman exit $($etw['logmanExit']); Get-EtwTraceSession $($etw['getEtwTraceSession'])"
+                foreach ($session in $script:CgSession) {
+                    Add-LabResult -Name "no agent ETW session $session after the normal stop (logman exit nonzero)" -Observed ($etw[$session]['logmanExit'] -ne 0) -Expected $true -Note "logman exit $($etw[$session]['logmanExit']); Get-EtwTraceSession $($etw[$session]['getEtwTraceSession'])"
+                }
                 $events = Get-LabEvents -LogName 'Application' -ProviderName $script:CgService -Id 1001, 1003 -SinceUtc $since
                 Save-LabJson -Name 'events-stop' -Object $events
                 Add-LabResult -Name 'deliberate stop: entry' -Observed (Get-LabProp (Get-LabLast @($events.events)) 'id') -Expected 1001

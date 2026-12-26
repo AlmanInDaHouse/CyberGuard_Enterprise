@@ -48,7 +48,7 @@ pub use version::AGENT_VERSION;
 
 use crate::config::AgentConfig;
 use crate::envelope::{build_envelope, AgentBlock, HeartbeatStatus};
-use crate::errors::AgentError;
+use crate::errors::{AgentError, LogonError};
 use crate::host_state::Leaving;
 use crate::power::Power;
 use crate::transport::HeartbeatClient;
@@ -223,21 +223,24 @@ where
 
 /// Where the secure path's events come from (SPEC-017 §Operational §1).
 pub enum Capture {
-    /// The platform capture backend. On Windows, the ETW session
+    /// The platform capture backend. On Windows, the two ETW sessions
     /// (Kernel-Process and Kernel-Network, the agent's own connections
-    /// excluded) and then the Security-log subscription (SPEC-020), opened
-    /// after the identity is loaded; a failed start of either ends the
-    /// agent (exit code 9 for privilege, 1 otherwise). Elsewhere there is
-    /// no backend: heartbeats only, and one `info` line.
+    /// excluded; then the kernel's process events, SPEC-021) and then the
+    /// Security-log subscription (SPEC-020), opened after the identity is
+    /// loaded; a failed start of any ends the agent (exit code 9 for
+    /// privilege, 1 otherwise). Elsewhere there is no backend: heartbeats
+    /// only, and one `info` line.
     ///
     /// `holds_lock` says whether the process holds the per-host instance
     /// lock (SPEC-024 §1): with it the ETW start reclaims a zombie session
-    /// of the agent's name; without it the start does not reclaim and an
+    /// of either name; without it the start does not reclaim and an
     /// `ERROR_ALREADY_EXISTS` is a privilege failure (ADR-0008 / ADR-0010
     /// Amendments 2026-11-02). `main` sets it from `instance_lock::acquire`.
     Platform { holds_lock: bool },
     /// Events fed into this ring by the caller (the harness); no ETW.
     Ring(Arc<crate::etw::EventRing>),
+    /// A capture already open, stopped as the platform's is (the harness).
+    Open(crate::etw::EtwSession),
     /// No events: heartbeats only.
     Off,
 }
@@ -248,8 +251,8 @@ pub enum Capture {
 /// the loop of SPEC-017 §Operational §2–§4 (`delivery.rs`). Every POST is
 /// a heartbeat; ticks follow SPEC-001 FR-011.
 ///
-/// On `shutdown_signal` it stops the capture (the ETW session and its
-/// thread), then makes one attempt at a final `going_offline` POST
+/// On `shutdown_signal` it stops the capture (the ETW sessions and their
+/// threads), then makes one attempt at a final `going_offline` POST
 /// carrying the remaining events. A failed capture start, or a fatal
 /// TLS or signing failure, returns an [`AgentError`] whose `exit_code()`
 /// is 9 or 1 (SPEC-017), or 6/7/8 (SPEC-003 §Failure modes).
@@ -375,7 +378,7 @@ where
     let start_time = Instant::now();
 
     // The capture source: the identity is already loaded, so the ETW
-    // session opens before anything is sent (SPEC-017 §Operational §1).
+    // sessions open before anything is sent (SPEC-017 §Operational §1).
     let PlatformCapture {
         ring,
         mut session,
@@ -384,6 +387,11 @@ where
     } = match capture {
         Capture::Platform { holds_lock } => open_platform_capture(holds_lock)?,
         Capture::Ring(ring) => PlatformCapture::events_only(Some(ring)),
+        Capture::Open(session) => PlatformCapture {
+            ring: Some(Arc::clone(&session.ring)),
+            session: Some(session),
+            ..PlatformCapture::events_only(None)
+        },
         Capture::Off => PlatformCapture::events_only(None),
     };
 
@@ -469,12 +477,12 @@ where
     let deadline = stop
         .budget
         .map(|budget| tokio::time::Instant::now() + budget);
-    // Stop the logon thread (it closes its subscription), then the session,
-    // and wait for both before the final POST, so the events they flushed
-    // on the way out ride in it (SPEC-020 §Operational §6).
-    // Both sources move into one blocking task: if the deadline cuts it
-    // short, it goes on detached, and nothing is dropped (so stopped)
-    // synchronously here.
+    // Stop the logon thread (it closes its subscription), then the sessions,
+    // and wait for them before the final POST, so the events they flushed
+    // on the way out ride in it (SPEC-020 §Operational §6, SPEC-021
+    // §Operational §1). All move into one blocking task: if the deadline
+    // cuts it short, it goes on detached, and nothing is dropped (so
+    // stopped) synchronously here.
     let (logons, session) = (logons.take(), session.take());
     let teardown = tokio::task::spawn_blocking(move || {
         if let Some(mut logons) = logons {
@@ -559,15 +567,23 @@ impl PlatformCapture {
     }
 }
 
-/// Open the platform capture: on Windows the ETW session, then the
+/// Open the platform capture: on Windows the ETW sessions, then the
 /// Security-log subscription into the same ring (SPEC-020 §Operational
 /// §6), with the device-path map; on a build without a backend, nothing
 /// (one `info`).
 fn open_platform_capture(holds_lock: bool) -> Result<PlatformCapture, AgentError> {
-    use crate::etw::{EtwSession, OpenError, StartMode};
+    open_capture_with(holds_lock, open_logons)
+}
+
+/// [`open_platform_capture`], the subscription opened by `open_logons`.
+fn open_capture_with(
+    holds_lock: bool,
+    open_logons: impl FnOnce(&Arc<crate::etw::EventRing>) -> Result<Option<LogonSource>, LogonError>,
+) -> Result<PlatformCapture, AgentError> {
+    use crate::etw::{CaptureOpenError, EtwSession, OpenError, StartMode};
 
     // Only a start that holds the instance lock reclaims a zombie session
-    // of the agent's name (ADR-0008 Amendment 2026-11-02).
+    // of either of the agent's names (ADR-0008 Amendment 2026-11-02).
     let mode = if holds_lock {
         StartMode::Locked
     } else {
@@ -577,16 +593,15 @@ fn open_platform_capture(holds_lock: bool) -> Result<PlatformCapture, AgentError
     // §Operational §4): the capture excludes this process's id.
     match EtwSession::open_excluding(RING_CAPACITY, std::process::id(), mode) {
         Ok(session) => {
-            let ring = Arc::clone(&session.ring);
-            let logons = open_logons(&ring, session)?;
+            let (session, logons) = beside(session, open_logons)?;
             Ok(PlatformCapture {
-                ring: Some(ring),
-                session: Some(logons.0),
-                logons: logons.1,
+                ring: Some(Arc::clone(&session.ring)),
+                session: Some(session),
+                logons,
                 paths: device_path_map(),
             })
         }
-        Err(OpenError::Unsupported) => {
+        Err(CaptureOpenError::Process(OpenError::Unsupported)) => {
             tracing::info!(
                 platform = detect_platform(),
                 "process capture is not available on this platform; sending heartbeats only"
@@ -597,15 +612,15 @@ fn open_platform_capture(holds_lock: bool) -> Result<PlatformCapture, AgentError
     }
 }
 
-/// Open the logon subscription beside an open session; when it cannot
-/// open, stop the session and fail (SPEC-020 §Operational §6).
-#[cfg(windows)]
-fn open_logons(
-    ring: &Arc<crate::etw::EventRing>,
+/// Open the logon subscription beside the open sessions; when it cannot
+/// open, stop both and fail (SPEC-020 §Operational §6, SPEC-021 §Operational
+/// §1).
+fn beside(
     mut session: crate::etw::EtwSession,
+    open_logons: impl FnOnce(&Arc<crate::etw::EventRing>) -> Result<Option<LogonSource>, LogonError>,
 ) -> Result<(crate::etw::EtwSession, Option<LogonSource>), AgentError> {
-    match crate::logon::LogonSubscription::open(Arc::clone(ring)) {
-        Ok(logons) => Ok((session, Some(logons))),
+    match open_logons(&session.ring) {
+        Ok(logons) => Ok((session, logons)),
         Err(e) => {
             session.stop();
             Err(AgentError::Logon(e))
@@ -613,12 +628,14 @@ fn open_logons(
     }
 }
 
+#[cfg(windows)]
+fn open_logons(ring: &Arc<crate::etw::EventRing>) -> Result<Option<LogonSource>, LogonError> {
+    crate::logon::LogonSubscription::open(Arc::clone(ring)).map(Some)
+}
+
 #[cfg(not(windows))]
-fn open_logons(
-    _ring: &Arc<crate::etw::EventRing>,
-    session: crate::etw::EtwSession,
-) -> Result<(crate::etw::EtwSession, Option<LogonSource>), AgentError> {
-    Ok((session, None))
+fn open_logons(_ring: &Arc<crate::etw::EventRing>) -> Result<Option<LogonSource>, LogonError> {
+    Ok(None)
 }
 
 /// The ring capacity (SPEC-005 NFR-005-002).
@@ -648,5 +665,69 @@ pub fn detect_platform() -> &'static str {
         "macos"
     } else {
         "unknown"
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::etw::{events_lost, EtwSession, EventRing, Pump, StopOutcome, SESSION_NAMES};
+
+    /// A failure to open the subscription, for privilege.
+    fn refused() -> LogonError {
+        LogonError::from_win32(5)
+    }
+
+    /// SPEC-021 cmdline_ac_018, on stand-ins: the subscription is opened with
+    /// both sessions open, and when it cannot be, both are stopped, in their
+    /// order, before the failure is returned.
+    #[test]
+    fn cmdline_ac_018_a_failed_subscription_stops_both_stand_ins() {
+        let stopped = Arc::new(Mutex::new(Vec::new()));
+        let pumps = SESSION_NAMES.map(|name| {
+            let (end, ended) = std::sync::mpsc::channel::<()>();
+            let thread = std::thread::spawn(move || {
+                let _ = ended.recv();
+            });
+            let stopped = Arc::clone(&stopped);
+            Pump::new(name, thread, move || {
+                stopped.lock().unwrap().push(name);
+                let _ = end.send(());
+                Ok(StopOutcome::Stopped)
+            })
+        });
+        let session = EtwSession::stand_in(Arc::new(EventRing::new(1)), pumps.into());
+        let refusal = beside(session, |_| {
+            assert!(stopped.lock().unwrap().is_empty(), "both run");
+            Err(refused())
+        });
+        assert!(matches!(
+            refusal,
+            Err(AgentError::Logon(LogonError::AccessDenied))
+        ));
+        assert_eq!(*stopped.lock().unwrap(), SESSION_NAMES);
+    }
+
+    /// SPEC-021 cmdline_ac_018: the capture's own startup, with a subscription
+    /// that cannot open in place of the Security log's. It is asked for once
+    /// both sessions run, and none is left when the failure is returned.
+    #[ignore = "real ETW, elevated gate: cargo test -p cg-agent -- --ignored --test-threads=1"]
+    #[test]
+    fn cmdline_ac_018_a_failed_subscription_leaves_no_session() {
+        let mut running = Vec::new();
+        let refusal = open_capture_with(true, |_| {
+            running = SESSION_NAMES.map(|name| events_lost(name).is_ok()).to_vec();
+            Err(refused())
+        });
+        match refusal {
+            Err(AgentError::Logon(e)) => assert_eq!(e, refused()),
+            Err(other) => panic!("both sessions open first (elevated?): {other:?}"),
+            Ok(_) => panic!("the subscription was refused"),
+        }
+        assert_eq!(running, [true; 2]);
+        // ERROR_WMI_INSTANCE_NOT_FOUND.
+        assert_eq!(SESSION_NAMES.map(events_lost), [Err(4201); 2]);
     }
 }

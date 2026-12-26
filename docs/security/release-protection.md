@@ -60,3 +60,16 @@ required reviewer. The tag freeze was selected because it stops the
 workflow before publication work starts and does not depend on a second
 eligible reviewer. A future release policy can add environment approval;
 the current choice does not amend an ADR.
+
+## Before a release captures command lines
+
+No release ships the capture of a process's command line and of its user's
+SID before something reads the two fields: a rule of roadmap §B3, or the
+AI's triage (Manuel, 2026-12-25; SPEC-021 §Operational §8 and *Open
+questions* 1). Until one of them does, data about people would be collected
+for no purpose served yet (ADR-0020 §Consequences; GDPR Art. 5(1)(b)).
+
+The capture is on `main`, so every agent built from there has it, and no
+setting turns it off. The publishing change states what reads the two
+fields and where that landed. A release wanted before then has to leave the
+agent's second session out, which is a decision for Manuel to take then.

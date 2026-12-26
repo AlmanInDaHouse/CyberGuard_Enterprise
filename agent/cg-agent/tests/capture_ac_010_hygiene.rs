@@ -9,12 +9,14 @@
 //! decrease an `error`. The overflow's `warn` counts the events of the
 //! batches dropped for their rejections apart (capture_ac_026). SPEC-005
 //! AC-004's Terminate that arrives after a sweep is here too, with the
-//! sweep's own tests.
+//! sweep's own tests, and SPEC-021 §Operational §1's counts of what the join
+//! missed.
 
 use cg_agent::cges::emit_process_activity;
 use cg_agent::etw::{
-    dispatch_record, ActivityId, CreatedTimeCache, EventRing, EventsLostMonitor, LostObservation,
-    OverflowWarning, RawProcessRecord, RingEvent, HYGIENE_INTERVAL,
+    dispatch_record, ActivityId, CreatedTimeCache, EventRing, EventsLostMonitor, JoinMonitor,
+    JoinTable, KernelRecord, LostObservation, OverflowWarning, RawProcessRecord, RingEvent,
+    HYGIENE_INTERVAL,
 };
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -69,8 +71,6 @@ fn launch(pid: u32) -> RawProcessRecord {
         pid,
         parent_pid: 4,
         image_file_name: format!("\\Device\\HarddiskVolume3\\probe_{pid}.exe"),
-        command_line: String::new(),
-        subject_user_sid: String::new(),
         // 2026-10-04T00:00:00Z as FILETIME.
         filetime_100ns: 116_444_736_000_000_000 + 17_910_720_000_000_000,
         create_time_100ns: None,
@@ -82,8 +82,8 @@ fn launch(pid: u32) -> RawProcessRecord {
 fn capture_ac_010_event_id_is_a_uuidv7() {
     let ring = EventRing::new(16);
     let cache = CreatedTimeCache::new();
-    dispatch_record(launch(10), &cache, &ring);
-    dispatch_record(launch(11), &cache, &ring);
+    dispatch_record(launch(10), &cache, &JoinTable::new(), &ring);
+    dispatch_record(launch(11), &cache, &JoinTable::new(), &ring);
 
     let events: Vec<_> = ring
         .drain_events()
@@ -114,12 +114,12 @@ fn capture_ac_010_ring_overflow_warns_with_a_60_s_throttle() {
         assert!(!warning.check(&ring, t0));
 
         for pid in 0..3 {
-            dispatch_record(launch(100 + pid), &cache, &ring);
+            dispatch_record(launch(100 + pid), &cache, &JoinTable::new(), &ring);
         }
         assert_eq!(ring.events_dropped_total(), 1);
         assert!(warning.check(&ring, t0), "the first drop warns");
 
-        dispatch_record(launch(200), &cache, &ring);
+        dispatch_record(launch(200), &cache, &JoinTable::new(), &ring);
         assert_eq!(ring.events_dropped_total(), 2);
         assert!(
             !warning.check(&ring, t0 + Duration::from_secs(10)),
@@ -161,7 +161,7 @@ fn capture_ac_026_the_overflow_line_counts_the_rejected_events_apart() {
     let lines = capture_warn_logs(|| {
         ring.add_dropped(3);
         for pid in 0..4 {
-            dispatch_record(launch(100 + pid), &cache, &ring);
+            dispatch_record(launch(100 + pid), &cache, &JoinTable::new(), &ring);
         }
         assert!(warning.check(&ring, t0));
     });
@@ -209,9 +209,9 @@ fn ac_004_a_terminate_dispatched_after_a_sweep_keeps_its_launchs_identity() {
         ..started.clone()
     };
 
-    dispatch_record(started, &cache, &ring);
+    dispatch_record(started, &cache, &JoinTable::new(), &ring);
     cache.sweep(|_| false);
-    dispatch_record(ended, &cache, &ring);
+    dispatch_record(ended, &cache, &JoinTable::new(), &ring);
 
     let rendered: Vec<_> = ring
         .drain_events()
@@ -298,6 +298,50 @@ fn capture_ac_010_events_lost_increase_warns_and_decrease_errors() {
     assert!(lines[0].contains("\"level\":\"WARN\""), "{}", lines[0]);
     assert!(lines[0].contains("\"events_lost\":7"), "{}", lines[0]);
     assert!(lines[1].contains("\"level\":\"ERROR\""), "{}", lines[1]);
+}
+
+/// An increase of the kernel records dropped, or of the Launches sent without
+/// theirs, is one `warn` with the counts and nothing else of the event.
+#[test]
+fn capture_ac_010_what_the_join_missed_is_counted_at_warn() {
+    let (join, ring) = (JoinTable::new(), EventRing::new(4));
+    let mut monitor = JoinMonitor::new();
+    let lost = |pid| {
+        join.kernel_record(KernelRecord {
+            pid,
+            filetime_100ns: 1,
+            command_line: "zz-line".to_string(),
+            user_sid: "S-1-5-18".to_string(),
+        });
+        join.clear();
+    };
+    let lines = capture_warn_logs(|| {
+        assert!(!monitor.observe(&join, &ring), "nothing missed");
+        lost(1);
+        lost(2);
+        assert!(monitor.observe(&join, &ring));
+        assert!(!monitor.observe(&join, &ring), "no increase");
+        ring.count_unjoined();
+        assert!(monitor.observe(&join, &ring));
+    });
+    let counts: Vec<[u64; 4]> = lines
+        .iter()
+        .map(|line| {
+            let line: serde_json::Value = serde_json::from_str(line).expect("a JSON line");
+            assert_eq!(line["level"], "WARN");
+            [
+                "kernel_records_dropped",
+                "kernel_records_dropped_since_last_pass",
+                "launches_without_record",
+                "launches_without_record_since_last_pass",
+            ]
+            .map(|name| line["fields"][name].as_u64().expect("a count"))
+        })
+        .collect();
+    assert_eq!(counts, [[2, 2, 0, 0], [2, 0, 1, 1]]);
+    assert!(lines
+        .iter()
+        .all(|line| !line.contains("zz-line") && !line.contains("S-1-5-18")));
 }
 
 #[cfg(windows)]

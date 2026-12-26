@@ -41,7 +41,7 @@ import type {
 //     4001: Initiated, SourceIp, SourcePort, DestinationIp, DestinationPort,
 //     Protocol) and authentication (class 3002: EventID, LogonType, Status,
 //     SubStatus, IpAddress, WorkstationName, AuthenticationPackageName).
-//     CommandLine / User are rejected (empty in v0.1, deferred to B2 and B3), and so
+//     CommandLine / User are rejected (rules over them are roadmap §B3), and so
 //     is a logon's account (TargetUserName, TargetUserSid, TargetDomainName).
 //   - each field has a type, which sets its values and its modifiers (§4): a string
 //     takes exact match (no modifier), endswith, startswith and contains, all
@@ -616,7 +616,7 @@ function resolveModifier(field: string, modifier: string, block: string): SigmaM
 function refuseField(field: string, block: string, category: SigmaCategory): never {
   if (field === "CommandLine" || field === "User") {
     throw new UnsupportedRuleError(
-      `field "${field}" in block "${block}" is empty in CGES v0.1 and is deferred to B2 and B3`,
+      `field "${field}" in block "${block}" is not in the rule vocabulary; rules over the command line and the user are roadmap §B3`,
     );
   }
   if (ACCOUNT_FIELDS.has(field)) {

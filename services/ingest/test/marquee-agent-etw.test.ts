@@ -43,7 +43,7 @@ function sessionRunning(name: string): boolean {
 
 /**
  * A `logman` that answers each verb with a fixed status, a query after a
- * stop with `queryAfterStop` when given, and records its calls.
+ * stop of its session with `queryAfterStop` when given, and records its calls.
  */
 function fakeLogman(answers: {
   query: number | null;
@@ -54,14 +54,16 @@ function fakeLogman(answers: {
   calls: string[][];
 } {
   const calls: string[][] = [];
-  let stopped = false;
-  const logman: Logman = (args) => {
-    calls.push([...args]);
-    if (args[0] === "stop") {
-      stopped = true;
+  const stopped = new Set<string>();
+  const logman: Logman = ([verb = "", name = "", ...rest]) => {
+    calls.push([verb, name, ...rest]);
+    if (verb === "stop") {
+      stopped.add(name);
       return answers.stop;
     }
-    return stopped && answers.queryAfterStop !== undefined ? answers.queryAfterStop : answers.query;
+    return stopped.has(name) && answers.queryAfterStop !== undefined
+      ? answers.queryAfterStop
+      : answers.query;
   };
   return { logman, calls };
 }

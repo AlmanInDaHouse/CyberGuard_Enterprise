@@ -2,7 +2,8 @@
 //! open-error variants.
 //!
 //! `CapturedEvent` is the post-capture pre-emission representation of a
-//! Kernel-Process Launch or Terminate event; `NetworkEvent` is that of a
+//! Kernel-Process Launch or Terminate event, a Launch with the slot its
+//! kernel record goes in (`join.rs`); `NetworkEvent` is that of a
 //! Kernel-Network TCP connection opened (SPEC-019). Both are produced by
 //! the dispatch logic (`dispatch.rs`, fed by session.rs on Windows),
 //! traverse the bounded ring buffer (ring.rs) as a `RingEvent`, and are
@@ -12,8 +13,11 @@
 //! accessor (test API) needs to return owned copies.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+
+use super::join::LaunchSlot;
 
 /// Discriminator between Launch (activity_id=1) and Terminate
 /// (activity_id=2) Kernel-Process events. The integer values match the
@@ -57,8 +61,9 @@ impl TryFrom<u64> for ActivityId {
 ///   when ETW cut its own and the cache held it, else ETW's.
 /// - `parent_pid`: kernel `ParentProcessID`; emitted with `name` absent
 ///   when the parent is unresolvable per ADR-0011 §5 + AC-007.
-/// - `command_line`: ETW `CommandLine` field (empty for Terminate).
-/// - `subject_user_sid`: SID string form (e.g., `S-1-5-18`).
+/// - `slot`: where a Launch's kernel record goes, its command line and its
+///   user's SID (SPEC-021 §Operational §2); `None` for Terminate. A Launch
+///   without one has no record to wait for, and goes as unknown.
 /// - `etw_timestamp_nanos`: the event's ETW timestamp
 ///   (FILETIME-converted to UTC nanoseconds at capture per
 ///   SPEC-005 §Operational §1).
@@ -84,8 +89,7 @@ pub struct CapturedEvent {
     pub activity_id: ActivityId,
     pub image_file_name: String,
     pub parent_pid: u32,
-    pub command_line: String,
-    pub subject_user_sid: String,
+    pub slot: Option<Arc<LaunchSlot>>,
     pub etw_timestamp_nanos: u64,
     pub created_time_nanos: Option<u64>,
     pub kernel_created_time_nanos: Option<u64>,
@@ -213,15 +217,15 @@ pub enum StartMode {
 /// Why an ETW session did not start (SPEC-017 §Operational §1, ADR-0010
 /// §Decision part 1).
 ///
-/// `EtwSession::open` returns one of these only after the session start
-/// has actually run and failed. The agent-level error domain wraps it
-/// via `EtwError` in `errors.rs`; `handle_etw_open_result` in
+/// `EtwSession::open` returns one of these, in a [`CaptureOpenError`], only
+/// after the session start has actually run and failed. The agent-level
+/// error domain wraps it via `EtwError` in `errors.rs`; `handle_etw_open_result` in
 /// `startup.rs` maps it to a startup action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
     /// Win32 `ERROR_PRIVILEGE_NOT_HELD` (1314). The process is not
     /// running with the SeSystemProfilePrivilege or equivalent required
-    /// to open the Kernel-Process provider.
+    /// to open the session.
     PrivilegeNotHeld,
     /// Win32 `ERROR_ACCESS_DENIED` (5). What an unelevated process gets
     /// from `StartTraceW`.
@@ -280,6 +284,31 @@ impl OpenError {
             StartMode::Locked => true,
             StartMode::Unlocked => self.is_privilege(),
         }
+    }
+}
+
+/// Which of the agent's two sessions did not start, and why. The capture
+/// opens both or none: when one fails, no session the agent created is left
+/// (SPEC-021 §Operational §1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureOpenError {
+    /// `SESSION_NAME`, Kernel-Process and Kernel-Network.
+    Process(OpenError),
+    /// `KERNEL_TRACE_SESSION_NAME`, the kernel's process events.
+    KernelTrace(OpenError),
+}
+
+impl CaptureOpenError {
+    /// The failure, of whichever session.
+    pub fn cause(&self) -> &OpenError {
+        match self {
+            CaptureOpenError::Process(cause) | CaptureOpenError::KernelTrace(cause) => cause,
+        }
+    }
+
+    /// True for a privilege failure of either session (exit code 9).
+    pub fn is_privilege(&self) -> bool {
+        self.cause().is_privilege()
     }
 }
 

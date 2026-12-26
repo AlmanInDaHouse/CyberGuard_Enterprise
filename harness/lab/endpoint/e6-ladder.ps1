@@ -21,8 +21,9 @@
 # the hybrid one of the Start menu, which on Windows 10 and 11 keeps the services' session; the
 # operator starts the machine again: virsh start on H3). After each, the startup task reads the
 # previous boot's stop from the agent's log, the Application entries 1001 to 1003 and the System
-# entries 1074, 6006, 6008 and 41: the stop within the 60 s deadline, the capture teardown
-# (`ETW session closed`) before the final send, and `agent stopping` last (SPEC-024 :234-242).
+# entries 1074, 6006, 6008 and 41: the stop within the 60 s deadline, the capture teardown (the
+# last `ETW session closed`, one for each of the two sessions) before the final send, and
+# `agent stopping` last (SPEC-024 :234-242).
 # A line the log does not hold is recorded as 'no data', which fails, with the log's last line
 # before the boot. An agent stopped while it enrolls logs no signal line: that step is timed from
 # entry 1074 to the service's own. The service's entry itself is not always there: in the lab of
@@ -130,7 +131,8 @@ function Get-StopSequence {
     $signal = Get-LabFirst ($window | Where-Object { $_.Message -eq 'shutdown signal received' })
     $later = @()
     if ($signal) { $later = @($window | Where-Object { $_.Time -ge $signal.Time }) }
-    $etwClosed = Get-LabFirst ($later | Where-Object { $_.Message -eq 'ETW session closed' })
+    # The agent closes its two sessions one after the other: the teardown ends with the last.
+    $etwClosed = Get-LabLast ($later | Where-Object { $_.Message -eq 'ETW session closed' })
     $final = Get-LabFirst ($later | Where-Object { $_.Message -eq 'signed heartbeat sent' -and "$(Get-LabField $_ 'status')" -match 'offline' })
     $lost = Get-LabFirst ($later | Where-Object { $_.Message -eq 'events not delivered before shutdown are lost' })
     $expired = Get-LabFirst ($later | Where-Object { $_.Message -eq 'the stop deadline expired' })

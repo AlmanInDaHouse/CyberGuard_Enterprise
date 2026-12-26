@@ -705,7 +705,8 @@ On PE, if it has four or more logical processors, with P2's instrument:
    to S, with DC and no endpoint VM running on H3.
 3. **The comparison.**
    - What arrives in `cges_events` on S, against what the generators made.
-   - `logman query CGAgent-KernelProcess -ets` before and after each step.
+   - `logman query CGAgent-KernelProcess -ets`, and since SPEC-021 `CGAgent-KernelTrace`'s, before
+     and after each step.
    - The agent's "ETW reported lost events" line.
    - `events_dropped_total`.
 4. **The threshold** (`sizing-note.md:232-242`) decides the change, under a SPEC-017 amendment.
@@ -905,19 +906,19 @@ load and the same arithmetic:
 - **P2.3 The endpoint's part** runs with Node.js alone, no package installed, elevated, against the
   agent the setup installed.
   - It refuses to start unless it is elevated, the service `CyberGuardAgent` is running and its
-    session `CGAgent-KernelProcess` exists.
-  - It reads `logman query CGAgent-KernelProcess -ets` before and after each step.
+    sessions `CGAgent-KernelProcess` and, since SPEC-021, `CGAgent-KernelTrace` exist.
+  - It reads `logman query <name> -ets` of each before and after each step.
   - It copies the lines of the agent's log (`install.md:724`) and its archives that fall in its
     window, after the run, opening each file and closing it: a reader that holds `agent.jsonl` open
     stops its rotation (`install.md:740`).
   - It changes nothing of the agent.
 - **P2.4 The server's part** reads S's `cges_events` for that agent and window alone, every class,
-  as the bundle's ClickHouse administrator `cg_admin`, which reads every row (`:33`), in a read-only session (`readonly = 1`).
-  The api's user `cg_api` does not serve it: its row policy admits classes 1007, 4001 and 3002
-  alone (`deploy/docker/clickhouse/initdb/10-users.sh:10-16`, `:31`), and the measurement reads
+  as the bundle's ClickHouse administrator `cg_admin`, which reads every row (`:77`), in a read-only session (`readonly = 1`).
+  The api's user `cg_api` does not serve it: its view gives classes 1007, 4001 and 3002
+  alone (`deploy/docker/clickhouse/initdb/10-users.sh:10-23`, `:47`), and the measurement reads
   every class. The administrator's name and password are the clickhouse container's
   environment, which `clickhouse-client` reads, as the bundle's own initialisation does
-  (`10-users.sh:24-25`): no password appears in a process's arguments on S.
+  (`10-users.sh:39-40`): no password appears in a process's arguments on S.
 - **P2.5 r's mode,** for E12's P: an hour's window and the same per-class rates as
   `measure-r.test.ts`, the agent's own connections to S counted apart, as that test counts the
   harness's: by S's ports in `agent.toml`, 8444 and 8443 by default (`install.md:51-52`). A port

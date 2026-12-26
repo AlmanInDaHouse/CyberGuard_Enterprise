@@ -208,6 +208,18 @@ export interface NormalizedProcessEvent extends NormalizedEventBase {
    * parent pid lies within the look-back, or that process terminated before the child.
    */
   parentImage: string | null;
+  /**
+   * The process's command line, its secrets replaced on the agent, and the SID of the user it
+   * runs as (SPEC-021 §Data contracts §6); each null when its column is ''. Held in memory for
+   * the cycle: no rule field maps to them, and nothing kept in Postgres or logged takes them.
+   */
+  commandLine: string | null;
+  processUserUid: string | null;
+  /** The agent replaced a value in the line; the line may lack its end. */
+  cmdLineRedacted: boolean;
+  cmdLinePossiblyTruncated: boolean;
+  /** The line and the user are unknown, where without it a null line was empty or has expired. */
+  kernelRecordUnavailable: boolean;
 }
 
 /**

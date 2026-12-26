@@ -620,16 +620,19 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
   const beat = (time, status, sequence) => line(time, 'signed heartbeat sent', { sequence_number: sequence, status, sent_at: `2026-12-20T${time}Z`, events_count: 12, body_size_bytes: 4096, response_status: 200, connection: 'kept' }, 'cg_agent::delivery');
   const earlier = beat('17:59:40.000000', 'Online', 40);
   const signal = line('18:00:03.000000', 'shutdown signal received', { signal: 'shutdown' });
-  const closed = line('18:00:03.412500', 'ETW session closed', { session_name: 'CGAgent-KernelProcess' }, 'cg_agent::etw');
+  const closed = line('18:00:03.312500', 'ETW session closed', { session_name: 'CGAgent-KernelProcess' }, 'cg_agent::etw');
+  const secondClosed = line('18:00:03.412500', 'ETW session closed', { session_name: 'CGAgent-KernelTrace' }, 'cg_agent::etw');
   const final = beat('18:00:03.700000', 'GoingOffline', 41);
   const stopping = line('18:00:03.751000', 'agent stopping', { uptime_seconds: 3600 });
   const nextBoot = line('18:01:30.000000', 'agent starting', { component: 'main' });
   const sequences = {
-    whole: [earlier, signal, closed, final, stopping, nextBoot],
+    whole: [earlier, signal, closed, secondClosed, final, stopping, nextBoot],
     // The final send before the capture's teardown: not the order SPEC-024 asks.
-    disordered: [signal, beat('18:00:03.200000', 'GoingOffline', 41), closed, stopping],
+    disordered: [signal, beat('18:00:03.200000', 'GoingOffline', 41), closed, secondClosed, stopping],
+    // The final send between the two sessions' closes: the teardown ends with the second.
+    between: [signal, closed, beat('18:00:03.350000', 'GoingOffline', 41), secondClosed, stopping],
     // The event log and the disk gone before the agent's last line.
-    cut: [earlier, signal, closed, nextBoot],
+    cut: [earlier, signal, closed, secondClosed, nextBoot],
     // Stopped while it enrolled: no signal line.
     enrolling: [
       line('17:59:40.000000', 'enrollment starting', {}, 'cg_agent::enrollment'),
@@ -643,7 +646,7 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
   };
   // The messages the reading looks for, and those of the fixtures, are the agent's.
   const agentSource = path.join(repository, 'agent', 'cg-agent', 'src');
-  const agent = ['lib.rs', 'delivery.rs', 'enrollment.rs', path.join('etw', 'session.rs')].map((file) => readFileSync(path.join(agentSource, file), 'utf8')).join('\n');
+  const agent = readdirSync(agentSource, { recursive: true }).filter((file) => file.endsWith('.rs')).map((file) => readFileSync(path.join(agentSource, file), 'utf8')).join('\n');
   for (const text of new Set(Object.values(sequences).flat())) assert.ok(agent.includes(`"${JSON.parse(text).fields.message}"`), text);
   assert.match(readFileSync(path.join(agentSource, 'envelope.rs'), 'utf8'), /^\s+GoingOffline,$/m);
 
@@ -676,6 +679,7 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
     lastLineMessage: 'agent stopping',
     lines: [
       `${at('18:00:03.000000')} shutdown signal received`,
+      `${at('18:00:03.312500')} ETW session closed`,
       `${at('18:00:03.412500')} ETW session closed`,
       `${at('18:00:03.700000')} signed heartbeat sent`,
       `${at('18:00:03.751000')} agent stopping`,
@@ -683,6 +687,8 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
   });
   assert.equal(stops.disordered.ordered, false);
   assert.equal(stops.disordered.durationSeconds, 0.751);
+  assert.equal(stops.between.etwClosedUtc, at('18:00:03.412500'));
+  assert.equal(stops.between.ordered, false);
 
   // Without "agent stopping" there is no duration, whatever the last line's time.
   assert.equal(stops.cut.signalUtc, at('18:00:03.000000'));
@@ -691,7 +697,7 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
   assert.equal(stops.cut.ordered, null);
   assert.equal(stops.cut.lastLineUtc, at('18:00:03.412500'));
   assert.equal(stops.cut.lastLineMessage, 'ETW session closed');
-  assert.equal(stops.cut.lines.length, 2);
+  assert.equal(stops.cut.lines.length, 3);
 
   // Without the signal's line, the lines between the action (5 s before it) and the boot.
   assert.equal(stops.enrolling.signalUtc, null);
@@ -711,6 +717,32 @@ test('E6 reads the stop from the agent\'s lines: whole, cut short, and without a
 // one that is not ASCII reads differently from one machine to another.
 const labRoot = path.join(here, '..');
 const labScripts = readdirSync(labRoot, { recursive: true }).filter((name) => name.endsWith('.ps1')).sort();
+
+// SPEC-021 §Operational §1 and §8: the agent runs two sessions, and the kit reads both by the names
+// the agent gives them.
+test('the kit names the agent\'s two ETW sessions, and reads each apart', { skip: !windows }, () => {
+  const source = readFileSync(path.join(repository, 'agent', 'cg-agent', 'src', 'etw', 'mod.rs'), 'utf8');
+  const names = ['SESSION_NAME', 'KERNEL_TRACE_SESSION_NAME'].map((constant) => new RegExp(`^pub const ${constant}: &str = "([^"]+)";$`, 'm').exec(source)?.[1]);
+  assert.deepEqual(names, ['CGAgent-KernelProcess', 'CGAgent-KernelTrace']);
+  const read = psJson(`
+    function Get-EtwTraceSession { param($Name, $ErrorAction) if ($Name -eq 'CGAgent-KernelProcess') { [pscustomobject]@{ Name = $Name } } }
+    function Invoke-LabNative { param($Name, $FilePath, $Arguments) $script:asked += "$FilePath $Arguments"; [pscustomobject]@{ ExitCode = $(if ($Arguments -match 'KernelProcess') { 0 } else { -2144337918 }) } }
+    $script:asked = @()
+    $sessions = Test-LabEtwSession
+    [ordered]@{ names = @($script:CgSession); sessions = $sessions; asked = @($script:asked) }`);
+  assert.deepEqual(read.names, names);
+  assert.deepEqual(read.sessions, {
+    'CGAgent-KernelProcess': { getEtwTraceSession: true, logmanExit: 0 },
+    'CGAgent-KernelTrace': { getEtwTraceSession: false, logmanExit: -2144337918 },
+  });
+  assert.deepEqual(read.asked, names.map((name) => `logman.exe query ${name} -ets`));
+  // Every reading of a session is a result of each: none is left out of E2, E5 or E6.
+  for (const file of ['e2-runbook.ps1', 'e5-crash.ps1', 'e6-limits.ps1']) {
+    const script = readFileSync(path.join(here, file), 'utf8');
+    assert.equal(script.split('Test-LabEtwSession').length, 2, file);
+    assert.match(script, /foreach \(\$session in \$script:CgSession\) \{\r\n[^\r\n]*Add-LabResult [^\r\n]*\$session[^\r\n]*\$etw\[\$session\]\['logmanExit'\]/, file);
+  }
+});
 
 test('every PowerShell script of the kit is ASCII with CRLF line endings alone', () => {
   assert.ok(labScripts.length >= 24, labScripts.join(','));

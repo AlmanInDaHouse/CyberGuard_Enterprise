@@ -632,7 +632,7 @@ async function runStep(
     },
     log: (event, fields) => {
       logs[event] = (logs[event] ?? 0) + 1;
-      if (event === "detect_driver_pass_error") passErrors.push(String(fields?.error));
+      if (event === "detect_driver_pass_error") passErrors.push(JSON.stringify(fields));
     },
   });
 

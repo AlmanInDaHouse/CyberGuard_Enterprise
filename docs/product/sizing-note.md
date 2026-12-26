@@ -207,7 +207,8 @@ Session 112 measured it on the development host; its handoff records the runs.
 
 ### As it stands
 
-- The agent opens one real-time session, `CGAgent-KernelProcess`, with two providers,
+- The agent opens two real-time sessions. `CGAgent-KernelTrace`, since SPEC-021, has the kernel's
+  process events and the same defaults. `CGAgent-KernelProcess` has two providers,
   Kernel-Process and Kernel-Network (`agent/cg-agent/src/etw/session.rs:219` to `:222`).
 - It sets none of the session's properties, so they are ferrisetw 1.2's defaults (ferrisetw
   1.2.0, `src/trace.rs:77` to `:85`): 32 KB buffers, the system's count of them, a flush
@@ -223,8 +224,8 @@ Session 112 measured it on the development host; its handoff records the runs.
 
 ### What is measured
 
-- The session's lost events: the agent's line, and `logman query CGAgent-KernelProcess -ets`
-  before and after each step.
+- Each session's lost events: the agent's line, and `logman query <name> -ets`, of
+  `CGAgent-KernelProcess` and of `CGAgent-KernelTrace`, before and after each step.
 - The ring's drops: `events_dropped_total`.
 - What arrives: the generator's events in `cges_events`, against the count the generator
   made.

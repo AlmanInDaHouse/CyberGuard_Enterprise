@@ -164,7 +164,9 @@ function Invoke-Check {
     }
     if (-not (Test-LabDry)) {
         $etw = Test-LabEtwSession
-        Add-LabResult -Name "$Name ETW session $($script:CgSession) present (logman exit)" -Observed $etw['logmanExit'] -Expected 0 -Note "Get-EtwTraceSession: $($etw['getEtwTraceSession'])"
+        foreach ($session in $script:CgSession) {
+            Add-LabResult -Name "$Name ETW session $session present (logman exit)" -Observed $etw[$session]['logmanExit'] -Expected 0 -Note "Get-EtwTraceSession: $($etw[$session]['getEtwTraceSession'])"
+        }
     }
     if ($Generate) { Invoke-Generators }
 }

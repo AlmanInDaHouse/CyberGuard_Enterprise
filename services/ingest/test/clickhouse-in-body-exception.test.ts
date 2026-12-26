@@ -199,7 +199,8 @@ test("the forward read fails on the row ClickHouse writes for a query cancelled 
       code: "394",
       type: "QUERY_WAS_CANCELLED",
     });
-    // What the driver logs of a failed pass, String(err), names the code and the name alone.
+    // The error's own text names the code and the name alone. (The driver logs no message,
+    // whatever error fails the pass: SPEC-021 §Data contracts §6.)
     expect(String(err)).not.toContain("DB::Exception");
     expect(String(err)).not.toContain("Query was cancelled");
   } finally {

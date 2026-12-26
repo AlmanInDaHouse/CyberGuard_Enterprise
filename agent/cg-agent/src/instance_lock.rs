@@ -14,7 +14,7 @@
 //! handle and the lock is free again, so a crash leaves no stale lock.
 //!
 //! It is taken on the secure path before the identity step, so before the
-//! ETW session start reclaims the agent's fixed session (ADR-0008
+//! ETW start reclaims a session of either of the agent's names (ADR-0008
 //! §Decision part 2). Only a start that holds it reclaims; a start that
 //! does not never calls the reclaim (ADR-0008 Amendment 2026-11-02).
 //!

@@ -758,6 +758,20 @@ deploy_ac_019 gains SPEC-029's notices_ac_005 to notices_ac_007, and its "names 
 
 **Effect.** Additive: no file of the bundle and no test changes, and an installation without the setting runs as before. Decided by Manuel (2026-12-24: "La primera decisión, sí"). Discarded: `setup.sh` setting it, which would change the operator's host unasked.
 
+## Amendment 2026-12-25 (SPEC-021): what SPEC-021's code brings to the bundle
+
+**What surfaced it.** SPEC-021's code. §Scope, *Out of scope*, sends ADR-0020's two items for roadmap §F to that code and says what it will bring: the ClickHouse server's settings, an operator setting for the retention of the command line and the user SID or for the pattern list, and the api's grant narrowed "to the columns its routes return". ADR-0020's Amendment 2026-12-25 and SPEC-021 settle two of the three otherwise.
+
+**The amendment.** The destination that item gives reads:
+
+- The bundle's ClickHouse configuration takes the settings SPEC-021 §Operational §5 states.
+- No setting of the operator's changes the 365 days of the two columns or the closed list: both are constants in the first release. Reopen: a data-protection officer asks for a shorter period or a pattern (SPEC-021 *Open questions* 3).
+- The api's ClickHouse user is narrowed to the columns its queries read. They include one that no route returns: a kill reads the process's kernel creation time (SPEC-021 §Data contracts §7). It reads them through a view, `cyberguard_api.cges_events`, with the rights of the view's own user, `cg_api_view`. In §Operational §4, `cg_api`'s "`SELECT` on `cyberguard.cges_events` alone" reads: on that view alone, and the row policy is that user's.
+
+The item's reasons, that no code captured the two fields and that SPEC-021 was not written, are the record of its date, as *Decision record* 17 is.
+
+**Effect.** §Data contracts §3: no variable is added, and the bundle's `API_CH_DB` is `cyberguard_api`. deploy_ac_007: `cg_api` reads the view and is refused the table. §Operational §4, §9 and §10 are amended by scope in SPEC-021's *Effect on other documents*. Manuel decided the constants and the backups' rules on 2026-12-25 ("si a las cinco y si expreso ala 4 y 5").
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.

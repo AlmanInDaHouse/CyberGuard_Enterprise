@@ -3,7 +3,8 @@
 **Status:** written at commit `39e98c4` (`main`, 2026-12-15) and true of the code and the accepted
 ADRs, SPECs and threat model at that commit, its lines on detection, the suppressions, the
 explorer, the overview and the webhook restated with v1's code (SPEC-030 to SPEC-033, SPEC-014's
-Amendment 2026-12-15), and its lines on the orders to an agent with SPEC-037's; a later commit can make a line untrue. No release has
+Amendment 2026-12-15), its lines on the orders to an agent with SPEC-037's, and its lines on the
+command line and the user of a process with SPEC-021's; a later commit can make a line untrue. No release has
 been published: the release-tag freeze is active (`docs/security/release-protection.md:9-39`).
 Lines marked **[Owner]** wait for Manuel's decision, and lines marked **[Counsel]** for his
 lawyer's reading. It is a summary for a buyer's security lead: the authority is the
@@ -119,11 +120,12 @@ test of the repository reads the proxy's outbound traffic.
 - **The stores**: each service has its own credential in each store. In Postgres an owner role
   migrates and a runtime role holds, table by table and column by column, the rights its code
   uses; neither runtime role may delete a row; the api's runtime role cannot change or delete an
-  audit row; in ClickHouse the api's user reads only the rows of process, connection and logon
-  events, each query within 300 s, and writes nothing; in Valkey each service reaches only its own
+  audit row; in ClickHouse the api's user reads, in a view and not in the table, only the rows of process, connection and logon
+  events, and of them only the columns its queries name, not a process's command line or its user's
+  SID (SPEC-021 §Data contracts §7), each query the api sends within 300 s, and writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
   (`docs/adr/0022-single-node-production-deployment.md:48-50`, `:189-196`;
-  `deploy/docker/clickhouse/initdb/10-users.sh:28-33`).
+  `deploy/docker/clickhouse/initdb/10-users.sh:42-78`).
 
 ## Secrets custody
 
@@ -138,8 +140,8 @@ test of the repository reads the proxy's outbound traffic.
   (SPEC-028; `services/api/src/sealed.ts:10-22`, `:48-50`; threat model R10 closed,
   `docs/security/threat-model.md:974-976`).
 - **Stored as hashes only**: passwords (Argon2id), enrollment tokens and invitation tokens
-  (SHA-256) (`services/api/src/auth/password.ts:9-11`; `docs/operations/data-protection.md:79`,
-  `:86`).
+  (SHA-256) (`services/api/src/auth/password.ts:9-11`; `docs/operations/data-protection.md:143`,
+  `:150`).
 - **`.env` is the master secret**: whoever holds it with a backup can decrypt the backup and the
   keys inside it (`docs/operations/backup-and-restore.md:24-30`).
 - **No rotation of generated secrets.** The bundle has no procedure that rotates a store password
@@ -150,7 +152,7 @@ test of the repository reads the proxy's outbound traffic.
   common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
   are the operator's to change (`docs/operations/configuration.md:415-468`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
-  Disk encryption is the operator's (`docs/operations/data-protection.md:199-205`). The threat
+  Disk encryption is the operator's (`docs/operations/data-protection.md:266-272`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
@@ -172,7 +174,7 @@ test of the repository reads the proxy's outbound traffic.
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
-| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:96` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:160` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
 | Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-50`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
@@ -250,13 +252,13 @@ The first admin is created with a command on the server host (`docs/operations/i
   revocation of a suppression and each change of a rule's state (with no condition's value and no
   reason), each read of the audit view and of the detection controls' history, and requests
   refused for their role or CSRF token (`services/api/src/auth/audit.ts:1-10`;
-  `docs/operations/data-protection.md:78`).
+  `docs/operations/data-protection.md:142`).
   Each row has the time, the acting user, the action, the target, the outcome, the request id and
   the client address where the action has them.
 - **Append-only by grant** for the api's runtime role, which has `INSERT` and `SELECT` and no
   `UPDATE` or `DELETE` (`docs/security/threat-model.md:302`). The triage history and the
   detection controls' history are written by triggers and refuse change or deletion
-  (`docs/operations/data-protection.md:81`, `:85`).
+  (`docs/operations/data-protection.md:145`, `:149`).
 - **Limits.** The superuser and the owner roles can change or delete rows: there is no signed or
   external mirror of the audit log (`docs/security/threat-model.md:309`). A read writes no row,
   except the audit view's, the triage history's, the detection controls' history's, the
@@ -289,7 +291,7 @@ The first admin is created with a command on the server host (`docs/operations/i
 |---|---|---|
 | Dependency audit | `pnpm audit` over production dependencies fails on moderate or worse, over every dependency on critical; `cargo audit` fails on any vulnerability; the Windows package's NuGet pins are checked against NuGet's feed; on each change and every Monday | `docs/security/dependency-review.md:11-40`; `.github/workflows/dependency-audit.yml:51-53` |
 | Licences | The production pnpm dependencies, the agent's runtime crates and the setup's NuGet pins against an allowlist, in CI and in the release | `.github/scripts/check-licences.mjs`; `.github/workflows/release.yml:60-96` |
-| Actions | Every third-party action of every workflow pinned by commit SHA | debt #113 closed (`docs/debts.md:112`) |
+| Actions | Every third-party action of every workflow pinned by commit SHA | debt #113 closed (`docs/debts.md`, *Closed*) |
 | Base images | Pinned by digest; the bundle names every image by digest | `docs/adr/0022-single-node-production-deployment.md:66`, `:154` |
 | Images | Built in CI for linux/amd64 with BuildKit's SBOM and provenance attestations, pushed to GHCR, and attested | `.github/workflows/release.yml:9-11`, `:99-200` |
 | Windows assets | The agent's executable, `cg-setup`, the MSI and the setup built on a pinned runner, checked against each other, attested, and listed with the other assets in `SHA256SUMS` | `.github/workflows/release.yml:202-262`, `:338`; `docs/security/threat-model.md:461` |
@@ -299,7 +301,7 @@ The first admin is created with a command on the server host (`docs/operations/i
 | Verification by the operator | `sha256sum` and `gh attestation verify` before installation | `docs/operations/install.md:92-107` |
 | Code signing | **None.** The setup, the MSI and the executables are not Authenticode-signed; SmartScreen may warn, and the elevation prompt names no verified publisher | `docs/adr/0022-single-node-production-deployment.md:67`, `:167` |
 | SBOM of the Windows assets | **None published** | `docs/specs/SPEC-029-third-party-notices-and-sources.md:54` |
-| Protection of `main` | **None**: no branch protection or ruleset; the CI gate before `main` is a written procedure | debt #181 (`docs/debts.md:78`) |
+| Protection of `main` | **None**: no branch protection or ruleset; the CI gate before `main` is a written procedure | debt #181 (`docs/debts.md`, *Open debts*) |
 
 ## Risks the owner has accepted
 
@@ -312,7 +314,8 @@ amendments). The main ones for a buyer:
 | One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:99-115` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
-| What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1428-1431` |
+| What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, but not a process's command line or its user's SID, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1428-1431` |
+| A secret in a form the agent's closed list does not know leaves the endpoint inside a process's command line, as typed, and is kept 365 days on the client's server; a line can stay in an encrypted backup up to about 730 days after its arrival | `docs/security/threat-model.md`, its third Amendment 2026-12-25; `docs/operations/data-protection.md`, *Which secrets are not* |
 | An admin silences detection within the record: a suppression keeps the alerts it applies to out of incidents, notifications and playbooks for up to 90 days, and a new one after it; a disabled rule evaluates nothing until enabled again; the alerts stay stored, listed and counted | `docs/security/threat-model.md:1234-1239` |
 | A user reads, within their role, every row the explorer reaches, page by page; each search is recorded after the fact | `docs/security/threat-model.md:1231-1233` |
 | The webhook's receiver is a third party: each post's incident fields reach the receiver the operator chose and its provider | `docs/security/threat-model.md:1254-1255` |

@@ -2,18 +2,33 @@
 # ClickHouse's users (SPEC-023 §Operational §4), run once by the image's initialisation, on
 # an empty data directory, as the image's user, the administrator cg_admin (CLICKHOUSE_USER).
 # The passwords come from the environment, each stored as its SHA-256. The tables do not
-# exist yet: the ingest-migrate one-shot creates them, and the grants and the row policies
-# name them in advance.
+# exist yet: the ingest-migrate one-shot creates them, and the grants, the row policies and
+# the api's view name them in advance.
 #
-#   cg_ingest  SELECT and INSERT on the database cyberguard; reads every row, as the
-#              administrator does.
-#   cg_api     readonly = 2, SELECT on cyberguard.cges_events alone, rows of classes 1007,
-#              4001 and 3002 alone (the classes the drill, the export, the report and the
-#              event explorer return: SPEC-010, SPEC-012, SPEC-013, SPEC-032 §Data contracts
-#              §7), under the settings profile cg_api_limits: a query's time is 300 s unless
-#              the query sends less, and no query sends more (ADR-0015 Amendment 2026-12-15,
-#              item 2). An installed stack gets the policy and the profile by the upgrade
-#              step SPEC-032 §Operational §7 names.
+#   cg_ingest    SELECT and INSERT on the database cyberguard; reads every row, as the
+#                administrator does.
+#   cg_api       readonly = 2, SELECT on the view cyberguard_api.cges_events alone, and no
+#                right on the database cyberguard. Its settings profile, cg_api_limits: a
+#                query's time is 300 s unless the query sends less, and one that sends more
+#                is refused (ADR-0015 Amendment 2026-12-15, item 2). ClickHouse 24.8 does not
+#                refuse one that resets the setting (debt #210).
+#   cg_api_view  the view's user, whose rights a query through the view reads with; nobody
+#                signs in as it (HOST NONE, and a hash no password is known for). SELECT on the
+#                columns of cyberguard.cges_events the api's queries read, named one by one: not a
+#                process's command line or user, nor the markers beside them. Rows of classes
+#                1007, 4001 and 3002 alone, the classes the api returns (SPEC-010, SPEC-012,
+#                SPEC-013, SPEC-032 §Data contracts §7). Its settings profile, cg_api_view_limits,
+#                fixes the two settings whose text ClickHouse adds to a query as a condition
+#                without checking its columns against the grant, which would tell what a column
+#                holds.
+#
+# Why a view (SPEC-021 §Data contracts §7, as its Amendment 2026-12-25 amends it): ClickHouse
+# 24.8 checks no profile on the settings written in a subquery, but it passes a query's settings
+# into a view of another user under that user's profile, wherever the query wrote them. The view
+# writes its columns' types, the table's, so that it can be created before the table.
+#
+# A column the api starts to read joins the grant and the view here and, for an installed stack,
+# in a step of docs/operations/upgrade.md, as each change to this file does.
 #
 # A subshell: the image may source this file, and nothing here may leak into its shell.
 (
@@ -26,10 +41,40 @@
   clickhouse-client --host 127.0.0.1 --multiquery <<SQL
 CREATE USER IF NOT EXISTS cg_ingest IDENTIFIED WITH sha256_hash BY '$ingest_hash' DEFAULT DATABASE cyberguard;
 GRANT SELECT, INSERT ON cyberguard.* TO cg_ingest;
-CREATE USER IF NOT EXISTS cg_api IDENTIFIED WITH sha256_hash BY '$api_hash' DEFAULT DATABASE cyberguard SETTINGS readonly = 2;
-GRANT SELECT ON cyberguard.cges_events TO cg_api;
-CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api;
+CREATE DATABASE IF NOT EXISTS cyberguard_api;
+CREATE USER IF NOT EXISTS cg_api_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_view_limits SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_view;
+CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api_view;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+) ON cyberguard.cges_events TO cg_api_view;
+CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events (
+  org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
+  time DateTime64(9, 'UTC'), arrived_at DateTime64(3, 'UTC'),
+  process_pid UInt32, process_uid String, process_name String, image_file_name String,
+  process_parent_pid Nullable(UInt32), process_exit_code Nullable(Int32),
+  process_kernel_created_time Nullable(DateTime64(9, 'UTC')),
+  src_ip String, src_port UInt16, dst_ip String, dst_port UInt16,
+  net_protocol String, net_direction String,
+  user_uid String, user_name String, user_domain String, logon_type_id UInt8,
+  status_id UInt8, status_code String, status_detail String,
+  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool)
+) DEFINER = cg_api_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+FROM cyberguard.cges_events;
+CREATE USER IF NOT EXISTS cg_api IDENTIFIED WITH sha256_hash BY '$api_hash' DEFAULT DATABASE cyberguard_api SETTINGS readonly = 2;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
+GRANT SELECT ON cyberguard_api.cges_events TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_every_row ON cyberguard.cges_events FOR SELECT USING 1 TO cg_ingest, cg_admin;
 SQL
 )

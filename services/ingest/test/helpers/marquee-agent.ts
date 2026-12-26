@@ -23,7 +23,7 @@ export function agentBinaryPath(): string {
 
 /**
  * True on Windows when this process is elevated. On Windows the agent's
- * secure path opens the ETW session and an unelevated agent exits with
+ * secure path opens its ETW sessions and an unelevated agent exits with
  * code 9 before its first heartbeat (SPEC-017 §Operational §1), so a
  * suite that needs the agent's heartbeats runs there only elevated.
  * `net session` succeeds only for an elevated process.
@@ -40,8 +40,11 @@ export function isElevatedWindows(): boolean {
   }
 }
 
-/** The ETW sessions the agent opens, by name (`SESSION_NAME`, agent/cg-agent/src/etw/mod.rs). */
-export const AGENT_ETW_SESSIONS: readonly string[] = ["CGAgent-KernelProcess"];
+/** The ETW sessions the agent opens, by name (`SESSION_NAMES`, agent/cg-agent/src/etw/mod.rs). */
+export const AGENT_ETW_SESSIONS: readonly string[] = [
+  "CGAgent-KernelProcess",
+  "CGAgent-KernelTrace",
+];
 
 /** `logman`'s exit status when no session of the name exists (PLA_E_DCS_NOT_FOUND). */
 const PLA_E_DCS_NOT_FOUND = 0x80300002;

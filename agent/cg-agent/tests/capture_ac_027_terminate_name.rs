@@ -11,7 +11,8 @@ mod common;
 
 use cg_agent::cges::emit_process_activity;
 use cg_agent::etw::{
-    dispatch_record, ActivityId, CreatedTimeCache, EventRing, RawProcessRecord, RingEvent,
+    dispatch_record, ActivityId, CreatedTimeCache, EventRing, JoinTable, RawProcessRecord,
+    RingEvent,
 };
 use serde_json::Value;
 
@@ -26,8 +27,6 @@ fn launch(pid: u32, image: &str) -> RawProcessRecord {
         pid,
         parent_pid: 4,
         image_file_name: image.to_string(),
-        command_line: String::new(),
-        subject_user_sid: String::new(),
         filetime_100ns: LAUNCH_FILETIME,
         create_time_100ns: None,
         exit_status: None,
@@ -48,7 +47,7 @@ fn rows(records: Vec<RawProcessRecord>) -> Vec<Value> {
     let ring = EventRing::new(16);
     let cache = CreatedTimeCache::new();
     for record in records {
-        dispatch_record(record, &cache, &ring);
+        dispatch_record(record, &cache, &JoinTable::new(), &ring);
     }
     ring.drain_events()
         .into_iter()

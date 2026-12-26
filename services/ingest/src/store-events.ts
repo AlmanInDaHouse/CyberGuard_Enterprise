@@ -14,8 +14,8 @@ export interface ClientLog {
   error(obj: Record<string, unknown>, msg: string): void;
 }
 
-/** An error's name, and ClickHouse's code and name for it: never its message. */
-function errorFields(err: unknown): Record<string, unknown> {
+/** An error's name, code and type, for a log line: never its message, which may quote a row. */
+export function errorFields(err: unknown): Record<string, unknown> {
   const e = (err ?? {}) as { name?: unknown; code?: unknown; type?: unknown };
   return {
     err_name: typeof e.name === "string" ? e.name : null,

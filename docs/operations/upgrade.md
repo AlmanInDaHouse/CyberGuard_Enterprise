@@ -173,7 +173,7 @@ Keep the failed installation and its logs for diagnosis. There is no automated d
 
 ### A change of retention
 
-The `ingest-migrate` one-shot sets the retention at each run ([configuration.md](configuration.md#retention)). It alters a table's time-to-live, and materialises it, only when the table's time-to-live differs from the one this release's rules give it with the values of `.env`: rows already stored are then measured against the new period. That happens when a `CG_RETENTION_*` value changes, and under a release whose rules for a table differ in form from the installed release's, even with the same values. ClickHouse deletes the rows past their period at its merges, so a row may outlive its period by the time a merge takes. Materialising rewrites the parts of `cges_events`, which on a large table takes time and I/O.
+The `ingest-migrate` one-shot sets the retention at each run ([configuration.md](configuration.md#retention)). It alters a table's time-to-live, and materialises it, only when the table's time-to-live differs from the one this release's rules give it with the values of `.env`: rows already stored are then measured against the new period. That happens when a `CG_RETENTION_*` value changes, and under a release whose rules for a table differ in form from the installed release's, even with the same values. ClickHouse deletes the rows past their period at its merges, so a row may outlive its period by the time a merge takes. Materialising rewrites the parts of `cges_events`, which on a large table takes time and I/O. A process's command line and user have a period of their own, 365 days from arrival, which no variable sets. The one-shot gives it to their two columns once and rewrites no part for it.
 
 `setup.sh` keeps the values `.env` sets, so under the same rules an upgrade changes no period unless you change a `CG_RETENTION_*` value. A value changed in the newer directory's `.env` is applied by the migration block above. A value outside 7 to 3650 days stops `ingest-migrate` before it sets a time-to-live, with `cg-ingest migrate: fatal: invalid configuration: <variable>: <reason>`, which names the `INGEST_RETENTION_*` variable the compose sets from it.
 
@@ -220,11 +220,88 @@ CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USIN
 CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
 ```
 
-Stop if it prints anything else, and keep the writers stopped: the installation's ClickHouse users then differ from those `clickhouse/initdb/10-users.sh` creates. An installation upgraded without this step goes on, with no error, with `cg_api` reading class 1007 alone and with no bound on its queries' time: the api returns no connection or logon, and counts those an incident's alerts cite among the events the store did not return ([forensic-verification.md](forensic-verification.md#what-the-export-and-the-report-carry)).
+On an installation that already has [the step below](#the-apis-clickhouse-user-reads-no-command-line), the policy's line ends in `TO cg_api_view`. Stop if it prints anything else, and keep the writers stopped. Without this step the one below stops at the row policy it moves, and the api reads no event.
+
+#### The api's ClickHouse user reads no command line
+
+A bundle whose `clickhouse/initdb/10-users.sh` creates the view `cyberguard_api.cges_events` has the api read that view, and no longer the table (SPEC-021 §Data contracts §7). The view has the columns of `cges_events` the api's queries read. A process's command line and user, and the marks beside them, are not among them, while an earlier bundle grants `cg_api` the whole table, those columns with it once the migrations add them. A query through the view reads with the rights of a second user, `cg_api_view`, which nobody signs in as. On an upgrade to such a bundle, these statements take the table from `cg_api`, create the view, its user and that user's settings profile, move the row policy to that user, and give the view to `cg_api`. They need the row policy and the profile that [the step above](#the-apis-clickhouse-user-reads-connections-and-logons) creates:
+
+<!-- upgrade: clickhouse-api-columns -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+REVOKE SELECT ON cyberguard.cges_events FROM cg_api;
+CREATE DATABASE IF NOT EXISTS cyberguard_api;
+CREATE USER IF NOT EXISTS cg_api_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_view_limits SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_view;
+ALTER ROW POLICY cg_api_event_classes ON cyberguard.cges_events TO cg_api_view;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+) ON cyberguard.cges_events TO cg_api_view;
+CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events (
+  org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
+  time DateTime64(9, 'UTC'), arrived_at DateTime64(3, 'UTC'),
+  process_pid UInt32, process_uid String, process_name String, image_file_name String,
+  process_parent_pid Nullable(UInt32), process_exit_code Nullable(Int32),
+  process_kernel_created_time Nullable(DateTime64(9, 'UTC')),
+  src_ip String, src_port UInt16, dst_ip String, dst_port UInt16,
+  net_protocol String, net_direction String,
+  user_uid String, user_name String, user_domain String, logon_type_id UInt8,
+  status_id UInt8, status_code String, status_detail String,
+  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool)
+) DEFINER = cg_api_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+FROM cyberguard.cges_events;
+ALTER USER cg_api DEFAULT DATABASE cyberguard_api;
+ALTER SETTINGS PROFILE cg_api_limits SETTINGS max_execution_time = 300 MAX 300;
+GRANT SELECT ON cyberguard_api.cges_events TO cg_api;
+SQL
+```
+
+It prints nothing. Then check what ClickHouse holds:
+
+<!-- upgrade: clickhouse-api-columns-check -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+SHOW CREATE USER cg_api, cg_api_view;
+SHOW GRANTS FOR cg_api;
+SHOW GRANTS FOR cg_api_view;
+SHOW CREATE SETTINGS PROFILE cg_api_limits;
+SHOW CREATE SETTINGS PROFILE cg_api_view_limits;
+SHOW CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events;
+EXISTS VIEW cyberguard_api.cges_events;
+SQL
+```
+
+It prints the two users, their rights, with the columns in alphabetical order, their profiles, the row policy, and `1` for the view:
+
+```text
+CREATE USER cg_api IDENTIFIED WITH sha256_password DEFAULT DATABASE cyberguard_api SETTINGS readonly = 2
+CREATE USER cg_api_view IDENTIFIED WITH sha256_password HOST NONE
+GRANT SELECT ON cyberguard_api.cges_events TO cg_api
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api_view
+CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
+CREATE SETTINGS PROFILE `cg_api_view_limits` SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_view
+CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api_view
+1
+```
+
+Stop if it prints anything else, and keep the writers stopped. If the first block failed, run it again: until it ends, `cg_api` may have nothing to read. Without this step the newer release's api starts, and answers `503` to each request that reads events, because its compose file names the view's database. From this bundle on, a release whose api reads a column more has a step here that adds it to the view and to its user's grant.
 
 ## Upgrading the agent on an endpoint
 
-The agent that the agent's setup installed ([install.md](install.md#on-the-endpoint-install-and-run-the-agent)) is upgraded by the setup of a newer release, run on the endpoint without a bootstrap file. On an endpoint whose agent is enrolled, the agent keeps its configuration, its trust anchor and its identity, and reports again as the same agent, with no token and no new enrollment (SPEC-024 §Operational §4, install_ac_011). On one whose agent never enrolled, the upgrade starts the service on the configuration already there, with its token, which may have expired meanwhile (42; not read for an upgrade). CI's tests have run the upgrade between two versions built from one source tree; an upgrade between two releases has not been run, and, like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016). Read the newer release's notes before scheduling it, and upgrade the server first ([Upgrading to a newer release](#upgrading-to-a-newer-release)), then the agents.
+The agent that the agent's setup installed ([install.md](install.md#on-the-endpoint-install-and-run-the-agent)) is upgraded by the setup of a newer release, run on the endpoint without a bootstrap file. On an endpoint whose agent is enrolled, the agent keeps its configuration, its trust anchor and its identity, and reports again as the same agent, with no token and no new enrollment (SPEC-024 §Operational §4, install_ac_011). On one whose agent never enrolled, the upgrade starts the service on the configuration already there, with its token, which may have expired meanwhile (42; not read for an upgrade). CI's tests have run the upgrade between two versions built from one source tree; an upgrade between two releases has not been run, and, like the installation's, these endpoint steps have not yet been run on an endpoint (SPEC-024 install_ac_016). Read the newer release's notes before scheduling it, and upgrade the server first ([Upgrading to a newer release](#upgrading-to-a-newer-release)), then the agents: a newer server takes what an older agent sends, while an older server can refuse a newer agent's process events with `400`, and the agent drops a batch refused `max_retries` times (SPEC-021 §Operational §7).
 
 ### The newer setup
 

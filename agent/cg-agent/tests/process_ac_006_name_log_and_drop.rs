@@ -6,7 +6,7 @@
 //! construction. Two assertions:
 //!   (1) the event MUST NOT enter the ring;
 //!   (2) an error-level structured log line MUST identify the dropped event
-//!       by PID and reason.
+//!       by PID, activity, event id and reason.
 //!
 //! Synthetic event injection at the ring enqueue boundary — the strict
 //! normative defends against a future agent bug or ETW edge case, not against
@@ -66,8 +66,7 @@ fn ac_006_empty_process_name_logs_error_and_drops() {
         activity_id: ActivityId::Launch,
         image_file_name: String::new(), // empty — triggers log-and-drop
         parent_pid: 4,
-        command_line: String::from("synthetic"),
-        subject_user_sid: String::from("S-1-5-18"),
+        slot: None,
         etw_timestamp_nanos: 1716123612901000000,
         created_time_nanos: Some(1716123612901000000),
         kernel_created_time_nanos: None,
@@ -94,6 +93,11 @@ fn ac_006_empty_process_name_logs_error_and_drops() {
     assert!(
         log_output.contains("\"pid\":12345"),
         "AC-006: error log must include the dropped event's PID; got: {log_output}"
+    );
+    assert!(
+        log_output.contains("\"activity_id\":1")
+            && log_output.contains("\"event_id\":\"synthetic-ac006-test\""),
+        "AC-006: error log must include the dropped event's activity and id; got: {log_output}"
     );
     assert!(
         log_output.contains("image_file_name_empty"),

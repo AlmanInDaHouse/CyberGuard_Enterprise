@@ -9,6 +9,8 @@ export interface EndpointArgs {
   logDir: string;
   tomlPath: string;
 }
+/** The agent's ETW sessions, by name. */
+export const SESSIONS: readonly string[];
 /** The command line, without node and the script; throws an Error naming what is wrong. */
 export function parseArgs(argv: string[]): EndpointArgs;
 /** The agent's log files among `names`, oldest first, the active file last. */
@@ -32,6 +34,7 @@ export function refusalOf(
     elevated: () => boolean;
     /** sc.exe query's text, or null when the service is not installed. */
     scQuery: () => string | null;
+    /** Whether every session of SESSIONS is open. */
     sessionOpen: () => boolean;
   },
 ): string | null;

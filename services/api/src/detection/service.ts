@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import type { z } from "zod";
 import { appendAudit } from "../auth/audit.js";
 import type { RequestContext } from "../auth/service.js";
-import { EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
+import { FINAL_EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
 import { BadRequestError, ConflictError, NotFoundError, StoreUnavailableError } from "../errors.js";
 import {
   UUID,
@@ -701,7 +701,7 @@ export function createDetectionService(rawPool: Pool, ch: ClickHouseClient) {
           `,
           query_params: { org: session.org_id, id: eventId },
           format: "JSONEachRow",
-          clickhouse_settings: EXCEPTION_AS_ROW,
+          clickhouse_settings: FINAL_EXCEPTION_AS_ROW,
         }),
       );
       const rows = await fromStore(() => clickHouseRows<{ user_name: string }>(rs));

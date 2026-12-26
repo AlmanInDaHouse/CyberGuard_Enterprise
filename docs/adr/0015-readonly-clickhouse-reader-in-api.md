@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-05
-- Last updated: 2026-12-15
+- Last updated: 2026-12-26
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -212,6 +212,40 @@ too.
 - A second ClickHouse user for the explorer, with limits of its own: rejected for v1; it adds a
   credential to the deployment contract for bounds that the api's query and its user's profile
   already hold.
+
+## Amendment 2026-12-25: the api reads through a view
+
+**Status.** Proposed by Claude Code on 2026-12-25, and ratified by Manuel on 2026-12-26, in chat: "1- si",
+the 1 being this amendment. Status stays `Accepted`.
+
+**What surfaced it.** SPEC-021 keeps a process's command line and its user from the api (its §Data
+contracts §7). By item 6 of the Amendment 2026-12-15 the api's ClickHouse user reads the table
+`cges_events`, and `readonly = 2` lets it send settings. ClickHouse 24.8 adds the text of two
+settings to a query as a condition. It does not check the columns they name against the grant, nor,
+in a subquery, the settings against the user's profile. So a compromised api could learn what a
+column it may not read holds.
+
+**The amendment.** In item 6, "In the bundle `cg_api` keeps `readonly = 2`, `SELECT` on
+`cyberguard.cges_events` alone, and no system table" reads: in the bundle `cg_api` keeps
+`readonly = 2` and has `SELECT` on the view `cyberguard_api.cges_events` alone, with no right on the
+database `cyberguard` and no system table. The view has the columns of `cyberguard.cges_events` that
+the api's queries read, named one by one. A query through it reads with the grant, the row policy and
+the settings profile of the view's own user, `cg_api_view`, as whom nobody signs in. The row policy
+that item 6 widens is this user's. The ceiling on a query's time stays in the profile of `cg_api`
+(item 2).
+
+**Effect on other sections.**
+
+- Where this ADR says that the api reads `cges_events`, in the bundle it reads it through the view.
+- Items 1 to 5 and 7 stand. The bundle's ClickHouse initialisation makes the view, or the upgrade's
+  step on an installed stack; the api makes nothing.
+- ADR-0022's bullet on ClickHouse stands: the api's user is read-only and reads, of `cges_events`, only
+  the rows of the classes its routes return.
+- The dev stack's shared user is unchanged, and reads the table.
+
+**Alternatives.** SPEC-021's Amendment 2026-12-25 gives them, with what was measured: the two settings
+fixed in the profile of `cg_api`, the old analyzer fixed beside them, `readonly = 1`, and a table of
+their own for the excluded columns.
 
 ## References
 

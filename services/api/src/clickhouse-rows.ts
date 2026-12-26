@@ -12,6 +12,13 @@ import type { ResultSet } from "@clickhouse/client";
  */
 export const EXCEPTION_AS_ROW = { http_write_exception_in_output_format: 1 } as const;
 
+/**
+ * What a read that names `FINAL` sends. In the bundle the api reads a view of `cges_events`
+ * (SPEC-021 §Data contracts §7), and ClickHouse ignores the keyword on a view without an error, so
+ * that an event delivered twice would come back twice; the setting reaches the table under it.
+ */
+export const FINAL_EXCEPTION_AS_ROW = { ...EXCEPTION_AS_ROW, final: 1 } as const;
+
 /** A read ClickHouse ended with an exception after its first rows: its code and name, never its text. */
 export class ClickHouseResultError extends Error {
   readonly code: string | null;

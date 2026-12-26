@@ -124,7 +124,7 @@ fn lock_outcomes_carry_their_exit_codes_and_lines() {
 #[cfg(windows)]
 mod real {
     use super::*;
-    use cg_agent::etw::{EtwSession, SESSION_NAME};
+    use cg_agent::etw::{EtwSession, SESSION_NAME, SESSION_NAMES};
     use cg_agent::instance_lock::{self, classify_token, TokenClass};
     use std::process::Command;
 
@@ -424,8 +424,8 @@ mod real {
         }
     }
 
-    /// A start that holds the lock reclaims an orphan of the agent's name
-    /// while a session of another name runs on untouched (SPEC-024 §1,
+    /// A start that holds the lock reclaims an orphan of either of the
+    /// agent's names while a session of another name runs on untouched (SPEC-024 §1,
     /// ADR-0008 Amendment 2026-11-02). Elevated only.
     #[ignore = "real ETW, elevated: cargo test -p cg-agent -- --ignored --test-threads=1"]
     #[test]
@@ -435,9 +435,11 @@ mod real {
             return;
         }
         const OTHER: &str = "CGAgent-UnrelatedSession-install-ac-009";
-        let _ = logman(&["stop", SESSION_NAME, "-ets"]);
+        let stop_agents = || SESSION_NAMES.map(|name| logman(&["stop", name, "-ets"]));
+        let _ = stop_agents();
         let _ = logman(&["stop", OTHER, "-ets"]);
-        assert!(logman(&["start", SESSION_NAME, "-ets", "-rt"]), "orphan");
+        let orphans = SESSION_NAMES.map(|name| logman(&["start", name, "-ets", "-rt"]));
+        assert_eq!(orphans, [true; 2], "the orphans");
         assert!(logman(&["start", OTHER, "-ets", "-rt"]), "another name");
 
         let opened = EtwSession::open(16, StartMode::Locked);
@@ -446,21 +448,21 @@ mod real {
         let mut session = match opened {
             Ok(session) => session,
             Err(e) => {
-                let _ = logman(&["stop", SESSION_NAME, "-ets"]);
-                panic!("a locked start must reclaim the orphan and open, got {e:?}");
+                let _ = stop_agents();
+                panic!("a locked start must reclaim the orphans and open, got {e:?}");
             }
         };
         session.stop();
-        let agents_left = session_running(SESSION_NAME);
-        let _ = logman(&["stop", SESSION_NAME, "-ets"]);
+        let agents_left = SESSION_NAMES.map(session_running);
+        let _ = stop_agents();
 
         assert!(
             other_survived,
             "the reclaim must not touch a session of another name"
         );
-        assert!(
-            !agents_left,
-            "stop must leave no session of the agent's name"
+        assert_eq!(
+            agents_left, [false; 2],
+            "stop must leave no session of the agent's names"
         );
     }
 

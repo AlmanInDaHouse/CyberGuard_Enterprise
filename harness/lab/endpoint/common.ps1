@@ -84,7 +84,8 @@ $script:CgParameterKinds = [ordered]@{
     downloadedSetup  = 'file'
 }
 $script:CgService = 'CyberGuardAgent'
-$script:CgSession = 'CGAgent-KernelProcess'
+# The agent's two ETW sessions (SPEC-021, Operational 1), in the order it opens and stops them.
+$script:CgSession = @('CGAgent-KernelProcess', 'CGAgent-KernelTrace')
 $script:CgData = Join-Path $env:ProgramData 'CyberGuard'
 $script:CgAgentDir = Join-Path $script:CgData 'agent'
 $script:CgLogDir = Join-Path $script:CgAgentDir 'logs'
@@ -1104,15 +1105,19 @@ function Get-LabFailureActions {
     }
 }
 
-# The agent's ETW session: Get-EtwTraceSession where Windows has it, and logman's exit code
-# (0 when the session exists).
+# The agent's ETW sessions, each under its name: Get-EtwTraceSession where Windows has it, and
+# logman's exit code (0 when the session exists).
 function Test-LabEtwSession {
-    $cmdlet = $null
-    if (Get-Command -Name Get-EtwTraceSession -ErrorAction SilentlyContinue) {
-        $cmdlet = [bool](Get-EtwTraceSession -Name $script:CgSession -ErrorAction SilentlyContinue)
+    $sessions = [ordered]@{}
+    foreach ($name in $script:CgSession) {
+        $cmdlet = $null
+        if (Get-Command -Name Get-EtwTraceSession -ErrorAction SilentlyContinue) {
+            $cmdlet = [bool](Get-EtwTraceSession -Name $name -ErrorAction SilentlyContinue)
+        }
+        $logman = Invoke-LabNative -Name "logman-$name" -FilePath 'logman.exe' -Arguments "query $name -ets"
+        $sessions[$name] = [ordered]@{ getEtwTraceSession = $cmdlet; logmanExit = if ($logman) { $logman.ExitCode } else { $null } }
     }
-    $logman = Invoke-LabNative -Name 'logman-session' -FilePath 'logman.exe' -Arguments "query $($script:CgSession) -ets"
-    [ordered]@{ getEtwTraceSession = $cmdlet; logmanExit = if ($logman) { $logman.ExitCode } else { $null } }
+    $sessions
 }
 
 # Who is signed in: the console user (CIM), explorer.exe processes and their owners' SIDs, and
@@ -1938,7 +1943,7 @@ function Save-LabState {
     param([string]$Label = 'state', $SinceUtc, [switch]$NoSystemRead)
     if ($null -eq $SinceUtc) { $SinceUtc = [DateTime]::UtcNow.AddHours(-1) }
     if (Test-LabDry) {
-        Write-LabLog "DRY-RUN: collect the endpoint's state ($Label): service, failure actions, ETW session, products, Windows Installer's InProgress, C:\Config.Msi, Burn's cache, the data directory as SYSTEM, sessions, free space, events and the agent's log since $(Format-LabUtc $SinceUtc)"
+        Write-LabLog "DRY-RUN: collect the endpoint's state ($Label): service, failure actions, ETW sessions, products, Windows Installer's InProgress, C:\Config.Msi, Burn's cache, the data directory as SYSTEM, sessions, free space, events and the agent's log since $(Format-LabUtc $SinceUtc)"
         return
     }
     $configMsi = Join-Path $env:SystemDrive 'Config.Msi'

@@ -27,6 +27,11 @@ export function evt(over: Partial<NormalizedProcessEvent> = {}): NormalizedProce
     imageFileName: IMAGE_PS,
     parentPid: 4012,
     parentImage: IMAGE_WINWORD,
+    commandLine: null,
+    processUserUid: null,
+    cmdLineRedacted: false,
+    cmdLinePossiblyTruncated: false,
+    kernelRecordUnavailable: true,
     time: "2026-05-31 16:00:01.000000000",
     ...over,
   };

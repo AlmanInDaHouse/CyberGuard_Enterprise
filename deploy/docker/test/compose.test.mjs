@@ -272,6 +272,8 @@ test("each service connects as its runtime credential, each one-shot as its owne
   assert.equal(env("ingest-migrate").INGEST_CH_USER, "cg_admin");
   assert.match(env("ingest-migrate").INGEST_CH_PASSWORD, /^\$\{CG_CH_ADMIN_PASSWORD:\?/);
   assert.equal(env("api").API_CH_USER, "cg_api");
+  // The view's database, not the table's (SPEC-021 §Data contracts §7).
+  assert.equal(env("api").API_CH_DB, "cyberguard_api");
   assert.match(env("api").API_CH_PASSWORD, /^\$\{CG_CH_API_PASSWORD:\?/);
   assert.match(env("ingest").INGEST_REDIS_URL, url("cg_ingest", "CG_REDIS_INGEST_PASSWORD"));
   assert.match(env("api").API_REDIS_URL, url("cg_api", "CG_REDIS_API_PASSWORD"));

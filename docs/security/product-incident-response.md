@@ -55,7 +55,7 @@ forwarding of the audit log and of these lines to the client's SIEM is not built
 2. **Preserve before you change anything** (next section). A `docker compose down`, a container
    recreated by `docker compose up`, or an upgrade removes evidence: Docker deletes a container's
    logs with the container, and the ClickHouse server's own log lives only in its container
-   (`docs/operations/data-protection.md:169`).
+   (`docs/operations/data-protection.md:236`).
 3. **Scope**: which of the scenarios below applies. When in doubt between a compromised process
    and a compromised host, treat it as the host.
 4. **Contain** with the steps the scenario gives.
@@ -92,7 +92,7 @@ On the server, as root in the bundle's directory, before any change:
   trigger that ingest's owner role holds
   (`docs/adr/0022-single-node-production-deployment.md:193`), which binds the running services,
   not whoever holds that role or the superuser; ClickHouse keeps its query logs 7 days
-  (`deploy/docker/clickhouse/config.d/cyberguard.xml:13-23`). A forensic export signed before the
+  (`deploy/docker/clickhouse/config.d/cyberguard.xml:32-42`). A forensic export signed before the
   compromise stays verifiable against the fingerprint recorded at installation
   (`docs/operations/forensic-verification.md:166-171`).
 
@@ -136,7 +136,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 ### A stolen operator account or session
 
 - **Contain**: another admin disables the user on the users page; that deletes the user's
-  sessions and withdraws the open invitation (`docs/operations/data-protection.md:255`). A role
+  sessions and withdraws the open invitation (`docs/operations/data-protection.md:324`). A role
   change or a reset deletes the sessions too (`services/api/src/auth/service.ts:351-377`).
 - **Recover the account**: an admin resets it, which issues a new invitation; hand the link over
   a private channel (`docs/operations/install.md`, *Later users*).

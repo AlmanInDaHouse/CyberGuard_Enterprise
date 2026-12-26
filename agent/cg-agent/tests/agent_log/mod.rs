@@ -29,6 +29,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
 
 /// Capture the agent's log for the rest of the test binary: a global
 /// subscriber, so the binary holds one test.
+#[allow(dead_code)] // Not every test of the log reads it whole.
 pub fn capture_agent_log() -> LogBuffer {
     let log = LogBuffer(std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
     let subscriber = tracing_subscriber::fmt()

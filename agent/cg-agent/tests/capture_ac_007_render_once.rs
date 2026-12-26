@@ -8,7 +8,8 @@
 
 use cg_agent::cges::emit_process_activity;
 use cg_agent::etw::{
-    dispatch_record, ActivityId, CreatedTimeCache, EventRing, RawProcessRecord, RingEvent,
+    dispatch_record, ActivityId, CreatedTimeCache, EventRing, JoinTable, RawProcessRecord,
+    RingEvent,
 };
 
 const AGENT_ID: &str = "01934abc-def0-7000-89ab-000000000099";
@@ -34,8 +35,6 @@ fn record(
         pid,
         parent_pid: 4,
         image_file_name: String::from("\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe"),
-        command_line: String::new(),
-        subject_user_sid: String::new(),
         filetime_100ns: filetime(unix_nanos),
         create_time_100ns: None,
         exit_status,
@@ -52,17 +51,20 @@ fn capture_ac_007_terminate_keeps_the_created_time_resolved_at_dispatch() {
     dispatch_record(
         record(ActivityId::Launch, 4242, LAUNCH_NS, None),
         &cache,
+        &JoinTable::new(),
         &ring,
     );
     dispatch_record(
         record(ActivityId::Terminate, 4242, terminate_ns, Some(0)),
         &cache,
+        &JoinTable::new(),
         &ring,
     );
     // The PID is reused before the batch is formed.
     dispatch_record(
         record(ActivityId::Launch, 4242, reused_ns, None),
         &cache,
+        &JoinTable::new(),
         &ring,
     );
 
@@ -103,6 +105,7 @@ fn capture_ac_007_terminate_without_a_launch_is_a_cache_miss() {
     dispatch_record(
         record(ActivityId::Terminate, 777, LAUNCH_NS, Some(1)),
         &cache,
+        &JoinTable::new(),
         &ring,
     );
 
@@ -124,6 +127,7 @@ fn capture_ac_007_rendering_is_byte_identical() {
     dispatch_record(
         record(ActivityId::Launch, 4242, LAUNCH_NS, None),
         &cache,
+        &JoinTable::new(),
         &ring,
     );
     let event = ring
@@ -144,7 +148,7 @@ fn capture_ac_007_pre_1970_timestamp_is_dropped() {
     let mut raw = record(ActivityId::Launch, 4242, 0, None);
     raw.filetime_100ns = FILETIME_UNIX_EPOCH - 1;
 
-    dispatch_record(raw, &cache, &ring);
+    dispatch_record(raw, &cache, &JoinTable::new(), &ring);
 
     assert!(
         ring.is_empty(),

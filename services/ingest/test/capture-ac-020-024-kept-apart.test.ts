@@ -154,8 +154,8 @@ async function orgOf(agentId: string): Promise<string> {
 /**
  * The inserts ClickHouse has failed since it started, its own counter, which it increments as
  * each insert fails. The tests that count read it before and after a POST whose every insert
- * into `cges_events` fails, the heartbeat's insert being stored. (`system.query_log` held fewer
- * of 128 such inserts than ClickHouse answered, in three of fourteen runs: it is no count.)
+ * into `cges_events` fails, the heartbeat's insert being stored. (`system.query_log` holds none
+ * of them, SPEC-021 §Operational §5.)
  */
 async function failedInserts(): Promise<number> {
   const rs = await admin.query({
@@ -372,16 +372,20 @@ describe("capture_ac_023 — the bound", () => {
 });
 
 describe("capture_ac_024 — the retention", () => {
-  test("cges_quarantine's time-to-live is cges_events'", async () => {
+  // SPEC-021 §Data contracts §4 amends it by scope: a class 1007 kept longer than 365 days is
+  // the one rule in which they differ (cmdline_ac_010); the suite's periods are the defaults.
+  test("cges_quarantine's time-to-live is cges_events', with class 1007 kept 365 days or less", async () => {
+    expect(config.INGEST_RETENTION_PROCESS_DAYS).toBeLessThanOrEqual(365);
     const ttl = async (table: string) => {
       const rs = await admin.query({
         query: `SHOW CREATE TABLE ${table}`,
         format: "TabSeparatedRaw",
       });
-      const text = await rs.text();
-      const start = text.indexOf("TTL ");
-      expect(start, `${table} has a time-to-live`).toBeGreaterThan(-1);
-      return text.slice(start).split(String.fromCharCode(10))[0];
+      // The table's own, on a line of its own; a column's follows the column (SPEC-021).
+      const lines = (await rs.text()).split(String.fromCharCode(10));
+      const ttl = lines.find((line) => line.startsWith("TTL "));
+      expect(ttl, `${table} has a time-to-live`).toBeDefined();
+      return ttl;
     };
     expect(await ttl("cges_quarantine")).toBe(await ttl("cges_events"));
   });

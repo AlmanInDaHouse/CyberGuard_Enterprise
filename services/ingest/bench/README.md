@@ -127,9 +127,9 @@ prepares*, P2). Three parts, each where it runs:
 1. **On the endpoint,** elevated, with Node.js alone and the folder `measure/` copied beside it
    (`lab-endpoint.mjs`, `ladder.json`, `generators/`): `node lab-endpoint.mjs 61 --out <dir>`
    runs the ladder, and `node lab-endpoint.mjs r --minutes 60 --out <dir>` marks an hour of
-   ordinary work. It refuses to start unless it is elevated, the service runs and its session
-   exists, and it changes nothing of the agent. `--dry` runs it unelevated, with no agent, over
-   two short steps. Its folder holds `run.json` (the window, the host, Node.js's and the files'
+   ordinary work. It refuses to start unless it is elevated, the service runs and its two
+   ETW sessions exist, and it changes nothing of the agent. `--dry` runs it unelevated, with no
+   agent, over two short steps. Its folder holds `run.json` (the window, the host, Node.js's and the files'
    SHA-256), `steps.jsonl`, `logman`'s readings and the agent's log lines of the window. E12's
    script, written in the session that runs it (the plan's P1.4), removes Node.js and the folder
    from the endpoint afterwards.

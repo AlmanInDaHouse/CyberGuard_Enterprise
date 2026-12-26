@@ -1,5 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
+import { FINAL_EXCEPTION_AS_ROW, clickHouseRows } from "../clickhouse-rows.js";
 import { ConflictError, NotFoundError } from "../errors.js";
 import { fromStore } from "../stores.js";
 import type { KillParams } from "./command.js";
@@ -54,7 +54,7 @@ export async function readLaunch(
       `,
       query_params: { org: orgId, id: eventId },
       format: "JSONEachRow",
-      clickhouse_settings: EXCEPTION_AS_ROW,
+      clickhouse_settings: FINAL_EXCEPTION_AS_ROW,
     }),
   );
   const [event, another] = await fromStore(() => clickHouseRows<EventRow>(rs));

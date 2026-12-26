@@ -1,7 +1,7 @@
 //! Non-Windows stub for `EtwSession`.
 //!
 //! Debug builds: provides a stub `EtwSession::open()` that returns
-//! `Err(OpenError::Unsupported)` — this build has no capture backend, and
+//! `OpenError::Unsupported` — this build has no capture backend, and
 //! the secure path then sends heartbeats only (SPEC-017 §Operational §1).
 //! Linux developers can build + run the agent for non-ETW code paths
 //! without it crashing at the secure_storage hard-stop (debug builds
@@ -23,11 +23,11 @@ use std::sync::Arc;
 
 use super::cache::CreatedTimeCache;
 use super::ring::EventRing;
-use super::types::{OpenError, StartMode};
+use super::types::{CaptureOpenError, OpenError, StartMode};
 
 /// Non-Windows stub for EtwSession.
 ///
-/// `open()` always returns `Err(OpenError::Unsupported)`. The ring +
+/// `open()` always returns `OpenError::Unsupported`. The ring +
 /// cache fields exist so callers compile against the same struct shape
 /// as the Windows impl, even though they are never populated here.
 pub struct EtwSession {
@@ -36,8 +36,8 @@ pub struct EtwSession {
 }
 
 impl EtwSession {
-    pub fn open(_ring_capacity: usize, _mode: StartMode) -> Result<Self, OpenError> {
-        Err(OpenError::Unsupported)
+    pub fn open(_ring_capacity: usize, _mode: StartMode) -> Result<Self, CaptureOpenError> {
+        Err(CaptureOpenError::Process(OpenError::Unsupported))
     }
 
     /// Same shape as the Windows session's: no capture backend here.
@@ -45,8 +45,8 @@ impl EtwSession {
         _ring_capacity: usize,
         _excluded_pid: u32,
         _mode: StartMode,
-    ) -> Result<Self, OpenError> {
-        Err(OpenError::Unsupported)
+    ) -> Result<Self, CaptureOpenError> {
+        Err(CaptureOpenError::Process(OpenError::Unsupported))
     }
 
     /// No session, so no record was discarded.

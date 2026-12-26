@@ -51,6 +51,18 @@ export const IpTextSchema = z.string().refine((v) => IPV4.test(v) || IPV6.test(v
 /** A pid that fits the `UInt32` columns (SPEC-017 Amendment 2026-10-16). */
 const PidSchema = z.number().int().min(0).max(4_294_967_295);
 
+/**
+ * A process's command line, of at most 4096 UTF-16 code units, where an agent's has 3328 at most
+ * (SPEC-021 §Data contracts §1, §2). Not zod's `.max()`, which counts code points.
+ */
+const CommandLineSchema = z.string().refine((v) => v.length <= 4096);
+
+/** A Windows SID in string form, `S-1-` and decimal fields, of at most 256 characters. */
+const SidSchema = z
+  .string()
+  .max(256)
+  .regex(/^S-1-[0-9]+(?:-[0-9]+)*$/);
+
 /** SPEC-005 CGES Process sub-object (event.process) per ADR-0011 + γ DDL. */
 const CgesProcessSchema = z.object({
   pid: PidSchema,
@@ -64,8 +76,17 @@ const CgesProcessSchema = z.object({
   exit_code: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
   /** Null on AC-007 PPID unresolvable; integer otherwise. */
   parent_pid: PidSchema.nullable(),
-  command_line: z.string(),
-  subject_user_sid: z.string(),
+  /** '' on a Terminate and on a Launch whose line is empty or unknown (SPEC-021). */
+  command_line: CommandLineSchema,
+  /** SPEC-021 §Data contracts §2: the user the process runs as; absent when it is unknown. */
+  user: z.object({ uid: SidSchema }).optional(),
+  /** SPEC-021's three markers, absent from an older agent's element, whose Launch then reads as
+   *  unknown and not as empty. */
+  cg_cmd_line_redacted: z.boolean().optional(),
+  cg_cmd_line_possibly_truncated: z.boolean().optional(),
+  cg_kernel_record_unavailable: z.boolean().optional(),
+  /** An older agent's member, always '' from it: taken, and stored nowhere (ADR-0020 §3). */
+  subject_user_sid: z.string().optional(),
   image_file_name: z.string(),
 });
 
