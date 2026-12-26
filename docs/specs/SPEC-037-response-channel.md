@@ -616,6 +616,20 @@ Claude Code's, inside ADR-0023, on 2026-12-25. Each names what was discarded.
 
 The WSL inside Windows, WSL's containers and a real management policy have no reading planned. Status stays **Accepted**.
 
+## Amendment 2026-12-26, the second: three sentences of WSL's amendment, as its code has them
+
+**Status.** Claude Code's, inside ADR-0023 and its Amendment 2026-12-26: it changes no means, no right and nothing of what a user loses.
+
+**What surfaced it.** The review of the code of the amendment above.
+
+**The amendment,** to its points:
+
+1. **Point 2, "while one exists, another `isolate` leaves it",** holds for a record that can be understood. One that cannot, or whose writing did not end, keeps nothing. Where the value is not 0, the agent writes the record again with what is there, before it writes the 0. Where it is 0, a record that cannot be understood stays as it is, since that 0 can be the agent's own.
+2. **Point 5, a 0 that stays, "and the log says so".** The agent's log says it, and so does `--release-isolation`, whose code is then 0 with a second line: WSL stays off. The setup has no log. After an uninstallation that met a record it could not understand, the runbook tells it from what is left: no record, and a value of 0.
+3. **Point 6, "an adapter the host has toward its own machines",** is one that is not a network card, holds no default route and has not the hardware address of a network card. An adapter with a card's address, as a team's, a VLAN's or an external virtual switch's, is on that card's network: a server reached through it is taken for another computer, and WSL is turned off.
+
+**Effect.** response_ac_014 and response_ac_017 hold them. A server in the host's own WSL that is reached through an adapter of point 3's second sentence ends with it, and the isolation is undone after 5 minutes (§Operational §6). No supported deployment is so. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0023](../adr/0023-response-channel-v1-1.md), [ADR-0004](../adr/0004-agent-server-protocol.md), [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md), [ADR-0010](../adr/0010-agent-privilege-model-mvp.md), [ADR-0011](../adr/0011-cges-process-activity-v0-1.md), [ADR-0022](../adr/0022-single-node-production-deployment.md).
