@@ -417,12 +417,17 @@ FROM (
   $span
   WINDOW w AS (ORDER BY arrived_at, sequence_number ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
 )
-WHERE gap >= 45 OR said = 'going_offline'
+WHERE gap >= $HEARD_WITHIN OR said = 'going_offline'
 ORDER BY at
 FORMAT JSONEachRow" "${window[@]}"
   lab_dp ingest-log ingest_log
   must_have requests "S received no request of $agent_id in the window"
 }
+
+# An agent that works can be a minute between two requests: a tick is left out when a POST with events
+# went since the last one (agent/cg-agent/src/delivery.rs, batch_post_since_tick). A longer gap is an
+# absence; the product itself says so later (ADR-0004, SPEC-036).
+HEARD_WITHIN=65
 
 # psql's own \watch, so that one session reads for the whole time; a line when its text changes. The
 # shell's read takes each line as it comes: Ubuntu's awk, mawk, waits for a full buffer of a pipe,
@@ -440,7 +445,7 @@ watch_rows() {
 
 do_watch() {
   local query="SELECT to_char(now(), 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), to_char(last_seen, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-  json_build_object('goodbye', leaving, 'silent', last_seen < now() - interval '45 seconds',
+  json_build_object('goodbye', leaving, 'silent', last_seen < now() - interval '$HEARD_WITHIN seconds',
     'last_silence_since', last_silence_since, 'last_silence_until', last_silence_until,
     'last_silence_leaving', last_silence_leaving, 'last_silence_ended', last_silence_ended,
     'isolation', isolation, 'command_sequence', command_sequence)
