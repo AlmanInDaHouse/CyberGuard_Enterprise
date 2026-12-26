@@ -1639,6 +1639,18 @@ bridged to the network, a kernel driver, another product's filters and the machi
 set by hand stand as they were. *An administrator of the host lifts its isolation* stands. No data
 about people is added.
 
+## Amendment 2026-12-26, the third (SPEC-039): ingest runs the function that deletes what the AI kept
+
+**Status.** Proposed by Claude Code on 2026-12-26, with SPEC-039, on Manuel's decision of that day that what the AI kept is deleted some time after its key is removed, and with a notice. Manuel ratified it the same day ("Sigo tu recomendación").
+
+**The amendment.**
+
+- **R3**, read: in the schema `ai`, ingest reads the notices and runs one function, which deletes what is past its end and nothing else; it changes no row there in any other way. The AI's runtime role deletes nothing (ADR-0022's Amendment 2026-12-26, the second). R3 stays closed.
+- **R6** is not widened. The function takes no argument and returns only counts, so a compromised ingest reads nothing by it and deletes nothing early.
+- **§8 Storage layer.** The pieces of command lines and the names in the schema `ai` stay at most 365 days also when the client removes the AI's key: 30 days more at most, whichever ends first.
+
+**Effect on other sections.** R22 to R27 stand as they are. R27's compromised reader loses the right to delete.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

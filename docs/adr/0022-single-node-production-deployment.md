@@ -351,6 +351,22 @@ creation, and cannot change an alert's suppression or matched attributes.
 
 **Effect.** §2, §6 and §8 to §10 stand. Status stays `Accepted`.
 
+## Amendment 2026-12-26, the second (SPEC-039): an eighth name in `.env`, and ingest runs one function of the schema `ai`
+
+**Status.** Proposed by Claude Code on 2026-12-26, with SPEC-039. Manuel accepted the eighth name that day ("si"), and decided that what the AI kept is deleted some time after the key is removed, with a notice (ADR-0024's Amendment 2026-12-26). Ingest's right was Claude Code's proposal to carry that out; Manuel ratified it the same day ("Sigo tu recomendación").
+
+**What surfaced it.** With no key, neither the reader nor the sender exists, so nothing of the AI's can delete what it kept when its time comes. Ingest always runs, and already runs such a function on its own schema (the Amendment 2026-12-25, the second).
+
+**The amendment.**
+
+- **§5, the configuration.** Besides the seven variables of the Amendment 2026-12-26 (ADR-0024), `.env` holds an eighth name, `COMPOSE_PROFILES`. The setup writes it and nobody edits it. Its value follows the triage's key: with a key the reader, the sender and `ai-net` exist, and with none they do not, as that amendment asks.
+- **§4, PostgreSQL.** Ingest's runtime role gains `EXECUTE` on one function of the AI's owner role. It deletes what is past its end in the schema `ai` and nothing else, by the database's clock, takes no argument and returns only counts. No other runtime role may run it. The AI's runtime role has no `DELETE`.
+- **The one-shot `ai-migrate`** writes at each start the operator's periods and, when there is no key, the date of the removal. It is told whether there is a key, and never the key, which stays in the sender's environment alone.
+
+**What a compromised ingest can now do,** besides what the threat model lists: nothing more. It can run the function as often as it likes, and deletes nothing before its end.
+
+**Effect.** The rest of §4 and §5, and of the Amendment 2026-12-26 (ADR-0024), stands. deploy_ac_004 asserts the right. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0001](0001-monorepo-layout.md) — the repository layout; its Amendment 2026-10-19 places the production compose.

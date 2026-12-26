@@ -2,6 +2,7 @@
 
 - Status: Accepted — ratified by Manuel on 2026-12-26 ("A la segunda respuesta, digo que sí")
 - Date: 2026-12-26
+- Last updated: 2026-12-26
 - Deciders: Manuel (project owner; ratifies), Claude Code (proposal and implementation)
 
 **Owned by Manuel.** The whole ADR is on his list (CLAUDE.md, *Decision authority*): a new component, new trust boundaries, what data about people leaves the client's server, new secrets and configuration of the deployment, and the end of a rejection that ADR-0002 made. Its Open questions were his, and he answered them with the ADR.
@@ -223,6 +224,23 @@ Manuel answered the three with his "sí" of 2026-12-26, each as it was recommend
 1. **Unknown domains: described, or in clear?** **Decided: described, as drafted.** The model then knows that a program was sent to a domain ending in `.xyz`, of 9 to 16 characters, that resembles `microsoft.com`, and not which one. In clear it would judge links better, and the domain of a client, a doctor or a lawyer would leave too. Reopen: the mail inspection, whose SPEC needs it most, with the evaluation's numbers.
 2. **May the AI raise an alert by itself once it passes the evaluation?** **Decided: yes, as ADR-0005 has it and §5 drafts.** Otherwise what no rule sees is only a mark that nobody may look at.
 3. **Two processes in place of one?** **Decided: yes, as drafted** (§2, A3). It is one container more than the one agreed on 2026-12-26.
+
+## Amendment 2026-12-26 (SPEC-038 and SPEC-039): the words of the list, a cut line, and what is deleted and by whom
+
+**Status.** Proposed by Claude Code on 2026-12-26, with SPEC-038 and SPEC-039. Manuel answered that day. Points 1 to 3, as recommended to him: "si a las 3". Point 4, against the recommendation to delete at once: "yo digo que no , se borra dentro de un tiempo y con aviso, asi no se pierden cosas importantes". The 30 days, the two emails and point 5 were Claude Code's proposal inside that answer; Manuel ratified it the same day ("Sigo tu recomendación").
+
+**What surfaced it.** The two SPECs turn §1, §4 and §6 into contracts, and some sentences did not hold. The programs, commands and folders of Windows have ordinary words for names, and some are common passwords or people's names. The sender sees no event, so it cannot know that a command line was cut. §1 and §6 clash for a class of event that the operator keeps for less than 30 days. And §6 has the service delete what it kept, but with no key the service does not run.
+
+**The amendment.**
+
+1. **§4, the list.** "about 200 well-known public domains" reads "well-known public domains, 367 in the prototype's list". "It holds no names of people, no common password, and no word with which someone could write a sentence to the model" reads: it holds none of these but those that an exception names, each with where it passes and the reason. The exceptions are a file beside the list, which a client can read whole too. The list's build stops for such a word with no exception, and for an exception that nothing needs.
+2. **§4, a line that was cut or not read.** The filter refuses it, in the reader, and not the sender: an event whose command line the agent had to cut or could not read gives no text, so there is nothing to send. The sender still refuses a text with anything else in it than the list's words, placeholders and short numbers, and one over the SPEC's length. The event is shown as not rated, with why, and counted, as §4 and §10 say. What is lost is a second check: a compromised reader could send the text of such a line, as it could send any words of the list (the threat model's R27).
+3. **§1, once in 30 days.** "The same act, rated in the last 30 days, is not sent again" holds while its rating is kept. When the operator keeps the class of the event for less than 30 days, §6 deletes the rating at the end of that period, and the act is then sent, and paid, again.
+4. **§6, when the operator removes the key.** What was kept stays 30 days from the first start of the stack with no key, and is then deleted, answers, texts, maps and copies. What has to go sooner by §6 goes sooner. The dashboard says so while it runs, with the day, and an email says it at the removal and another 7 days before the deletion. A start with the key back stops it, and nothing is lost by a key left out by mistake.
+5. **Who deletes.** §6's "and then deleted by the service" reads "and then deleted by one function of the schema `ai`, which ingest runs every minute, with the AI on or off". In §4, the copy that the reader makes, "which it deletes an hour later", is deleted by that function, within a minute of its hour. In §2, ingest, besides reading in the schema `ai` the results it needs, may run that function. So no deletion waits for the AI's containers or for somebody to restart the stack. The reader deletes nothing.
+6. **ADR-0017, in *Effect on other documents*.** "the new emails, of the spending, of a key refused and of a model that changed" gains "of a key removed and of a deletion that nears".
+
+**Effect.** The rest of §1, §2, §4 and §6 stands. *Evidence* is a record of the prototype and does not change. ADR-0022 and the threat model have an amendment each, of the same date. ADR-0015 needs none, since no right on ClickHouse changes. ADR-0017 needs none now: its amendment comes with the code of the emails, and covers the five. ADR-0020's Amendment 2026-12-26 stands: the map is deleted at the ends it states, or sooner. Status stays `Accepted`.
 
 ## References
 
