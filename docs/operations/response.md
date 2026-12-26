@@ -178,6 +178,16 @@ Someone between the laptop and the server who blocks the agent for those 5 minut
 
 Once the server has answered under the isolation, the agent never lifts it by itself, however long the server is silent afterwards.
 
+## A computer on Wi-Fi that restarts while isolated
+
+An isolated computer on Wi-Fi that restarts can drop off the Wi-Fi for short spells. This was tested on one Windows 11 Home computer on a phone's hotspot. Windows found no internet through the network, and the connection was reset without anyone asking: first for 7 seconds, about half a minute after connecting; then for 69 seconds, about a minute after connecting again. The pair came back about six and a half minutes later.
+
+- **What you see.** **Last heartbeat** stops for up to about a minute and a half and then goes on. The host stays **Isolated**.
+- **The cut does not open.** The isolation stays in place while the Wi-Fi is down and when it returns. In the first of the two restarts another machine kept trying, and got no answer.
+- **Orders arrive.** An order waits 15 minutes for its host, far longer than one of these spells, so a release or an end of process reaches it when it is back.
+
+Do not release the host because of these spells. A silence of 15 minutes or more is something else: look at the computer.
+
 ## Virtual machines, WSL and containers
 
 What runs inside an isolated host loses the network too: Hyper-V's machines behind the host's own network, WSL with its default network, and containers. One that starts during the isolation is cut as well.
@@ -186,7 +196,8 @@ These are **not** cut:
 
 - **A virtual machine bridged to the network,** which has an address of its own there. It is another host. Isolate it as one, if it has an agent, or turn it off.
 - **A virtual machine whose hardware address an administrator set by hand,** outside the range Hyper-V gives (`00-15-5D`), in three cases: the host is a Hyper-V machine itself, or has its own network on a Hyper-V virtual switch with an address of that range; the host reaches CyberGuard's server through the same virtual adapter as the machine; or the administrator also changed the address of the host's adapter toward it. In any other it is cut.
-- **WSL with mirrored networking,** and the virtual machines of products other than Hyper-V. A VirtualBox machine bridged to the network was tested, and is not cut. Nobody has tested the rest yet: count them as not cut, and turn them off.
+- **WSL with mirrored networking.** Tested on a Windows 11 computer: a distribution started while the computer was isolated still reached the internet, other machines and name servers. Have its user close it with `wsl --shutdown`, or cut the computer at its switch, its Wi-Fi or its cable.
+- **The virtual machines of products other than Hyper-V.** A VirtualBox machine bridged to the network was tested, and is not cut. Nobody has tested the rest yet: count them as not cut, and turn them off.
 
 In the seconds of a start of Windows before its filtering runs, a machine behind the host could still send something.
 
