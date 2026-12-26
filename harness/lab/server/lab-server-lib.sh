@@ -71,6 +71,20 @@ lab_env_value() {
   sed -n "s/^$1=//p" "$CG_PROJECT_DIR/.env" 2> /dev/null | sed -n '$p' | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
 }
 
+# The networks `ip route` lists that overlap the given IPv4 network.
+overlapping_routes() {
+  local subnet=$1 first second rest dest
+  while read -r first second rest; do
+    dest=$first
+    case "$first" in
+      unicast | unreachable | blackhole | prohibit | local | broadcast | throw | nat | anycast | multicast) dest=$second ;;
+    esac
+    [ "$dest" != default ] || continue
+    lab_is_cidr "$dest" || lab_is_ipv4 "$dest" || continue
+    if lab_cidr_overlap "$dest" "$subnet"; then echo "$dest"; fi
+  done < <(ip route)
+}
+
 # lab_ports_match <VAR> <the parameter file's port> <the compose's default> ...: refuses (2)
 # when the installation's .env publishes another port than the parameter file gives, so that a
 # rule on S's ports never names ports the stack does not publish.

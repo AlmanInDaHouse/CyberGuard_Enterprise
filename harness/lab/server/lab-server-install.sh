@@ -51,10 +51,11 @@
 #   file gives another value than .env.example; `ip route` against CG_APP_SUBNET (:162-170);
 #   setup.sh's second run (:176-188); the admission checked again; `docker compose up -d --wait`
 #   (:223);
-# - E1's record (plan :504): Docker's and Compose's versions and the forensic key's fingerprint
-#   (install.md:261-278). With --admin-email and a terminal, it runs create-user.js attached to
-#   the terminal, its output kept out of the evidence: it prints the TOTP provisioning URI, a
-#   secret. The clients' addresses (install.md:240-259) are checked from PE (and on H3 from a
+# - E1's record (plan :504): Docker's and Compose's versions, the forensic key's fingerprint
+#   (install.md:261-278) and the command key (install.md, *Record the command key*), whose first
+#   line is the commandKey of an endpoint's parameter file. With --admin-email and a terminal, it
+#   runs create-user.js attached to the terminal, its output kept out of the evidence: it prints
+#   the TOTP provisioning URI, a secret. The clients' addresses (install.md:240-259) are checked from PE (and on H3 from a
 #   virtual machine), then read with lab-server-collect.sh. In cg-lab every client reaches S
 #   through H1's port proxy, so the proxy's and ingest's records show the proxy's address,
 #   cg-lab's default gateway, where install.md asks for the client's (plan :83-85): the record
@@ -264,20 +265,6 @@ set_env_line() {
   lab_run sed -i "s|^$key=.*|$key=$value|" .env
 }
 
-# The networks `ip route` lists that overlap the given IPv4 network.
-overlapping_routes() {
-  local subnet=$1 first second rest dest
-  while read -r first second rest; do
-    dest=$first
-    case "$first" in
-      unicast | unreachable | blackhole | prohibit | local | broadcast | throw | nat | anycast | multicast) dest=$second ;;
-    esac
-    [ "$dest" != default ] || continue
-    lab_is_cidr "$dest" || lab_is_ipv4 "$dest" || continue
-    if lab_cidr_overlap "$dest" "$subnet"; then echo "$dest"; fi
-  done < <(ip route)
-}
-
 # daemon.json merged with install.md's three settings: prints "unchanged" or "changed", and with
 # "write <file>" writes the merged object there. Its other settings are kept.
 daemon_json() {
@@ -437,6 +424,8 @@ do_install() {
   lab_show compose-version docker compose version
   lab_try_tee forensic-key docker compose exec -T api node dist/cli/forensic-key.js
   [ "$LAB_RC" -eq 0 ] || lab_die 1 "forensic-key.js exited $LAB_RC"
+  # The key an endpoint's setup is given so that its agent takes orders, and its id. No secret.
+  lab_run_tee command-key docker compose exec -T api node dist/cli/command-key.js
 
   # Create the first admin (install.md:301-315), attached to the terminal, out of the evidence.
   if [ -n "$admin_email" ]; then

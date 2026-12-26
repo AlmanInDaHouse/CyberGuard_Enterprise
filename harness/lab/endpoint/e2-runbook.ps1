@@ -7,7 +7,10 @@
 #   install    install.md :344-487: the inputs' directory (:367-375), the setup and the anchor
 #              copied and checked (:381-394), bootstrap.toml with the token read without echo
 #              (:420-443), the setup (:458-462), the bootstrap file removed (:480-482), Burn's
-#              lines (:680-688), then `check`.
+#              lines (:680-688), then `check`. With commandKey in the parameter file, the setup is
+#              given the server's command key (install.md, *The server's command key*), and the
+#              agent's log is read for the key it took: without it the agent takes no order. Every
+#              later run of the setup that installs is given the same key.
 #   check      install.md :690-750 and :791-802: the executable's SHA-256, sc.exe's five
 #              readings (saved raw; their values read from CIM, the registry and the SDDL), the
 #              Application entries, the agent's identity and heartbeat lines, the data directory
@@ -38,10 +41,14 @@
 #   note       adds the operator's reading (-Text), such as the dashboard's, to the evidence.
 #   collect    the endpoint's state (common.ps1's Save-LabState), since -SinceMinutes.
 #
+# -Older runs install, rerun, reinstall, uninstall or purge with the parameter file's older build in
+# place of the newer: so one file, which names both, installs the older for an upgrade that comes
+# later (E16's). agentSha256 is the newer's, so with -Older the executable's is not compared.
+#
 # The failure paths are e2-failure.ps1's. Every step records the machine and the build. The
 # values come from the machine's parameter file (README.md, *The parameter file*): inputsDir,
 # version, setupSource and setupSha256, anchorSource, server, enrollPort, heartbeatPort,
-# fingerprints, agentSha256, olderVersion, olderSetupSource and olderSetupSha256, custodyDir,
+# fingerprints, commandKey, agentSha256, olderVersion, olderSetupSource and olderSetupSha256, custodyDir,
 # cgSetupSource and cgSetupSha256, probeHost and probePort, commit and tree, timeServer; a step
 # refuses (2) before its first action when its file lacks one it needs. The install step reads the
 # token before its first action, at the runbook's own prompt, without echo, and writes it only
@@ -49,7 +56,7 @@
 # environment or evidence file, and no Burn or MSI log that holds it is copied into the evidence.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File e2-runbook.ps1 -ParameterFile <file>
-#     -Step <step> [-Generate] [-WithBootstrap] [-RevokedOnDashboard] [-ProbeFile <json>]
+#     -Step <step> [-Older] [-Generate] [-WithBootstrap] [-RevokedOnDashboard] [-ProbeFile <json>]
 #     [-Text <text>] [-SinceMinutes 60] [-Label <label>] [-DryRun]
 #
 # Roles: V-2019, V-10, V-11, PE, and DC as E13's endpoint.
@@ -60,6 +67,7 @@ param(
     [string]$ParameterFile,
     [ValidateSet('install', 'check', 'audit', 'rerun', 'upgrade', 'downgrade', 'uninstall', 'reinstall', 'purge', 'custody', 'import-probe', 'note', 'collect')]
     [string]$Step = 'check',
+    [switch]$Older,
     [switch]$Generate,
     [switch]$WithBootstrap,
     [switch]$RevokedOnDashboard,
@@ -85,6 +93,8 @@ $require = switch ($Step) {
     'custody' { @('custodyDir', 'cgSetupSha256') }
     default { @() }
 }
+# version is olderVersion there, setupSource olderSetupSource, setupSha256 olderSetupSha256.
+if ($Older) { $require = @($require | ForEach-Object { if ($_ -match '^(version|setup)') { 'older' + $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } else { $_ } }) }
 if ($Step -eq 'rerun' -and $WithBootstrap) { $require += $serverKeys }
 if ($Step -eq 'check' -and $Generate) { $require += @('probeHost', 'probePort') }
 Enter-Lab -Experiment 'e2' -Step $Step -Roles 'V-2019', 'V-10', 'V-11', 'PE', 'DC' -ParameterFile $ParameterFile -Require $require -ReadToken:($Step -eq 'install') -DryRun:$DryRun -Parameters $PSBoundParameters -Usage {
@@ -92,6 +102,7 @@ Enter-Lab -Experiment 'e2' -Step $Step -Roles 'V-2019', 'V-10', 'V-11', 'PE', 'D
     elseif ($Step -eq 'reinstall' -and $WithBootstrap) { 'reinstall runs without a bootstrap file' }
     elseif ($WithBootstrap -and $Step -ne 'rerun') { '-WithBootstrap is the rerun step''s' }
     elseif ($Generate -and $Step -ne 'check') { '-Generate is the check step''s' }
+    elseif ($Older -and @('install', 'rerun', 'reinstall', 'uninstall', 'purge') -notcontains $Step) { "-Older is not the $Step step's" }
     elseif ($Step -eq 'import-probe' -and -not ($ProbeFile -and [System.IO.File]::Exists($ProbeFile))) { '-ProbeFile is e2-access-probe.ps1''s access-probe.json' }
     elseif ($Step -eq 'note' -and -not $Text) { '-Text is the operator''s reading' }
 }
@@ -107,6 +118,7 @@ $OlderSetupSha256 = Get-LabParam 'olderSetupSha256'
 $AnchorSource = Get-LabParam 'anchorSource'
 $Server = Get-LabParam 'server'
 $Fingerprint = Get-LabParam 'fingerprints'
+$CommandKey = Get-LabParam 'commandKey'
 $AgentSha256 = Get-LabParam 'agentSha256'
 $Commit = Get-LabParam 'commit'
 $Tree = Get-LabParam 'tree'
@@ -116,6 +128,12 @@ $ProbePort = Get-LabParam 'probePort'
 $CustodyDir = Get-LabParam 'custodyDir'
 $CgSetupSource = Get-LabParam 'cgSetupSource'
 $CgSetupSha256 = Get-LabParam 'cgSetupSha256'
+if ($Older) {
+    $Version = $OlderVersion
+    $SetupSource = $OlderSetupSource
+    $SetupSha256 = $OlderSetupSha256
+    $AgentSha256 = $null
+}
 
 function Get-SetupPath {
     param([string]$Of)
@@ -224,6 +242,9 @@ function Invoke-Install {
     }
     if ($run) { Add-LabResult -Name 'setup exit code' -Observed $run.ExitCode -Expected 0, 3010 -Note $run.Hex }
     Invoke-Check -SinceUtc $since -Name 'after-install'
+    if (-not $CommandKey) { Write-LabLog 'the parameter file has no commandKey: this agent takes no order of the server'; return }
+    $taken = Get-LabLast (Select-LabAgentLine -Lines (Read-LabAgentLog -SinceUtc $since -Label 'agent-log-command-key') -Message 'the command key changed')
+    Add-LabResult -Name 'the command key the agent took, its id' -Observed (Get-LabField $taken 'to') -Expected (Get-LabCommandKeyId $CommandKey) -Note 'install.md, Check that the agent reports'
 }
 
 function Invoke-Audit {

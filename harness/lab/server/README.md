@@ -75,8 +75,10 @@ file gives. After `upgrade`, `s.bundleDir` names the newer bundle's directory.
 | `lab-server-collect.sh` | The server's evidence of an experiment: the stack, every container's log, the agents, tokens and audit log, and per agent and class the rows of ClickHouse, in a window. | *The evidence* `:450-476` |
 | `lab-evaluate.sh` | One agent in a window: its enrollment, its first accepted heartbeat, the heartbeats and events per class, its refusals and copy signal. With `--commit-time`, the seconds from the configuration's commit to the first heartbeat, against 60. With `--hostname`, the number of agents of that host, and whether it is one. | E3 `:560-565`; E4 `:583-584`; E7 `:633-635`; E9 `:654-657` |
 | `lab-server-fault.sh` | E6's faults: ingest stopped, started, paused or unpaused; the agents' two ports dropped by a `DOCKER-USER` rule and admitted again; `restore`, every fault undone; each with its UTC time and the state it leaves. | E6 `:612-616` |
+| `lab-server-response.sh` | The response and the silences on a real endpoint. `responder`: a lab user of role analyst, once. `order isolate\|release\|kill`: an order given through the dashboard as that user, and its outcome. `orders`, `starts`, `goodbyes`, `watch` and `capture`: what the server holds of the orders, of a program's starts, of the agent's silences and requests, and of the command lines that arrived unknown. `vpn create\|start\|stop\|remove`: an OpenVPN server for E15's step 4, in cg-lab alone. | E15 (SPEC-037), E16 (SPEC-036), E6 again (#207), E17 (SPEC-021's *Risks*) |
 | `lab-params.example.cg-lab.json` | S's parameter file in cg-lab, with placeholder values. | P1.5 `:843-849` |
 | `lab-server.test.mjs` | The checks of P1.7 (`:870-872`) for this folder: `bash -n` on each script, each one run on this host refusing with the mark's reason and making nothing, the admission check against a stand-in `iptables`, the cg-lab check on given kernels and roles, the order of `lab-s-admit.sh`'s and `lab-s-ca.sh`'s steps, and every key the scripts read present in the example. | P1.7 |
+| `lab-server-response.test.mjs` | The same for `lab-server-response.sh`, and its parts: the user's creation and the orders against a stand-in dashboard that holds them to the product's rules, ingest's log, the VPN's certificates and what its start and its removal change. | P1.7 |
 
 The readings of E7, E10, E11 and E13 on S are [`../policy/lab-server-reading.sh`](../policy/),
 under the same guard, and E14's are [`../detection-sim/export-detections.sh`](../detection-sim/).
@@ -105,6 +107,10 @@ Besides `--params`, `--experiment` and `--dry-run`:
 - `lab-evaluate.sh`: `--agent-id` and/or `--hostname`, `--from`, `--to`, `--commit-time` (UTC: the
   setup's record or Burn's log, converted from the endpoint's local time).
 - `lab-server-fault.sh`: the action.
+- `lab-server-response.sh`: the command; `--agent-id`, `--event-id` (a start's, from `starts`),
+  `--reason`, `--image`, `--from` and `--to` (UTC, or milliseconds), `--minutes`.
+  `--experiment` defaults to `E15`, to `E16` for `goodbyes` and `watch`, to `E12` for
+  `capture` and to `E1` for `responder`.
 
 ## Evidence
 
@@ -140,6 +146,10 @@ its root in PE's trust store vouches for no DNS name outside that subtree. It co
 alone, and the root carries no extended key usage, so PE trusts it for every purpose: its key never
 leaves cg-lab, and the root is removed from PE's store after the campaign
 (`Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq <ca.txt's thumbprint> | Remove-Item`).
+
+`lab-server-response.sh` keeps what no evidence may hold in `/root/cg-lab/secrets/`, mode `0700`:
+`responder.json`, the lab user's password and TOTP secret, and `vpn/`, the VPN's keys and PE's
+`pe.ovpn`. Neither is copied out with the evidence, and nothing prints them.
 
 Kept out of the evidence: the TOTP provisioning URI (`create-user.js` runs attached to the
 terminal), the enrollment token (`token` refuses unless its standard output is a terminal, and
@@ -221,13 +231,34 @@ stopped on H1 (plan `:63-66`). Docker runs in cg-lab (`systemctl start docker`).
    `lab-server-collect.sh` over its window.
 8. E6: `lab-server-fault.sh` around the endpoint's steps, as on H3 (below).
 9. E14's second run, as on H3 (below).
-10. **The campaign's end:** `../h3/lab-web.sh stop`, `lab-s-admit.sh remove`, and A's script's
+10. **E16 with E6 again, E17 and E15,** in that order (`../endpoint/README.md`, *E15, E16 and E17,
+    in one session*), with `lab-server-response.sh`, which Claude Code runs from H1. The `openvpn`
+    package is installed in the preparation (`apt-get install -y openvpn`), and PE's
+    setup was given the command key `install` recorded (`commandKey`, `../README.md`).
+    - `responder` after `install`: it proves the sign-in the orders take.
+    - `watch --minutes <n>` in the background for the whole of E16 and E6: the server keeps a
+      goodbye only until the agent's next request, unless the silence lasts 5 minutes, so a
+      restart's is read there or nowhere. `goodbyes` after each absence of 5 minutes or more.
+    - E17: `starts --image cg-e17-done.exe` says when it has ended. Then `capture --experiment E17`
+      once per line of its `windows.jsonl`, with that line's `fromMs` and `toMs`.
+    - `order` when PE's script waits for one. Two codes go with each order, so one given within a
+      minute of the last waits for them.
+    - `starts --image cg-e15-done.exe` says that PE's startup task has finished the step that
+      restarted it.
+    - E15's step 4: `vpn create` and `vpn start`; port 1194 among A's script's ports on H1;
+      `pe.ovpn` to PE by hand (`cmd /c "wsl.exe -d cg-lab -u root -e cat
+      /root/cg-lab/secrets/vpn/pe.ovpn > <removable drive>\pe.ovpn"`); after it, `vpn remove`.
+
+    An argument with a space, such as a reason, crosses `wsl.exe` whole with `-e` and not with
+    `--`: `wsl.exe -d cg-lab -u root -e bash /root/cg-lab/kit/server/lab-server-response.sh ...`.
+11. **The campaign's end:** `../h3/lab-web.sh stop`, `lab-s-admit.sh remove`, and A's script's
     remove on H1.
 
 After a WSL2 restart, cg-lab's address and its default gateway change, and its firewall rules are
 gone: Manuel runs A's script's apply again on H1, with cg-lab's new address; then, in cg-lab,
-`lab-s-admit.sh apply` again and `status`; then, if it ran, `web.address` set to the new address
-in the parameter file and `../h3/lab-web.sh start` again. Until `lab-s-admit.sh apply` has run,
+`lab-s-admit.sh apply` again and `status`, then `lab-server-response.sh vpn start` if the VPN ran;
+then, if the web server ran, `web.address` set to the new address in the parameter file and
+`../h3/lab-web.sh start` again. Until `lab-s-admit.sh apply` has run,
 a stack that started with Docker is open to what reaches cg-lab's `eth0`: WSL2's NAT lets only H1
 reach it, H1 itself (the gateway, admitted anyway) and, through A's port proxy, PE alone by H1's
 firewall rule, which is the effective control from the hotspot.

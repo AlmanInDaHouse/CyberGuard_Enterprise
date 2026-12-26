@@ -22,7 +22,9 @@ gives its scripts, their steps and their evidence, and points here for the rest.
   to `cg-lab`'s `eth0` address for S's four published ports (443, 80, 8444 and 8443 by default)
   and the lab web server's, and a rule of Windows Defender Firewall admits PE's address alone.
   Inside `cg-lab` every connection then arrives from the proxy, whose source is `cg-lab`'s default
-  gateway. No other port of H1 opens to PE.
+  gateway. E15 needs two more, for PE's address alone too: the VPN's port, 1194, proxied to
+  `cg-lab` with the others, and 47815, where E15's peer listens on H1 itself
+  ([`peer/`](peer/)). That script opens no other port of H1 to PE.
 - **H3's lab** (the plan's *Roles*): H3 as S and as the KVM host of DC, V-2019, V-10 and V-11, with
   PE. Its scripts stay as written, for debts #203 (the agent on a domain controller and Group
   Policy) and #204 (what breaks an endpoint on purpose, on a disposable machine), and keep working
@@ -35,8 +37,9 @@ What breaks an endpoint on purpose still refuses on PE in both labs (*The guard*
 | Folder | In the lab of 2026-12-20 | In H3's lab (#203, #204) | Experiments | Language |
 |---|---|---|---|---|
 | [`h3/`](h3/) | On S in `cg-lab`, under the role `S`: `lab-web.sh`, the web server of the setup's download, and `lab-memory.sh`, S's memory and its containers' before each experiment, with no virtual machine; `lab-lib.sh`, sourced by `server/` and `policy/lab-server-reading.sh`. The other scripts refuse there: their role is H3 | H3 as the KVM host: the lab's network, the virtual machines, their checkpoints, E9's copy and offline reading, the web server of the setup's download, H3's free memory | The preparation; the checkpoints of E3, E5, E6, E8, E9, E13 and E14; E9; the download of E2 to E4; every experiment's memory reading, H3's or S's in `cg-lab` | Bash, as root |
-| [`server/`](server/) | S in `cg-lab` on H1: the bundle's installation and E14's second build, the server's readings, E6's faults; and, in `cg-lab` alone, `lab-s-admit.sh`, the admission of S's ports, and `lab-s-ca.sh`, the lab CA and the dashboard's certificate | S, which is H3 too | E1's installation; the server's side of E2 to E9 and E14 | Bash, as root in the bundle's directory |
-| [`endpoint/`](endpoint/) | PE: E2, E3, E4, E5's kills, reset, stop and revoked steps, E6 but the filled log volume, and E9's encrypted reading | V-2019, V-10, V-11 and PE; E2's and E3's scripts on DC too, for E13 | E2, E3, E4, E5, E6, E8 and E9 | Windows PowerShell 5.1 |
+| [`server/`](server/) | S in `cg-lab` on H1: the bundle's installation and E14's second build, the server's readings, E6's faults, and E15's orders with what the server holds of E15, E16 and E17 (`lab-server-response.sh`); and, in `cg-lab` alone, `lab-s-admit.sh`, the admission of S's ports, `lab-s-ca.sh`, the lab CA and the dashboard's certificate, and E15's VPN | S, which is H3 too | E1's installation; the server's side of E2 to E9 and E14 to E17 | Bash, as root in the bundle's directory |
+| [`endpoint/`](endpoint/) | PE: E2, E3, E4, E5's kills, reset, stop and revoked steps, E6 but the filled log volume, E9's encrypted reading, and E15, E16 and E17 | V-2019, V-10, V-11 and PE; E2's and E3's scripts on DC too, for E13 | E2, E3, E4, E5, E6, E8, E9, E15, E16 and E17 | Windows PowerShell 5.1 |
+| [`peer/`](peer/) | H1's Windows, which has no mark: the other machine of E15's network, which connects to PE and answers it alone | None | E15 | Node.js |
 | [`policy/`](policy/) | PE: E7 and E13's sleep and resume; S in `cg-lab`: their readings | DC, the endpoints and S: E7, E10, E11 and E13, and what DC applies | E7, E10, E11 and E13, each whole, S's readings included; and what DC applies: the Group Policy objects of E2's audit policy, E3's trigger and E10's permissions, and E13's App Control policies | Windows PowerShell 5.1; Bash on S |
 | [`detection-sim/`](detection-sim/) | PE, S in `cg-lab`, and H1's Windows, the development host | V-11, S and the development host | E14 (P5) | Windows PowerShell 5.1; Bash on S; Node.js on the development host |
 
@@ -44,7 +47,7 @@ E1's sizing is [`services/ingest/bench/lab-sizing.sh`](../../services/ingest/ben
 (P1.1 to P1.3), and E12 is P2's instrument under
 [`services/ingest/bench/measure/`](../../services/ingest/bench/measure/): both sit beside the
 harness they run, outside this kit. The lab of 2026-12-20 runs E12 on PE and leaves E1's sizing
-out (the plan's *The experiments in this lab*).
+out (the plan's *The experiments in this lab*). E17 runs E12's instrument again, from this kit.
 
 ## Experiments
 
@@ -64,6 +67,9 @@ out (the plan's *The experiments in this lab*).
 | E12, the ETW buffering mode | P2's instrument, outside this kit | On PE |
 | E13, D6's readings | `policy/e13-dc-logons.ps1`, `e13-sleep-resume.ps1`, `e13-wdac.ps1`, `lab-server-reading.sh`, `compare-logons.mjs`; the agent's installation and timing on DC are E2's and E3's scripts run there | `e13-sleep-resume.ps1` on PE and its readings on S; `e13-dc-logons.ps1` and the agent on DC wait (#203), `e13-wdac.ps1` (#204) |
 | E14, the detection simulator | `detection-sim/simulate.ps1`, `export-detections.sh`, `verify.mjs`; S's second build, `server/lab-server-install.sh upgrade` | On PE, enrolled after E3, in place of V-11, its user the lab's standard local user; the export on S in `cg-lab`. The admin port's peer, `e14AdminPortPeer`, is PE's own hotspot address, where PE's own SMB server answers on 445: no rule for 445 is made on H1, and no trigger needs an account's credential (`detection-sim/README.md`) |
+| E15, an isolated host (SPEC-037, *Acceptance criteria*) | `endpoint/e15-isolation.ps1`; on H1's Windows, `peer/e15-peer.mjs`; on S, `server/lab-server-response.sh` `order`, `orders`, `starts` and `vpn` | On PE, but a Hyper-V virtual machine, which Windows 11 Home cannot run |
+| E16, what the agent says as it leaves, and E6's shutdowns again (SPEC-036, *Acceptance criteria*; install_ac_020, #207) | `endpoint/e16-goodbyes.ps1`; on S, `server/lab-server-response.sh` `watch` and `goodbyes`, and `server/lab-server-fault.sh` | On PE, but the lid and Modern Standby, which it does not have |
+| E17, the two ETW sessions under load, across a sleep and a restart (SPEC-021, *Risks*) | `endpoint/e17-sessions.ps1`, with E12's instrument; on S, `server/lab-server-response.sh capture` | All of it, on PE |
 
 ## The lab mark
 
@@ -159,7 +165,8 @@ usage error is one line too; the Bash scripts' `--help` prints the usage and exi
 Four readers run on the development host, where the evidence comes back, and have no guard:
 `endpoint/e3-evaluate.ps1`, `policy/compare-logons.mjs`, `detection-sim/verify.mjs` and
 `simulate.ps1 -List` (P5.6). Each reads the files it is given, runs no command on a lab machine,
-connects to nothing and changes nothing.
+connects to nothing and changes nothing. E15's peer, `peer/e15-peer.mjs`, runs there without a guard
+too: it connects to PE's address alone, answers it alone, and writes its own file.
 
 ## Exit codes
 
@@ -216,14 +223,15 @@ files, and keep their own field names.
 | `editionId`, `build` | The preparation checks' `WindowsEditionId` and `OsBuildNumber`; each run records them against the machine's | `endpoint/`, `policy/e3-dc-gpo.ps1` |
 | `timeServer` | The clock's source: DC's name on a member, the internet NTP server on DC; on PE, a workgroup computer, Windows' default source, `time.windows.com` (`validation-plan.md:99-102`); each run reads its offset to it | `endpoint/`, `policy/e3-dc-gpo.ps1` |
 | `commit`, `tree` | The build under test's full SHAs, 40 lowercase hexadecimal digits each | `endpoint/`'s steps that record the build; every Windows script of `policy/` but `e3-dc-gpo.ps1`; `simulate.ps1` reads `commit` |
-| `version` | The setup's dry-run version, `0.9.1` | `endpoint/`, `simulate.ps1` |
+| `version` | The setup's dry-run version, the newer of the two builds a file names: `0.9.1` in the campaign, `0.10.1` for E15 to E17 | `endpoint/`, `simulate.ps1` |
 | `setupSource`, `setupSha256` | The setup under test, its absolute path without spaces, and its line in `SHA256SUMS`, checked before any action | `endpoint/`'s setup runs; every Windows script of `policy/` but its three Group Policy scripts |
-| `olderVersion`, `olderSetupSource`, `olderSetupSha256` | The older release, for the upgrade, the downgrade and E8's upgrades | `endpoint/e2-runbook.ps1`, `e8-interrupt.ps1` |
+| `olderVersion`, `olderSetupSource`, `olderSetupSha256` | The older release, for the upgrade, the downgrade, E8's upgrades and E16's, which `e2-runbook.ps1 -Step install -Older` installs first | `endpoint/e2-runbook.ps1`, `e8-interrupt.ps1`, `e16-goodbyes.ps1` |
 | `agentSha256` | The `cg-agent` asset's line in `SHA256SUMS` | `endpoint/e2-runbook.ps1` |
 | `cgSetupSource`, `cgSetupSha256` | The `cg-setup` asset, for the custody verb, and its line in `SHA256SUMS` | `endpoint/e2-runbook.ps1`, `e2-failure.ps1`, `e8-interrupt.ps1`; `policy/e10-endpoint.ps1`, `e13-wdac.ps1` |
 | `inputsDir`, `custodyDir` | The runbook's inputs' directory, `C:\CyberGuardSetup`, and the custody verb's, `C:\CyberGuardCustody` | `endpoint/` |
-| `server`, `enrollPort`, `heartbeatPort` | A name of `CG_AGENT_SERVER_NAMES` and S's two published ports, 8444 and 8443 by default | `endpoint/`, each step that writes a bootstrap file |
+| `server`, `enrollPort`, `heartbeatPort` | A name of `CG_AGENT_SERVER_NAMES` and S's two published ports, 8444 and 8443 by default | `endpoint/`, each step that writes a bootstrap file; `e15-isolation.ps1` reads `server` and `heartbeatPort` |
 | `fingerprints`, `anchorSource` | The anchor's recorded `sha256:` lines, a list, and `server-ca.pem` as `export-ca.js` wrote it | `endpoint/`, each step that writes a bootstrap file |
+| `commandKey` | The server's public command key, the first line `command-key.js` prints on S, 43 characters, which `server/lab-server-install.sh install` records. Without it the agent installed takes no order | `endpoint/`, each run of the setup that installs, upgrades and reinstallations among them (`common.ps1`'s `Start-LabSetup`) |
 | `bootstrapPath` | The bootstrap file the operator wrote (`install.md:420-442`) | `policy/e10-endpoint.ps1 -Phase Recover -WithBootstrap`, `e13-wdac.ps1 -Phase Install` |
 | `probeHost`, `probePort` | A host and port `check -Generate` connects to: DC's LDAP on 389; on PE, S's dashboard, `cyberguard.cglab.internal` on 443 | `endpoint/e2-runbook.ps1` |
 | `otherCaSource` | The PEM of a CA that did not issue ingest's certificate, DC's root; not in PE's file, since the step that reads it refuses on PE | `endpoint/e5-crash.ps1 -Step anchor` |
@@ -254,7 +262,7 @@ files, and keep their own field names.
 | `h3.machines.v11Copy.name` | H3 alone. The name of V-11's copy | `h3/lab-e9-clone.sh` |
 | `h3.network.name`, `.bridge`, `.address`, `.dhcpRange`, `.domain`, `.dcAddress` | H3 alone. The libvirt network, H3's address on it with its prefix, the DHCP range, the domain, and DC's static address outside the range | `h3/lab-network.sh`; `lab-vm-create.sh` reads the name |
 | `h3.uplink`, `h3.peAddress` | H3 alone. H3's interface on the home network or the hotspot, and PE's static address in the hotspot's subnet | `h3/lab-network.sh` |
-| `web.root`, `.address`, `.port`, `.name` | In `cg-lab`: the folder served, `cg-lab`'s `eth0` IPv4 address (`ip -4 -br addr show eth0`, without its prefix; it changes when WSL2 restarts, and is set again then), the port it listens on, which A's script forwards too, and the dotted name PE's `hosts` file gives H1's hotspot address | `h3/lab-web.sh`, which reads `web.*` when the file holds a key under `web`, and `h3.web.*` otherwise |
+| `web.root`, `.address`, `.port`, `.name` | In `cg-lab`: the folder served, `cg-lab`'s `eth0` IPv4 address (`ip -4 -br addr show eth0`, without its prefix; it changes when WSL2 restarts, and is set again then), the port it listens on, which A's script forwards too, and the dotted name PE's `hosts` file gives H1's hotspot address | `h3/lab-web.sh`, which reads `web.*` when the file holds a key under `web`, and `h3.web.*` otherwise; `server/lab-server-response.sh vpn create` reads `web.name` |
 | `h3.web.root`, `.address`, `.port`, `.name` | On H3: the folder served, this host's address and the port it listens on, and the dotted name DC's zone gives that address | `h3/lab-web.sh`, when the file holds no key under `web` |
 | `s.bundleDir` | The installed bundle's directory, `/srv/cyberguard` | `server/` but `build`, `lab-s-admit.sh` and `lab-s-ca.sh`; `policy/lab-server-reading.sh`; `detection-sim/export-detections.sh` |
 | `s.dashboardHostname`, `s.agentServerNames` | `CG_DASHBOARD_HOSTNAME`, and `CG_AGENT_SERVER_NAMES` as a list of 1 to 20 names or IPv4 addresses | `server/lab-server-install.sh install`; `server/lab-s-ca.sh` reads `s.dashboardHostname`, the certificate's name and the lab CA's one permitted name |
@@ -368,7 +376,9 @@ that runs an experiment:
    - On a Windows machine the kit is copied into `C:\cg-lab\`, which only SYSTEM and
      Administrators can change, so that no other account changes what an elevated script runs:
      `C:\cg-lab\endpoint\`, `C:\cg-lab\policy\`, and E14's simulator in `C:\cg-lab\e14-sim\`
-     (`detection-sim/README.md`); the parameter file in `C:\cg-lab\`.
+     (`detection-sim/README.md`); the parameter file in `C:\cg-lab\`. What E15 and E17 need beside
+     the kit goes to `C:\cg-lab\e15\` and `C:\cg-lab\e17\` (`endpoint/README.md`, *What the operator
+     brings*).
    - On H3 into a folder of root's, such as `/root/cg-lab/kit/`, with the parameter file in
      `/root/cg-lab/`.
    - In `cg-lab` the same folders, which Manuel unpacks from H1's Windows, in Windows PowerShell
@@ -417,7 +427,10 @@ P1.7's checks run on the development host, from the repository's root, and chang
 - each folder's tests:
   - `node --test harness/lab/h3/lab-h3.test.mjs`;
   - `node --test harness/lab/server/lab-server.test.mjs`;
-  - `node --test harness/lab/endpoint/endpoint.test.mjs`;
+  - `node --test harness/lab/server/lab-server-response.test.mjs`;
+  - `node --test harness/lab/endpoint/endpoint.test.mjs`, and `e15.test.mjs`, `e16.test.mjs` and
+    `e17.test.mjs` beside it;
+  - `node --test harness/lab/peer/e15-peer.test.mjs`;
   - `node --test harness/lab/policy/compare-logons.test.mjs`;
   - `node --test harness/lab/policy/labpolicy-common.test.mjs`;
   - `node --test harness/lab/detection-sim/verify.test.mjs`;
