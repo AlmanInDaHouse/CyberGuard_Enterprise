@@ -9,7 +9,8 @@
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER,
     ERROR_INVALID_SECURITY_DESCR, ERROR_KEY_DELETED, ERROR_MORE_DATA, ERROR_NO_MORE_FILES,
-    ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_PATH_NOT_FOUND, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SUCCESS, HANDLE,
+    INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -20,10 +21,15 @@ use windows_sys::Win32::System::Registry::{
     KEY_SET_VALUE, KEY_WOW64_64KEY, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS,
 };
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows_sys::Win32::System::Services::{
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_HANDLE,
+    SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS, SERVICE_STATUS, SERVICE_STOPPED,
+};
 
 use super::wsl::{Policy, Record, Setting, Value};
 use super::Refusal;
 use crate::custody::Descriptor;
+use crate::host_state;
 
 /// Where Microsoft's policy to turn WSL off is.
 const POLICY: &str = r"SOFTWARE\Policies\WSL";
@@ -42,9 +48,16 @@ const ALLOW_WSL: &str = "AllowWSL";
 const KEY_EXISTED: &str = "PolicyKeyExisted";
 const VALUE_EXISTED: &str = "AllowWSLExisted";
 
-/// The names Windows gives WSL's machine, the second on older builds. On
-/// those it can be another's machine: any of them counts (point 3).
-const MACHINES: [&str; 2] = ["vmmemWSL", "vmmem"];
+/// The name of WSL's machine, and the one of any machine that has no name of
+/// its own.
+const MACHINE: &str = "vmmemWSL";
+const ANY_MACHINE: &str = "vmmem";
+/// The first build on which every machine of WSL's package has its own name
+/// (WSL 2.6.3, `WslCoreVm.cpp:59` and `:951-960`).
+const OWN_NAME_SINCE: u32 = 22420;
+/// The service of the WSL inside Windows, which was not read: its machine can
+/// have the other name on any build.
+const WSL_INSIDE_WINDOWS: &str = "LxssManager";
 
 type Done<T = ()> = Result<T, Refusal>;
 
@@ -355,9 +368,56 @@ impl Policy for Registry {
     }
 
     fn machine_runs(&self) -> Done<bool> {
-        let sessions = sessions_of(&MACHINES).map_err(refused("list the processes"))?;
+        let names = names_of_the_machine(host_state::build(), || runs(WSL_INSIDE_WINDOWS));
+        let sessions = sessions_of(names).map_err(refused("list the processes"))?;
         Ok(sessions.into_iter().any(is_a_machine))
     }
+}
+
+/// The names that WSL's machine can have here (point 3). Where its own does
+/// not tell it from another's, as on an older build, any machine counts.
+fn names_of_the_machine(
+    build: Option<u32>,
+    wsl_inside_windows_runs: impl FnOnce() -> bool,
+) -> &'static [&'static str] {
+    let named = build.is_some_and(|build| build >= OWN_NAME_SINCE);
+    if named && !wsl_inside_windows_runs() {
+        &[MACHINE]
+    } else {
+        &[MACHINE, ANY_MACHINE]
+    }
+}
+
+/// Whether a service runs, or Windows does not say; not one that is absent or
+/// stopped.
+fn runs(service: &str) -> bool {
+    /// A handle of the service manager's, closed on drop.
+    struct Handle(SC_HANDLE);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            // SAFETY: a handle the calls below gave, closed once.
+            unsafe { CloseServiceHandle(self.0) };
+        }
+    }
+    // SAFETY: this computer's manager, to connect alone.
+    let manager = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if manager.is_null() {
+        return true;
+    }
+    let manager = Handle(manager);
+    let name = wide(service);
+    // SAFETY: a live manager and a name that ends in a NUL.
+    let service = unsafe { OpenServiceW(manager.0, name.as_ptr(), SERVICE_QUERY_STATUS) };
+    if service.is_null() {
+        // SAFETY: reads the calling thread's last error.
+        return unsafe { GetLastError() } != ERROR_SERVICE_DOES_NOT_EXIST;
+    }
+    let service = Handle(service);
+    // SAFETY: an all-zero SERVICE_STATUS is a valid one.
+    let mut status: SERVICE_STATUS = unsafe { std::mem::zeroed() };
+    // SAFETY: a live service and an out-value of the size the call writes.
+    let read = unsafe { QueryServiceStatus(service.0, &mut status) };
+    read == 0 || status.dwCurrentState != SERVICE_STOPPED
 }
 
 /// Whether a process with one of the names, in `session`, is a machine: a
@@ -449,11 +509,39 @@ mod tests {
         assert_eq!(open.is_empty(), Ok(false), "nothing to remove");
     }
 
+    /// Hyper-V's machines and containers are `vmmem` too: where WSL's has its
+    /// own name they do not keep the host at `partial`.
+    #[test]
+    fn response_ac_015_another_machine_counts_only_where_wsls_has_no_name_of_its_own() {
+        for (build, inside_windows, named) in [
+            (Some(26_300), false, true),
+            (Some(OWN_NAME_SINCE), false, true),
+            (Some(26_300), true, false),
+            (Some(OWN_NAME_SINCE - 1), false, false),
+            (Some(20_348), false, false),
+            (None, false, false),
+        ] {
+            let names = names_of_the_machine(build, || inside_windows);
+            assert!(names.contains(&MACHINE), "{build:?}");
+            assert_eq!(
+                !names.contains(&ANY_MACHINE),
+                named,
+                "{build:?} {inside_windows}"
+            );
+        }
+    }
+
     #[test]
     fn response_ac_015_a_machine_is_a_process_of_session_0() {
         assert!(is_a_machine(Some(0)));
         assert!(!is_a_machine(Some(1)));
         assert!(is_a_machine(None), "Windows does not say");
+    }
+
+    #[test]
+    fn response_ac_015_a_service_runs_or_does_not() {
+        assert!(runs("EventLog"));
+        assert!(!runs("cg-no-such-service"));
     }
 
     /// A program of this test's user, by the whole of its name, and one of

@@ -112,6 +112,8 @@ pub fn mark_start() {
 }
 
 #[cfg(windows)]
+pub(crate) use windows::build;
+#[cfg(windows)]
 pub use windows::{modern_standby, read};
 
 #[cfg(windows)]
@@ -154,6 +156,20 @@ mod windows {
     /// mode (`__COMPAT_LAYER`) lowers the version that call reports and
     /// leaves the product type (silent_ac_016's reading of Windows).
     fn kind() -> Result<HostKind, String> {
+        match u32::from(version()?.wProductType) {
+            VER_NT_WORKSTATION => Ok(HostKind::Workstation),
+            VER_NT_SERVER | VER_NT_DOMAIN_CONTROLLER => Ok(HostKind::Server),
+            other => Err(format!("RtlGetVersion: product type {other}")),
+        }
+    }
+
+    /// The build of this Windows, which a compatibility mode can lower; `None`
+    /// when it does not say.
+    pub(crate) fn build() -> Option<u32> {
+        version().ok().map(|version| version.dwBuildNumber)
+    }
+
+    fn version() -> Result<OSVERSIONINFOEXW, String> {
         // SAFETY: OSVERSIONINFOEXW is plain data; all zeros is a valid value.
         let mut info: OSVERSIONINFOEXW = unsafe { std::mem::zeroed() };
         info.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOEXW>() as u32;
@@ -163,11 +179,7 @@ mod windows {
         if status != 0 {
             return Err(format!("RtlGetVersion: status {status:#010x}"));
         }
-        match u32::from(info.wProductType) {
-            VER_NT_WORKSTATION => Ok(HostKind::Workstation),
-            VER_NT_SERVER | VER_NT_DOMAIN_CONTROLLER => Ok(HostKind::Server),
-            other => Err(format!("RtlGetVersion: product type {other}")),
-        }
+        Ok(info)
     }
 
     /// Whether this computer sleeps by Modern Standby (the `AoAc` power
