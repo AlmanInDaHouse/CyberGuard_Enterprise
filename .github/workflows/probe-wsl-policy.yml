@@ -1,0 +1,48 @@
+name: probe-wsl-policy
+
+# A throwaway probe of a pull request that is closed without landing: what WSL does when the policy
+# AllowWSL goes to 0 and when it goes away. It asserts nothing: its log is what it is for, in the
+# lines that start with PROBE. It changes the computer it runs on, a disposable hosted runner.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/probe-wsl-policy.yml"
+      - ".github/probe/**"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: "WSL and its policy (${{ matrix.image }})"
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 25
+    strategy:
+      # Each image leaves its own lines, whatever the other did.
+      fail-fast: false
+      matrix:
+        include:
+          # The image carries WSL's package, and its own version is read.
+          - image: windows-2025
+            wsl_msi: ""
+            wsl_msi_sha256: ""
+          # The image carries no package of WSL's: the version whose source was read is installed.
+          # Whether WSL 2 starts there is the first thing its lines say.
+          - image: windows-2022
+            wsl_msi: https://github.com/microsoft/WSL/releases/download/2.6.3/wsl.2.6.3.0.x64.msi
+            wsl_msi_sha256: 562c79aba6ce9b6e9170f069d31e3717f10d76dd8bfbee39b07eae0ca4a02ca0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # The distribution is rust-ci's own, by the same digest.
+      - name: The readings
+        shell: pwsh
+        env:
+          ROOTFS: https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.3-x86_64.tar.gz
+          SHA256: 1a694899e406ce55d32334c47ac0b2efb6c06d7e878102d1840892ad44cd5239
+          WSL_MSI: ${{ matrix.wsl_msi }}
+          WSL_MSI_SHA256: ${{ matrix.wsl_msi_sha256 }}
+        run: ./.github/probe/wsl-policy.ps1 -Rootfs $env:ROOTFS -RootfsSha256 $env:SHA256 -WslMsi $env:WSL_MSI -WslMsiSha256 $env:WSL_MSI_SHA256
