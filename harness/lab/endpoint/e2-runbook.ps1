@@ -242,6 +242,8 @@ function Invoke-Install {
     }
     if ($run) { Add-LabResult -Name 'setup exit code' -Observed $run.ExitCode -Expected 0, 3010 -Note $run.Hex }
     Invoke-Check -SinceUtc $since -Name 'after-install'
+    # The runbook goes no further without an installed agent, whatever the readings above say.
+    if ($run -and @(0, 3010) -notcontains $run.ExitCode) { Exit-Lab -Code 1 -Message "the runbook stops: the setup ended with $($run.ExitCode), and the agent is not installed" }
     if (-not $CommandKey) { Write-LabLog 'the parameter file has no commandKey: this agent takes no order of the server'; return }
     $taken = Get-LabLast (Select-LabAgentLine -Lines (Read-LabAgentLog -SinceUtc $since -Label 'agent-log-command-key') -Message 'the command key changed')
     Add-LabResult -Name 'the command key the agent took, its id' -Observed (Get-LabField $taken 'to') -Expected (Get-LabCommandKeyId $CommandKey) -Note 'install.md, Check that the agent reports'

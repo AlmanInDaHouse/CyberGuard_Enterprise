@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -387,12 +387,18 @@ test('it arms, runs, and puts back what it changed at the end, at a failure and 
     assert.match(lastLine(), /STOPPED: Windows refused\. .*-Leavings start-full,shutdown-s,.*,kill$/);
 
     main('Arm');
+    // Its last line counts the readings of this ladder: one was not as expected, and one is an earlier one's.
+    mkdirSync(path.join(dir, 'made-Run'));
+    const reading = (atUtc, name, match) => JSON.stringify({ atUtc, name, observed: 'False', match }) + '\r\n';
+    writeFileSync(path.join(dir, 'made-Run', 'results.jsonl'), reading('2026-01-01T00:00:00.0000000Z', 'an earlier one', false)
+      + reading('2999-01-01T00:00:00.0000000Z', 'sleep away for the 5 minutes S needs to read a return', false) + reading('2999-01-01T00:00:00.0000000Z', 'kill', true));
     const done = main('Run', "$State.adapters = @('{a}'); $State.phase = 'done'");
     assert.equal(done.code, 0);
     for (const call of back(state().planCopy)) assert.ok(done.calls.some((made) => made.startsWith(call)), call);
     assert.deepEqual(done.calls.filter((call) => call.startsWith('Unregister')).map((call) => call.match(/CG-Lab-E16-\w+/)[0]), ['CG-Lab-E16-Network', 'CG-Lab-E16-Wake', 'CG-Lab-E16-Run']);
     assert.equal(state().phase, 'done');
-    assert.match(lastLine(), /DONE\./);
+    assert.match(lastLine(), /DONE\. \d+ readings, 1 not as expected\. Say it in the chat/);
+    assert.match(readFileSync(path.join(dir, 'ladder', 'now.txt'), 'utf8'), /NOT AS EXPECTED: sleep away for the 5 minutes S needs to read a return: 'False'\r?\n/);
 
     main('Arm');
     const asked = main('Restore');

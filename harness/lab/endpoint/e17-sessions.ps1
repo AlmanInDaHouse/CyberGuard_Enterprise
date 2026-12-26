@@ -457,14 +457,7 @@ function Wait-E16 {
 # fails over a line it cannot read: the operator would be left with no last line.
 function Show-End {
     param($State, [string]$Failure)
-    $since = ConvertFrom-LabUtc $State.armedUtc
-    $all = @(foreach ($file in [System.IO.Directory]::GetFiles((Split-Path -Parent $Live), 'results.jsonl', 'AllDirectories')) {
-            if ([System.IO.File]::GetLastWriteTimeUtc($file) -lt $since) { continue }
-            foreach ($raw in [System.IO.File]::ReadAllLines($file)) {
-                try { $reading = ConvertFrom-Json -InputObject $raw } catch { $reading = [pscustomobject]@{ atUtc = $State.armedUtc; name = "a line of $file"; observed = 'not readable'; match = $false } }
-                if ((ConvertFrom-LabUtc $reading.atUtc) -ge $since) { $reading }
-            }
-        })
+    $all = @(Get-LabReadingsSince -Folder (Split-Path -Parent $Live) -SinceUtc $State.armedUtc)
     $off = @($all | Where-Object { $_.match -eq $false })
     foreach ($reading in $off) { Show-Line "NOT AS EXPECTED: $($reading.name): '$($reading.observed)'" }
     # A reading's name begins with its part's.

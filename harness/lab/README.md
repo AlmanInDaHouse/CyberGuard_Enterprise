@@ -282,8 +282,8 @@ The enrollment token is the one value no parameter file holds (P1.5): the file i
 evidence, and the token reaches no evidence.
 
 - On an endpoint, a step that writes a real token into a bootstrap file reads it before its first
-  action, at the runbook's own prompt (`Enrollment token`, without echo), and an empty one refuses
-  with code 2. The failure paths and E8's interrupted runs write a token that is no token,
+  action, at the runbook's own prompt (`Enrollment token`, without echo), and an empty one, or one
+  that has not the server's 43 characters, refuses with code 2. The failure paths and E8's interrupted runs write a token that is no token,
   `cg-lab-not-a-token`.
 - On S, `server/lab-server-install.sh token` prints a token to the terminal alone, refused when
   its standard output is not a terminal, and records only `issue-token.js`'s identifier line.

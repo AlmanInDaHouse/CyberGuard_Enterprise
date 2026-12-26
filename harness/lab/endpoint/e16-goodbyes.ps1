@@ -514,6 +514,7 @@ try {
                     leavings    = @($Leavings)
                     index       = 0
                     phase       = 'next'
+                    armedUtc    = Format-LabUtc ([DateTime]::UtcNow)
                     setup       = $setup
                     fastStartup = Get-LabProp (Get-ItemProperty -LiteralPath $FastStartupKey) 'HiberbootEnabled'
                     plan        = Get-LabPlan
@@ -543,7 +544,10 @@ try {
             Invoke-Ladder -State $state
             Save-State $state
             Restore-Machine -State $state
-            Show-Line "DONE. Say it in the chat, close this window, and take $(Split-Path -Parent $Ladder) with you."
+            $all = @(Get-LabReadingsSince -Folder (Split-Path -Parent $Ladder) -SinceUtc $state.armedUtc)
+            $off = @($all | Where-Object { $_.match -eq $false })
+            foreach ($reading in $off) { Show-Line "NOT AS EXPECTED: $($reading.name): '$($reading.observed)'" }
+            Show-Line "DONE. $($all.Count) readings, $($off.Count) not as expected. Say it in the chat, close this window, and take $(Split-Path -Parent $Ladder) with you."
         }
         'Restore' {
             if (-not $state) { Exit-Lab -Code 0 -Message "no ladder ($StatePath)" }

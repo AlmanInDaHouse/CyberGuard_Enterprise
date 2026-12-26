@@ -559,7 +559,8 @@ function Enter-Lab {
     $enrollment = $null
     if ($ReadToken -and -not $DryRun) {
         $enrollment = Read-Host -AsSecureString -Prompt 'Enrollment token'
-        if ($null -eq $enrollment -or $enrollment.Length -eq 0) { Stop-LabRefused -Name $name -Reason 'no enrollment token was typed' }
+        $why = Get-LabTokenRefusal $enrollment
+        if ($why) { Stop-LabRefused -Name $name -Reason $why }
         $enrollment.MakeReadOnly()
     }
     $start = [DateTime]::UtcNow
@@ -624,6 +625,16 @@ function Enter-Lab {
             parameterFileSha256 = Get-LabSha256 -Path $checked.ParameterFile
             arguments           = $shown
         })
+}
+
+# Why what was typed is no enrollment token, or ''. The server's has 43 characters (32 random bytes in
+# base64url, services/api/src/fleet/tokens.ts). Ctrl+V at the prompt of a console without echo can type
+# one character alone, and the setup then ends with 24 (S126).
+function Get-LabTokenRefusal {
+    param([System.Security.SecureString]$Typed)
+    if ($null -eq $Typed -or $Typed.Length -eq 0) { return 'no enrollment token was typed' }
+    if ($Typed.Length -ne 43) { return "what was typed has $($Typed.Length) characters and an enrollment token has 43: paste it with the right mouse button, not with Ctrl+V" }
+    return ''
 }
 
 # The enrollment token Enter-Lab read before the first action (-ReadToken); $null in a dry run.
@@ -808,6 +819,20 @@ function Add-LabResult {
     Write-LabLog $line
     if ($script:Lab.Evidence) {
         Add-LabText -Path (Join-Path $script:Lab.Evidence 'results.jsonl') -Text ((ConvertTo-Json -InputObject $record -Compress -Depth 4) + "`r`n")
+    }
+}
+
+# Every reading written under a folder since a time, those of before a restart among them. A line that
+# cannot be read is a reading that is not as expected: this fails over none.
+function Get-LabReadingsSince {
+    param([string]$Folder, [string]$SinceUtc)
+    $since = ConvertFrom-LabUtc $SinceUtc
+    foreach ($file in [System.IO.Directory]::GetFiles($Folder, 'results.jsonl', 'AllDirectories')) {
+        if ([System.IO.File]::GetLastWriteTimeUtc($file) -lt $since) { continue }
+        foreach ($raw in [System.IO.File]::ReadAllLines($file)) {
+            try { $reading = ConvertFrom-Json -InputObject $raw } catch { $reading = [pscustomobject]@{ atUtc = $SinceUtc; name = "a line of $file"; observed = 'not readable'; match = $false } }
+            if ((ConvertFrom-LabUtc $reading.atUtc) -ge $since) { $reading }
+        }
     }
 }
 

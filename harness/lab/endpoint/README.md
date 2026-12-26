@@ -87,7 +87,7 @@ scripts neither read nor check.
 The enrollment token is the one value the file never holds. A step that writes a real token into
 a bootstrap file reads it before its first action, at the runbook's own prompt (`Enrollment
 token`, without echo, install.md's *Install with a bootstrap file*), so that the run asks for
-nothing once it acts; nothing typed refuses (2). The token is written into `bootstrap.toml` alone,
+nothing once it acts; nothing typed refuses (2), and so does what has not the server's 43 characters. The token is written into `bootstrap.toml` alone,
 which the step removes after the setup, and each Burn and MSI log is read for it before it is
 copied into the evidence: a log that holds it is not copied, and the reading is recorded
 (install.md says no log holds it). The script's process holds the token until it exits, at the
@@ -100,7 +100,8 @@ takes a real one.
 
 `-DryRun` runs the guard and the parameter file's checks, then prints each action and changes
 nothing: it writes no evidence and prompts for nothing, and it reads what decides which action it
-prints, a file's existence among them. Exit code 1 also covers the runbook saying to stop; a
+prints, a file's existence among them. Exit code 1 also covers the runbook saying to stop, a setup
+that installed nothing in `e2-runbook.ps1 -Step install` among them; a
 reading that differs from the runbook is a result, recorded, not an exit code.
 
 The startup runs act with no one signed in, as SYSTEM, from copies in folders only SYSTEM and

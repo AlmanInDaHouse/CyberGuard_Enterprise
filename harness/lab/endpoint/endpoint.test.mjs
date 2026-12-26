@@ -256,6 +256,40 @@ test('the command key: its form, its id, and every installation given it', { ski
   }
 });
 
+test('an enrollment token of another length is refused before the run, and its characters are not said', { skip: !windows }, () => {
+  const cases = psJson(`
+    $why = { param($Text) $typed = New-Object System.Security.SecureString; foreach ($c in $Text.ToCharArray()) { $typed.AppendChar($c) }; Get-LabTokenRefusal $typed }
+    [ordered]@{ none = Get-LabTokenRefusal $null; empty = & $why ''; pasted = & $why ([string][char]22); cut = & $why ('Q' * 42); whole = & $why ('Q' * 43); twice = & $why ('Q' * 86) }`);
+  assert.equal(cases.none, 'no enrollment token was typed');
+  assert.equal(cases.empty, 'no enrollment token was typed');
+  assert.match(cases.pasted, /^what was typed has 1 characters and an enrollment token has 43: paste it with the right mouse button/);
+  assert.match(cases.cut, /has 42 characters/);
+  assert.equal(cases.whole, '');
+  assert.match(cases.twice, /has 86 characters/);
+  assert.doesNotMatch(cases.cut + cases.twice, /Q/);
+});
+
+test('an installation whose setup failed stops the runbook with 1, its readings kept', { skip: !windows }, () => {
+  const install = (exitCode) => psJson(`
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:CG_T_SCRIPT, [ref]$null, [ref]$null)
+    $found = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq 'Invoke-Install' })
+    . ([scriptblock]::Create($found[0].Extent.Text))
+    $did = New-Object System.Collections.Generic.List[string]
+    foreach ($name in 'Save-LabMachine', 'Invoke-LabNative', 'Initialize-LabInputs', 'Get-LabEnrollmentToken', 'Copy-LabInput', 'Save-LabBuild', 'New-LabBootstrap', 'Remove-LabBootstrap', 'Write-LabLog') { Set-Item -Path "function:$name" -Value { } }
+    function Get-SetupPath { 'C:/CyberGuardSetup/setup.exe' }
+    function Start-LabSetup { [pscustomobject]@{ ExitCode = [int]$env:CG_T_EXIT; Hex = '' } }
+    function Add-LabResult { param($Name, $Observed, $Expected, $Note) $did.Add("$Name=$Observed") }
+    function Invoke-Check { param($SinceUtc, $Name) $did.Add($Name) }
+    function Exit-Lab { param($Code, $Message) $did.Add("exit $Code $Message"); throw 'exit' }
+    foreach ($name in 'TimeServer', 'SetupSource', 'SetupSha256', 'AnchorSource', 'Commit', 'Tree', 'Server', 'Fingerprint', 'CommandKey') { Set-Variable -Name $name -Value '' }
+    $Dir = 'C:/CyberGuardSetup'; $Version = '0.10.0'
+    try { Invoke-Install } catch { if ("$_" -ne 'exit') { throw } }
+    [ordered]@{ did = @($did) }`, { CG_T_SCRIPT: path.join(here, 'e2-runbook.ps1'), CG_T_EXIT: String(exitCode) }).did;
+  assert.deepEqual(install(24), ['setup exit code=24', 'after-install', 'exit 1 the runbook stops: the setup ended with 24, and the agent is not installed']);
+  assert.deepEqual(install(0), ['setup exit code=0', 'after-install']);
+  assert.deepEqual(install(3010), ['setup exit code=3010', 'after-install']);
+});
+
 test('-Older installs the older of the two builds the one parameter file names', { skip: !windows }, () => {
   // The script up to its first function: what it asks of the file, and the values its steps take.
   const read = (args) => psJson(`
