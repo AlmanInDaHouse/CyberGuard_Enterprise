@@ -277,8 +277,9 @@ This dependency-ordered document supersedes both for planning.
   they reach detection's read-model. No release ships the capture before
   a rule of §B3 or the AI's triage reads them (SPEC-021 §Operational §8;
   [the release-protection rule](../security/release-protection.md)).
-  **Left:** the parent at the edge (below), with its own contract, and,
-  before that release, SPEC-021 *Risks*' readings on a real machine.
+  **Left:** the parent at the edge (below), with its own contract.
+  SPEC-021 *Risks*' readings on a real machine were made on 2026-12-26
+  ([validation plan](validation-plan.md), E17).
 - Source measured and decided by Manuel (2026-10-11) and recorded in
   ADR-0020, Accepted on 2026-10-13 with its six co-located amendments:
   the kernel's process events, in a second session of the agent's,
@@ -846,13 +847,15 @@ since it works on the data the product already has.
 1. **The v1.1 response** (ADR-0023): isolate a host and kill a process, under a human's
    confirmation. **Landed in Session 125** (SPEC-037, `2612a28`), with the alert of an agent that was
    stopped or an always-on computer that goes silent (SPEC-036, `84e735f`). Its lab session on real
-   PCs (E15, E6, E16) waits. Steps 7 to 9 above, the validation and the first release, go on in
-   parallel.
+   PCs (E15, E6, E16) was run on 2026-12-26 ([validation plan](validation-plan.md), *Results of the
+   lab of 2026-12-26*). It found that an isolation does not cut WSL with mirrored networking; Manuel
+   decided that day that it is closed, before the AI's code ("Primera respuesta, yo digo que sí").
+   Steps 7 to 9 above, the validation and the first release, go on in parallel.
 2. **The AI analyst:** it summarises an incident, explains it citing its events, proposes the next
    steps and answers questions over the org's events, with read-only access. **Opened in Session 126**
-   with Manuel's answers to the questions below. Its contract, ADR-0024 with the threat model's
-   amendment and the second filter, is in draft for his "sí"; the triage comes first, then the
-   investigation. **After the triage, the mail** (his answer of 2026-12-26, below).
+   with Manuel's answers to the questions below. Its contract is ADR-0024, with
+   the threat model's amendment and the second filter, ratified by him on 2026-12-26; its SPECs and
+   the code follow, the triage first and then the investigation. **After the triage, the mail** (his answer of 2026-12-26, below).
 3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
    was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
    the same day (§B2): without it the triage sees no link a program is given. **It landed in Session
