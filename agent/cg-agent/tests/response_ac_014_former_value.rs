@@ -236,12 +236,14 @@ fn response_ac_014_a_0_with_a_record_that_is_damaged_stays() {
 }
 
 /// A record the agent was stopped in the middle of had no 0 after it: the
-/// next isolation writes it. One that cannot be understood is left.
+/// next isolation writes it. One that cannot be understood keeps nothing, and
+/// without a record no 0 is written: it is written again too, unless a 0 is
+/// there, which can be the agent's own.
 #[test]
-fn response_ac_014_a_record_that_was_not_finished_is_written_again() {
-    let isolated_over = |record: Record| {
+fn response_ac_014_a_record_that_keeps_nothing_is_written_again() {
+    let isolated_over = |record: Record, now: Setting| {
         let host = Host::new();
-        host.wsl.set(policy(Value::number(1)));
+        host.wsl.set(now);
         // Under filters, as a stop leaves it: with none it would be over.
         host.set_filters(Filters::Partial);
         host.wsl.set_record(record);
@@ -250,11 +252,27 @@ fn response_ac_014_a_record_that_was_not_finished_is_written_again() {
         assert_eq!(host.wsl.setting(), off());
         host.wsl.kept()
     };
-    assert_eq!(
-        isolated_over(Record::Unfinished),
-        Record::Of(policy(Value::number(1)))
-    );
-    assert_eq!(isolated_over(Record::Damaged), Record::Damaged);
+    for now in [policy(Value::number(1)), no_policy()] {
+        for record in [Record::Unfinished, Record::Damaged] {
+            let kept = isolated_over(record.clone(), now.clone());
+            assert_eq!(kept, Record::Of(now.clone()), "{record:?}");
+        }
+    }
+    assert_eq!(isolated_over(Record::Damaged, off()), Record::Damaged);
+}
+
+/// Where Windows does not let it be written again, no 0 is.
+#[test]
+fn response_ac_014_a_damaged_record_that_stays_so_leaves_the_value() {
+    let host = Host::new();
+    let now = policy(Value::number(1));
+    host.wsl.set(now.clone());
+    host.set_filters(Filters::Partial);
+    host.wsl.set_record(Record::Damaged);
+    host.wsl.fail(&[response::Touch::Keep]);
+    let (channel, _guard) = response::start(response::setup(None, &host));
+    assert_eq!(obeyed(&channel, order(1, "isolate")).outcome, Outcome::Done);
+    assert_eq!(host.wsl.setting(), now);
 }
 
 #[cfg(windows)]
@@ -288,18 +306,20 @@ mod registry {
         }
     }
 
-    /// The writing starts anew: what an unfinished record left is not read
-    /// with the next.
+    /// The writing starts anew: what an unfinished record, or a damaged one,
+    /// left is not read with the next.
     #[test]
     fn response_ac_014_a_record_replaces_what_was_left_of_one() {
-        let own = Own::new();
-        let registry = own.registry();
-        registry
-            .keep(&policy(Value::number(1)))
-            .expect("keep a record");
-        own.damage("AllowWSLExisted", None);
-        registry.keep(&no_policy()).expect("keep another");
-        assert_eq!(registry.record(), Ok(Record::Of(no_policy())));
+        for left in [None, Some(Value::number(2))] {
+            let own = Own::new();
+            let registry = own.registry();
+            registry
+                .keep(&policy(Value::number(1)))
+                .expect("keep a record");
+            own.damage("AllowWSLExisted", left.as_ref());
+            registry.keep(&no_policy()).expect("keep another");
+            assert_eq!(registry.record(), Ok(Record::Of(no_policy())));
+        }
     }
 
     /// What is not there needs no removal: the local release and the service

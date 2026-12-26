@@ -1552,7 +1552,7 @@ fn step_on(own: &Own, step: PurgeStep, installed: Option<InstalledVersion>) -> R
     verbs::purge_step(
         step,
         || installed,
-        || release::end(|| Ok(()), Arc::new(own.registry())),
+        || release::end(|| Ok(()), Arc::new(own.registry())).map(drop),
         || panic!("a purge ran"),
     )
 }

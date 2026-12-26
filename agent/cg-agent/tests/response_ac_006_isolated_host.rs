@@ -95,6 +95,7 @@ fn response_ac_006_an_isolated_host_reaches_its_server_alone() {
         .map(|address| SocketAddr::new(*address, 53))
         .expect("the host has a resolver");
     assert_ne!(own_resolver, outside_resolver);
+    assert_eq!(acts.is_behind(server), Some(false));
     let (v4, v6) = (loopback("127.0.0.1:0"), loopback("[::1]:0"));
     let mut other = OtherProgram::start();
 
@@ -257,6 +258,8 @@ fn response_ac_006_a_server_that_is_a_virtual_machine_is_reached() {
     }
     let _isolation = Isolation::allowed();
     let acts = InstalledActs::new();
+    // An order would leave its WSL alone (response_ac_017).
+    assert_eq!(acts.is_behind(server), Some(true));
     let plan = Plan {
         server: vec![server],
         resolvers: Vec::new(),

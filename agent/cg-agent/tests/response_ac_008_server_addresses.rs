@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cg_agent::etw::EventRing;
-use cg_agent::response::{Acts, Channel, Detail, Guard, IsolationState, Outcome, Setup};
+use cg_agent::response::{Acts, Channel, Detail, Filters, Guard, IsolationState, Outcome, Setup};
 use cg_agent::{Capture, SecureOptions};
 use response::{Call, Host, AGENT_ID};
 
@@ -238,7 +238,8 @@ async fn response_ac_008_an_address_that_lies_is_passed_over() {
             let pki = &pki;
             async move {
                 let host = Host::new();
-                let setup = Setup::service(response::pinned(None), host as Arc<dyn Acts>)
+                let acts = Arc::clone(&host) as Arc<dyn Acts>;
+                let setup = Setup::service(response::pinned(None), acts)
                     .with_resolver(move |_, _| Ok(addresses.clone()));
                 let url = format!("https://localhost:{port}");
                 let (channel, _guard) = Channel::start(setup, AGENT_ID, &url);
@@ -246,6 +247,7 @@ async fn response_ac_008_an_address_that_lies_is_passed_over() {
                 let done = common::wait_until(LONG, || !response::results(&channel).is_empty());
                 assert!(done.await);
                 assert_eq!(response::results(&channel)[0].outcome, Outcome::Done);
+                assert_eq!(host.filters(), Filters::Whole);
                 let identity = common::secure_fixture(&url, pki).identity;
                 let config = build_client_config(pki.trust_anchor_pem.as_bytes(), &identity)
                     .expect("the client's configuration");

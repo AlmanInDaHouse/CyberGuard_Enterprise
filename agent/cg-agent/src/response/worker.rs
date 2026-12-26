@@ -379,7 +379,6 @@ fn lift(channel: &Channel, why: Lift) -> Result<Result<(), Detail>, Halted> {
 /// `already`, and still ends what the state told of an isolation someone
 /// lifted on the host or the agent undid: whoever ordered it has seen it.
 fn release(channel: &Channel) -> Acted {
-    let until = Instant::now() + wsl::BOUND;
     let _held = channel.hold_filters();
     let isolated = read_filters(channel) != Filters::None;
     if isolated {
@@ -394,7 +393,7 @@ fn release(channel: &Channel) -> Acted {
         inner.unknown = false;
         inner.first_answer.end();
     }
-    match give_wsl_back(channel, until) {
+    match give_wsl_back(channel) {
         // The host has its network: the word is not the filters'.
         Err(()) => failed(Detail::WindowsError),
         Ok(gave) if isolated || gave => Ok((Outcome::Done, None)),
@@ -403,12 +402,13 @@ fn release(channel: &Channel) -> Acted {
 }
 
 /// Give WSL back once no filter is left: whether there was a record of it. A
-/// failure is logged, and the readings of the host try again.
-fn give_wsl_back(channel: &Channel, until: Instant) -> Result<bool, ()> {
+/// failure is logged, and the readings of the host try again. The registry has
+/// its time from here on, however long the filters took to go.
+fn give_wsl_back(channel: &Channel) -> Result<bool, ()> {
     let Some(wsl) = &channel.wsl else {
         return Ok(false);
     };
-    match wsl.give_back(until) {
+    match wsl.give_back(Instant::now() + wsl::BOUND) {
         Ok(end) => Ok(end.recorded),
         Err(Refusal { step, code }) => {
             tracing::error!(
@@ -423,7 +423,6 @@ fn give_wsl_back(channel: &Channel, until: Instant) -> Result<bool, ()> {
 
 /// §Operational §6: nothing answered under the isolation in its bound.
 fn undo(channel: &Channel) -> Result<(), Halted> {
-    let until = Instant::now() + wsl::BOUND;
     let _held = channel.hold_filters();
     read_filters(channel);
     {
@@ -453,7 +452,7 @@ fn undo(channel: &Channel) -> Result<(), Halted> {
             channel.hurry();
             channel.persist_or_warn();
             // It is undone whatever becomes of this.
-            let _ = give_wsl_back(channel, until);
+            let _ = give_wsl_back(channel);
         }
         Err(detail) => {
             channel

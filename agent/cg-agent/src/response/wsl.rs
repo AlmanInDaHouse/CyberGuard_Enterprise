@@ -86,8 +86,8 @@ pub trait Policy: Send + Sync {
     /// Delete the policy's key if it holds nothing.
     fn remove_empty_key(&self) -> Result<(), Refusal>;
     fn record(&self) -> Result<Record, Refusal>;
-    /// Write the record, in place of one that was not finished: on success it
-    /// is on the disk, and on a failure there is none.
+    /// Write the record, in place of one that keeps nothing: on success it is
+    /// on the disk, and on a failure there is none.
     fn keep(&self, former: &Setting) -> Result<(), Refusal>;
     /// Delete the record.
     fn forget(&self) -> Result<(), Refusal>;
@@ -98,8 +98,17 @@ pub trait Policy: Send + Sync {
 /// The record, unless an isolation has one already: the 0 is then the
 /// agent's own, and not what was there before. Then the 0.
 fn turn_off(policy: &dyn Policy) -> Result<(), Refusal> {
-    if matches!(policy.record()?, Record::None | Record::Unfinished) {
-        policy.keep(&policy.read()?)?;
+    match policy.record()? {
+        Record::None | Record::Unfinished => policy.keep(&policy.read()?)?,
+        // It keeps nothing, and a 0 beside it can be the agent's own. Another
+        // value is not, and is kept before it is lost.
+        Record::Damaged => {
+            let now = policy.read()?;
+            if !now.is_off() {
+                policy.keep(&now)?;
+            }
+        }
+        Record::Of(_) => {}
     }
     policy.write(Some(&Value::number(0)))
 }

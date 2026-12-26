@@ -333,7 +333,8 @@ pub fn run_purge_step(step: PurgeStep) -> Result<(), Refusal> {
         let program_files = custody::program_files().ok()?;
         version::read_installed(&installed_binary(&program_files)).ok()?
     };
-    purge_step(step, installed, release::end_on_this_host, || {
+    let end_isolation = || release::end_on_this_host().map(drop);
+    purge_step(step, installed, end_isolation, || {
         purge(&Machine::system()?, PURGE_WITHIN)
     })
 }

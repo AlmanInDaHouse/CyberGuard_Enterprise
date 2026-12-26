@@ -126,12 +126,19 @@ pub fn is_behind(address: SocketAddr) -> Result<bool, u32> {
 }
 
 /// Whether the adapter `luid` is one toward the host's own machines: neither
-/// a network card nor a way out. One that is not in the table has no hardware
-/// address, and so no machine behind it: a tunnel's, say.
+/// a network card nor a way out, nor one that has a card's address and so is
+/// on the card's network, as a team's or a VLAN's. One that is not in the
+/// table has no hardware address, and so no machine behind it: a tunnel's,
+/// say.
 fn leads_to_machines(luid: u64, adapters: &[Adapter]) -> bool {
-    adapters
-        .iter()
-        .any(|adapter| adapter.luid == luid && !adapter.card && !adapter.way_out)
+    let of_a_card = |address| {
+        adapters
+            .iter()
+            .any(|adapter| adapter.card && adapter.address == address)
+    };
+    adapters.iter().any(|adapter| {
+        adapter.luid == luid && !adapter.card && !adapter.way_out && !of_a_card(adapter.address)
+    })
 }
 
 /// The addresses of this host's own.
@@ -273,23 +280,27 @@ mod tests {
     }
 
     /// A server on a machine behind the host is reached through an adapter that
-    /// is neither a card nor a way out, whatever its hardware address.
+    /// is neither a card nor a way out, of the range or not. One with the
+    /// address of a card, as a team's or a VLAN's, is on the card's network.
     #[test]
     fn response_ac_017_an_adapter_toward_the_hosts_machines() {
-        let of = |luid, card, way_out| Adapter {
+        let of = |luid, address, card, way_out| Adapter {
             luid,
-            ..adapter(OF_A_COMPUTER, card, way_out)
+            ..adapter(address, card, way_out)
         };
         let adapters = [
-            of(1, true, true),
-            of(2, true, false),
-            of(3, false, true),
-            of(4, false, false),
+            of(1, OF_A_COMPUTER, true, true),
+            of(2, LAST, true, false),
+            of(3, BESIDE, false, true),
+            of(4, FIRST, false, false),
+            of(5, BESIDE, false, false),
+            of(6, OF_A_COMPUTER, false, false),
+            of(7, LAST, false, false),
         ];
-        let toward: Vec<u64> = (1..=5)
+        let toward: Vec<u64> = (1..=8)
             .filter(|luid| leads_to_machines(*luid, &adapters))
             .collect();
-        assert_eq!(toward, [4]);
+        assert_eq!(toward, [4, 5]);
     }
 
     /// Windows' own answers: loopback and each address of this host are its

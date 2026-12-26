@@ -326,6 +326,8 @@ pub struct Host {
     calls: Mutex<Vec<Call>>,
     /// What the next isolation and release answer when they fail.
     fails: Mutex<Option<Detail>>,
+    /// How long Windows takes to remove the filters.
+    slow: Mutex<Duration>,
     resolvers: Vec<IpAddr>,
     ending: Mutex<Ending>,
     on_kill: Mutex<Option<OnKill>>,
@@ -353,6 +355,7 @@ impl Host {
             filters: Mutex::new(Filters::None),
             calls: Mutex::new(Vec::new()),
             fails: Mutex::new(None),
+            slow: Mutex::default(),
             resolvers: vec!["192.0.2.53".parse().expect("an address")],
             ending: Mutex::new(Ending::Done),
             on_kill: Mutex::new(None),
@@ -379,6 +382,11 @@ impl Host {
 
     pub fn fail_with(&self, detail: Option<Detail>) {
         *self.fails.lock().unwrap() = detail;
+    }
+
+    /// Windows takes `time` to remove the filters from now on.
+    pub fn release_in(&self, time: Duration) {
+        *self.slow.lock().unwrap() = time;
     }
 
     pub fn end_with(&self, ending: Ending) {
@@ -444,6 +452,8 @@ impl Acts for Host {
 
     fn release(&self) -> Result<(), Detail> {
         self.called(Call::Release);
+        let slow = *self.slow.lock().unwrap();
+        std::thread::sleep(slow);
         self.failure()?;
         self.set_filters(Filters::None);
         Ok(())

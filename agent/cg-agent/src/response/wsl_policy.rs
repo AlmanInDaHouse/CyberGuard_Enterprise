@@ -339,7 +339,7 @@ impl Policy for Registry {
     }
 
     fn keep(&self, former: &Setting) -> Done {
-        // What an unfinished one left would be read with this one's.
+        // What the one before left would be read with this one's.
         self.forget()?;
         let written = self.write_record(former);
         if written.is_err() {

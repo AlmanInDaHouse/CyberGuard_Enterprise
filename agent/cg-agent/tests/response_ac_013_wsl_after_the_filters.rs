@@ -109,31 +109,48 @@ fn response_ac_013_a_part_that_fails_leaves_the_isolation_without_it() {
 }
 
 /// The first answer's clock is the filters': an isolation whose WSL part
-/// failed is undone when the other is.
+/// failed, or hangs, is undone when the other is.
 #[test]
-fn response_ac_013_a_part_that_fails_leaves_the_first_answers_clock() {
-    let bound = Duration::from_millis(1500);
-    let host = Host::new();
-    host.wsl.fail(&[Touch::Keep]);
-    let since = Instant::now();
-    let (channel, _guard) = response::start(response::setup(None, &host).with_first_answer(bound));
-    channel.offer(response::answer(&[order(1, "isolate")]).as_bytes());
-    assert!(response::eventually(LONG, || state(&channel) == IsolationState::Undone));
-    let took = since.elapsed();
-    assert!(took >= bound && took < bound + SLACK, "{took:?}");
-    assert_eq!(host.filters(), Filters::None);
-    assert!(host.wsl.touches().contains(&Touch::Read), "it was tried");
+fn response_ac_013_the_first_answers_clock_is_the_filters() {
+    let run = |bound: Duration, prepare: fn(&Host)| {
+        let host = Host::new();
+        prepare(&host);
+        let since = Instant::now();
+        let (channel, _guard) =
+            response::start(response::setup(None, &host).with_first_answer(bound));
+        channel.offer(response::answer(&[order(1, "isolate")]).as_bytes());
+        assert!(response::eventually(LONG, || state(&channel) == IsolationState::Undone));
+        let took = since.elapsed();
+        assert!(took >= bound && took < bound + SLACK, "{took:?}");
+        assert_eq!(host.filters(), Filters::None);
+        assert!(host.wsl.touches().contains(&Touch::Read), "it was tried");
+        host.wsl.hang(&[]);
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            run(Duration::from_millis(1500), |host| {
+                host.wsl.fail(&[Touch::Keep])
+            })
+        });
+        // Longer than the worker is with the order.
+        let bound = BOUND + Duration::from_millis(1500);
+        scope.spawn(move || run(bound, |host| host.wsl.hang(&[Touch::Write])));
+    });
 }
 
-/// A registry that does not answer: the host is cut at once, the order waits
-/// for 5 seconds and no more, and so does the release that follows, which
-/// lifts the filters first. What lands after it finds its record.
+/// A registry that does not answer: the host is cut at once, and marked, as
+/// without this part; the order waits for 5 seconds and no more, and so does
+/// the release that follows, which lifts the filters first. What lands after
+/// it finds its record.
 #[test]
 fn response_ac_013_a_registry_that_hangs_holds_an_order_5_seconds() {
+    let (_, calls, file, _) = after(|_| {});
     let run = |hangs: Touch| {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("response.json");
         let host = Host::new();
         host.wsl.hang(&[hangs]);
-        let (channel, _guard) = response::start(response::setup(None, &host));
+        let (channel, _guard) = response::start(response::setup(Some(&path), &host));
         let since = Instant::now();
         channel.offer(response::answer(&[order(1, "isolate")]).as_bytes());
         assert!(host.wait_calls(1, SLACK), "the host is cut");
@@ -144,12 +161,20 @@ fn response_ac_013_a_registry_that_hangs_holds_an_order_5_seconds() {
         before_a_post(&channel);
         assert!(reading.elapsed() < SLACK);
         assert!(response::eventually(SLACK, || state(&channel) == IsolationState::Partial));
+        assert!(response::eventually(SLACK, || isolation(&path) == file));
+        assert_eq!(host.calls(), calls, "{hangs:?}");
+        assert!(
+            since.elapsed() < BOUND,
+            "all of it while the registry hangs"
+        );
 
         let done = response::wait_results(&channel, 1);
         let took = since.elapsed();
         assert!(took >= BOUND && took < BOUND + SLACK, "{hangs:?}: {took:?}");
         assert_eq!(done[0].outcome, Outcome::Done, "{hangs:?}");
         assert_eq!(state(&channel), IsolationState::Partial);
+        assert_eq!(host.calls(), calls, "{hangs:?}");
+        assert_eq!(isolation(&path), file, "{hangs:?}");
         channel.acknowledged(&done);
 
         let since = Instant::now();
@@ -183,6 +208,20 @@ fn response_ac_013_a_registry_that_hangs_holds_an_order_5_seconds() {
     });
 }
 
+/// The 5 seconds are the registry's: filters that Windows takes longer to
+/// remove leave them whole.
+#[test]
+fn response_ac_013_filters_slow_to_go_take_nothing_from_the_registrys_time() {
+    let host = Host::new();
+    let (channel, _guard) = response::start(response::setup(None, &host));
+    obeyed(&channel, order(1, "isolate"));
+    host.release_in(BOUND + Duration::from_millis(500));
+    let released = obeyed(&channel, order(2, "release"));
+    assert_eq!((released.outcome, released.detail), (Outcome::Done, None));
+    assert_eq!(host.wsl.setting(), no_policy());
+    assert_eq!(host.wsl.kept(), Record::None);
+}
+
 /// The same for the undo of the first 5 minutes.
 #[test]
 fn response_ac_013_a_registry_that_hangs_holds_no_undo() {
@@ -213,6 +252,44 @@ fn response_ac_013_a_registry_that_hangs_holds_no_undo() {
     assert_eq!(state(&channel), IsolationState::Undone);
 }
 
+/// An undo whose own giving back hangs is undone at once, and has the worker
+/// for 5 seconds and no more: the next order is obeyed then.
+#[test]
+fn response_ac_013_an_undo_waits_5_seconds_for_what_it_gives_back() {
+    let run = |hangs: Touch| {
+        let host = Host::new();
+        let setup = response::setup(None, &host).with_first_answer(Duration::from_millis(1500));
+        let (channel, _guard) = response::start(setup);
+        obeyed(&channel, order(1, "isolate"));
+        assert_eq!(host.wsl.setting(), off());
+        host.wsl.hang(&[hangs]);
+        assert!(response::eventually(LONG, || state(&channel) == IsolationState::Undone));
+        let since = Instant::now();
+        let next = response::kill(2, 4242);
+        channel.offer(response::answer(std::slice::from_ref(&next)).as_bytes());
+        let id = response::id(&next);
+        assert!(response::eventually(LONG, || {
+            results(&channel).iter().any(|done| done.command_id == id)
+        }));
+        let took = since.elapsed();
+        assert!(took >= BOUND - SLACK, "it did wait: {hangs:?}: {took:?}");
+        assert!(took < BOUND + SLACK, "{hangs:?}: {took:?}");
+        assert_eq!(state(&channel), IsolationState::Undone);
+
+        host.wsl.hang(&[]);
+        assert!(response::eventually(LONG, || {
+            before_a_post(&channel);
+            host.wsl.kept() == Record::None
+        }));
+        assert_eq!(host.wsl.setting(), no_policy(), "{hangs:?}");
+    };
+    std::thread::scope(|scope| {
+        for hangs in [Touch::Record, Touch::Write, Touch::Forget] {
+            scope.spawn(move || run(hangs));
+        }
+    });
+}
+
 /// A reading that a registry holds: the state is the filters', and the POST
 /// waits less than the filters' own bound.
 #[test]
@@ -237,15 +314,24 @@ fn response_ac_013_a_registry_that_hangs_holds_no_reading() {
 }
 
 /// The delivery loop, a heartbeat a second, while the registry holds an
-/// order.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+/// order, wherever it does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn response_ac_013_heartbeats_leave_on_time() {
+    tokio::join!(
+        heartbeats_leave_while(Touch::Record),
+        heartbeats_leave_while(Touch::Read),
+        heartbeats_leave_while(Touch::Keep),
+        heartbeats_leave_while(Touch::Write),
+    );
+}
+
+async fn heartbeats_leave_while(hangs: Touch) {
     let pki = common::generate_test_pki(AGENT_ID);
     let mock = common::TlsMockServer::start(&pki, common::TlsMockMode::Normal).await;
     let body = response::answer(&[order(1, "isolate")]);
     mock.set_answer_body(Arc::new(move |_, _| Some(body.clone())));
     let host = Host::new();
-    host.wsl.hang(&[Touch::Write]);
+    host.wsl.hang(&[hangs]);
     let common::SecureFixture {
         mut config,
         identity,
@@ -281,9 +367,12 @@ async fn response_ac_013_heartbeats_leave_on_time() {
         .map(|pair| pair[1].duration_since(pair[0]))
         .max()
         .expect("POSTs");
-    assert!(longest < Duration::from_millis(2500), "{longest:?}");
+    assert!(
+        longest < Duration::from_millis(2500),
+        "{hangs:?}: {longest:?}"
+    );
     let last = mock.received().last().cloned().expect("a POST");
-    assert_eq!(command_state(&last)["isolation"], "partial");
+    assert_eq!(command_state(&last)["isolation"], "partial", "{hangs:?}");
     host.wsl.hang(&[]);
     stop.send(()).expect("stop");
     run.await.expect("join").expect("a stop outcome");

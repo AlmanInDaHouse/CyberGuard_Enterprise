@@ -333,7 +333,7 @@ For a host that no order reaches: the server is gone, the agent is revoked, stop
 
 | Code | What it means | What to do |
 |---|---|---|
-| 0 | `no filter of an isolation is left on this host`. It is also the answer when there was none. | The network is back, and so is WSL where it was on before. When the agent next reaches the server, the dashboard shows **Released on the host**. |
+| 0 | `no filter of an isolation is left on this host`. It is also the answer when there was none. | The network is back, and so is WSL where it was on before. When the agent next reaches the server, the dashboard shows **Released on the host**. If a second line says `WSL stays off, by a policy that no record of an isolation explains`, WSL is off, and the agent left that policy as it is: it is most likely your organization's. If nobody turned WSL off, read [WSL is still off after an isolation](#wsl-is-still-off-after-an-isolation). |
 | 9 | PowerShell does not run as administrator. Nothing was removed. | Open it with **Run as administrator**, and run it again. |
 | 16, after `the isolation could not be lifted` | Windows refused, and the host stays isolated. The message gives the step and Windows' code. | Run it again. Then check Windows' filtering service with `sc.exe query BFE`. Then restart the computer and run it once more. |
 | 16, after `the host has its network back, and WSL is still off` | The host is not isolated any more. Windows refused to turn WSL back on; the message gives the step and Windows' code. | Run it again. If it goes on, read [WSL is still off after an isolation](#wsl-is-still-off-after-an-isolation). |

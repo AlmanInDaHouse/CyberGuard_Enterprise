@@ -6,7 +6,8 @@
 //! response_ac_009). Its end of an isolation, on keys of the test's own and
 //! no filter of the host's: 0 only with no record of WSL's left, and 16 with a
 //! line for each of the two that Windows can refuse (Amendment 2026-12-26,
-//! point 3).
+//! point 3), and a second line for a 0 that is not the isolation's to undo
+//! (SPEC-037 Amendment 2026-12-26, point 5).
 
 mod test_registry;
 
@@ -88,7 +89,7 @@ fn install_ac_022_the_release_takes_no_other_option() {
 mod wsl {
     use std::sync::Arc;
 
-    use cg_agent::response::release::{end, Left};
+    use cg_agent::response::release::{end, ended, Left};
     use cg_agent::response::wsl::{Policy as _, Record, Setting, Value};
     use cg_agent::response::Refusal;
 
@@ -98,9 +99,15 @@ mod wsl {
     /// whose filters' removal ends as `filters`.
     fn verb(own: &Own, filters: Result<(), Refusal>) -> (u8, String) {
         match end(|| filters, Arc::new(own.registry())) {
-            Ok(()) => (0, String::new()),
+            Ok(end) => (0, ended(end)),
             Err(left) => Left::answer(left),
         }
+    }
+
+    /// The answer when nothing is left.
+    fn released() -> (u8, String) {
+        let line = "cg-agent: no filter of an isolation is left on this host";
+        (0, line.to_string())
     }
 
     fn off() -> Setting {
@@ -123,10 +130,34 @@ mod wsl {
     fn install_ac_022_the_release_is_0_only_with_no_record_left() {
         let own = Own::new();
         let former = isolated(&own);
-        assert_eq!(verb(&own, Ok(())), (0, String::new()));
+        assert_eq!(verb(&own, Ok(())), released());
         assert_eq!(own.registry().record(), Ok(Record::None));
         assert_eq!(own.registry().read(), Ok(former));
-        assert_eq!(verb(&own, Ok(())), (0, String::new()), "with none to give");
+        assert_eq!(verb(&own, Ok(())), released(), "with none to give");
+    }
+
+    /// A 0 whose record cannot be understood, and one with none, stay, and the
+    /// verb says so; one that was there before the isolation is given back.
+    #[test]
+    fn install_ac_022_a_0_that_is_not_the_isolations_stays_and_is_said() {
+        let own = Own::new();
+        isolated(&own);
+        own.damage("AllowWSLExisted", Some(&Value::number(2)));
+        assert_eq!(own.registry().record(), Ok(Record::Damaged));
+        let (_, line) = released();
+        let line = format!(
+            "{line}\ncg-agent: WSL stays off, by a policy that no record of an isolation explains"
+        );
+        for record in ["damaged", "none"] {
+            assert_eq!(verb(&own, Ok(())), (0, line.clone()), "{record}");
+            assert_eq!(own.registry().record(), Ok(Record::None), "{record}");
+            assert_eq!(own.registry().read(), Ok(off()), "{record}");
+        }
+
+        isolated(&own);
+        assert_eq!(own.registry().record(), Ok(Record::Of(off())));
+        assert_eq!(verb(&own, Ok(())), released());
+        assert_eq!(own.registry().read(), Ok(off()));
     }
 
     #[test]
@@ -147,7 +178,7 @@ mod wsl {
             let line = format!("{still_off}{step}: Win32 error 5");
             assert_eq!(answer, (16, line));
             assert_eq!(own.registry().record(), Ok(Record::Of(former.clone())));
-            assert_eq!(verb(&own, Ok(())), (0, String::new()), "the cause gone");
+            assert_eq!(verb(&own, Ok(())), released(), "the cause gone");
             assert_eq!(own.registry().read(), Ok(former));
         }
     }

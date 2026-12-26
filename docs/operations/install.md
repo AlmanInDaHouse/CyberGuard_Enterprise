@@ -818,7 +818,7 @@ $LASTEXITCODE
 
 The number it prints last is the result:
 
-- 0, after the line `cg-agent: no filter of an isolation is left on this host`: the endpoint has its network back, and WSL, which an isolation turns off, is as it was before. Programs may have to connect again, and each user starts their Linux again. An endpoint that was not isolated answers the same.
+- 0, after the line `cg-agent: no filter of an isolation is left on this host`: the endpoint has its network back, and WSL, which an isolation turns off, is as it was before. Programs may have to connect again, and each user starts their Linux again. An endpoint that was not isolated answers the same. A second line, `cg-agent: WSL stays off, by a policy that no record of an isolation explains`, says that WSL is off and the agent left it so: [response.md](response.md#wsl-is-still-off-after-an-isolation) says what to do.
 - 9: this PowerShell is not elevated, and nothing changed. Open one that is.
 - 16: Windows refused, and the line above it gives the step and Windows' code. After `cg-agent: the isolation could not be lifted:` nothing changed, and the endpoint is still isolated. After `cg-agent: the host has its network back, and WSL is still off:` WSL alone is left. Run the command again; if it goes on, restart the computer and run it once more.
 
