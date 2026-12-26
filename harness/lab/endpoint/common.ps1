@@ -67,6 +67,7 @@ $script:CgParameterKinds = [ordered]@{
     heartbeatPort    = 'port'
     fingerprints     = 'fingerprints'
     anchorSource     = 'file'
+    commandKey       = 'commandKey'
     commit           = 'sha1'
     tree             = 'sha1'
     version          = 'version'
@@ -213,6 +214,9 @@ function Test-LabParameterValue {
             foreach ($line in $all) { if ($line -isnot [string] -or $line -cnotmatch '^sha256:[0-9a-f]{64}$') { return $false } }
             return $true
         }
+        # The server's public command key, 32 bytes in base64url without padding, as command-key.js
+        # prints it (install.md, *Record the command key*).
+        'commandKey' { return ($Value -is [string] -and $Value -cmatch '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$') }
         'file' {
             if ($Value -isnot [string] -or $Value -notmatch '^([A-Za-z]:\\|\\\\)[^"*?<>|]+$') { return $false }
             if ($MustExist) { return [System.IO.File]::Exists($Value) }
@@ -446,6 +450,43 @@ namespace CgLab
             if (LogonUserW(user, domain, password, 3, 0, out token)) { CloseHandle(token); return 0; }
             return Marshal.GetLastWin32Error();
         }
+
+        [DllImport("kernel32.dll")]
+        static extern uint SetThreadExecutionState(uint flags);
+
+        // Keeps the computer from going to sleep by itself for as long as the calling thread lives
+        // (ES_CONTINUOUS, ES_SYSTEM_REQUIRED): nothing is left to put back. False when refused.
+        public static bool KeepAwake() { return SetThreadExecutionState(0x80000001) != 0; }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        static extern uint ControlTraceW(ulong handle, string name, IntPtr properties, uint control);
+
+        // What Windows counts of an ETW session since it was opened, by EVENT_TRACE_CONTROL_QUERY,
+        // which changes nothing: the call's Win32 code (0 read, 4201 no such session), EventsLost,
+        // RealTimeBuffersLost, LogBuffersLost and BuffersWritten. The offsets are those of a 64-bit
+        // EVENT_TRACE_PROPERTIES, 120 bytes, with room for the session's and the file's names.
+        public static uint[] QueryTrace(string name)
+        {
+            const int size = 120 + 2 * 2048;
+            uint[] read = new uint[5];
+            if (IntPtr.Size != 8) { read[0] = 50; return read; }
+            IntPtr properties = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.Copy(new byte[size], 0, properties, size);
+                Marshal.WriteInt32(properties, 0, size);
+                Marshal.WriteInt32(properties, 112, 120 + 2048);
+                Marshal.WriteInt32(properties, 116, 120);
+                read[0] = ControlTraceW(0, name, properties, 0);
+                if (read[0] != 0) { return read; }
+                read[1] = (uint)Marshal.ReadInt32(properties, 88);
+                read[2] = (uint)Marshal.ReadInt32(properties, 100);
+                read[3] = (uint)Marshal.ReadInt32(properties, 96);
+                read[4] = (uint)Marshal.ReadInt32(properties, 92);
+                return read;
+            }
+            finally { Marshal.FreeHGlobal(properties); }
+        }
     }
 }
 '@
@@ -518,7 +559,8 @@ function Enter-Lab {
     $enrollment = $null
     if ($ReadToken -and -not $DryRun) {
         $enrollment = Read-Host -AsSecureString -Prompt 'Enrollment token'
-        if ($null -eq $enrollment -or $enrollment.Length -eq 0) { Stop-LabRefused -Name $name -Reason 'no enrollment token was typed' }
+        $why = Get-LabTokenRefusal $enrollment
+        if ($why) { Stop-LabRefused -Name $name -Reason $why }
         $enrollment.MakeReadOnly()
     }
     $start = [DateTime]::UtcNow
@@ -583,6 +625,16 @@ function Enter-Lab {
             parameterFileSha256 = Get-LabSha256 -Path $checked.ParameterFile
             arguments           = $shown
         })
+}
+
+# Why what was typed is no enrollment token, or ''. The server's has 43 characters (32 random bytes in
+# base64url, services/api/src/fleet/tokens.ts). Ctrl+V at the prompt of a console without echo can type
+# one character alone, and the setup then ends with 24 (S126).
+function Get-LabTokenRefusal {
+    param([System.Security.SecureString]$Typed)
+    if ($null -eq $Typed -or $Typed.Length -eq 0) { return 'no enrollment token was typed' }
+    if ($Typed.Length -ne 43) { return "what was typed has $($Typed.Length) characters and an enrollment token has 43: paste it with the right mouse button, not with Ctrl+V" }
+    return ''
 }
 
 # The enrollment token Enter-Lab read before the first action (-ReadToken); $null in a dry run.
@@ -767,6 +819,20 @@ function Add-LabResult {
     Write-LabLog $line
     if ($script:Lab.Evidence) {
         Add-LabText -Path (Join-Path $script:Lab.Evidence 'results.jsonl') -Text ((ConvertTo-Json -InputObject $record -Compress -Depth 4) + "`r`n")
+    }
+}
+
+# Every reading written under a folder since a time, those of before a restart among them. A line that
+# cannot be read is a reading that is not as expected: this fails over none.
+function Get-LabReadingsSince {
+    param([string]$Folder, [string]$SinceUtc)
+    $since = ConvertFrom-LabUtc $SinceUtc
+    foreach ($file in [System.IO.Directory]::GetFiles($Folder, 'results.jsonl', 'AllDirectories')) {
+        if ([System.IO.File]::GetLastWriteTimeUtc($file) -lt $since) { continue }
+        foreach ($raw in [System.IO.File]::ReadAllLines($file)) {
+            try { $reading = ConvertFrom-Json -InputObject $raw } catch { $reading = [pscustomobject]@{ atUtc = $SinceUtc; name = "a line of $file"; observed = 'not readable'; match = $false } }
+            if ((ConvertFrom-LabUtc $reading.atUtc) -ge $since) { $reading }
+        }
     }
 }
 
@@ -1157,6 +1223,15 @@ function Get-LabInstalledProducts {
         }
     }
     return $found
+}
+
+# Why the agent installed is not Version, or $null: a run whose setup is Version's needs that one,
+# since a setup uninstalls its own version alone. The bundle and its MSI are registered each.
+function Get-LabVersionRefusal {
+    param([Parameter(Mandatory = $true)][string]$Version)
+    $installed = @(Get-LabInstalledProducts | ForEach-Object { $_['displayVersion'] } | Select-Object -Unique)
+    if ($installed.Count -eq 1 -and $installed[0] -eq $Version) { return $null }
+    return "this step needs the agent $Version installed, and this computer has '$($installed -join ', ')'"
 }
 
 function Get-LabFreeBytes {
@@ -1673,11 +1748,23 @@ function Remove-LabBootstrap {
     }
 }
 
+# The id of a command key, as command-key.js prints it under the key and the agent logs it: the
+# SHA-256 of its 32 bytes.
+function Get-LabCommandKeyId {
+    param([Parameter(Mandatory = $true)][string]$Key)
+    $bytes = [Convert]::FromBase64String($Key.Replace('-', '+').Replace('_', '/') + '=')
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ('sha256:' + [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()) } finally { $sha.Dispose() }
+}
+
 # The setup's command as the runbook writes it (install.md :458-462, :887-890, :909-912;
 # upgrade.md :260-263, :348-351), started with Start-Process -Wait -PassThru, which keeps a
 # windowed program's exit code. -NoWait returns the process for E8's interruptions;
 # -DefaultLog gives no -log, so that Burn writes its log where it does by itself (E3). -Secret is
-# the bootstrap file's token: each log is read for it before it is copied into the evidence.
+# the bootstrap file's token: each log is read for it before it is copied into the evidence. Every
+# run that installs, an upgrade and a reinstallation among them, gives the endpoint the parameter
+# file's commandKey, the server's, which is public (install.md, *The server's command key*): the
+# one it has already changes nothing. A file without it leaves the endpoint the one it has, or none.
 function Start-LabSetup {
     param(
         [Parameter(Mandatory = $true)][string]$Setup,
@@ -1705,6 +1792,8 @@ function Start-LabSetup {
         $arguments.Add($log)
     }
     if ($Bootstrap) { $arguments.Add("CG_BOOTSTRAP=$Bootstrap") }
+    $commandKey = Get-LabParam 'commandKey'
+    if ($commandKey -and $Action -eq 'install') { $arguments.Add("CG_COMMAND_KEY=$commandKey") }
     foreach ($argument in $arguments) {
         if ($argument -match '\s') { Exit-Lab -Code 1 -Message "a setup argument holds a space, which the runbook's command does not quote: $argument" }
     }
@@ -1972,6 +2061,81 @@ function Save-LabState {
     [void](Read-LabAgentLog -SinceUtc $SinceUtc -Label "agent-log-$Label")
     Write-LabLog "state $Label saved: service $($state.service.State), data root $($state.dataRootExists), products $($state.products.Count)"
     return $state
+}
+
+# ---------------------------------------------------------------------------------------------
+# A run that goes on across restarts and with nobody there (E15, E16, E17)
+# ---------------------------------------------------------------------------------------------
+
+$script:CgPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+# A task of PowerShell's as SYSTEM, one at a time and with no limit of time. Priority 7 is the Task
+# Scheduler's own default; 4 is a program's usual one.
+function Register-LabSystemTask {
+    param([string]$Name, [string]$Arguments, $Trigger, [int]$Priority = 7, [switch]$Wake)
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority $Priority -WakeToRun:$Wake
+    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $action = New-ScheduledTaskAction -Execute $script:CgPowerShell -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass $Arguments"
+    [void](Register-ScheduledTask -Force -TaskName $Name -Action $action -Trigger $Trigger -Principal $principal -Settings $settings)
+}
+
+# One line for the operator: in the run's log, and in the file his window shows.
+function Show-LabLine {
+    param([string]$Path, [string]$Text)
+    Write-LabLog "operator: $Text"
+    Add-LabText -Path $Path -Text ('{0}  {1}' -f (Get-Date -Format 'HH:mm'), $Text + "`r`n")
+}
+
+# The operator's window: the last lines of Path, now and at each sign-in of whoever runs this. Its
+# task ends by itself after 12 hours.
+function Register-LabWindow {
+    param([string]$Name, [string]$Path)
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $logon.EndBoundary = (Get-Date).AddHours(12).ToString('s')
+    $window = New-ScheduledTaskAction -Execute $script:CgPowerShell -Argument "-NoProfile -Command `"Get-Content -LiteralPath '$Path' -Encoding UTF8 -Tail 4 -Wait`""
+    [void](Register-ScheduledTask -Force -TaskName $Name -Action $window -Trigger $logon -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest) -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -DeleteExpiredTaskAfter (New-TimeSpan -Seconds 30)))
+    Start-ScheduledTask -TaskName $Name
+}
+
+# Why nobody would see that window, or $null: it opens for who runs this, at the console.
+function Get-LabConsoleRefusal {
+    $console = (Get-CimInstance -ClassName Win32_ComputerSystem).UserName
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    if ($console -ne $user) { return "the window opens for $user, and '$console' is signed in: sign in as the administrator who runs this" }
+    return $null
+}
+
+# Says a word to whoever drives S: starts a copy of ping.exe with that name, which runs about
+# Seconds. The agent reports its start, isolated or not, and lab-server-response.sh starts --image
+# finds it. Returns the process.
+function Start-LabSign {
+    param([string]$Folder, [string]$Name, [int]$Seconds = 1)
+    $program = Join-Path $Folder $Name
+    if (-not [System.IO.File]::Exists($program)) { Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $program }
+    return (Start-Process -FilePath $program -ArgumentList "-n $Seconds 127.0.0.1" -WindowStyle Hidden -PassThru)
+}
+
+# The power plan in use.
+function Get-LabPlan { return (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes').ActivePowerScheme }
+
+# Copy, a new GUID, becomes a copy of Plan that allows wake timers and never sleeps by itself, and
+# the plan in use. Who calls it has written both down first, for Restore-LabPlan.
+function Set-LabAwakePlan {
+    param([string]$Plan, [string]$Copy)
+    # The last one is the sleep of a computer a timer woke with no one at it.
+    $settings = @('rtcwake 1', 'standbyidle 0', 'hibernateidle 0', '7bc4a2f9-d8fc-4469-b07b-33eb785aaca0 0')
+    foreach ($arguments in @("/duplicatescheme $Plan $Copy") + @($settings | ForEach-Object { "/setacvalueindex $Copy sub_sleep $_" }) + @("/setactive $Copy")) {
+        $run = Invoke-LabNative -Name 'plan' -FilePath 'powercfg.exe' -Arguments $arguments
+        if ($run.ExitCode -ne 0) { throw "powercfg $arguments ended $($run.ExitCode)" }
+    }
+}
+
+function Restore-LabPlan {
+    param([string]$Plan, [string]$Copy)
+    $run = Invoke-LabNative -Name 'plan-back' -FilePath 'powercfg.exe' -Arguments "/setactive $Plan"
+    if ($run.ExitCode -ne 0) { throw "powercfg ended $($run.ExitCode)" }
+    [void](Invoke-LabNative -Name 'plan-delete' -FilePath 'powercfg.exe' -Arguments "/delete $Copy")
 }
 
 # ---------------------------------------------------------------------------------------------

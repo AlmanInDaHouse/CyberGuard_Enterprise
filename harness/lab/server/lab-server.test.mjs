@@ -76,6 +76,7 @@ const SCRIPTS = [
   "lab-server-fault.sh",
   "lab-server-install.sh",
   "lab-server-lib.sh",
+  "lab-server-response.sh",
 ];
 
 test("every shell script of the folder is in the list, and bash -n reads each", { skip: noBash }, () => {
@@ -275,6 +276,30 @@ test("lab-s-admit.sh and lab-s-ca.sh are cg-lab's alone, checked right after the
   const lib2 = readFileSync(serverLib, "utf8");
   assert.match(lib2, /\[\[ \$\{1,,\} == \*microsoft\* \]\]/);
   assert.match(lib2, /lab_die 2 "refused: this script is cg-lab's alone:\$why"/);
+});
+
+test("the installation records the command key, as command-key.js prints it", () => {
+  const text = readFileSync(join(here, "lab-server-install.sh"), "utf8");
+  const install = text.slice(text.indexOf("\ndo_install() {\n"), text.indexOf("\nupgrade_stage="));
+  const up = install.indexOf("docker compose up -d --wait");
+  const key = install.indexOf("lab_run_tee command-key docker compose exec -T api node dist/cli/command-key.js\n");
+  assert.ok(up > 0 && key > up, "after the api's first start, which makes the key");
+});
+
+// The networks `ip route` lists that overlap one, for the installation's app network and for the
+// VPN's (lab-server-response.sh), from a stand-in ip.
+test("overlapping_routes names the routes that share an address with a network", { skip: noBash }, () => {
+  const body = `. "$1"; . "$2"
+ip() { printf '%s\\n' "default via 172.29.48.1 dev eth0" "10.99.0.0/16 dev br-1 proto kernel" "unreachable 10.254.254.0/28" "172.29.48.0/20 dev eth0" "192.0.2.7 dev x"; }
+for n in 10.99.126.0/24 10.254.254.0/24 10.231.126.0/24 192.0.2.0/24; do echo "$n:$(overlapping_routes "$n" | tr '\\n' ' ')"; done`;
+  const r = run(["-c", body, "bash", lib, serverLib]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split("\n").map((l) => l.trim()), [
+    "10.99.126.0/24:10.99.0.0/16",
+    "10.254.254.0/24:10.254.254.0/28",
+    "10.231.126.0/24:",
+    "192.0.2.0/24:192.0.2.7",
+  ]);
 });
 
 test("each script guards the role S", () => {

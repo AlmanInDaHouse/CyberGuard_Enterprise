@@ -229,6 +229,103 @@ test('the parameter file: another machine, a lacking value, a wrong form', { ski
   assert.match(cases.notObject, /is not a JSON object/);
 });
 
+test('the command key: its form, its id, and every installation given it', { skip: !windows }, () => {
+  const bytes = Buffer.from(Array.from({ length: 32 }, (_, i) => (i * 37 + 251) % 256));
+  const key = bytes.toString('base64url');
+  assert.match(key, /[-_]/, 'a key with base64url\'s own characters');
+  const cases = psJson(`
+    $forms = @(foreach ($value in @($env:CG_T_KEY, ($env:CG_T_KEY + '='), $env:CG_T_KEY.Substring(1), ($env:CG_T_KEY.Substring(0, 42) + 'B'), 'none', '')) {
+      Test-LabParameterValue -Kind 'commandKey' -Value $value
+    })
+    $script:Lab = [pscustomobject]@{ DryRun = $true; Evidence = $null; Params = [pscustomobject]@{ commandKey = $env:CG_T_KEY } }
+    $shown = { param($More) (@(Start-LabSetup -Setup 'C:/CyberGuardSetup/setup.exe' @More 6>&1 | ForEach-Object { "$_" }) -join ' ') }
+    $with = & $shown @{ Bootstrap = 'C:/CyberGuardSetup/bootstrap.toml' }
+    $upgrade = & $shown @{}
+    $uninstall = & $shown @{ Action = 'uninstall' }
+    $script:Lab.Params = [pscustomobject]@{ version = '0.10.1' }
+    [ordered]@{ forms = $forms; id = Get-LabCommandKeyId $env:CG_T_KEY; with = $with; upgrade = $upgrade; uninstall = $uninstall; without = (& $shown @{}) }`, { CG_T_KEY: key });
+  assert.deepEqual(cases.forms, [true, false, false, false, false, false]);
+  assert.equal(cases.id, 'sha256:' + createHash('sha256').update(bytes).digest('hex'));
+  assert.ok(cases.with.includes(` CG_BOOTSTRAP=C:/CyberGuardSetup/bootstrap.toml CG_COMMAND_KEY=${key}`), cases.with);
+  assert.ok(cases.upgrade.trimEnd().endsWith(` CG_COMMAND_KEY=${key}`), cases.upgrade);
+  assert.doesNotMatch(cases.uninstall, /CG_COMMAND_KEY/);
+  assert.doesNotMatch(cases.without, /CG_COMMAND_KEY/);
+  // No other script starts a setup by itself, so none can leave the key out.
+  for (const name of readdirSync(here).filter((file) => file.endsWith('.ps1') && file !== 'common.ps1' && file !== 'e4-wizard.ps1')) {
+    assert.doesNotMatch(readFileSync(path.join(here, name), 'utf8'), /Start-Process [^\r\n]*[Ss]etup/, name);
+  }
+});
+
+test('an enrollment token of another length is refused before the run, and its characters are not said', { skip: !windows }, () => {
+  const cases = psJson(`
+    $why = { param($Text) $typed = New-Object System.Security.SecureString; foreach ($c in $Text.ToCharArray()) { $typed.AppendChar($c) }; Get-LabTokenRefusal $typed }
+    [ordered]@{ none = Get-LabTokenRefusal $null; empty = & $why ''; pasted = & $why ([string][char]22); cut = & $why ('Q' * 42); whole = & $why ('Q' * 43); twice = & $why ('Q' * 86) }`);
+  assert.equal(cases.none, 'no enrollment token was typed');
+  assert.equal(cases.empty, 'no enrollment token was typed');
+  assert.match(cases.pasted, /^what was typed has 1 characters and an enrollment token has 43: paste it with the right mouse button/);
+  assert.match(cases.cut, /has 42 characters/);
+  assert.equal(cases.whole, '');
+  assert.match(cases.twice, /has 86 characters/);
+  assert.doesNotMatch(cases.cut + cases.twice, /Q/);
+});
+
+test('an installation whose setup failed stops the runbook with 1, its readings kept', { skip: !windows }, () => {
+  const install = (exitCode) => psJson(`
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:CG_T_SCRIPT, [ref]$null, [ref]$null)
+    $found = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq 'Invoke-Install' })
+    . ([scriptblock]::Create($found[0].Extent.Text))
+    $did = New-Object System.Collections.Generic.List[string]
+    foreach ($name in 'Save-LabMachine', 'Invoke-LabNative', 'Initialize-LabInputs', 'Get-LabEnrollmentToken', 'Copy-LabInput', 'Save-LabBuild', 'New-LabBootstrap', 'Remove-LabBootstrap', 'Write-LabLog') { Set-Item -Path "function:$name" -Value { } }
+    function Get-SetupPath { 'C:/CyberGuardSetup/setup.exe' }
+    function Start-LabSetup { [pscustomobject]@{ ExitCode = [int]$env:CG_T_EXIT; Hex = '' } }
+    function Add-LabResult { param($Name, $Observed, $Expected, $Note) $did.Add("$Name=$Observed") }
+    function Invoke-Check { param($SinceUtc, $Name) $did.Add($Name) }
+    function Exit-Lab { param($Code, $Message) $did.Add("exit $Code $Message"); throw 'exit' }
+    foreach ($name in 'TimeServer', 'SetupSource', 'SetupSha256', 'AnchorSource', 'Commit', 'Tree', 'Server', 'Fingerprint', 'CommandKey') { Set-Variable -Name $name -Value '' }
+    $Dir = 'C:/CyberGuardSetup'; $Version = '0.10.0'
+    try { Invoke-Install } catch { if ("$_" -ne 'exit') { throw } }
+    [ordered]@{ did = @($did) }`, { CG_T_SCRIPT: path.join(here, 'e2-runbook.ps1'), CG_T_EXIT: String(exitCode) }).did;
+  assert.deepEqual(install(24), ['setup exit code=24', 'after-install', 'exit 1 the runbook stops: the setup ended with 24, and the agent is not installed']);
+  assert.deepEqual(install(0), ['setup exit code=0', 'after-install']);
+  assert.deepEqual(install(3010), ['setup exit code=3010', 'after-install']);
+});
+
+test('-Older installs the older of the two builds the one parameter file names', { skip: !windows }, () => {
+  // The script up to its first function: what it asks of the file, and the values its steps take.
+  const read = (args) => psJson(`
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:CG_T_SCRIPT, [ref]$null, [ref]$null)
+    $Older = $false; $WithBootstrap = $false; $Generate = $false; $RevokedOnDashboard = $true; $ProbeFile = ''; $Text = ''; $Step = 'install'; $ParameterFile = ''; $DryRun = $true
+    ${args}
+    function Enter-Lab { param($Experiment, $Step, $Roles, $ParameterFile, $Require, [switch]$ReadToken, [switch]$DryRun, $Parameters, $Usage) $script:asked = @($Require); $script:why = "$(& $Usage)" }
+    $script:Lab = [pscustomobject]@{ Params = (ConvertFrom-Json ([System.IO.File]::ReadAllText($env:CG_T_FILE))) }
+    foreach ($statement in $ast.EndBlock.Statements) {
+      if ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst]) { break }
+      if ($statement.Extent.Text -match '^(\. |\$ErrorActionPreference)') { continue }
+      . ([scriptblock]::Create($statement.Extent.Text))
+    }
+    [ordered]@{ asked = $script:asked; why = $script:why; version = $Version; source = $SetupSource; sha256 = $SetupSha256; agent = "$AgentSha256" }`, { CG_T_SCRIPT: path.join(here, 'e2-runbook.ps1'), CG_T_FILE: example });
+  const file = JSON.parse(readFileSync(example, 'utf8'));
+  const newer = read('');
+  assert.deepEqual([newer.version, newer.source, newer.sha256, newer.agent], [file.version, file.setupSource, file.setupSha256, file.agentSha256]);
+  assert.ok(['version', 'setupSource', 'setupSha256', 'anchorSource', 'heartbeatPort'].every((key) => newer.asked.includes(key)), newer.asked.join());
+  const older = read('$Older = $true');
+  assert.deepEqual([older.version, older.source, older.sha256, older.agent, older.why], [file.olderVersion, file.olderSetupSource, file.olderSetupSha256, '', '']);
+  assert.ok(['olderVersion', 'olderSetupSource', 'olderSetupSha256', 'anchorSource', 'heartbeatPort'].every((key) => older.asked.includes(key)), older.asked.join());
+  assert.ok(!older.asked.some((key) => ['version', 'setupSource', 'setupSha256'].includes(key)), older.asked.join());
+  assert.match(read("$Older = $true; $Step = 'upgrade'").why, /-Older is not the upgrade step's/);
+});
+
+test('an ETW session is read by its name, and one that is not there says so', { skip: !windows }, () => {
+  const read = psJson(`
+    Initialize-LabNative
+    $none = [CgLab.Native]::QueryTrace('cg-lab-no-such-session')
+    # The task settings the kit uses are ones this Windows knows; nothing is registered.
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 -WakeToRun:$true
+    [ordered]@{ none = @($none); priority = $settings.Priority; wake = $settings.WakeToRun }`);
+  // ERROR_WMI_INSTANCE_NOT_FOUND, as the agent's own query of a session that is not there.
+  assert.deepEqual(read, { none: [4201, 0, 0, 0, 0], priority: 4, wake: true });
+});
+
 test('every script refuses on the development host, with the mark\'s reason, and changes nothing', { skip: !windows || existsSync(markPath) }, () => {
   const scripts = readdirSync(here).filter((name) => name.endsWith('.ps1') && name !== 'common.ps1' && name !== 'e3-evaluate.ps1');
   assert.ok(scripts.length >= 11, scripts.join(','));

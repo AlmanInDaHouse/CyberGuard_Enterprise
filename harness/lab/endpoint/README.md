@@ -2,8 +2,9 @@
 
 The endpoint scripts of step 7's validation campaign
 ([validation-plan.md](../../../docs/product/validation-plan.md), P1.4 to P1.7): E2, E3, E4, E5,
-E6, E8 and E9 on V-2019, V-10, V-11 and PE. E13's agent on DC is E2's installation and E3's timing
-run there, so E2's and E3's scripts also run on DC; E13's own scripts, E7, E10 and E11, and the
+E6, E8 and E9 on V-2019, V-10, V-11 and PE; and the three later ones on PE, E15 (an isolated host),
+E16 (what the agent says as it leaves) and E17 (its two ETW sessions under load). E13's agent on DC
+is E2's installation and E3's timing run there, so E2's and E3's scripts also run on DC; E13's own scripts, E7, E10 and E11, and the
 Group Policy objects DC applies, E3's trigger among them, are in [`../policy/`](../policy/). H3's
 side of the lab is in [`../h3/`](../h3/), S's in [`../server/`](../server/), and E14's simulator
 in [`../detection-sim/`](../detection-sim/) (P5). None of these scripts is part of the product.
@@ -20,7 +21,8 @@ Each script is Windows PowerShell 5.1 and runs elevated, from Windows PowerShell
 as administrator* (`powershell -NoProfile -ExecutionPolicy Bypass -File <script> -ParameterFile
 <file> ...`), but for `e2-access-probe.ps1`, the create phase of `e2-failure.ps1 -Case
 precreated-dir` and `e4-wizard.ps1`'s `motw` and `run` steps, which run unelevated, and
-`e3-system-run.ps1` and `e6-ladder.ps1 -Mode Resume`, which run as SYSTEM at startup.
+`e3-system-run.ps1`, `e6-ladder.ps1 -Mode Resume`, `e15-isolation.ps1`'s `probe` and `resume` steps and
+the `Run` modes of `e16-goodbyes.ps1` and `e17-sessions.ps1`, which run as SYSTEM at startup.
 
 ## The guard here
 
@@ -46,6 +48,7 @@ Each script runs on the roles the plan gives it, and refuses on the others:
 | `e6-ladder.ps1` | V-2019, V-10, V-11, PE |
 | `e8-interrupt.ps1` | V-10, V-11 |
 | `e9-copy.ps1` | V-11 (and its copy), PE |
+| `e15-isolation.ps1`, `e16-goodbyes.ps1`, `e17-sessions.ps1` | PE |
 
 The runs that break a machine's state on purpose, E5's refused configuration, unreadable identity
 and other anchor, E6's filled log volume and E8, refuse on PE and DC (as E10, E11 and E13's WDAC
@@ -69,7 +72,8 @@ with a value of the right form, and no other; `../README.md` says what each key 
 script reads it. [`lab-params.example.pe.json`](lab-params.example.pe.json) is PE's, for the lab of
 2026-12-20: every key but `otherCaSource` (E5's `anchor`, which refuses on PE). What the plan fixes
 is a value: `timeServer` `time.windows.com` (the source PE and H1 share, as the lab has no DC), S's
-name and ports, the runbook's directories, the two versions, and `probeHost` and `probePort`, S's
+name and ports, the runbook's directories, the two versions (the older, which E16 upgrades, and the
+newer, which E15 and E17 then use), and `probeHost` and `probePort`, S's
 name and HTTPS port, which H1's port proxy forwards, for the TCP connection of `e2-runbook.ps1
 -Step check -Generate` in place of DC's LDAP port. What PE, its preparation checks or the build
 gives is an angle-bracket placeholder, as `../policy/`'s and `../detection-sim/`'s examples write
@@ -83,7 +87,7 @@ scripts neither read nor check.
 The enrollment token is the one value the file never holds. A step that writes a real token into
 a bootstrap file reads it before its first action, at the runbook's own prompt (`Enrollment
 token`, without echo, install.md's *Install with a bootstrap file*), so that the run asks for
-nothing once it acts; nothing typed refuses (2). The token is written into `bootstrap.toml` alone,
+nothing once it acts; nothing typed refuses (2), and so does what has not the server's 43 characters. The token is written into `bootstrap.toml` alone,
 which the step removes after the setup, and each Burn and MSI log is read for it before it is
 copied into the evidence: a log that holds it is not copied, and the reading is recorded
 (install.md says no log holds it). The script's process holds the token until it exits, at the
@@ -96,10 +100,11 @@ takes a real one.
 
 `-DryRun` runs the guard and the parameter file's checks, then prints each action and changes
 nothing: it writes no evidence and prompts for nothing, and it reads what decides which action it
-prints, a file's existence among them. Exit code 1 also covers the runbook saying to stop; a
+prints, a file's existence among them. Exit code 1 also covers the runbook saying to stop, a setup
+that installed nothing in `e2-runbook.ps1 -Step install` among them; a
 reading that differs from the runbook is a result, recorded, not an exit code.
 
-The two startup runs act with no one signed in, as SYSTEM, from copies in folders only SYSTEM and
+The startup runs act with no one signed in, as SYSTEM, from copies in folders only SYSTEM and
 Administrators can change, under the same guard:
 
 - `e3-arm.ps1` copies `e3-system-run.ps1`, `common.ps1` and the parameter file (as
@@ -112,6 +117,21 @@ Administrators can change, under the same guard:
   `e6-params.json`) into `<evidenceRoot>\e6\ladder\`, checks that no other account can change
   them, and registers `CG-Lab-E6-Resume`. Each `Resume` checks that the ladder's `state.json` names
   this machine before it acts.
+- `e15-isolation.ps1`, `e16-goodbyes.ps1` and `e17-sessions.ps1` do the same in `e15\live\`,
+  `e16\ladder\` and `e17\live\`, with tasks named `CG-Lab-E15-*`, `CG-Lab-E16-*` and
+  `CG-Lab-E17-*`. A window that opens at each sign-in of the administrator who started them says what
+  to do, one line at a time, and when to wait. Each has a way back, for a run that must be given up:
+  `-Step restore` for E15, `-Mode Restore` for the other two. E15's waits for a startup task that is
+  still at work, 30 minutes at most.
+
+### What the operator brings
+
+Into folders of `C:\cg-lab\`, which only SYSTEM and Administrators can change, with no space in a name:
+
+- `C:\cg-lab\e15\`: one `rootfs*` file (an Alpine or Ubuntu root file system), `openvpn.msi` (OpenVPN
+  community's installer) and `pe.ovpn`, which `../server/lab-server-response.sh vpn create` writes on S.
+- `C:\cg-lab\e17\`: `node.exe`, and `measure\` with `lab-endpoint.mjs`, `ladder.json` and
+  `generators\`, from [`services/ingest/bench/measure/`](../../../services/ingest/bench/measure/).
 
 `common.ps1` is also dot-sourced by `../policy/e3-dc-gpo.ps1`, E3's trigger on DC, whose run these
 scripts complete: the two folders travel together.
@@ -127,7 +147,8 @@ only to `-Out` when given. It has no lab guard, as `../README.md` lists the kit'
 (`node --test harness/lab/endpoint/endpoint.test.mjs`, Windows alone): it dot-sources `common.ps1`
 in a Windows PowerShell of its own and calls its pure functions with fixtures, and runs each
 script with `-DryRun`, which must refuse (2) with the mark's reason. It runs no script past its
-guard. CI does not run it.
+guard. CI does not run it. `e15.test.mjs`, `e16.test.mjs` and `e17.test.mjs` do the same for their
+scripts, over made-up lines, entries and counts, with whatever takes a computer away replaced.
 
 ## The evidence
 
@@ -172,10 +193,10 @@ says.
 
 | Script | What it does | Plan |
 |---|---|---|
-| `common.ps1` | Dot-sourced by the others and by `../policy/e3-dc-gpo.ps1`, and changing nothing itself: the guard, the parameter file, the evidence, the runbook's blocks (the inputs' directory, the bootstrap file, the setup, Burn's lines, the logs read for the token, the custody verb's show and dry run, a change to `agent.toml`), the SYSTEM reading, the collector. | P1.5, P1.6; *The evidence* |
+| `common.ps1` | Dot-sourced by the others and by `../policy/e3-dc-gpo.ps1`, and changing nothing itself: the guard, the parameter file, the evidence, the runbook's blocks (the inputs' directory, the bootstrap file, the setup, Burn's lines, the logs read for the token, the custody verb's show and dry run, a change to `agent.toml`), the SYSTEM reading, the collector, and what E15, E16 and E17 share: the startup tasks, the operator's window, the power plan that stays awake, the sign to the server. | P1.5, P1.6; *The evidence* |
 | `lab-params.example.json` | The parameter file's keys these scripts read, with values of their form. | P1.5 |
 | `lab-params.example.pe.json` | PE's, for the lab of 2026-12-20: the same keys but `otherCaSource`, with a workgroup PE's time source and probe, and placeholders the guard refuses for what PE and the build give. | P1.5; P6 |
-| `e2-runbook.ps1` | The endpoint runbook's steps (`-Step`): `install`, `check` (with `-Generate`, one event of each capture class), `audit`, `rerun`, `upgrade`, `downgrade`, `uninstall`, `reinstall`, `purge`, `custody`, `import-probe`, `note`, `collect`. | E2 |
+| `e2-runbook.ps1` | The endpoint runbook's steps (`-Step`): `install`, `check` (with `-Generate`, one event of each capture class), `audit`, `rerun`, `upgrade`, `downgrade`, `uninstall`, `reinstall`, `purge`, `custody`, `import-probe`, `note`, `collect`. `-Older` installs, runs again or removes the older of the parameter file's two builds. | E2 |
 | `e2-failure.ps1` | The failure paths (`-Case`): `anchor` (25), `http` (24), `bootstrap-acl` (23), `used-token` (42, the service's 3), `precreated-dir` (`-Phase create`, `check`, `cleanup`), `programdata-dacl` (#167, `-Variant inherited`, `protected`, `user-ace`). | E2; E13 |
 | `e2-access-probe.ps1` | install_ac_001's and install_ac_004's effective access of an unelevated token, the standard user's and the administrator's filtered one: each path and the service opened with one right at a time, nothing changed. | E2 |
 | `e3-arm.ps1` | Prepares E3 on a clean endpoint: the inputs, the bootstrap file, the SYSTEM run's copies, and the trigger: a startup task (`-Trigger task`, a workgroup PE) or the GPO's script (`-Trigger gpo`, made by `../policy/e3-dc-gpo.ps1`); then the restart; `-Disarm`. | E3; *Licences* |
@@ -187,6 +208,10 @@ says.
 | `e6-limits.ps1` | `-Case stall` (ingest paused: the stop's deadline, 12 and entry 1003, when `request_timeout_seconds` is 58 or more; a normal stop with the default, 10), `log-fill` (the log's volume full: 13), `rotation` (one active file and five archives of 10 MiB; the former `agent.toml`, kept in the run's folder as `agent.toml.former`, written back on every exit). Roles per case: `log-fill` refuses on PE and DC. | E6; #145 |
 | `e8-interrupt.ps1` | `-Case install-poweroff`, `install-kill`, `upgrade-poweroff`, `upgrade-kill`, `low-disk`, each in `-Phase run`, `state` (what the next setup and the verb's show read) and `recover` (the runbook's way back); only the transaction's `msiexec.exe` processes are suspended or killed. | E8 |
 | `e9-copy.ps1` | `-Step read` on each copy (`-Label original`, `copy`: the identity, the MAC addresses, the heartbeats by the server's answer), `bitlocker` (the volume's encryption and the TPM protector), `note`. | E9 |
+| `e15-isolation.ps1` | An isolated host, one `-Step` at a time: `prepare` (the baseline), `isolated`, `reboot`, `released`, `vpn`, `wsl`, `uninstall`, `msiexec`, `restore`. A probe that is not the agent says each second what PE reaches and what reaches it, and keeps PE awake while it runs. It needs the parameter file's `version` installed, so it runs after E16's upgrade; the orders are S's (`../server/lab-server-response.sh order`) and the other machine is [`../peer/e15-peer.mjs`](../peer/). | E15 (SPEC-037) |
+| `e16-goodbyes.ps1` | One ladder of fifteen leavings, some of them by hand: the upgrade, the Start menu's *Shut down* with fast startup on and off, `shutdown /s`, a power cut, a restart, `shutdown /s` and both *Shut down* again with the server unreachable, hibernation, sleep, a restart, the network cut, `sc stop` and the agent killed. For each, what the service was told, its last request, the time it took and its return. It needs `olderVersion` installed; `-Leavings` repeats some; `-Mode Restore` gives it up. | E16 (SPEC-036); E6 again (#207, install_ac_020) |
+| `e17-sessions.ps1` | What each of the agent's two ETW sessions loses with the ladder of E12's instrument, then under a steady load across a sleep and across a restart, some 35 minutes with nobody there. It leaves each window in milliseconds for S's `capture`. Its last line says how many readings are not as expected, a load that made nothing among them, and which `-Parts` repeat them. `-AfterE16`, armed before E16, begins by itself when E16 ends, and stops if E16 stops; `-Mode Restore` gives it up. | SPEC-021, *Risks* |
+| `e15.test.mjs`, `e16.test.mjs`, `e17.test.mjs` | Those three scripts' readings and order, on the development host. | P1.7 |
 | `endpoint.test.mjs` | The guard's and the parameter file's tests, and those of the readings that need no lab, on the development host. | P1.7 |
 
 ## Order
@@ -278,12 +303,28 @@ debt #203: `e3-arm.ps1 -Trigger gpo` with `../policy/e3-dc-gpo.ps1`, the audit p
 Policy object applies, and E13's agent on DC. Those runs keep their roles and are unchanged, for
 the lab that has those machines.
 
+## E15, E16 and E17, in one session
+
+PE again, with a server built again, and a parameter file that names both builds. The order matters:
+
+1. `e2-runbook.ps1 -Step install -Older`: the older build, with the server's command key.
+2. `e17-sessions.ps1 -AfterE16`, which waits, and then `e16-goodbyes.ps1`. E16's first leaving is the
+   upgrade to the newer build; its last half hour and the whole of E17, which begins when it ends,
+   need nobody there. If E16 stops, E17 stops too: to repeat what is left of E16 with E17 after it,
+   arm `e17-sessions.ps1 -AfterE16` again first. Read both windows' last lines, and repeat what
+   failed, before the next step.
+3. `e15-isolation.ps1`, step by step, on the newer build: `prepare`, `uninstall` and `msiexec` refuse on
+   another one. It comes last since `prepare` installs WSL, whose hypervisor would be under the
+   sleeps and the load of the other two.
+
 ## Not read here
 
-- The scripts run on no lab yet. Each was parsed, and each refused on the development host with
-  the mark's reason (2); `endpoint.test.mjs` keeps both checks. Their first real run is the lab's.
+- The scripts of E15, E16 and E17 have run on no lab yet. Each was parsed, and each refused on the
+  development host with the mark's reason (2); `endpoint.test.mjs` keeps both checks. Their first
+  real run is the lab's.
 - A Start-menu shutdown on Windows 10 and 11 is hybrid and keeps the services' session: E6 uses
-  `shutdown.exe /r` or `/s`, which stop the services.
+  `shutdown.exe /r` or `/s`, which stop the services, and E16 reads the menu's, with fast startup
+  on and off.
 - The server's half of each reading (ingest's lines, the dashboard's agents and events, pausing
   ingest, dropping the agents' ports) is S's and the operator's.
 - The purge of an agent that never enrolled: `e2-runbook.ps1 -Step purge` asks `-RevokedOnDashboard`
