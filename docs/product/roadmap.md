@@ -849,9 +849,10 @@ since it works on the data the product already has.
    PCs (E15, E6, E16) waits. Steps 7 to 9 above, the validation and the first release, go on in
    parallel.
 2. **The AI analyst:** it summarises an incident, explains it citing its events, proposes the next
-   steps and answers questions over the org's events, with read-only access. **The session that
-   opens it first asks Manuel how he wants its architecture**, at his request ("que me haga
-   preguntas"), before any draft; the questions are below.
+   steps and answers questions over the org's events, with read-only access. **Opened in Session 126**
+   with Manuel's answers to the questions below. Its contract, ADR-0024 with the threat model's
+   amendment and the second filter, is in draft for his "sí"; the triage comes first, then the
+   investigation. **After the triage, the mail** (his answer of 2026-12-26, below).
 3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
    was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
    the same day (§B2): without it the triage sees no link a program is given. **It landed in Session
@@ -890,28 +891,37 @@ day, to be read again when the step opens:
   TypeSafe confirms EU processing in writing, or Manuel accepts the transfer, no customer data goes
   to it.
 
-The questions for Manuel, at least, with what he answered on 2026-12-25:
+The questions for Manuel, with what he answered on 2026-12-25 and, where it says so, on 2026-12-26:
 
 1. Whose account and key. **Answered:** each client's own.
 2. What may leave the server. **Answered:** events with the names of users, computers and internal
    addresses replaced, which the server turns back. A path and a command line hold names too, so the
    second filter above reads them first.
 3. Whether the AI is off until an admin of the client turns it on, and what a client that allows no
-   egress gets (nothing, or a local model behind the same interface). **Open.**
+   egress gets. **Answered (2026-12-26):** off, with two keys: the client's technician writes the API
+   key on the server, and then an admin turns it on in the dashboard with a code ("Apagada, con dos
+   llaves (Recomendado)"). Clef is used through an API under the client's own account ("Del cliente, y
+   le ayudamos (Recomendado)"). A client that lets nothing out keeps the rules, or points the triage at
+   a Clef it runs itself.
 4. Who triages. **Answered in part:** Jev or Clef, behind one interface, chosen by a measurement over
    the same incidents (he leans to Clef). No customer data goes to Jev until its conflict above is
    solved.
 5. When it runs, and the ceiling. **Answered in part:** the triage reads each event as it arrives, and
    what it marks high goes to Mistral 5 to be investigated, in preview too, with the names replaced.
-   The spending ceiling per client is **open**.
-6. What it may read, who may see its answers, and how long questions and answers are kept. **Open.**
-7. Where it lives: the Python service of ADR-0002, or a module of the api, now that no model runs
-   locally. **Open.**
+   **The spending (2026-12-26):** no ceiling, notices alone ("Sin tope, solo avisos").
+6. What it may read, who may see its answers, and how long questions and answers are kept.
+   **Answered (2026-12-26):** the case alone; the triage's mark for whoever sees the alert, the
+   investigation for analysts and admins ("Solo el caso; detalle para analistas (Recomendado)"); the
+   answers and the copy of what was sent 365 days, and what the triage rates low 30 ("365 días; 30 lo
+   que sale bajo (Recomendado)").
+7. Where it lives. **Answered (2026-12-26):** a component of its own ("Una pieza aparte
+   (Recomendado)"), neither ingest nor the api.
 
 He also asked, for later: a sandbox that opens malware, and reports to INCIBE, the AEPD and the police
-that the AI prepares and **a person sends**; and mail inspected before anybody opens it. Claude Code's
-proposal for the mail, not answered yet: first the mailboxes' own API (Microsoft 365, Google), then a
-gateway in front of the mail server, after the triage. None of it is a phase before he gives it a place.
+that the AI prepares and **a person sends**; and mail inspected before anybody opens it. **The mail has
+its place since 2026-12-26** ("Tras el triaje, en dos pasos (Recomendado)"): after the triage, first the
+mailboxes' own API (Microsoft 365, Google), then a gateway in front of the mail server, with a contract
+of its own. The sandbox and the reports are no phase before he gives them a place.
 A new ADR, ADR-0002's amendment and the threat model's still need his "sí" before any code.
 
 ## Out of this plan (post-MVP deferrals — not phases)
