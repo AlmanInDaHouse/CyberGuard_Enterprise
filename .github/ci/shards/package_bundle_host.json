@@ -1,6 +1,6 @@
 {
   "target": "package_bundle_host",
-  "basis": "3 shards, longest processing time first, over each scenario's median seconds in runs 47386759319, 47391560611, 47427168151, 47431535839, 47434234826, 47438482152, 47451872964, 47454698269 (21 scenarios); a tie goes to the lower shard. The two scenarios of the command key and the isolation's, added since, have no median: one is in each shard. Each shard lists its scenarios in the order the target runs them. Every test of the target is assigned exactly once: a test added to the target stops every shard until it is assigned here.",
+  "basis": "3 shards, longest processing time first, over each scenario's median seconds in runs 47386759319, 47391560611, 47427168151, 47431535839, 47434234826, 47438482152, 47451872964, 47454698269 (21 scenarios); a tie goes to the lower shard. The two scenarios of the command key and the isolation's, added since, have no median: one is in each shard. Nor has WSL's, added after them: it is in the shard whose medians add up to least. Each shard lists its scenarios in the order the target runs them. Every test of the target is assigned exactly once: a test added to the target stops every shard until it is assigned here.",
   "median_seconds": {
     "package_bundle_a_changed_payload_is_refused_before_preflight": 29.1095,
     "package_bundle_a_fresh_installation_keeps_the_token_and_survives_a_reinstallation": 256.6915,
@@ -53,7 +53,8 @@
       "package_bundle_purge_a_default_uninstallation_keeps_the_data_and_the_identity",
       "package_bundle_purge_an_installation_upgrade_repair_or_second_build_never_purges",
       "package_bundle_refusals_pass_through_with_the_reversal",
-      "package_bundle_the_wizard_installs_and_its_cancellation_is_22"
+      "package_bundle_the_wizard_installs_and_its_cancellation_is_22",
+      "package_bundle_wsl_that_cannot_be_given_back_is_50_and_then_is_given_back"
     ]
   ]
 }

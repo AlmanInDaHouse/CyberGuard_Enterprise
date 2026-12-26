@@ -8,6 +8,7 @@
 //! removed at the end. The computer's policy is not one of them.
 
 mod response;
+mod test_registry;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -105,7 +106,7 @@ fn on_each(former: &Setting, case: impl Fn(&str, Arc<Refusing>)) {
     case("values", refusing(values.wsl.clone()));
     #[cfg(windows)]
     {
-        let own = registry::Own::new();
+        let own = test_registry::Own::new();
         own.set(former);
         case("the registry", refusing(Arc::new(own.registry())));
     }
@@ -260,93 +261,8 @@ fn response_ac_014_a_record_that_was_not_finished_is_written_again() {
 mod registry {
     //! The record as Windows holds it, in keys of the test's own.
 
-    use cg_agent::response::wsl_policy::Registry;
-    use windows_sys::Win32::System::Registry::{
-        RegDeleteKeyValueW, RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER,
-    };
-
+    use super::test_registry::Own;
     use super::*;
-
-    /// A key of this test's alone in the hive of the user that runs it,
-    /// removed on drop.
-    pub struct Own(String);
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain([0]).collect()
-    }
-
-    impl Own {
-        pub fn new() -> Self {
-            Own(format!(
-                r"Software\cg-agent-test-{}",
-                uuid::Uuid::now_v7().simple()
-            ))
-        }
-
-        fn policy(&self) -> String {
-            format!(r"{}\Policies\WSL", self.0)
-        }
-
-        fn record(&self) -> String {
-            format!(r"{}\Agent\Isolation", self.0)
-        }
-
-        /// The record's list lets this test's user remove it, elevated or not.
-        pub fn registry(&self) -> Registry {
-            Registry::new(
-                HKEY_CURRENT_USER,
-                &self.policy(),
-                &self.record(),
-                "D:P(A;;KA;;;WD)",
-            )
-        }
-
-        pub fn set(&self, setting: &Setting) {
-            if setting.key {
-                // With the value or, for a key without one, with one that goes.
-                let registry = self.registry();
-                let there = Value::number(0);
-                let value = setting.value.as_ref();
-                registry
-                    .write(Some(value.unwrap_or(&there)))
-                    .expect("set the policy");
-                if value.is_none() {
-                    registry.write(None).expect("delete the value");
-                }
-            }
-        }
-
-        /// Write, or delete, one of the record's values by hand.
-        pub fn damage(&self, name: &str, value: Option<&Value>) {
-            let (key, name) = (wide(&self.record()), wide(name));
-            // SAFETY: a predefined root, NUL-terminated names, and data of the
-            // length passed.
-            let code = unsafe {
-                match value {
-                    Some(value) => RegSetKeyValueW(
-                        HKEY_CURRENT_USER,
-                        key.as_ptr(),
-                        name.as_ptr(),
-                        value.kind,
-                        value.data.as_ptr().cast(),
-                        value.data.len() as u32,
-                    ),
-                    None => RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()),
-                }
-            };
-            assert_eq!(code, 0, "change the record");
-        }
-    }
-
-    impl Drop for Own {
-        fn drop(&mut self) {
-            assert!(self.0.starts_with(r"Software\cg-agent-test-"));
-            let key = wide(&self.0);
-            // SAFETY: a predefined root and a NUL-terminated name, this test's
-            // own.
-            unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
-        }
-    }
 
     #[test]
     fn response_ac_014_a_record_someone_changed_is_damaged() {

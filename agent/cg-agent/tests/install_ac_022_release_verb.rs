@@ -3,7 +3,12 @@
 //! elevation, and refuses any other option beside it. Elevated, it removes
 //! what an isolation of the installed agent left, which this test never adds;
 //! its removal, and 16, are the disposable runner's (SPEC-037
-//! response_ac_009).
+//! response_ac_009). Its end of an isolation, on keys of the test's own and
+//! no filter of the host's: 0 only with no record of WSL's left, and 16 with a
+//! line for each of the two that Windows can refuse (Amendment 2026-12-26,
+//! point 3).
+
+mod test_registry;
 
 use std::process::{Command, Output};
 
@@ -76,5 +81,90 @@ fn install_ac_022_the_release_takes_no_other_option() {
             !stderr.contains("unexpected argument '--release-isolation'"),
             "the option is known: {arguments:?}: {stderr}"
         );
+    }
+}
+
+#[cfg(windows)]
+mod wsl {
+    use std::sync::Arc;
+
+    use cg_agent::response::release::{end, Left};
+    use cg_agent::response::wsl::{Policy as _, Record, Setting, Value};
+    use cg_agent::response::Refusal;
+
+    use super::test_registry::Own;
+
+    /// The verb's code and line for an isolation whose record is in `own`, and
+    /// whose filters' removal ends as `filters`.
+    fn verb(own: &Own, filters: Result<(), Refusal>) -> (u8, String) {
+        match end(|| filters, Arc::new(own.registry())) {
+            Ok(()) => (0, String::new()),
+            Err(left) => Left::answer(left),
+        }
+    }
+
+    fn off() -> Setting {
+        Setting {
+            key: true,
+            value: Some(Value::number(0)),
+        }
+    }
+
+    /// WSL off by an isolation, on a host that had no policy.
+    fn isolated(own: &Own) -> Setting {
+        let registry = own.registry();
+        let former = registry.read().expect("read the policy");
+        registry.keep(&former).expect("keep the record");
+        registry.write(Some(&Value::number(0))).expect("write a 0");
+        former
+    }
+
+    #[test]
+    fn install_ac_022_the_release_is_0_only_with_no_record_left() {
+        let own = Own::new();
+        let former = isolated(&own);
+        assert_eq!(verb(&own, Ok(())), (0, String::new()));
+        assert_eq!(own.registry().record(), Ok(Record::None));
+        assert_eq!(own.registry().read(), Ok(former));
+        assert_eq!(verb(&own, Ok(())), (0, String::new()), "with none to give");
+    }
+
+    #[test]
+    fn install_ac_022_wsl_alone_that_is_left_is_16_with_its_line() {
+        let still_off = "cg-agent: the host has its network back, and WSL is still off: ";
+        for (step, hold) in [
+            (
+                "write WSL's policy",
+                Own::refuse_the_policy as fn(&Own) -> _,
+            ),
+            ("read the record of WSL's policy", Own::hide_the_record),
+        ] {
+            let own = Own::new();
+            let former = isolated(&own);
+            let held = hold(&own);
+            let answer = verb(&own, Ok(()));
+            drop(held);
+            let line = format!("{still_off}{step}: Win32 error 5");
+            assert_eq!(answer, (16, line));
+            assert_eq!(own.registry().record(), Ok(Record::Of(former.clone())));
+            assert_eq!(verb(&own, Ok(())), (0, String::new()), "the cause gone");
+            assert_eq!(own.registry().read(), Ok(former));
+        }
+    }
+
+    /// The filters go first: while Windows refuses them WSL stays off.
+    #[test]
+    fn install_ac_022_filters_that_are_left_are_16_with_theirs() {
+        let own = Own::new();
+        let former = isolated(&own);
+        let refusal = Refusal {
+            step: "begin a transaction",
+            code: 0x8032_0012,
+        };
+        let line = "cg-agent: the isolation could not be lifted: begin a transaction: \
+                    Win32 error 0x80320012";
+        assert_eq!(verb(&own, Err(refusal)), (16, line.to_string()));
+        assert_eq!(own.registry().read(), Ok(off()));
+        assert_eq!(own.registry().record(), Ok(Record::Of(former)));
     }
 }

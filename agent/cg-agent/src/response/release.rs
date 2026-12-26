@@ -5,8 +5,17 @@
 //! service sees the filters gone at its next POST and reports
 //! `released_locally`. Then it gives WSL back, as the end of any isolation
 //! does (Amendment 2026-12-26, point 5).
+//!
+//! The setup ends an isolation the same way before it uninstalls the agent
+//! (SPEC-024 Amendment 2026-12-26, point 1), with lines and a code of its own.
 
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Instant;
+
+use super::wsl::{self, Policy, Wsl};
+use super::Refusal;
+use crate::service::EXIT_RELEASE_REFUSED;
 
 /// The line of a release that left nothing.
 pub const RELEASED: &str = "cg-agent: no filter of an isolation is left on this host";
@@ -22,6 +31,47 @@ pub fn stderr_refused(reason: impl std::fmt::Display) -> String {
 /// The line for the filters gone, and WSL not given back.
 pub fn stderr_wsl_off(reason: impl std::fmt::Display) -> String {
     format!("cg-agent: the host has its network back, and WSL is still off: {reason}")
+}
+
+/// What Windows left of an isolation, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Left {
+    /// Its filters. WSL was not touched.
+    Filters(Refusal),
+    /// WSL off, or a record of it that could not be read, with the filters
+    /// gone.
+    Wsl(Refusal),
+}
+
+impl Left {
+    /// The verb's code and line.
+    pub fn answer(self) -> (u8, String) {
+        let line = match self {
+            Left::Filters(refusal) => stderr_refused(refusal),
+            Left::Wsl(refusal) => stderr_wsl_off(refusal),
+        };
+        (EXIT_RELEASE_REFUSED, line)
+    }
+}
+
+/// End an isolation from outside the agent: its filters, then WSL, whether
+/// or not there were any filters.
+pub fn end(
+    remove_filters: impl FnOnce() -> Result<(), Refusal>,
+    policy: Arc<dyn Policy>,
+) -> Result<(), Left> {
+    remove_filters().map_err(Left::Filters)?;
+    Wsl::new(policy)
+        .give_back(Instant::now() + wsl::BOUND)
+        .map(drop)
+        .map_err(Left::Wsl)
+}
+
+/// [`end`], of this host's: the filters and the policy of the computer.
+#[cfg(windows)]
+pub fn end_on_this_host() -> Result<(), Left> {
+    let policy = super::wsl_policy::Registry::of_this_host();
+    end(super::wfp::remove, Arc::new(policy))
 }
 
 /// Remove everything of the product's and give WSL back, and say how it went:
@@ -43,28 +93,17 @@ pub fn run() -> ExitCode {
 
 #[cfg(windows)]
 fn release() -> Result<(), (u8, String)> {
-    use std::sync::Arc;
-    use std::time::Instant;
+    use crate::service::EXIT_NOT_ELEVATED;
 
-    use super::wsl::Wsl;
-    use super::wsl_policy::Registry;
-    use crate::service::{EXIT_NOT_ELEVATED, EXIT_RELEASE_REFUSED};
-
-    let refused = |reason: String| (EXIT_RELEASE_REFUSED, stderr_refused(reason));
     match crate::instance_lock::is_elevated() {
         Ok(true) => {}
         Ok(false) => return Err((EXIT_NOT_ELEVATED, STDERR_NOT_ELEVATED.to_string())),
         Err(code) => {
-            return Err(refused(format!(
-                "read this process's token: Win32 error {code}"
-            )))
+            let step = "read this process's token";
+            return Err(Left::Filters(Refusal { step, code }).answer());
         }
     }
-    super::wfp::remove().map_err(|refusal| refused(refusal.to_string()))?;
-    Wsl::new(Arc::new(Registry::of_this_host()))
-        .give_back(Instant::now() + super::wsl::BOUND)
-        .map(drop)
-        .map_err(|refusal| (EXIT_RELEASE_REFUSED, stderr_wsl_off(refusal)))
+    end_on_this_host().map_err(Left::answer)
 }
 
 #[cfg(not(windows))]

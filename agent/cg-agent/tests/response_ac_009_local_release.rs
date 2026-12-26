@@ -14,6 +14,7 @@ mod common;
 mod response;
 mod response_runner;
 mod scm;
+mod test_registry;
 
 use std::net::SocketAddr;
 use std::process::Command;
@@ -27,10 +28,8 @@ use cg_agent::response::{filters, wfp, Acts, Filters, Outcome, Plan, Setup};
 use cg_agent::{Capture, SecureOptions};
 use response::{command_state, off, AGENT_ID};
 use response_runner::*;
-use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
-use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegOpenKeyExW, RegSetKeySecurity, HKEY, HKEY_LOCAL_MACHINE,
-};
+use test_registry::Secured;
+use windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 
 #[test]
 #[ignore = "a helper process of these tests, not a test"]
@@ -159,46 +158,15 @@ fn response_ac_009_the_verb_gives_wsl_back() {
     }
 }
 
-/// The key of WSL's policy, which nobody can write until it is dropped.
-struct ReadOnly(HKEY);
-
-impl ReadOnly {
-    fn now() -> Self {
-        let path: Vec<u16> = r"SOFTWARE\Policies\WSL".encode_utf16().chain([0]).collect();
-        // READ_CONTROL and WRITE_DAC.
-        const ACCESS: u32 = 0x0006_0000;
-        let mut key: HKEY = std::ptr::null_mut();
-        // SAFETY: a predefined root, a NUL-terminated path, and a handle that
-        // lives for the call.
-        let code = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.as_ptr(), 0, ACCESS, &mut key) };
-        assert_eq!(code, 0, "open the key of WSL's policy");
-        let key = ReadOnly(key);
-        key.secure("D:P(A;;KR;;;SY)(A;;KR;;;BA)(A;;KR;;;BU)");
-        key
-    }
-
-    fn secure(&self, sddl: &str) {
-        let descriptor = cg_agent::custody::Descriptor::from_sddl(sddl).expect("a descriptor");
-        let descriptor: PSECURITY_DESCRIPTOR = descriptor.as_ptr();
-        // SAFETY: an open key, and a descriptor that lives for the call.
-        let code = unsafe { RegSetKeySecurity(self.0, DACL_SECURITY_INFORMATION, descriptor) };
-        assert_eq!(code, 0, "set the key's access list");
-    }
-}
-
-impl Drop for ReadOnly {
-    fn drop(&mut self) {
-        self.secure("D:P(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)");
-        // SAFETY: the handle the open gave, closed once.
-        unsafe { RegCloseKey(self.0) };
-    }
-}
-
 #[test]
 fn response_ac_009_wsl_that_cannot_be_given_back_is_16_and_says_so() {
     let _isolation = Isolation::allowed();
     let before = isolated_by_an_agent_that_is_gone();
-    let read_only = ReadOnly::now();
+    let read_only = Secured::new(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Policies\WSL",
+        "D:P(A;;KR;;;SY)(A;;KR;;;BA)(A;;KR;;;BU)",
+    );
     let (code, stdout, stderr) = release();
     let left = (wfp::read().expect("read the filters"), wsl_record());
     drop(read_only);

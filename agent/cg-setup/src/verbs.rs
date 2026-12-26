@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use cg_agent::custody;
+use cg_agent::response::release::{self, Left};
 use cg_agent::service::command_key::CommandKey;
 use cg_agent::service::layout::{classify, HostState};
 use cg_agent::service::migration::DEFAULT_REFUSAL;
@@ -278,8 +279,9 @@ pub fn reverse(machine: &Machine<'_>) -> Result<(), Refusal> {
     })
 }
 
-/// Whether the purge step removes the filters of an isolation (SPEC-024's
-/// second Amendment 2026-12-25, point 6), whatever `CG_PURGE` is: when it is
+/// Whether the purge step ends an isolation, removing its filters and giving
+/// WSL back (SPEC-024's second Amendment 2026-12-25, point 6, and its
+/// Amendment 2026-12-26, points 1 and 2), whatever `CG_PURGE` is: when it is
 /// Burn's uninstallation and the agent in place, `installed`, is this setup's
 /// own. So an isolated host stays isolated through an installation's step,
 /// which has no action, and its rollback, which has another; through an
@@ -292,26 +294,31 @@ pub fn lifts_isolation(step: PurgeStep, installed: Option<&InstalledVersion>) ->
             .is_some_and(|found| version::is_this_packages(found, own_numeric(), SETUP_VERSION))
 }
 
-/// The purge step in its order: the isolation's filters, when it removes them,
-/// before anything else changes, so that no host is left cut and without an
-/// agent; then the purge, when it was confirmed. A removal that fails is 50:
-/// it stops the uninstallation with the product installed.
+/// The purge step in its order: the isolation's end, when it is this step's,
+/// before anything else changes, so that no host is left cut, or without WSL,
+/// and without an agent; then the purge, when it was confirmed. An end that
+/// Windows refuses is 50: it stops the uninstallation with the product
+/// installed.
 pub fn purge_step(
     step: PurgeStep,
     installed: impl FnOnce() -> Option<InstalledVersion>,
-    lift_isolation: impl FnOnce() -> Result<(), String>,
+    end_isolation: impl FnOnce() -> Result<(), Left>,
     purge: impl FnOnce() -> Result<(), Refusal>,
 ) -> Result<(), Refusal> {
     // The agent in place is read by Burn's uninstallation alone.
     if step.uninstallation && lifts_isolation(step, installed().as_ref()) {
-        lift_isolation().map_err(|reason| {
-            Refusal::new(
-                PURGE_ISOLATION_KEPT,
-                format!(
-                    "the filters of the host's isolation could not be removed: {reason}; \
+        end_isolation().map_err(|left| {
+            let line = match left {
+                Left::Filters(refusal) => format!(
+                    "the filters of the host's isolation could not be removed: {refusal}; \
                      nothing else was changed, and the agent stays installed"
                 ),
-            )
+                Left::Wsl(refusal) => format!(
+                    "the filters of the host's isolation are gone, and WSL is still off: \
+                     {refusal}; the agent stays installed"
+                ),
+            };
+            Refusal::new(PURGE_ISOLATION_KEPT, line)
         })?;
     }
     if !step.confirmed {
@@ -326,9 +333,7 @@ pub fn run_purge_step(step: PurgeStep) -> Result<(), Refusal> {
         let program_files = custody::program_files().ok()?;
         version::read_installed(&installed_binary(&program_files)).ok()?
     };
-    let lift_isolation =
-        || cg_agent::response::wfp::remove().map_err(|refusal| refusal.to_string());
-    purge_step(step, installed, lift_isolation, || {
+    purge_step(step, installed, release::end_on_this_host, || {
         purge(&Machine::system()?, PURGE_WITHIN)
     })
 }

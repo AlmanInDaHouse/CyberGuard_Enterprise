@@ -37,7 +37,10 @@
 //! malformed one is 24. The isolation (its point 6), on filters of the
 //! product's that no traffic meets: an upgrade leaves them, one whose
 //! configure fails too; an uninstallation removes them, or is 50 with nothing
-//! changed.
+//! changed. WSL (the Amendment 2026-12-26), on the runner's own policy, turned
+//! off as an isolation does: an upgrade leaves it so, one whose configure fails
+//! too; an uninstallation gives back what was there and leaves no record, or is
+//! 50 with the product installed, and 0 when it is run again.
 //!
 //! The test installs the product on the machine, so it builds only with the
 //! test-only `host-tests` feature and runs only in `package-ci`, on a
@@ -66,6 +69,8 @@
 mod common;
 mod fixtures;
 mod package_host;
+#[path = "../../cg-agent/tests/test_registry/mod.rs"]
+mod test_registry;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -73,7 +78,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cg_agent::response::wsl::{Policy as _, Record, Setting, Value};
+use cg_agent::response::wsl_policy::Registry;
 use package_host::*;
+use test_registry::Secured;
 use windows_sys::Win32::Storage::FileSystem::READ_CONTROL;
 use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows_sys::Win32::System::Services::{
@@ -2441,7 +2449,8 @@ fn package_bundle_purge_another_value_is_40_and_changes_nothing() {
 /// with the installation's action, 6, so that `cg-setup` purges nothing and
 /// exits 0; the agent keeps its configuration and its one enrollment (the
 /// Amendment 2026-11-16, item 2, and *Tests*), and an isolated host its
-/// filters (install_ac_023, the second Amendment 2026-12-25, point 6).
+/// filters (install_ac_023, the second Amendment 2026-12-25, point 6) and its
+/// WSL turned off (the Amendment 2026-12-26, point 2).
 #[test]
 fn package_bundle_purge_an_installation_s_rollback_purges_nothing() {
     let setups = setups();
@@ -2450,6 +2459,7 @@ fn package_bundle_purge_an_installation_s_rollback_purges_nothing() {
     install_operational(&mut host, &servers, &setups.current);
     let before = kept(&host.paths);
     let filters = IsolationFilters::add(&host);
+    let wsl = WslOff::turn_off(&host, None);
 
     servers.reject.store(true, Ordering::SeqCst);
     let outcome = host.setup("configure-fails", &setups.next, &["CG_PURGE=yes"]);
@@ -2476,6 +2486,7 @@ fn package_bundle_purge_an_installation_s_rollback_purges_nothing() {
         "the rollback purges nothing and exits 0"
     );
     filters.assert_there("an upgrade whose configure failed");
+    wsl.assert_off("an upgrade whose configure failed");
     for (path, _) in &before {
         assert!(exists(path), "{} is kept", path.display());
     }
@@ -2755,6 +2766,71 @@ impl Drop for IsolationFilters {
     }
 }
 
+/// WSL turned off on this computer as an isolation does (install_ac_023, the
+/// Amendment 2026-12-26): its policy at 0, and the agent's record of what was
+/// there. To be done under [`IsolationFilters`], since the agent that runs
+/// gives WSL back when it reads that no filter is there. On drop the policy is
+/// again what the test found, with no record.
+struct WslOff {
+    registry: Registry,
+    found: Setting,
+    former: Setting,
+}
+
+impl WslOff {
+    /// With `former` as the policy's value before. `_host` is what refused
+    /// every host but a disposable runner.
+    fn turn_off(_host: &Host, former: Option<Value>) -> Self {
+        let registry = Registry::of_this_host();
+        assert_eq!(registry.record(), Ok(Record::None), "a runner has none");
+        let found = registry.read().expect("read WSL's policy");
+        let mut wsl = WslOff {
+            registry,
+            former: found.clone(),
+            found,
+        };
+        wsl.registry.write(former.as_ref()).expect("write a value");
+        wsl.former = wsl.registry.read().expect("read WSL's policy");
+        wsl.registry.keep(&wsl.former).expect("keep the record");
+        let off = Value::number(0);
+        wsl.registry.write(Some(&off)).expect("write a 0");
+        wsl.assert_off("once turned off");
+        wsl
+    }
+
+    fn assert_off(&self, context: &str) {
+        let off = Setting {
+            key: true,
+            value: Some(Value::number(0)),
+        };
+        assert_eq!(self.registry.read(), Ok(off), "{context}: the policy");
+        let kept = Record::Of(self.former.clone());
+        assert_eq!(self.registry.record(), Ok(kept), "{context}: the record");
+    }
+
+    fn assert_given_back(&self, context: &str) {
+        let former = Ok(self.former.clone());
+        assert_eq!(self.registry.read(), former, "{context}: the policy");
+        let record = self.registry.record();
+        assert_eq!(record, Ok(Record::None), "{context}: the record");
+    }
+}
+
+impl Drop for WslOff {
+    fn drop(&mut self) {
+        let found = self.registry.write(self.found.value.as_ref());
+        let undone = found
+            .and_then(|()| match self.found.key {
+                true => Ok(()),
+                false => self.registry.remove_empty_key(),
+            })
+            .and_then(|()| self.registry.forget());
+        if let Err(refusal) = undone {
+            eprintln!("cleanup: WSL's policy is left: {refusal}");
+        }
+    }
+}
+
 /// A transaction of the filtering platform that this process holds until it is
 /// dropped: Windows refuses every change of another's meanwhile.
 struct HeldPlatform(windows_sys::Win32::Foundation::HANDLE);
@@ -2803,7 +2879,10 @@ impl Drop for HeldPlatform {
 /// agent; an uninstallation whose removal of them Windows refuses is 50
 /// before anything changes, `CG_PURGE=yes` too, the agent running as the same
 /// process with its data; and the uninstallation then leaves none, with no
-/// `CG_PURGE`. The upgrade whose configure fails is
+/// `CG_PURGE`. WSL goes with them (the Amendment 2026-12-26, points 1 and 2):
+/// off through the upgrade and through the 50, which touches it no more than
+/// the filters, and with neither value nor record after the uninstallation.
+/// The upgrade whose configure fails is
 /// `package_bundle_purge_an_installation_s_rollback_purges_nothing`'s.
 #[test]
 fn package_bundle_an_isolation_outlives_an_upgrade_and_ends_with_the_uninstallation() {
@@ -2813,6 +2892,7 @@ fn package_bundle_an_isolation_outlives_an_upgrade_and_ends_with_the_uninstallat
     install_operational(&mut host, &servers, &setups.current);
     let replaced = setups_registered();
     let filters = IsolationFilters::add(&host);
+    let wsl = WslOff::turn_off(&host, None);
 
     let outcome = host.setup("upgrade", &setups.next, &[]);
     assert_eq!(outcome.code, 0, "{}", outcome.summary());
@@ -2825,6 +2905,7 @@ fn package_bundle_an_isolation_outlives_an_upgrade_and_ends_with_the_uninstallat
         "the replaced setup's step ran as an uninstallation's: {runs:?}"
     );
     filters.assert_there("an upgrade");
+    wsl.assert_off("an upgrade");
     let running = assert_operational_service("the upgrade of an isolated host");
     let before = kept(&host.paths);
 
@@ -2843,6 +2924,7 @@ fn package_bundle_an_isolation_outlives_an_upgrade_and_ends_with_the_uninstallat
         .collect();
     assert_eq!(after, before, "nothing was purged");
     filters.assert_there("a removal Windows refused");
+    wsl.assert_off("a removal of the filters Windows refused");
 
     let outcome = host.setup("uninstall", &setups.next, &["-uninstall"]);
     assert_eq!(outcome.code, 0, "{}", outcome.summary());
@@ -2855,6 +2937,70 @@ fn package_bundle_an_isolation_outlives_an_upgrade_and_ends_with_the_uninstallat
         !cg_agent::response::wfp::has_remains().expect("read the provider"),
         "nor the provider or its sublayer"
     );
+    wsl.assert_given_back("an uninstallation");
+    assert_eq!(wsl.former.value, None, "which leaves no value");
+    assert!(programs().is_empty(), "no program listed: {:?}", programs());
+}
+
+/// install_ac_023 (the Amendment 2026-12-26, point 1): an uninstallation that
+/// removes the filters and to which Windows refuses WSL's policy is 50 before
+/// anything else changes, `CG_PURGE=yes` too: the agent runs as the same
+/// process with its data, no filter is left, and WSL is off with its record.
+/// Run again with the cause gone, and with no agent running that would do it
+/// first, it is 0 and gives back the 1 that was there.
+#[test]
+fn package_bundle_wsl_that_cannot_be_given_back_is_50_and_then_is_given_back() {
+    let setups = setups();
+    let mut host = Host::take("wsl");
+    let servers = Servers::start();
+    install_operational(&mut host, &servers, &setups.current);
+    let running = assert_operational_service("the isolated host");
+    let before = kept(&host.paths);
+    let filters = IsolationFilters::add(&host);
+    let wsl = WslOff::turn_off(&host, Some(Value::number(1)));
+    filters.assert_there("WSL turned off");
+
+    let read_only = Secured::new(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Policies\WSL",
+        "D:P(A;;KR;;;SY)(A;;KR;;;BA)(A;;KR;;;BU)",
+    );
+    let outcome = host.setup("refused", &setups.current, &["-uninstall", "CG_PURGE=yes"]);
+    assert_purge_refused_then_rolled_back(&host, &outcome, 50);
+    assert_eq!(
+        assert_operational_service("after 50").pid,
+        running.pid,
+        "the agent was not stopped"
+    );
+    let after: Vec<(PathBuf, String)> = before
+        .iter()
+        .map(|(path, _)| (path.clone(), descriptor_of(path)))
+        .collect();
+    assert_eq!(after, before, "nothing was purged");
+    assert_eq!(
+        cg_agent::response::wfp::read().expect("read the filters"),
+        [],
+        "the filters are gone"
+    );
+    wsl.assert_off("a policy Windows refused");
+
+    // The agent that runs tries too, at each of its readings.
+    let stopped = Command::new("sc.exe")
+        .args(["stop", PRODUCT_SERVICE])
+        .status()
+        .expect("run sc.exe");
+    assert!(stopped.success(), "stop the service: {stopped}");
+    assert!(
+        wait_for_state(SERVICE_STOPPED, Duration::from_secs(90)),
+        "the service stops"
+    );
+    drop(read_only);
+    wsl.assert_off("the agent stopped");
+
+    let outcome = host.setup("uninstall", &setups.current, &["-uninstall"]);
+    assert_eq!(outcome.code, 0, "{}", outcome.summary());
+    wsl.assert_given_back("the uninstallation run again");
+    assert_eq!(wsl.former.value, Some(Value::number(1)), "the 1 it was");
     assert!(programs().is_empty(), "no program listed: {:?}", programs());
 }
 

@@ -8,8 +8,8 @@
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER,
-    ERROR_INVALID_SECURITY_DESCR, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND,
-    ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_INVALID_SECURITY_DESCR, ERROR_KEY_DELETED, ERROR_MORE_DATA, ERROR_NO_MORE_FILES,
+    ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -63,11 +63,12 @@ fn check(code: u32) -> Result<(), u32> {
     }
 }
 
-/// `result`, where what is not there is no failure.
+/// `result`, where what is not there is no failure, nor is a key deleted once
+/// it was open: the agent and the setup can give WSL back at the same time.
 fn if_there<T>(result: Result<T, u32>) -> Result<Option<T>, u32> {
     match result {
         Ok(done) => Ok(Some(done)),
-        Err(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) => Ok(None),
+        Err(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_KEY_DELETED) => Ok(None),
         Err(code) => Err(code),
     }
 }
@@ -137,7 +138,7 @@ impl Key {
         let (mut keys, mut values) = (0, 0);
         // SAFETY: an open key, and two counts that live for the call; nothing
         // else is asked for.
-        check(unsafe {
+        let there = if_there(check(unsafe {
             RegQueryInfoKeyW(
                 self.0,
                 std::ptr::null_mut(),
@@ -152,8 +153,8 @@ impl Key {
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
             )
-        })?;
-        Ok(keys == 0 && values == 0)
+        }))?;
+        Ok(there.is_some() && keys == 0 && values == 0)
     }
 
     fn flush(&self) -> Result<(), u32> {
@@ -415,6 +416,8 @@ fn sessions_of(names: &[&str]) -> Result<Vec<Option<u32>>, u32> {
 
 #[cfg(test)]
 mod tests {
+    use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+
     use super::*;
 
     /// The product's keys, by their names alone: nothing here opens them.
@@ -429,6 +432,21 @@ mod tests {
             "D:P(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)"
         );
         assert!(Descriptor::from_sddl(RECORD_SDDL).is_ok());
+    }
+
+    /// The setup and the agent can end an isolation at the same time: a key
+    /// that the other deleted under an open handle is one that is not there.
+    #[test]
+    fn response_ac_014_a_key_deleted_while_it_is_open_is_not_there() {
+        let path = format!(r"Software\cg-agent-test-{}", uuid::Uuid::now_v7().simple());
+        let own = Registry::new(HKEY_CURRENT_USER, &path, &path, "D:P(A;;KA;;;WD)");
+        own.write(Some(&Value::number(0))).expect("make a key");
+        let access = KEY_QUERY_VALUE | KEY_SET_VALUE;
+        let open = own.open(&path, access).expect("open it").expect("a key");
+        own.delete(&path).expect("delete it");
+        assert_eq!(open.value(ALLOW_WSL), Ok(None));
+        assert_eq!(if_there(open.delete_value(ALLOW_WSL)), Ok(None));
+        assert_eq!(open.is_empty(), Ok(false), "nothing to remove");
     }
 
     #[test]
