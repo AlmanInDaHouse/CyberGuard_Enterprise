@@ -1,6 +1,6 @@
 //! The worker: it obeys the orders the answers carried, one at a time, and
 //! undoes an isolation nothing answered under (SPEC-037 §Operational §4 to
-//! §8).
+//! §8, and WSL's part of an isolation, its Amendment 2026-12-26).
 //!
 //! It is a thread of its own and not a task: everything it does blocks, a
 //! transaction of the filtering platform, a wait of up to 5 seconds for a
@@ -19,7 +19,8 @@ use serde_json::Value;
 use super::channel::{word, Channel, Fault, Moment};
 use super::command::{check, Action, Order, Verdict};
 use super::state::{Isolation, Lift, Phase, Standing};
-use super::{Detail, Ending, Filters, IsolationState, Outcome, Plan, Step};
+use super::wsl;
+use super::{Detail, Ending, Filters, IsolationState, Outcome, Plan, Refusal, Step};
 
 /// How long a lift that Windows refused waits to be tried again.
 const LIFT_AGAIN: Duration = Duration::from_secs(30);
@@ -231,20 +232,27 @@ fn act(channel: &Channel, order: &Order) -> Acted {
     }
 }
 
-/// Read the filters and take what they say; the caller holds them.
+/// Read the filters, and nothing of WSL's, and take what they say; the caller
+/// holds them.
 fn read_filters(channel: &Channel) -> Filters {
     let filters = channel.acts.filters();
-    channel.settle(filters);
+    channel.settle(filters, None);
     filters
 }
 
 /// §Operational §5 and §6: the plan written, the kept connections closed, the
-/// filters, the mark; and the wait for the first answer begins.
+/// filters, the mark; and the wait for the first answer begins. Then WSL's
+/// part, which changes nothing of that, whatever becomes of it: it is all
+/// there is to do under filters that are whole.
 fn isolate(channel: &Channel, order: &Order) -> Acted {
     {
         let _held = channel.hold_filters();
         if read_filters(channel) == Filters::Whole {
-            return Ok((Outcome::Already, None));
+            let outcome = match turn_wsl_off(channel, true) {
+                true => Outcome::Done,
+                false => Outcome::Already,
+            };
+            return Ok((outcome, None));
         }
     }
     let server = channel.server_addresses();
@@ -305,14 +313,46 @@ fn isolate(channel: &Channel, order: &Order) -> Acted {
             isolation.phase = Phase::Applied;
             isolation.since = now;
         }
-        inner.document.standing = Standing::new(IsolationState::Isolated, now);
+        // Until WSL is off too.
+        inner.document.standing = Standing::new(IsolationState::Partial, now);
         inner.unknown = false;
         inner.first_answer.begin(Instant::now(), from);
     }
     // Unwritten, the file says `planned`, and the next start finds the
     // filters.
     write(channel, Moment::WriteApplied)?;
+    turn_wsl_off(channel, false);
     Ok((Outcome::Done, None))
+}
+
+/// WSL's part of an isolation, under filters that are whole and that the
+/// caller holds; and the state, by what there is then. With `unless_off`, a
+/// policy that is 0 already is left as it is. Whether there was anything to
+/// do.
+///
+/// Where the server is on this host, or on a machine behind it, WSL is left
+/// alone, since its end could be the server's (point 6). What is asked about
+/// is the address that last answered as the server, over verified TLS, and
+/// none that a name resolves to.
+fn turn_wsl_off(channel: &Channel, unless_off: bool) -> bool {
+    let Some(wsl) = &channel.wsl else {
+        return false;
+    };
+    let until = Instant::now() + wsl::BOUND;
+    let elsewhere = channel
+        .last_address()
+        .is_some_and(|server| channel.acts.is_behind(server) == Some(false));
+    let done = if elsewhere {
+        wsl.turn_off(until, unless_off)
+    } else {
+        tracing::warn!(
+            "WSL is left alone: the server is on this host or on a machine behind it, \
+             or Windows does not say"
+        );
+        false
+    };
+    channel.settle(Filters::Whole, wsl.is_off(until));
+    done
 }
 
 /// Remove the filters because of `why`, which the file says first, so that a
@@ -334,17 +374,18 @@ fn lift(channel: &Channel, why: Lift) -> Result<Result<(), Detail>, Halted> {
     Ok(released)
 }
 
-/// An order's release: everything of the product's. With no filter there it is
+/// An order's release: everything of the product's, the filters first, and
+/// WSL once they are gone. With no filter there and WSL given back before it is
 /// `already`, and still ends what the state told of an isolation someone
 /// lifted on the host or the agent undid: whoever ordered it has seen it.
 fn release(channel: &Channel) -> Acted {
+    let until = Instant::now() + wsl::BOUND;
     let _held = channel.hold_filters();
-    if read_filters(channel) == Filters::None {
-        channel.lock().document.standing = Standing::NONE;
-        return Ok((Outcome::Already, None));
-    }
-    if let Err(detail) = lift(channel, Lift::Release)? {
-        return failed(detail);
+    let isolated = read_filters(channel) != Filters::None;
+    if isolated {
+        if let Err(detail) = lift(channel, Lift::Release)? {
+            return failed(detail);
+        }
     }
     {
         let mut inner = channel.lock();
@@ -353,11 +394,36 @@ fn release(channel: &Channel) -> Acted {
         inner.unknown = false;
         inner.first_answer.end();
     }
-    Ok((Outcome::Done, None))
+    match give_wsl_back(channel, until) {
+        // The host has its network: the word is not the filters'.
+        Err(()) => failed(Detail::WindowsError),
+        Ok(gave) if isolated || gave => Ok((Outcome::Done, None)),
+        Ok(_) => Ok((Outcome::Already, None)),
+    }
+}
+
+/// Give WSL back once no filter is left: whether there was a record of it. A
+/// failure is logged, and the readings of the host try again.
+fn give_wsl_back(channel: &Channel, until: Instant) -> Result<bool, ()> {
+    let Some(wsl) = &channel.wsl else {
+        return Ok(false);
+    };
+    match wsl.give_back(until) {
+        Ok(end) => Ok(end.recorded),
+        Err(Refusal { step, code }) => {
+            tracing::error!(
+                step,
+                code,
+                "the host has its network, and WSL could not be given back"
+            );
+            Err(())
+        }
+    }
 }
 
 /// §Operational §6: nothing answered under the isolation in its bound.
 fn undo(channel: &Channel) -> Result<(), Halted> {
+    let until = Instant::now() + wsl::BOUND;
     let _held = channel.hold_filters();
     read_filters(channel);
     {
@@ -386,6 +452,8 @@ fn undo(channel: &Channel) -> Result<(), Halted> {
             );
             channel.hurry();
             channel.persist_or_warn();
+            // It is undone whatever becomes of this.
+            let _ = give_wsl_back(channel, until);
         }
         Err(detail) => {
             channel

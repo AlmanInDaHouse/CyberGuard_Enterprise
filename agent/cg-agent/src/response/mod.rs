@@ -15,13 +15,17 @@
 //!   - `kill`         — the process an order names, checked and ended (§8).
 //!   - `resolvers`    — the host's DNS resolvers (§5).
 //!   - `release`      — the local release's verb (§9).
-//!   - `wfp`, `acts`  — on Windows, the filters in the filtering platform, and
-//!     the implementations of [`Acts`].
+//!   - `wsl`          — WSL turned off while an isolation lasts, and given
+//!     back at its end (Amendment 2026-12-26).
+//!   - `wfp`, `wsl_policy`, `acts` — on Windows, the filters in the filtering
+//!     platform, WSL's policy in the registry, and the implementations of
+//!     [`Acts`].
 //!
 //! Every line it logs names ids, actions, outcomes and steps, never a path
 //! or an account (§Operational §11).
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
@@ -41,6 +45,9 @@ pub mod state;
 #[cfg(windows)]
 pub mod wfp;
 mod worker;
+pub mod wsl;
+#[cfg(windows)]
+pub mod wsl_policy;
 
 pub use channel::{Channel, Fault, Guard, Moment, Setup};
 pub use command::{KillTarget, Pin};
@@ -58,6 +65,26 @@ pub const REFUSALS_KEPT: usize = 16;
 /// A time as §Data contracts §1 writes it: UTC, to the millisecond.
 pub fn stamp(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// What Windows refused, and with which code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal {
+    pub step: &'static str,
+    pub code: u32,
+}
+
+impl std::fmt::Display for Refusal {
+    /// A code of the filtering platform's as Microsoft writes it, in
+    /// hexadecimal; any other in decimal, as the agent's other lines.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Refusal { step, code } = self;
+        if *code > u32::from(u16::MAX) {
+            write!(f, "{step}: Win32 error {code:#010x}")
+        } else {
+            write!(f, "{step}: Win32 error {code}")
+        }
+    }
 }
 
 /// How an order ended (§Data contracts §2).
@@ -179,6 +206,13 @@ pub trait Acts: Send + Sync {
     fn replace_server(&self, server: &[SocketAddr]) -> Result<(), Detail>;
     /// Remove everything of the product's, in one transaction.
     fn release(&self) -> Result<(), Detail>;
+    /// WSL's policy on this host, where it has one that is the agent's to
+    /// write (Amendment 2026-12-26).
+    fn wsl(&self) -> Option<Arc<dyn wsl::Policy>>;
+    /// Whether `address` is one of this host's own, or is reached through an
+    /// adapter it has toward its own machines; `None` when Windows does not
+    /// say (the same Amendment, point 6).
+    fn is_behind(&self, address: SocketAddr) -> Option<bool>;
     /// End the one process `target` names.
     fn kill(&self, target: &KillTarget) -> Ending;
 }
@@ -207,6 +241,14 @@ impl Acts for NotInstalled {
 
     fn release(&self) -> Result<(), Detail> {
         Err(Detail::NotInstalled)
+    }
+
+    fn wsl(&self) -> Option<Arc<dyn wsl::Policy>> {
+        None
+    }
+
+    fn is_behind(&self, _address: SocketAddr) -> Option<bool> {
+        None
     }
 
     fn kill(&self, _target: &KillTarget) -> Ending {

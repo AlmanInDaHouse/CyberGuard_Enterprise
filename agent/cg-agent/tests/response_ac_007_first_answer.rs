@@ -4,8 +4,9 @@
 //! a later silence lifts nothing; an answer over the connection opened before
 //! does not count; a stop, or a failure, between the plan and the filters
 //! leaves the state `none`, never `released_locally`, and a stop between the
-//! filters and the mark leaves it `isolated`. The filters themselves are the
-//! disposable runner's ([R]).
+//! filters and the mark leaves it `partial`, since WSL was not turned off yet
+//! (Amendment 2026-12-26). The filters themselves are the disposable runner's
+//! ([R]).
 
 mod common;
 mod response;
@@ -222,7 +223,7 @@ fn response_ac_007_a_stop_between_the_plan_and_the_filters_leaves_none() {
 }
 
 #[test]
-fn response_ac_007_a_stop_between_the_filters_and_the_mark_leaves_isolated() {
+fn response_ac_007_a_stop_between_the_filters_and_the_mark_leaves_partial() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("response.json");
     let host = Host::new();
@@ -234,7 +235,7 @@ fn response_ac_007_a_stop_between_the_filters_and_the_mark_leaves_isolated() {
     std::thread::sleep(Duration::from_millis(100));
     drop(guard);
     assert_eq!(phase(&path), "planned");
-    assert_eq!(next_start(&path, &host), IsolationState::Isolated);
+    assert_eq!(next_start(&path, &host), IsolationState::Partial);
     assert_eq!(phase(&path), "applied");
 }
 
@@ -349,6 +350,7 @@ fn response_ac_007_a_release_clears_what_the_state_told() {
 fn response_ac_007_an_isolation_the_file_does_not_know_is_reported_and_released() {
     let host = Host::new();
     host.set_filters(Filters::Whole);
+    host.wsl.set(response::off());
     let setup = response::setup(None, &host).with_first_answer(SHORT);
     let (channel, _guard) = response::start(setup);
     before_a_post(&channel);
@@ -394,7 +396,8 @@ fn response_ac_007_no_address_changes_nothing() {
     let host = Host::new();
     let setup = Setup::service(response::pinned(None), host.clone() as Arc<dyn Acts>)
         .with_resolver(|_, _| Err(std::io::Error::other("no such host")));
-    let (channel, _guard) = response::start(setup);
+    // Nor did the server ever answer it.
+    let (channel, _guard) = Channel::start(setup, AGENT_ID, response::SERVER);
     channel.offer(response::answer(&[response::order(1, "isolate")]).as_bytes());
     let results = response::wait_results(&channel, 1);
     assert_eq!(results[0].outcome, Outcome::Failed);
@@ -549,6 +552,14 @@ impl Acts for HeldIsolation {
 
     fn release(&self) -> Result<(), Detail> {
         self.host.release()
+    }
+
+    fn wsl(&self) -> Option<Arc<dyn cg_agent::response::wsl::Policy>> {
+        self.host.wsl()
+    }
+
+    fn is_behind(&self, address: SocketAddr) -> Option<bool> {
+        self.host.is_behind(address)
     }
 
     fn kill(&self, target: &KillTarget) -> Ending {

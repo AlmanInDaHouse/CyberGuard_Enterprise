@@ -243,10 +243,9 @@ async fn response_ac_008_an_address_that_lies_is_passed_over() {
                 let url = format!("https://localhost:{port}");
                 let (channel, _guard) = Channel::start(setup, AGENT_ID, &url);
                 channel.offer(response::answer(&[response::order(1, "isolate")]).as_bytes());
-                let isolated = common::wait_until(LONG, || {
-                    channel.body().0.isolation == IsolationState::Isolated
-                });
-                assert!(isolated.await);
+                let done = common::wait_until(LONG, || !response::results(&channel).is_empty());
+                assert!(done.await);
+                assert_eq!(response::results(&channel)[0].outcome, Outcome::Done);
                 let identity = common::secure_fixture(&url, pki).identity;
                 let config = build_client_config(pki.trust_anchor_pem.as_bytes(), &identity)
                     .expect("the client's configuration");

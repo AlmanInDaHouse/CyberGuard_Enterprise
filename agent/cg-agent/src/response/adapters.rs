@@ -1,13 +1,15 @@
 //! The adapters this host reaches its server through (SPEC-037 §Operational
 //! §5): an isolation permits their frames, which it would block when the
-//! server, or the gateway to it, is a virtual machine beside this one.
+//! server, or the gateway to it, is a virtual machine beside this one. And
+//! whether the server is on this host, or on a machine behind it, where an
+//! isolation leaves WSL alone (Amendment 2026-12-26, point 6).
 
 use std::net::{IpAddr, SocketAddr};
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     ConvertInterfaceIndexToLuid, FreeMibTable, GetBestInterfaceEx, GetIfTable2, GetIpForwardTable2,
-    MIB_IF_TABLE2, MIB_IPFORWARD_TABLE2,
+    GetUnicastIpAddressTable, MIB_IF_TABLE2, MIB_IPFORWARD_TABLE2, MIB_UNICASTIPADDRESS_TABLE,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
 use windows_sys::Win32::Networking::WinSock::{
@@ -22,9 +24,11 @@ use super::filters::{OwnAddresses, VIRTUAL_MACHINES};
 /// adapter Windows makes for the host on a virtual switch.
 const HARDWARE_INTERFACE: u8 = 1;
 
-/// What [`own_addresses`] asks of each of the host's adapters.
+/// What [`own_addresses`] and [`is_behind`] ask of each of the host's
+/// adapters.
 #[derive(Debug, Clone, Copy)]
 struct Adapter {
+    luid: u64,
     address: [u8; 6],
     /// It is a network card.
     card: bool,
@@ -94,6 +98,7 @@ fn read_adapters() -> Result<Vec<Adapter>, u32> {
             .filter(|row| row.PhysicalAddressLength == 6)
             .filter_map(|row| {
                 Some(Adapter {
+                    luid: row.InterfaceLuid.Value,
                     address: *row.PhysicalAddress.first_chunk()?,
                     card: row.InterfaceAndOperStatusFlags._bitfield & HARDWARE_INTERFACE != 0,
                     way_out: ways_out.contains(&row.InterfaceLuid.Value),
@@ -106,6 +111,57 @@ fn read_adapters() -> Result<Vec<Adapter>, u32> {
     Ok(adapters)
 }
 
+/// Whether `address` is one of this host's own, loopback among them, or is
+/// reached through an adapter it has toward its own machines.
+pub fn is_behind(address: SocketAddr) -> Result<bool, u32> {
+    let ip = address.ip().to_canonical();
+    if ip.is_loopback() || own_ips()?.contains(&ip) {
+        return Ok(true);
+    }
+    let scope = match address {
+        SocketAddr::V6(v6) => v6.scope_id(),
+        SocketAddr::V4(_) => 0,
+    };
+    Ok(leads_to_machines(one(ip, scope)?, &read_adapters()?))
+}
+
+/// Whether the adapter `luid` is one toward the host's own machines: neither
+/// a network card nor a way out. One that is not in the table has no hardware
+/// address, and so no machine behind it: a tunnel's, say.
+fn leads_to_machines(luid: u64, adapters: &[Adapter]) -> bool {
+    adapters
+        .iter()
+        .any(|adapter| adapter.luid == luid && !adapter.card && !adapter.way_out)
+}
+
+/// The addresses of this host's own.
+fn own_ips() -> Result<Vec<IpAddr>, u32> {
+    let mut rows: *mut MIB_UNICASTIPADDRESS_TABLE = std::ptr::null_mut();
+    // SAFETY: an out-pointer that lives for the call.
+    let code = unsafe { GetUnicastIpAddressTable(AF_UNSPEC, &mut rows) };
+    if code != ERROR_SUCCESS {
+        return Err(code);
+    }
+    // SAFETY: the table the call allocated, whose rows follow its count, and
+    // which nothing else holds until it is freed below; each row's address is
+    // of the family it says.
+    let ips = unsafe {
+        std::slice::from_raw_parts((*rows).Table.as_ptr(), (*rows).NumEntries as usize)
+            .iter()
+            .filter_map(|row| match row.Address.si_family {
+                AF_INET => Some(IpAddr::from(
+                    row.Address.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes(),
+                )),
+                AF_INET6 => Some(IpAddr::from(row.Address.Ipv6.sin6_addr.u.Byte)),
+                _ => None,
+            })
+            .collect()
+    };
+    // SAFETY: the table of the call above, once; what was read of it is a copy.
+    unsafe { FreeMibTable(rows.cast()) };
+    Ok(ips)
+}
+
 /// The LUIDs of the adapters Windows would send to each of `server` through,
 /// each once. An address with no route has none, and that alone stops no
 /// isolation: the first answer decides whether the agent still reaches its
@@ -113,7 +169,7 @@ fn read_adapters() -> Result<Vec<Adapter>, u32> {
 pub fn to(server: &[SocketAddr]) -> Vec<u64> {
     let mut adapters = Vec::new();
     for address in server {
-        match one(address.ip().to_canonical()) {
+        match one(address.ip().to_canonical(), 0) {
             Ok(luid) if !adapters.contains(&luid) => adapters.push(luid),
             Ok(_) => {}
             Err(code) => tracing::warn!(code, "the adapter to the server could not be read"),
@@ -122,7 +178,9 @@ pub fn to(server: &[SocketAddr]) -> Vec<u64> {
     adapters
 }
 
-fn one(address: IpAddr) -> Result<u64, u32> {
+/// The adapter Windows would send to `address` through, an IPv6 one of the
+/// `scope`, or of none.
+fn one(address: IpAddr, scope: u32) -> Result<u64, u32> {
     let mut index = 0;
     let code = match address {
         IpAddr::V4(v4) => {
@@ -145,6 +203,7 @@ fn one(address: IpAddr) -> Result<u64, u32> {
             // SAFETY: an all-zero SOCKADDR_IN6 is a valid one, with no scope.
             let mut to: SOCKADDR_IN6 = unsafe { std::mem::zeroed() };
             to.sin6_family = AF_INET6;
+            to.Anonymous.sin6_scope_id = scope;
             to.sin6_addr = IN6_ADDR {
                 u: IN6_ADDR_0 { Byte: v6.octets() },
             };
@@ -175,6 +234,7 @@ mod tests {
 
     fn adapter(address: [u8; 6], card: bool, way_out: bool) -> Adapter {
         Adapter {
+            luid: 0,
             address,
             card,
             way_out,
@@ -210,6 +270,45 @@ mod tests {
     #[test]
     fn response_ac_005_adapters_that_cannot_be_read_count_as_of_the_range() {
         assert_eq!(own_of(Err(5)), OwnAddresses::InRange);
+    }
+
+    /// A server on a machine behind the host is reached through an adapter that
+    /// is neither a card nor a way out, whatever its hardware address.
+    #[test]
+    fn response_ac_017_an_adapter_toward_the_hosts_machines() {
+        let of = |luid, card, way_out| Adapter {
+            luid,
+            ..adapter(OF_A_COMPUTER, card, way_out)
+        };
+        let adapters = [
+            of(1, true, true),
+            of(2, true, false),
+            of(3, false, true),
+            of(4, false, false),
+        ];
+        let toward: Vec<u64> = (1..=5)
+            .filter(|luid| leads_to_machines(*luid, &adapters))
+            .collect();
+        assert_eq!(toward, [4]);
+    }
+
+    /// Windows' own answers: loopback and each address of this host are its
+    /// own; one outside is not, where the host has a way to it.
+    #[test]
+    fn response_ac_017_the_hosts_own_addresses_are_its_own() {
+        for own in ["127.0.0.1", "127.0.0.2", "::1", "::ffff:127.0.0.1"] {
+            let address = SocketAddr::new(own.parse().expect("an address"), 443);
+            assert_eq!(is_behind(address), Ok(true), "{own}");
+        }
+        let ips = own_ips().expect("read the addresses");
+        assert!(ips.contains(&IpAddr::from([127, 0, 0, 1])), "loopback");
+        for own in ips {
+            assert_eq!(is_behind(SocketAddr::new(own, 443)), Ok(true));
+        }
+        assert_ne!(
+            is_behind(SocketAddr::from(([192, 0, 2, 10], 443))),
+            Ok(true)
+        );
     }
 
     /// Windows answers, whatever this host is; one with a network has a way

@@ -4,7 +4,10 @@
 //! removes everything and exits 0, again with nothing to remove, with no
 //! service running, and with one filter deleted by hand before; it exits 16
 //! when Windows refuses. The agent then reports `released_locally` and puts
-//! nothing back.
+//! nothing back. And WSL (Amendment 2026-12-26): after the verb it starts
+//! again and no record is left, with no agent running and with no filter left
+//! too; the verb exits 16, and says that WSL alone is off, when its policy
+//! cannot be given back.
 #![cfg(windows)]
 
 mod common;
@@ -19,10 +22,15 @@ use std::time::Duration;
 
 use cg_agent::etw::EventRing;
 use cg_agent::response::acts::InstalledActs;
-use cg_agent::response::{filters, wfp, Acts, Filters, Plan, Setup};
+use cg_agent::response::wsl::{Record, Setting};
+use cg_agent::response::{filters, wfp, Acts, Filters, Outcome, Plan, Setup};
 use cg_agent::{Capture, SecureOptions};
-use response::{command_state, AGENT_ID};
-use response_runner::{assert_nothing_is_left, note, ByHand, Isolation};
+use response::{command_state, off, AGENT_ID};
+use response_runner::*;
+use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegOpenKeyExW, RegSetKeySecurity, HKEY, HKEY_LOCAL_MACHINE,
+};
 
 #[test]
 #[ignore = "a helper process of these tests, not a test"]
@@ -117,12 +125,106 @@ fn response_ac_009_a_refusal_of_windows_is_16_with_its_code() {
     assert_eq!(release(), released());
 }
 
+/// Isolate this host as an order does, WSL turned off, and end the agent.
+/// Give what WSL's policy was.
+fn isolated_by_an_agent_that_is_gone() -> Setting {
+    let before = wsl_policy();
+    assert_ne!(before, off(), "a runner allows WSL");
+    assert!(wsl_starts("before"));
+    let acts = Arc::new(InstalledActs::new()) as Arc<dyn Acts>;
+    let setup = Setup::service(response::pinned(None), acts)
+        .with_resolver(|_, _| Ok(vec![SocketAddr::from(response::ADDRESS)]));
+    let (channel, _guard) = response::start(setup);
+    let report = response::obeyed(&channel, response::order(1, "isolate"));
+    assert_eq!(report.outcome, Outcome::Done, "{report:?}");
+    assert_eq!(wsl_policy(), off());
+    assert_eq!(wsl_record(), Record::Of(before.clone()));
+    assert!(!wsl_starts("isolated"));
+    before
+}
+
+#[test]
+fn response_ac_009_the_verb_gives_wsl_back() {
+    for filters_gone in [false, true] {
+        let _isolation = Isolation::allowed();
+        let before = isolated_by_an_agent_that_is_gone();
+        if filters_gone {
+            wfp::remove().expect("remove the filters");
+        }
+        assert_eq!(release(), released(), "no filter left: {filters_gone}");
+        assert_nothing_is_left("after the verb");
+        assert_eq!(wsl_policy(), before);
+        assert!(wsl_starts("after the verb"));
+        assert_eq!(release(), released(), "with nothing to give back");
+    }
+}
+
+/// The key of WSL's policy, which nobody can write until it is dropped.
+struct ReadOnly(HKEY);
+
+impl ReadOnly {
+    fn now() -> Self {
+        let path: Vec<u16> = r"SOFTWARE\Policies\WSL".encode_utf16().chain([0]).collect();
+        // READ_CONTROL and WRITE_DAC.
+        const ACCESS: u32 = 0x0006_0000;
+        let mut key: HKEY = std::ptr::null_mut();
+        // SAFETY: a predefined root, a NUL-terminated path, and a handle that
+        // lives for the call.
+        let code = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.as_ptr(), 0, ACCESS, &mut key) };
+        assert_eq!(code, 0, "open the key of WSL's policy");
+        let key = ReadOnly(key);
+        key.secure("D:P(A;;KR;;;SY)(A;;KR;;;BA)(A;;KR;;;BU)");
+        key
+    }
+
+    fn secure(&self, sddl: &str) {
+        let descriptor = cg_agent::custody::Descriptor::from_sddl(sddl).expect("a descriptor");
+        let descriptor: PSECURITY_DESCRIPTOR = descriptor.as_ptr();
+        // SAFETY: an open key, and a descriptor that lives for the call.
+        let code = unsafe { RegSetKeySecurity(self.0, DACL_SECURITY_INFORMATION, descriptor) };
+        assert_eq!(code, 0, "set the key's access list");
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        self.secure("D:P(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)");
+        // SAFETY: the handle the open gave, closed once.
+        unsafe { RegCloseKey(self.0) };
+    }
+}
+
+#[test]
+fn response_ac_009_wsl_that_cannot_be_given_back_is_16_and_says_so() {
+    let _isolation = Isolation::allowed();
+    let before = isolated_by_an_agent_that_is_gone();
+    let read_only = ReadOnly::now();
+    let (code, stdout, stderr) = release();
+    let left = (wfp::read().expect("read the filters"), wsl_record());
+    drop(read_only);
+    assert_eq!(code, Some(16));
+    assert_eq!(stdout, "");
+    // ERROR_ACCESS_DENIED.
+    assert_eq!(
+        stderr,
+        "cg-agent: the host has its network back, and WSL is still off: write WSL's policy: \
+         Win32 error 5"
+    );
+    assert_eq!(left, (vec![], Record::Of(before.clone())));
+    assert_eq!(release(), released(), "with the cause gone");
+    assert_nothing_is_left("after the verb");
+    assert_eq!(wsl_policy(), before);
+    assert!(wsl_starts("after the verb"));
+}
+
 /// The real agent in process, its server on loopback, which an isolation
-/// permits.
+/// permits: a server on the host itself, so WSL is left alone and the state is
+/// `partial`, with every filter there (Amendment 2026-12-26, point 6).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn response_ac_009_the_agent_reports_it_and_puts_nothing_back() {
     const BOUND: Duration = Duration::from_secs(15);
     let isolation = tokio::task::block_in_place(Isolation::allowed);
+    let policy = wsl_policy();
     let pki = common::generate_test_pki(AGENT_ID);
     let mock = common::TlsMockServer::start(&pki, common::TlsMockMode::Normal).await;
     let body = response::answer(&[response::order(1, "isolate")]);
@@ -161,11 +263,13 @@ async fn response_ac_009_the_agent_reports_it_and_puts_nothing_back() {
     };
     let last = |mock: &common::TlsMockServer| states(mock).pop().unwrap_or_default();
     assert!(
-        common::wait_until(BOUND, || last(&mock) == "isolated").await,
+        common::wait_until(BOUND, || last(&mock) == "partial").await,
         "{:?}",
         states(&mock)
     );
     assert_eq!(acts.filters(), Filters::Whole);
+    assert_eq!(wsl_policy(), policy);
+    assert_eq!(wsl_record(), Record::None);
 
     let released_now = tokio::task::spawn_blocking(release).await.expect("join");
     assert_eq!(released_now, released());

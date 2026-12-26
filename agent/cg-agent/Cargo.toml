@@ -61,6 +61,10 @@ required-features = ["response-tests"]
 name = "response_ac_009_local_release"
 required-features = ["response-tests"]
 
+[[test]]
+name = "response_ac_018_wsl_on_a_runner"
+required-features = ["response-tests"]
+
 # --- Runtime dependencies ---
 #
 # Pinned to minor versions, with rationale below. Patch updates are
@@ -197,6 +201,9 @@ serde_jcs = "0.1"
 # Win32_UI_WindowsAndMessaging, which gates the registration, and
 # Win32_System_SystemServices: whether the computer has Modern Standby, and
 # its display's state (SPEC-036 Amendment 2026-12-25, §1).
+# Win32_System_Registry, Win32_System_Diagnostics_ToolHelp and, for
+# ProcessIdToSessionId, Win32_System_RemoteDesktop: WSL's policy, and whether
+# its machine ended (SPEC-037 Amendment 2026-12-26).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Wdk_System_SystemServices",
@@ -210,10 +217,13 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Etw",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Com",
     "Win32_System_EventLog",
     "Win32_System_IO",
     "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Rpc",
     "Win32_System_Services",
     "Win32_System_SystemInformation",

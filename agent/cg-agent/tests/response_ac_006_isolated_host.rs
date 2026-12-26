@@ -12,6 +12,9 @@
 //! release all of it works, and no filter, sublayer or provider of the
 //! product's is left. A transaction made to fail half-way leaves none.
 //!
+//! These isolations are the filters alone, without WSL's part (Amendment
+//! 2026-12-26): what they do to a machine of WSL's is what the filters cut.
+//!
 //! No machine outside connects to a hosted runner, so what an isolation does
 //! to a connection another machine opens is E15's.
 #![cfg(windows)]
@@ -36,8 +39,6 @@ const SERVER: &str = "github.com";
 const OTHER: &str = "www.microsoft.com";
 /// A resolver outside that is not this host's.
 const OUTSIDE_RESOLVER: &str = "1.1.1.1:53";
-/// The variable with the name of the WSL 2 distribution the job made.
-const GUEST: &str = "CG_RESPONSE_TESTS_GUEST";
 /// The one with the name of the container the job made, in a machine of its own
 /// whose hardware address is outside Hyper-V's range.
 const OTHER_GUEST: &str = "CG_RESPONSE_TESTS_OTHER_GUEST";

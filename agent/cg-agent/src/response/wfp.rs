@@ -30,6 +30,7 @@ use super::filters::{
     Action, Condition, Filter, Found, Layer, Life, Mark, Part, PROVIDER, PROVIDER_SERVICE,
     SUBLAYER, SUBLAYER_WEIGHT, VIRTUAL_MACHINES,
 };
+use super::Refusal;
 use crate::custody::{wide, Descriptor};
 
 /// How long a change waits for another's transaction to end.
@@ -47,26 +48,6 @@ const PAGE: u32 = 128;
 /// Windows' services remove it, and an isolation is an administrator's to
 /// lift (ADR-0023). Protected, so that it inherits nothing.
 pub const OBJECT_SDDL: &str = "D:P(A;;0xf07ff;;;SY)(A;;0xf07ff;;;BA)";
-
-/// What Windows refused, and with which code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Refusal {
-    pub step: &'static str,
-    pub code: u32,
-}
-
-impl std::fmt::Display for Refusal {
-    /// A code of the filtering platform's as Microsoft writes it, in
-    /// hexadecimal; any other in decimal, as the agent's other lines.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Refusal { step, code } = self;
-        if *code > u32::from(u16::MAX) {
-            write!(f, "{step}: Win32 error {code:#010x}")
-        } else {
-            write!(f, "{step}: Win32 error {code}")
-        }
-    }
-}
 
 type Done<T = ()> = Result<T, Refusal>;
 

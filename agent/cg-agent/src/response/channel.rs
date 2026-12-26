@@ -23,6 +23,7 @@ use super::first_answer::{self, FirstAnswer};
 use super::state::{
     to_the_millisecond, Document, Phase, Settled, Standing, State, StateFile, Writer,
 };
+use super::wsl::{self, Wsl};
 use super::{
     stamp, Acts, CommandResult, CommandState, Filters, IsolationState, Outcome, Pin, Step,
     COMMANDS_PER_ANSWER, MAX_WAITING, REFUSALS_KEPT, RESULTS_PER_BODY,
@@ -221,6 +222,8 @@ pub struct Channel {
     pub(super) by_name: bool,
     pub(super) installed: bool,
     pub(super) acts: Arc<dyn Acts>,
+    /// WSL's part of an isolation (Amendment 2026-12-26); a console has none.
+    pub(super) wsl: Option<Wsl>,
     resolver: Resolver,
     clock: Clock,
     fault: Option<Hook>,
@@ -283,6 +286,11 @@ impl Channel {
             host,
             port,
             installed: setup.installed,
+            wsl: setup
+                .installed
+                .then(|| setup.acts.wsl())
+                .flatten()
+                .map(Wsl::new),
             acts: setup.acts,
             resolver: setup.resolver,
             clock: setup.clock,
@@ -324,9 +332,18 @@ impl Channel {
         locked(&self.inner)
     }
 
-    /// Held over an act on the filters.
+    /// Held over an act on the filters. A reading that has them for WSL's
+    /// registry gives them up.
     pub(super) fn hold_filters(&self) -> MutexGuard<'_, ()> {
-        locked(&self.filters)
+        let want = |wanted| {
+            if let Some(wsl) = &self.wsl {
+                wsl.wanted(wanted);
+            }
+        };
+        want(true);
+        let held = locked(&self.filters);
+        want(false);
+        held
     }
 
     fn try_hold_filters(&self) -> Option<MutexGuard<'_, ()>> {
@@ -548,14 +565,19 @@ impl Channel {
 
     // The filters.
 
-    /// Read which filters the host has, and take what they say (§Operational
-    /// §7). While an act on them is under way, what was read last stands.
+    /// Read which filters the host has, and with them whether WSL is off, and
+    /// take what they say (§Operational §7, Amendment 2026-12-26, point 3).
+    /// While an act on them is under way, what was read last stands.
     pub async fn observe(self: &Arc<Self>, bound: Duration) {
         let channel = Arc::clone(self);
+        // Before the bound passes: WSL alone does not make it pass.
+        let latest = Instant::now() + bound * 9 / 10;
         let reading = tokio::task::spawn_blocking(move || {
             if let Some(_held) = channel.try_hold_filters() {
                 let filters = channel.acts.filters();
-                channel.settle(filters);
+                let until = latest.min(Instant::now() + wsl::TO_READ);
+                let wsl_off = channel.read_wsl(filters, until);
+                channel.settle(filters, wsl_off);
             }
         });
         if tokio::time::timeout(bound, reading).await.is_err() {
@@ -564,14 +586,31 @@ impl Channel {
         }
     }
 
-    /// Take what a reading of the filters says; the caller holds them.
-    pub(super) fn settle(&self, filters: Filters) {
+    /// What there is to read of WSL beside `filters`: under a whole set,
+    /// whether it is off; with none, whether an isolation that is over left it
+    /// off, and then it is given back. Some filters are partial whatever WSL
+    /// is, and with filters that cannot be read it is left as it is.
+    fn read_wsl(&self, filters: Filters, until: Instant) -> Option<bool> {
+        match (&self.wsl, filters) {
+            (Some(wsl), Filters::Whole) => wsl.is_off(until),
+            (None, Filters::Whole) => Some(false),
+            (Some(wsl), Filters::None) => {
+                wsl.isolation_is_over(until);
+                None
+            }
+            (_, Filters::None | Filters::Partial | Filters::Unknown) => None,
+        }
+    }
+
+    /// Take what a reading of the filters says, and of WSL when it was read;
+    /// the caller holds them.
+    pub(super) fn settle(&self, filters: Filters, wsl_off: Option<bool>) {
         let now = self.now();
         let (settled, changed, began) = {
             let mut inner = self.lock();
             let before = inner.document.clone();
             inner.unknown = filters == Filters::Unknown;
-            let settled = inner.document.settle(filters, self.installed, now);
+            let settled = inner.document.settle(filters, wsl_off, self.installed, now);
             // An isolation nothing answered under yet waits, a start's from
             // the start (§Operational §6).
             let unconfirmed = inner
@@ -594,7 +633,11 @@ impl Channel {
                 "the isolation's filters were removed on the host"
             ),
             Some(Settled::To(state)) => {
-                tracing::info!(isolation = word(&state), "the host's isolation changed")
+                tracing::info!(
+                    isolation = word(&state),
+                    every_filter = filters == Filters::Whole,
+                    "the host's isolation changed"
+                )
             }
             Some(Settled::PlanDropped) => {
                 tracing::warn!("an isolation was interrupted before its filters")

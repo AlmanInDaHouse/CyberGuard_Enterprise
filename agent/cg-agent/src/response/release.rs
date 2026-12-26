@@ -3,7 +3,8 @@
 //! the host itself. It needs no configuration, no server and no service, and
 //! takes no instance lock, so that it works when none of them does. The
 //! service sees the filters gone at its next POST and reports
-//! `released_locally`.
+//! `released_locally`. Then it gives WSL back, as the end of any isolation
+//! does (Amendment 2026-12-26, point 5).
 
 use std::process::ExitCode;
 
@@ -18,9 +19,15 @@ pub fn stderr_refused(reason: impl std::fmt::Display) -> String {
     format!("cg-agent: the isolation could not be lifted: {reason}")
 }
 
-/// Remove everything of the product's, and say how it went: 0 when nothing is
-/// left, 9 without elevation, 16 when Windows refuses. A platform without the
-/// filtering platform has nothing to remove.
+/// The line for the filters gone, and WSL not given back.
+pub fn stderr_wsl_off(reason: impl std::fmt::Display) -> String {
+    format!("cg-agent: the host has its network back, and WSL is still off: {reason}")
+}
+
+/// Remove everything of the product's and give WSL back, and say how it went:
+/// 0 when neither a filter nor the record is left, 9 without elevation, 16
+/// when Windows refuses. A platform without the filtering platform has nothing
+/// to remove.
 pub fn run() -> ExitCode {
     match release() {
         Ok(()) => {
@@ -36,6 +43,11 @@ pub fn run() -> ExitCode {
 
 #[cfg(windows)]
 fn release() -> Result<(), (u8, String)> {
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    use super::wsl::Wsl;
+    use super::wsl_policy::Registry;
     use crate::service::{EXIT_NOT_ELEVATED, EXIT_RELEASE_REFUSED};
 
     let refused = |reason: String| (EXIT_RELEASE_REFUSED, stderr_refused(reason));
@@ -48,7 +60,11 @@ fn release() -> Result<(), (u8, String)> {
             )))
         }
     }
-    super::wfp::remove().map_err(|refusal| refused(refusal.to_string()))
+    super::wfp::remove().map_err(|refusal| refused(refusal.to_string()))?;
+    Wsl::new(Arc::new(Registry::of_this_host()))
+        .give_back(Instant::now() + super::wsl::BOUND)
+        .map(drop)
+        .map_err(|refusal| (EXIT_RELEASE_REFUSED, stderr_wsl_off(refusal)))
 }
 
 #[cfg(not(windows))]
