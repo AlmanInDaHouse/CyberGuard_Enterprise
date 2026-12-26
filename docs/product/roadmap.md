@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-124.md](../handoff-session-124.md)).
+([handoff-session-125.md](../handoff-session-125.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -844,15 +844,19 @@ Blueprint's §15 leaves UEBA and AI for its Phase 6; this order brings the AI an
 since it works on the data the product already has.
 
 1. **The v1.1 response** (ADR-0023): isolate a host and kill a process, under a human's
-   confirmation. Steps 7 to 9 above, the validation and the first release, go on in parallel.
+   confirmation. **Landed in Session 125** (SPEC-037, `2612a28`), with the alert of an agent that was
+   stopped or an always-on computer that goes silent (SPEC-036, `84e735f`). Its lab session on real
+   PCs (E15, E6, E16) waits. Steps 7 to 9 above, the validation and the first release, go on in
+   parallel.
 2. **The AI analyst:** it summarises an incident, explains it citing its events, proposes the next
    steps and answers questions over the org's events, with read-only access. **The session that
    opens it first asks Manuel how he wants its architecture**, at his request ("que me haga
    preguntas"), before any draft; the questions are below.
 3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
    was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
-   the same day (§B2): without it the triage sees no link a program is given. Sending one to a model
-   is the AI's ADR to allow, not SPEC-021's.
+   the same day (§B2): without it the triage sees no link a program is given. **It landed in Session
+   125** (SPEC-021's code); no rule and no model reads it yet. Sending one to a model is the AI's ADR
+   to allow, not SPEC-021's.
 4. **UEBA:** baselines per user, host and process (Blueprint §11), with its 14-day warm-up.
 5. **XDR and SOAR complete:** endpoint, network, identity and mail correlated; live playbooks; the AI
    investigates each alert and leaves the response prepared for a human to approve.
@@ -886,19 +890,29 @@ day, to be read again when the step opens:
   TypeSafe confirms EU processing in writing, or Manuel accepts the transfer, no customer data goes
   to it.
 
-The questions for Manuel, at least:
+The questions for Manuel, at least, with what he answered on 2026-12-25:
 
-1. Whose account and key: each client's own, or ours, which makes us a processor with a
-   sub-processor and pays the calls.
-2. What may leave the server: whole events, or events with user, host and path names replaced by
-   tokens that the server turns back.
+1. Whose account and key. **Answered:** each client's own.
+2. What may leave the server. **Answered:** events with the names of users, computers and internal
+   addresses replaced, which the server turns back. A path and a command line hold names too, so the
+   second filter above reads them first.
 3. Whether the AI is off until an admin of the client turns it on, and what a client that allows no
-   egress gets (nothing, or a local model behind the same interface).
-4. Jev: wait for an EU region, accept the transfer, or let Mistral do the triage too.
-5. When it runs: on each incident, or when an analyst asks; and the spending ceiling per client.
-6. What it may read, who may see its answers, and how long questions and answers are kept.
+   egress gets (nothing, or a local model behind the same interface). **Open.**
+4. Who triages. **Answered in part:** Jev or Clef, behind one interface, chosen by a measurement over
+   the same incidents (he leans to Clef). No customer data goes to Jev until its conflict above is
+   solved.
+5. When it runs, and the ceiling. **Answered in part:** the triage reads each event as it arrives, and
+   what it marks high goes to Mistral 5 to be investigated, in preview too, with the names replaced.
+   The spending ceiling per client is **open**.
+6. What it may read, who may see its answers, and how long questions and answers are kept. **Open.**
 7. Where it lives: the Python service of ADR-0002, or a module of the api, now that no model runs
-   locally.
+   locally. **Open.**
+
+He also asked, for later: a sandbox that opens malware, and reports to INCIBE, the AEPD and the police
+that the AI prepares and **a person sends**; and mail inspected before anybody opens it. Claude Code's
+proposal for the mail, not answered yet: first the mailboxes' own API (Microsoft 365, Google), then a
+gateway in front of the mail server, after the triage. None of it is a phase before he gives it a place.
+A new ADR, ADR-0002's amendment and the threat model's still need his "sí" before any code.
 
 ## Out of this plan (post-MVP deferrals — not phases)
 

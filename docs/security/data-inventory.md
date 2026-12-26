@@ -126,8 +126,8 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.cg_cmd_line_redacted`, `process.cg_cmd_line_possibly_truncated`, `process.cg_kernel_record_unavailable` | `process_cmd_line_redacted`, `process_cmd_line_possibly_truncated`, `process_kernel_record_unavailable` | Set by the agent | Whether something in the line was replaced; whether its end may be missing; whether the start was sent without its line and its user, which are then unknown, as they are for an agent older than SPEC-021's code |
 | `process.subject_user_sid` | `subject_user_sid` | None | **Always empty.** Only an older agent sends it, and the server stores nothing of it |
 
-- **Purpose.** Detection: 21 of the 26 rules read the process's name, its image path and its
-  parent's (`services/ingest/src/detect/read-model.ts:163-172`; `rules/windows/`), and an alert
+- **Purpose.** Detection: 35 of the 46 rules read a process's image path, its parent's or both
+  (`services/ingest/src/detect/read-model.ts:163-172`; `rules/windows/`), and an alert
   one raises keeps the process's image path and its parent's (below); the incident's timeline,
   forensic export and report, which show the events an incident's alerts cite; and the explorer,
   which searches the org's events for every role, each search recorded in the audit log
