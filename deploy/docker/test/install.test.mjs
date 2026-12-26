@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { IS_ROOT, REPO, copyBundle, freePort, makeDashboardTls, ok, run, setEnv, strongPassword, totp } from "./lib.mjs";
 
 const FILE = join(REPO, "docs/operations/install.md");
+const RESPONSE = join(REPO, "docs/operations/response.md");
 const IDS = ["versions", "verify", "unpack", "setup-template", "routes", "setup-secrets", "start", "diagnostics", "addresses", "forensic-key", "command-key", "admin", "ca", "token", "heartbeat-logs", "later-user", "confirm"];
 // The endpoint's PowerShell blocks, in the document's order: they run on Windows alone
 // (SPEC-024 install_ac_016), and a test below reads what SPEC-024 asks of them.
@@ -212,6 +213,14 @@ test("SPEC-024 install_ac_022: the runbook gives the local release step by step,
   const source = readFileSync(join(REPO, "agent/cg-agent/src/response/release.rs"), "utf8");
   const line = /^pub const RELEASED: &str = "([^"]+)";/m.exec(source)[1];
   assert.ok(release.includes(`\`${line}\``), line);
+  // Its Amendment 2026-12-26, point 3: which of the two is left, by the verb's own words.
+  const response = section(readFileSync(RESPONSE, "utf8").replaceAll("\r", ""), "## Release on the host itself");
+  const refusals = [...source.matchAll(/format!\("cg-agent: ([^"]+): \{reason\}"\)/g)].map((m) => m[1]);
+  assert.equal(refusals.length, 2, "the filters' and WSL's");
+  for (const refusal of refusals) {
+    assert.ok(release.includes(`\`cg-agent: ${refusal}:\``), refusal);
+    assert.match(response, new RegExp(`^\\| 16, after \`${refusal}\` \\|`, "m"), refusal);
+  }
   const codes = readFileSync(join(REPO, "agent/cg-agent/src/service/mod.rs"), "utf8");
   const code = (name) => new RegExp(`^pub const ${name}: u8 = (\\d+);`, "m").exec(codes)[1];
   for (const value of ["0", code("EXIT_NOT_ELEVATED"), code("EXIT_RELEASE_REFUSED")]) {
@@ -224,18 +233,51 @@ test("SPEC-024 install_ac_023: the runbook says what an uninstallation does with
   const row = section(text, "### The uninstallation's result").split("\n").find((line) => line.startsWith("| 50 |"));
   // The second Amendment 2026-12-25, point 6: nothing changed, and point 5's verb.
   assert.ok(row.includes("Installed, nothing changed"), row);
+  // Its Amendment 2026-12-26, point 1: or the filters are gone and WSL is still off.
+  assert.ok(row.includes("With WSL refused: installed, not isolated, WSL still off."), row);
   assert.ok(row.includes("cg-agent.exe\" --release-isolation"), row);
-  assert.ok(section(text, "### The purge").includes("1. removes the filters of an isolation of this endpoint, if there are any, before it reads or changes anything else (50 when Windows refuses);"));
+  assert.ok(section(text, "### The purge").includes("1. removes the filters of an isolation of this endpoint, if there are any, then gives WSL back when an isolation turned it off, before it reads or changes anything else (50 when Windows refuses either);"));
   // Point 7: what runs none of the step leaves the filters until the next start.
   const isolated = section(text, "### An endpoint that is isolated");
   assert.ok(isolated.includes("Release the endpoint first, from the dashboard or [on the host](#release-an-isolated-endpoint-on-the-host), or restart it afterwards"), isolated);
   for (const route of ["`msiexec`", "`-unsafeuninstall`"]) {
     assert.match(isolated, new RegExp(`^- [^\n]*${route}`, "m"), route);
   }
+  // The Amendment 2026-12-26, point 4: that start does not give WSL back.
+  assert.ok(isolated.includes("**A restart does not give WSL back.**") && isolated.includes("(response.md#wsl-is-still-off-after-an-isolation)"), isolated);
   // Every other mention of the case leads there: the default uninstallation's and the purge's.
   for (const heading of ["### The default uninstallation", "#### What the purge is not"]) {
     assert.ok(section(text, heading).includes("(#an-endpoint-that-is-isolated)"), heading);
   }
+});
+
+test("SPEC-024 Amendment 2026-12-26: the runbook's commands that give WSL back name the agent's record and WSL's policy, and look before they remove", () => {
+  const text = readFileSync(RESPONSE, "utf8").replaceAll("\r", "");
+  const blocks = new Map([...text.matchAll(/^<!-- response: (wsl-[a-z-]+) -->\n\n```powershell\n([\s\S]*?)^```/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual([...blocks.keys()], ["wsl-look", "wsl-give-back", "wsl-record", "wsl-policy"], "in order, the look first");
+  const source = readFileSync(join(REPO, "agent/cg-agent/src/response/wsl_policy.rs"), "utf8");
+  const constant = (name) => new RegExp(`^const ${name}: &str = r?"([^"]+)";`, "m").exec(source)[1];
+  const [policy, record, value] = [constant("POLICY"), constant("RECORD"), constant("ALLOW_WSL")];
+  assert.equal(blocks.get("wsl-look"), `reg.exe query 'HKLM\\${record}' /reg:64\nreg.exe query 'HKLM\\${policy}' /v ${value} /reg:64\n`);
+  assert.equal(blocks.get("wsl-record"), `reg.exe delete 'HKLM\\${record}' /f /reg:64\n`);
+  assert.equal(blocks.get("wsl-policy"), `reg.exe delete 'HKLM\\${policy}' /v ${value} /f /reg:64\n`);
+  // One statement, which a paste cut short does not run; nothing without a record, and the record last.
+  const both = blocks.get("wsl-give-back");
+  assert.ok(both.startsWith("& {\n    $ErrorActionPreference = 'Stop'\n") && both.endsWith("\n}\n"), both);
+  for (const line of [`$record = 'HKLM:\\${record}'`, `$policy = 'HKLM:\\${policy}'`, `GetValue('${value}')`]) assert.ok(both.includes(line), line);
+  const order = ["if (-not (Test-Path $record)) { return ", `Remove-ItemProperty $policy -Name ${value}\n`, "Remove-Item $record\n"].map((part) => both.indexOf(part));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], String(order));
+});
+
+test("SPEC-037 Amendment 2026-12-26: the runbook reads a host that stays partly isolated by the agent's own lines", () => {
+  const text = readFileSync(RESPONSE, "utf8").replaceAll("\r", "");
+  const rows = section(text, "### A host that stays Partly isolated").split("\n").filter((line) => line.startsWith("| `"));
+  const lines = rows.flatMap((row) => [...row.split(" | ")[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]));
+  assert.equal(lines.length, 5);
+  // A Rust string continued on the next line is one line of the log.
+  const source = ["wsl", "worker"].map((name) => readFileSync(join(REPO, `agent/cg-agent/src/response/${name}.rs`), "utf8")).join("\n").replace(/\\\r?\n\s*/g, "");
+  for (const line of [...lines, "WSL is off"]) assert.ok(source.includes(`"${line}"`), line);
+  assert.ok(section(text, "## Read the agent's log").includes("'WSL'"), "the log's command shows them");
 });
 
 test("#167: a retry that runs a registered setup again without -repair is marked unread, the uninstallation checks the inputs' directory, and a C:\\CyberGuardSetup that existed before is not removed", () => {

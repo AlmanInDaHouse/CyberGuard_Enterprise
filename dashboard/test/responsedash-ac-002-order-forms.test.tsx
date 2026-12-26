@@ -103,12 +103,18 @@ describe("responsedash_ac_002 — the form of an isolation", () => {
     expect(says).toMatch(/keeps only its connection to CyberGuard/);
     expect(says).toMatch(/open over the network is lost/);
     // What it does to the machines behind the host, and those it may not cut, to turn off by hand.
+    expect(says).toMatch(/Its Hyper-V virtual machines lose the network too\./);
     expect(says).toMatch(
-      /Its Hyper-V virtual machines and Linux subsystems \(WSL\) lose the network too\./,
+      /Turn off by hand what may keep it: a machine bridged to the network and the machines of other products\./,
     );
-    expect(says).toMatch(/Turn off by hand what may keep it: a machine bridged to the network,/);
-    expect(says).toMatch(/what may keep it: [^.]*, WSL with mirrored networking,/);
-    expect(says).toMatch(/what may keep it: [^.]*, and the machines of other products\./);
+    expect(says).not.toMatch(/mirrored/);
+    // What turning WSL off takes from the host's users, and from whoever investigates it.
+    expect(says).toMatch(/WSL, .*, is turned off for every user of the host until it is released/);
+    expect(says).toMatch(/What is not saved there is lost; the files stay\./);
+    expect(says).toMatch(/Docker Desktop stops when it runs on WSL/);
+    expect(says).toMatch(/each user starts .* again by hand/);
+    expect(says).toMatch(/What an attacker had in WSL's memory is lost too; its disk stays\./);
+    expect(says).toMatch(/If the investigation needs that memory, take it before you confirm/);
     // A server others depend on, and that the product does not know what the host is for.
     expect(says).toMatch(/other computers depend on .* stops serving them/);
     expect(says).toMatch(/CyberGuard does not know what .* for/);
@@ -305,10 +311,13 @@ describe("responsedash_ac_002 — a selection of hosts", () => {
     const f = formOf(`${action} 3 hosts`);
     for (const name of ["WS-1", "WS-3", "WS-4"]) expect(f.element()).toHaveTextContent(name);
     expect(f.element()).not.toHaveTextContent("WS-2");
-    // The machines behind the hosts, said of several.
-    const machines =
-      "Their Hyper-V virtual machines and Linux subsystems (WSL) lose the network too.";
-    expect(text(f.element()).includes(machines)).toBe(action === "Isolate");
+    // The machines behind the hosts and their WSL, said of several.
+    for (const said of [
+      "Their Hyper-V virtual machines lose the network too.",
+      "is turned off for every user of each host",
+    ]) {
+      expect(text(f.element()).includes(said)).toBe(action === "Isolate");
+    }
     answer(200, { items: [ordered(1), ordered(3), ordered(4)] });
     f.give(confirm);
     await screen.findAllByTestId("order-answer");

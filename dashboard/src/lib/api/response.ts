@@ -197,7 +197,7 @@ const ISOLATIONS: Readonly<Record<string, { label: string; note: string | null }
   },
   partial: {
     label: "Partly isolated",
-    note: "Some of the network filters are missing, so part of the traffic may pass. Isolate the host again to put them all back, or release it.",
+    note: "Something that isolates the host is missing: some of the network filters, or WSL is not off. Part of the traffic may pass. After an isolation, WSL can take up to 2 minutes to end. If this goes on, isolate the host again to put it all back, or release it.",
   },
   released_locally: {
     label: "Released on the host",

@@ -271,7 +271,7 @@ describe("responsedash_ac_001 — a host's page", () => {
   test.each([
     ["released_locally", /on the host/],
     ["undone", /5 minutes/],
-    ["partial", /filters/],
+    ["partial", /filters.*, or WSL is not off.*2 minutes/],
     ["unknown", /could not/],
   ])("the page explains the state %s", async (isolation, words) => {
     reads([200, agentOf({ response: { isolation } })]);
