@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-19
-- Last updated: 2026-12-25
+- Last updated: 2026-12-26
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -329,6 +329,27 @@ creation, and cannot change an alert's suppression or matched attributes.
 **What a compromised api can now do**, besides what the earlier amendments list: mark every server as not always on, so that one that goes silent without a goodbye is in the daily summary and in no alert of its own, and one whose shutdown was announced is in the summary after 7 days and not the next morning. The alert of an agent that was stopped, that of a silence after a recent alert and that of several agents at once do not depend on the mark. Each change through the api is an audit row, which a compromised api would not write.
 
 **Effect on other sections.** §4's other rights stand. Status stays `Accepted`.
+
+## Amendment 2026-12-26 (ADR-0024): the AI analyst's containers, networks, rights and secrets
+
+**Status.** Proposed by Claude Code on 2026-12-26, with ADR-0024, and ratified by Manuel the same day ("A la segunda respuesta, digo que sí").
+
+**What surfaced it.** The AI analyst is a component of its own that reads the events and calls two services outside the client's server.
+
+**The amendment.** All of it applies to an installation whose operator wrote a key of the AI's in `.env`. In any other, neither the reader nor the sender starts, and `ai-net` does not exist. The accounts, their passwords and the schema are made all the same, and the one-shot `ai-migrate` runs at each start as the other two do, so that a key written later needs no step of the stores. An installation from before needs that step once, at its upgrade.
+
+- **§1, the stack** gains the image `ai`, run as `ai` (the reader), `ai-out` (the sender) and the one-shot `ai-migrate`.
+- **§3, the networks.** Two more. `ai-link`, internal, joins the reader and the sender. `ai-net`, not internal, is the sender's alone, for its egress. The reader is on `data` and `ai-link`; the sender on `ai-link` and `ai-net`. So the containers with a route out are the proxy, ingest and the sender, and the sender is on no network of a store. "The api and the dashboard have no egress" stands.
+- **§4, PostgreSQL.** A schema `ai`, with an owner role and a runtime role as the other services have. The runtime role has `SELECT` on ingest's alerts, incidents and rules and on the agents' id and host name, and nothing in the schema `api`. In the schema `ai`, the api's runtime role gains `SELECT` on the results, but not on the maps, and `INSERT` on the switches (ADR-0024 §3), on the prices and amounts (§7) and on what an analyst asks for, a case or a copy of what was sent; it changes and deletes nothing. The runtime role of the AI reads those rows and cannot write them. Ingest's gains `SELECT` on the findings it raises alerts from and on the notices it sends. The SPEC lists each grant, and deploy_ac_004 asserts them.
+- **§4, ClickHouse.** A user, `cg_ai`, as ADR-0015's Amendment 2026-12-26 has it. **§4, Redis:** none.
+- **§5, the secrets.** `setup.sh` generates the passwords of the new accounts. The vendors' keys come from outside and are the operator's to set, as the mail relay's password is: in clear in `.env`, mode `0600`, and in the sender's environment alone.
+- **§5, the configuration** gains the seven variables of ADR-0024 §3, all optional.
+- **§7** gains the image, with what the others carry: a digest, an SBOM, an attestation, its notices and its sources (SPEC-029).
+- **The host's firewall.** The runbook says how to let the sender's network reach the two configured hosts and nothing else. The bundle still sets no rule of its own.
+
+**What a compromised reader can do.** Read every event of the three classes, command lines included, and the alerts and host names; write false ratings and investigations. It has no route out. What it can still do is hide what it reads in words of the list, which the sender lets pass because it checks the form and not the origin: slowly, within the sender's rate, and only to the vendor's account of the client's. **What a compromised sender can do.** Use the vendors' keys, read the filtered text that passes through it, send it elsewhere, and answer the reader with lies. It reaches no store and no event. **What a compromised api gains:** it reads the investigations, with names and pieces of command lines; it asks for copies of what was sent, one by one, at most so many an hour as the reader allows, each leaving a row it cannot delete; it can ask for investigations, which send filtered text and cost money, and raise the amount that sets off the notice; and it can turn a function on, whose recipient only the operator sets. Each is a row it cannot delete.
+
+**Effect.** §2, §6 and §8 to §10 stand. Status stays `Accepted`.
 
 ## References
 

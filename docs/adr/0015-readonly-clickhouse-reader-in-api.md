@@ -247,6 +247,16 @@ that item 6 widens is this user's. The ceiling on a query's time stays in the pr
 fixed in the profile of `cg_api`, the old analyzer fixed beside them, `readonly = 1`, and a table of
 their own for the excluded columns.
 
+## Amendment 2026-12-26 (ADR-0024): a third reader of the events
+
+**Status.** Proposed by Claude Code on 2026-12-26, with ADR-0024, and ratified by Manuel the same day ("A la segunda respuesta, digo que sí").
+
+**What surfaced it.** The AI analyst rates each new event and reads the events around a case. Until now ingest and the api alone read ClickHouse.
+
+**The amendment.** The bundle gains a ClickHouse user, `cg_ai`, for the reader of ADR-0024 §2, made as the Amendment 2026-12-25 made the api's: `readonly = 2`, `SELECT` on a view of its own and nothing else, the view defined by a user nobody signs in as, its columns named one by one, over classes 1007, 4001 and 3002. Unlike the api's, its view has a process's command line, its user's SID and their markers. A query's time has a ceiling in the user's profile.
+
+**Effect.** The api's view and rights do not change: it still reads no command line. What the api shows of an investigation it reads from PostgreSQL. Status stays `Accepted`.
+
 ## References
 
 - [SPEC-009](../specs/SPEC-009-read-slice.md) — `:34` cut the drill citing "first ClickHouse client in api"; this ADR removes that blocker. The 3 Postgres read routes (`services/api/src/read/routes.ts`) this ADR leaves untouched.

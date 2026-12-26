@@ -1532,6 +1532,47 @@ read, and closes the list of what is hidden in a line. ADR-0020's Amendment 2026
 
 **Effect on other sections.** None is restated. The rest of both amendments stands.
 
+## Amendment 2026-12-26 (ADR-0024): events, filtered, go to two models outside the client's server
+
+**Status.** Proposed by Claude Code on 2026-12-26, with ADR-0024, and ratified by Manuel the same day ("A la segunda respuesta, digo que sí"), which is also the acceptance of what it lists as accepted. It lands with ADR-0024; what it states as built is what the SPECs of the AI analyst bring.
+
+**Context.** Until now what left the client's server was an incident's fields and the names of silent computers, to the mail relay, and an incident's fields to the webhook, both the operator's choice. The AI analyst (ADR-0024) sends a filtered description of each distinct new event, and of the events around a serious case, to two vendors under the client's own accounts. It is off as installed, and two people turn it on: the operator with the keys, an admin in the dashboard with a fresh code.
+
+**The amendment.**
+
+- **§6 cg-ml** stands for models that run in the client's server, none of which is built. The AI analyst is not that component: it runs no model.
+- **A component is added, §6a, the AI analyst.**
+  - **Trust boundaries.** Two processes. The *reader* sits with the stores and has no route to the internet. The *sender* has a route to the internet and none to the stores. Between them passes filtered text one way and an answer of a fixed form the other. Beyond the sender are the two vendors, which are third parties: each is the client's processor, chosen and paid by the client.
+  - **Assets at risk:** the events of the three classes, command lines and users among them; the map that turns placeholders back into names; the vendors' keys; the public list and the questions, which decide what leaves and what is asked; the copies of what was sent.
+  - **Spoofing:** *someone poses as a vendor.* The sender checks the certificate, follows no redirect and connects to the two configured addresses alone.
+  - **Tampering:**
+    - *An event written to deceive the model.* What an attacker writes reaches the model only as placeholders and as words of the public list, each in the place where it means something. They still choose which of those words appear, and in what order. Mitigated by the evaluation before each release, by several narrow questions in place of one, and because a low rating hides nothing: the rules' alerts stand.
+    - *An answer written to deceive the person.* It is shown as plain text, marked as made by AI, with no link; an event it cites that it was not given is removed.
+    - *The vendor changes the model.* A fixed set of invented events, rated every day, shows it.
+  - **Repudiation:** each answer is stored with the exact text sent, the recipient, the model and the time. Turning a function on or off is an audit row that keeps the version of the text the admin accepted.
+  - **Information Disclosure:**
+    - *A secret, a name or an address leaves.* The filter does not look for them: it lets through only words of the public list, placeholders, and numbers of up to three digits. The sender checks each text again, with code that knows nothing of the filter, and refuses the rest.
+    - *A compromised sender* has no event to send, only the filtered text that passes. *A compromised reader* has every event and no route. The sender checks the form of a text, not where it comes from, so such a reader could hide what it reads in words of the list: slowly, and only toward the vendor's account of the client's (R27).
+    - *A compromised api* reads the investigations, which hold names and pieces of command lines, and asks for copies of what was sent, one by one and within a rate the reader sets, each leaving a row. It reads neither the maps nor the events' command lines.
+    - *A person of the client sees what they should not.* A viewer sees the mark alone. The investigation and the copies are for analysts and admins, and reading a copy is an audit row.
+  - **Denial of Service:** *a line made to break the filter* leaves its event not rated, and the dashboard says so: it is never shown as low. A vendor that is slow, down or refuses the key delays the marks and nothing else: detection, alerts and notices do not wait. What waits is bounded, and what is left unrated is counted and shown.
+  - **Elevation of Privilege:** an answer cannot act. No route of the product takes an order from it (ADR-0005; SPEC-037's orders ask for a person's fresh code). The two processes hold no key of the agents', of the forensic evidence or of the orders, and write in no other service's schema.
+- **§8 Storage layer, assets at risk**, add, in PostgreSQL: the schema `ai`, with pieces of command lines and names, 365 days at most, and longer in a backup, as ADR-0020 has it.
+- **§9 Dashboard**, add: the form that turns a function on names the recipient, the model, what leaves and what the vendor may do with it.
+- **New risks.**
+  - **R22 — What the filter leaves still says something.** The kind of programs a company runs, how many, at what hours, that something serious is being investigated, and the shape of an unknown text: its length in steps and its kind. Each text goes under the client's own account, so the vendor knows whose it is. Destination: accepted; a client that cannot accept it leaves the AI off or runs its own Clef.
+  - **R23 — A vendor keeps more than it says.** The client depends on the vendor's contract. Clef-flash at OVHcloud is under a contract that stores nothing. **Mistral 5, while it is in preview, may be kept by Mistral and used to train its models, under a licence that does not end**, and no zero retention applies. Destination: Mistral 5's general availability, and before it the client's choice of Mistral Large 4.
+  - **R24 — A flood that costs money.** Someone who makes a computer produce acts that are all different, or a compromised api that asks for investigations, makes the client pay for each: there is no ceiling, by Manuel's choice of 2026-12-26. Destination: accepted; the notice by amount, and the limit of the client's own account where the vendor has one.
+  - **R25 — The model is wrong.** It rates an attack as low, or explains a case that did not happen so. A person can believe it. Destination: the evaluation of each version, with its figures published to the client; the rules, which do not depend on it.
+  - **R26 — The vendors' keys are in clear in `.env`**, as the mail relay's password is. Whoever reads them spends the client's money; they open no event, since the vendors keep none to read, Mistral's 30 days without zero retention and its preview aside. Destination: the vault this document reserves for a later SPEC.
+  - **R27 — A compromised reader can write in the list's words.** What it hides there reaches the vendor and nobody else, at the sender's rate. Destination: accepted; the sender's own bound of texts an hour, and its log on the host, which the reader does not touch.
+- **The Amendment 2026-12-25, the third, *A compromised api reads neither*,** stands for the events: the api's view has no command line. It reads now with this: it reads the pieces of a command line that an analyst is shown, in an investigation or in a copy of what was sent, and those copies can be of an event that nobody investigated.
+- **Threats explicitly accepted in MVP**, add:
+  - **Events leave the client's server, filtered,** in an installation that turned the AI on.
+  - **R22, R24, R25 and R27,** as above; **and R23's Mistral 5 in preview**, for a client that turned it on after reading so.
+
+**Effect on other sections.** R6 is not widened: the AI is not in ingest. R3 stays closed, read: in the schema `ai` the api also reads the results and adds switches, prices, amounts and requests, and changes none (ADR-0022's Amendment 2026-12-26). The Amendment 2026-12-15's *The webhook's receiver is a third party* stands beside this one. *Out of scope* stands.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

@@ -180,6 +180,21 @@ SOAR, as ADR-0021 decides it, is TypeScript too. Rule 3 still makes Go the defau
 - The Blueprint's services table (`docs/product/blueprint.md:105-112`) and its stage table (`:393`) are not edited. Where an Accepted ADR and the Blueprint differ, the ADR governs, as ADR-0007 does for ingest. That half of debt #5 stays open.
 - The amendment was proposed by Claude Code on 2026-10-14 under Manuel's delegation of that day, together with ADR-0021. Manuel ratified both on 2026-10-14, in chat: "si a 1, 2 y  3" (point 2: this amendment). The status stays `Accepted`.
 
+## Amendment 2026-12-26 (ADR-0024): hosted models for the AI analyst, in TypeScript
+
+**Status.** Proposed by Claude Code on 2026-12-26, with ADR-0024, and ratified by Manuel the same day ("A la segunda respuesta, digo que sí").
+
+**What surfaced it.** Manuel chose on 2026-12-25 to run the AI analyst on hosted models under each client's own account. A4 above rejects hosted AI APIs, and the table gives the AI to a Python service that was never built.
+
+**The amendment.**
+
+1. **A4's rejection of hosted AI APIs is lifted for the AI analyst alone,** as ADR-0024 decides it. The product stays self-deployable: the AI is off as installed, the rest works without it, and a client can point the triage at a model it runs itself. A4's other half stands: UEBA's local models need a Python service, and nothing replaces it with WASM.
+2. **`services/ai/` is TypeScript,** Rule 3's default. It calls models over HTTPS and runs none, so Rule 1 does not reach it.
+3. **`services/ml/`** keeps its row, Python 3.12, for the models that run locally. No code of it exists.
+4. The four-language bound is unchanged.
+
+**Effect.** The Blueprint's lines on local AI (`docs/product/blueprint.md:24`, `:111`, `:125`, `:683`) are not edited: where an Accepted ADR and the Blueprint differ, the ADR governs. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0001](0001-monorepo-layout.md) — Monorepo layout (defines the top-level components this ADR assigns languages to)

@@ -158,6 +158,23 @@ Subsequent ADRs, SPECs and harness scenarios that introduce new detection assets
 
 The schema ([ADR-0006](0006-cges-ocsf-alignment.md) — CGES alignment with OCSF) honours this via `cg_detection_source`, `cg_trust_sources`, and `cg_score`. Subsequent work that touches the pipeline (a future ADR for the normalize-before-correlate pipeline concern, currently unowned) must similarly honour the per-alert recording of `detection_source` and, for ML alerts, of the input feature snapshot and confidence score that justified them.
 
+## Amendment 2026-12-26 (ADR-0024): a hosted model's governance
+
+**Status.** Proposed by Claude Code on 2026-12-26, with ADR-0024, and ratified by Manuel the same day ("A la segunda respuesta, digo que sí").
+
+**What surfaced it.** §ML model governance was written for models that ship with the product: they live in `services/ml/`, pinned, with no silent update. ADR-0024's models are run by others, who can change them without saying so.
+
+**The amendment.** For a hosted model, §ML model governance and §Harness obligation read:
+
+- **Where.** The code that calls it lives in `services/ai/` (ADR-0002's amendment of the same date).
+- **Pinning.** It is asked for by its fixed version name where the vendor has one, and each answer keeps the name the vendor returned. Where the vendor has none, or changes the model behind the name, a fixed set of invented events, rated every day, stands in for the pin: when its answers move beyond the limit its SPEC sets, the function goes to *advisory only*, as a drift does, and the dashboard and an email say so.
+- **Drift.** The 14-day window needs alerts that people have judged. It applies from the first version that raises alerts of its own. That version is one that reached the higher of the two bars of ADR-0024 §9; before it, the function is advisory.
+- **The input snapshot** is the filtered text that was sent, with the map that turns its placeholders back. Both stay in the AI's own schema, as long as ADR-0024 §6 says, and the alert names them by the investigation's id, beside the confidence, the model and the ids of its events. After that, the alert keeps these and no longer leads to the text. That is less than "both are recorded with the alert for forensic reconstruction", and it is so because the text holds pieces of command lines, which live 365 days (ADR-0020 §2).
+
+- **The harness.** CI has no key of a vendor's. For a hosted model, §Harness obligation's "CI blocks the merge of any new rule or ML model update that breaks an existing scenario" reads: CI runs the service against recorded answers, and the scenarios run in the evaluation of ADR-0024 §9, whose result blocks the release and not the merge.
+
+**Effect.** §Action policy by reversibility, §Playbook governance and §Compliance stand whole: an answer of a hosted model is `ml`, and an `ml` signal alone isolates nothing and ends no process. The shipped playbooks trust `rule` alone, so none runs on it. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0001](0001-monorepo-layout.md) — Monorepo layout (places `rules/`, `playbooks/`, `harness/`, `services/ml/`)

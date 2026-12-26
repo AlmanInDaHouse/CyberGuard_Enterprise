@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-11
-- Last updated: 2026-12-25
+- Last updated: 2026-12-26
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -252,6 +252,21 @@ The Amendment 2026-10-23 reads:
 **Alternative.** Leaving the sentence and disclosing that backups do not meet it, in which a restored store may show expired lines until ClickHouse's next merge.
 
 Proposed by Claude Code on 2026-12-25, and ratified by Manuel that day, in chat: "si a las cinco y si expreso ala 4 y 5", the 4 being this amendment.
+
+## Amendment 2026-12-26 (ADR-0024): a model reads the command line, and an analyst sees pieces of it
+
+**Status.** Proposed by Claude Code on 2026-12-26, with ADR-0024, and ratified by Manuel the same day ("A la segunda respuesta, digo que sí").
+
+**What surfaced it.** §4 leaves two things to a later contract: which reader besides detection takes the command line and the SID, and the first surface that shows them.
+
+**The amendment.**
+
+1. **A second reader.** The AI analyst's reader reads both, in the server. Neither leaves it as stored: what goes to a model has passed ADR-0024 §4's filter, in which a SID becomes a placeholder with its kind, and a command line the words of a public list and placeholders.
+2. **The first surface.** An investigation, and the copy of what was sent with its placeholders turned back, can show pieces of a command line and name a SID's kind. An analyst and an admin see them; a viewer does not. No other surface gains them.
+3. **The 365 days.** The placeholders' map is a copy of pieces of both. It is deleted 365 days after the arrival of the oldest event it holds, 30 when the rating was low, or at the end of the operator's period for the class when that is shorter, so it outlives neither. A backup is as the Amendment 2026-12-25 has it.
+4. **The evidence.** An investigation is not part of the evidence that an incident seals (ADR-0016), nor of its report: the text of a model is not proof.
+
+**Effect.** §4's "No surface shows the command line or the SID yet" reads with point 2. The rest of §4 stands. Status stays `Accepted`.
 
 ## References
 
