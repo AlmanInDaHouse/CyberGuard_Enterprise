@@ -517,6 +517,105 @@ Claude Code's, inside ADR-0023, on 2026-12-25. Each names what was discarded.
 
 **Effect.** §Operational §5's set and response_ac_005's list gain two filters where the host's own adapters are outside the range, and response_ac_005 the hosts where they are not. response_ac_006 [R] gains the machine with an address of its own, whose address the test reads. The runbook and the security overview change with the code. A set written before this one still reads whole, since each filter says how many its own set has; it gains the new block when it is written again, after a release or when it reads partial. "The machines of products other than Hyper-V were not tested" reads: a VirtualBox machine bridged to the network was, and is not cut; no other was. The threat model's R21 says that such a machine is not cut, and that no machine of another product was read: those sentences are Manuel's, and change with the code. Status stays **Accepted**.
 
+## Amendment 2026-12-26: WSL is turned off while the isolation lasts
+
+**Status.** Proposed by Claude Code and ratified by Manuel on 2026-12-26 ("Si"). To turn WSL off is his decision of that day ("Apagarlo (Recomendado)"), told the cost: whoever is using that Linux loses what is not saved, Docker Desktop stops, and what an attacker had in its memory is lost. The design is Claude Code's. It lands with the amendments of that date of ADR-0023, the threat model and SPEC-024, and its code after them.
+
+**What surfaced it.** The second amendment's point 1 left WSL's mirrored networking, which any user of the host can choose, for E15 to read. E15 read it on PE on 2026-12-26 (`docs/product/validation-plan.md`, *Results of the lab of 2026-12-26*): started while isolated, a distribution with the default network was cut and one with mirrored networking was not.
+
+**What Windows gives.** `AllowWSL`, a DWORD in `HKLM\SOFTWARE\Policies\WSL`, is Microsoft's policy to turn WSL off for all users of a computer ([WSL's settings](https://learn.microsoft.com/en-us/windows/wsl/intune), `intune/WSL.admx:12-21`). Read in [WSL 2.6.3's source](https://github.com/microsoft/WSL/tree/2.6.3), whose files are named here from `src/windows/`: its service watches the policies' key. At 0 it ends every user's sessions, the distributions of WSL 1 included, and refuses new ones; without the value it admits them again, with no restart (`service/exe/ServiceMain.cpp:75-88` and `:180-191`, `service/exe/LxssUserSessionFactory.cpp:38-101` and `:230-231`, `service/exe/LxssUserSession.cpp:2108-2115`). A value of another type, or neither 0 nor 1, counts as allowed (`inc/wslpolicies.h:44-88`).
+
+**What Windows did, read on the runners** (probe pull request #273, closed without landing: Windows Server 2025 with WSL 3.0.5, and Windows Server 2022 with WSL 2.6.3; three rounds on each, one of them with a distribution busy and deaf to signals and one with the value written by LocalSystem):
+
+- A TCP connection the distribution had open brought its last line before the 0 was written, in every round. WSL's machine was gone 0.5 to 0.9 seconds after it.
+- A start, an import and `wsl --shutdown` were refused with `ERROR_ACCESS_DISABLED_BY_POLICY`, and so was a start with WSL's service stopped when the 0 was written.
+- With the value gone, a distribution ran again within 3.3 seconds, with no restart. The files it had written were whole, one written just before and not flushed among them.
+- A distribution of WSL 1 ended too, on both, its programs within 65 milliseconds. A text `0` and a 2 left WSL running.
+- The machine is `vmmemWSL` on the first and `vmmem` on the second, a process of session 0, which LocalSystem sees.
+
+**The amendment.**
+
+1. **§Operational §5, WSL after the filters.** The isolation of today comes first, up to its mark, its 5 minutes begun (`agent/cg-agent/src/response/worker.rs:243-316`). Then the agent sets `AllowWSL` to 0.
+   - It does so whether or not WSL is installed, so that one that comes later is refused, and whatever a distribution's network is, since any user can change it.
+   - **No failure of this part weakens, delays or undoes the isolation.** The order is `done`, the state `partial`, and the log has the step and Windows' code. The agent waits at most 5 seconds for a registry that does not answer, and no heartbeat, undo or release waits longer. While a write has not ended the record stays (point 5), and what lands later is judged by the next reading (point 3).
+   - The order does not wait for WSL to end; the state says when it did. A console does none of this (§7).
+2. **The former value.** Before it writes the 0, the agent keeps what was there: whether the key and the value existed, and the value with its type.
+   - The record is a key of the product's, `HKLM\SOFTWARE\CyberGuard\Agent\Isolation`, which users can read and only SYSTEM and the Administrators can write: the local release and the setup need it, and an administrator cannot read `response.json`, which does not change.
+   - It is on the disk before the 0 is, and without it no 0 is written.
+   - It is written once per isolation: while one exists, another `isolate` leaves it, so that our own 0 is never taken for the former value.
+3. **§Operational §7, what is read.** Each reading of the filters also reads the value and whether a machine of WSL's runs.
+
+   | Filters | WSL | What follows |
+   |---|---|---|
+   | Whole | The value is 0 and no machine of WSL's runs | `isolated` |
+   | Whole | Anything else, a reading that fails included | `partial` |
+   | Some | Anything | `partial` |
+   | None | A record exists | The isolation is over: WSL is given back (point 5). The state is §7's |
+   | They cannot be read | Anything | `unknown`, and WSL is left as it is |
+
+   - WSL alone never makes the state `unknown`, nor delays a POST more than §7 does.
+   - **That WSL ended is checked, not assumed.** It took under a second on the runners. Its own waits allow far more, 30 seconds each and up to three for each user with WSL running, one user after another (`service/exe/LxssUserSession.cpp:2089-2106`, `service/exe/WslCoreVm.h:33-34`), and WSL 3 adds one that a user can lengthen. So an isolation can read `partial` first. A machine that still runs 2 minutes after the 0 is one `warn` line.
+   - The machine is a process that Windows names `vmmemWSL`, or `vmmem` on older builds (`service/exe/WslCoreVm.cpp:951-960` and `:1613-1617`). A program that a user gives that name does not count: a user's programs do not run in session 0. Where the name does not tell WSL's machine from another's, any of them counts, so a host with others can stay `partial`.
+   - **The agent does not put back by itself a value that someone changed,** as with the filters. An `isolate` does. It also completes an isolation that a stop of the agent cut short before the 0, and one an older agent made: both read `partial`.
+4. **§Operational §5, an `isolate` on a host with every filter.** It is `already` only when the value is 0 too, or when point 6 leaves WSL alone. Otherwise it does WSL's part alone and ends as point 1 says: the filters, the confirmation and the kept connection stay, and no 5 minutes begin again. With a filter missing, §5's rule stands and WSL's part follows.
+5. **§Operational §5, §6 and §9: WSL is given back at every end of an isolation,** by an order, by the undo of the first 5 minutes, by the local release and by the uninstallation.
+   - **The filters go first.** While Windows refuses to remove them, WSL is not touched.
+   - **Only our 0 is undone.** Where the value is still 0, it becomes what the record says: a value that was 0 stays 0, one that did not exist goes, and so does a key that we made and that is empty. Any other value is someone else's, and stays. A 0 with no record, or with one that cannot be understood, is not ours to undo: it stays, and the log says so. In each of these cases the record goes, and it goes last: while Windows refuses, or a write of the agent's own has not ended, WSL is not given back yet and the record stays, which is the failure of the next line.
+   - **A failure is told, and tried again at each reading.** It never says that the host is still isolated: a `release` is `failed`, `windows_error`, with the state `none`, and not `filtering_platform`, which the runbook reads as a host still isolated (`docs/operations/response.md:134`). A second `release` is not `already` while a record exists. An undo reads `undone` all the same.
+   - **`--release-isolation`** exits 0 only when neither a filter nor a record is left, and 16 otherwise. Its line says which: for WSL alone, that the host has its network and WSL is still off.
+   - No distribution is started again: its user does that. The setup's step, and what `msiexec` leaves, are SPEC-024's Amendment 2026-12-26.
+6. **§Operational §5, a server on the host's own WSL.** The filters permit it, and response_ac_006 has it (`agent/cg-agent/tests/response_ac_006_isolated_host.rs:222-271`). No supported deployment is so. There, WSL's end is the server's.
+   - When the address of the server is one of the host's own, loopback included, or is reached through an adapter the host has toward its own machines, whether the server is in WSL or in another of them, WSL is left alone and, unless it was off already, the state is `partial`. So it is when Windows does not say.
+   - The address is that of the connection that last answered over verified TLS (`agent/cg-agent/src/tls.rs:414-419`), the order's or a later one, asked at each `isolate` and not in between. It is never what a name resolves to, which whoever controls the DNS could choose.
+7. **§Data contracts §2, `partial`** reads: some of what isolates the host is missing, one of the agent's filters or WSL's being off. No word is added: ingest writes no state whose `isolation` it does not know (`services/ingest/src/schemas.ts:241`, `services/ingest/src/response/channel.ts:84-87`). `done` on an `isolate` says that the filters are in force; the state says the rest, and the log what is missing.
+
+**What it still does not cover.**
+
+- **WSL's own containers** (`wslc`, in WSL 3). They have a policy of their own, `AllowWSLContainer`, which WSL's service does not act on when it changes (WSL 3.0.5, `EvaluateWslPolicy` of the same file): it would stop new ones and not those running. The agent does not write it, and their network was not read.
+- **The WSL inside Windows,** without the Store's package: whether it obeys was not read. While its machine runs, the host reads `partial`.
+- **An administrator of the host** who puts the value back, and **a management policy** that writes `AllowWSL` 1 again. Both read `partial`.
+- **A policy that turns WSL off, given during the isolation.** Its 0 is not told from ours and goes at the release, until its tool writes it again.
+- **Whoever controls the DNS and runs a program on the host** can pass the agent's connection through loopback: WSL is left alone, and the host reads `partial`.
+- **What mirrored WSL sends between the filters and its end,** under a second as read.
+- **A 0 still on its way when the local release or the setup gives WSL back.** They are other programs and do not know of it: it lands with no record, and WSL stays off until the runbook's command.
+- **A rollback to an older agent.** It releases the filters and does not know the record: WSL stays off until the runbook's command, or until a newer agent runs.
+
+**Acceptance criteria.** An [L] test uses keys of its own, never the computer's policy. The [R] tests' second process gives WSL back too.
+
+- **response_ac_013 (WSL after the filters) [L].** The filters, the mark, the record and the 0 come in that order. With the record or the 0 made to fail, and made to hang: the filters and the mark are those of an isolation without this part, and so is the first answer's clock; the order is `done`, the state `partial`; heartbeats leave on time; an undo and a release wait 5 seconds at most. Without a record the value is untouched. A 0 that lands after a release or an undo by the agent finds its record still there, and is given back at the next reading. On whole filters, an `isolate` does WSL's part alone: a confirmed isolation stays confirmed and no kept connection closes. A console does none of it.
+- **response_ac_014 (the former value) [L].** For no key, a key without the value, 0, 1, another number and another type, an isolation and its end leave what was there. So do two `isolate` in a row, the second after a release that could not give it back too. What stays: a value changed during the isolation, and a 0 with no record or a damaged one.
+- **response_ac_015 (what is read) [L].** Each row of point 3's table, with a reading that fails, a machine that ends later and one that does not. A value removed by hand is not put back until an `isolate`. A stop between the filters and the 0, and an isolation of an older agent, are `partial`. `response.json` has the form of before.
+- **response_ac_016 (its end) [L].** Filters that Windows refuses to remove leave WSL off. A value it refuses to give back leaves a release `failed`, `windows_error`, with the state `none`, and an undo `undone`; both are tried again at the next reading, and a second `release` is not `already`.
+- **response_ac_017 (a server on the host) [L].** By loopback, by an address of the host's own and behind an adapter toward its machines, WSL is left alone and the state is `partial`; so it is when Windows does not say. A DNS answer with 127.0.0.1 beside the real address changes nothing.
+- **response_ac_018 (WSL on a real Windows) [R].** With the WSL 2 distribution of response_ac_006 running: after an isolation its machine ends, the state goes from `partial` to `isolated`, and starting it is refused. After a release it starts again, with no restart, and the policy's key is as before. A user's program named `vmmemWSL` does not count. response_ac_006's machines are read with the filters alone: that test still shows what the filters cut.
+- **response_ac_007 [L], one case changes:** "a stop between the filters and the mark leaves it `isolated`" reads: leaves it `partial`, as response_ac_015 says, since the 0 is not written yet.
+- **response_ac_009, the verb [R], gains:** after it WSL starts again and no record is left, with the service stopped and with no filter left too; code 16, with its line, when the value cannot be given back.
+- **responsedash_ac_001 and responsedash_ac_002 [L]** hold the new texts of `partial` and of the form of an isolation.
+- **E15, step 6, read again [M],** ordered from the dashboard:
+  1. A mirrored distribution runs and holds a connection open: the machine ends, the other end receives nothing more, and the host reads `isolated` within 2 minutes and a heartbeat.
+  2. Starting it while isolated is refused, before and after a restart of Windows.
+  3. Released from the dashboard, with the verb and by the 5 minutes without an answer: it starts, and has its network.
+  4. Uninstalled while isolated: WSL starts. Removed with `msiexec` and restarted: the host has its network, WSL is refused until the runbook's command, and starts after it.
+
+**Effect.**
+
+- **§Operational §1** gains the 5 seconds and the 2 minutes.
+- **The second amendment, points 1 and 4:** mirrored WSL is no longer among what is not cut, nor what the form has turned off by hand.
+- **The dashboard,** with the code: the form of an isolation (`dashboard/src/components/host-orders.tsx:61-65`) says that WSL is turned off for every user of the host, that what is not saved there is lost, and what an attacker had in its memory too, and that Docker Desktop stops when it runs on WSL. The note of *Partly isolated* (`dashboard/src/lib/api/response.ts:198-201`) names WSL, and the 2 minutes.
+- **The runbook, `docs/operations/response.md`,** with the code. *Partly isolated* (`:159`) names WSL, and a restart of the computer for a machine that does not end: the filters and the 0 outlive it. *Windows answered with an error* (`:139`) says that after a release the host is free and WSL is off. Also `:60`, `:191-206`, the verb's codes (`:241-247`) and a host whose agent was removed (`:251-258`).
+- **`docs/operations/install.md`,** with the code: `:821-825`, `:966-979` and code 50 (`:1005`). R21's row of the security overview (`docs/security/security-overview.md:340`).
+- **`cg-agent`** gains the functions of `windows-sys` for the registry and for listing processes, and no crate, starts no process and uses no COM.
+
+**Not established.** The lab machine reads the first three, in E15; the other two have no reading planned.
+
+1. The same on Windows 11, with mirrored networking and with Docker Desktop, where PE has it.
+2. That a distribution is refused from the first moment after a restart.
+3. How long a distribution with systemd takes, which has a time of its own to end, and one that is being imported or exported. The 2 minutes and `partial` are for them.
+4. How the machine's process is told from another machine's of the same name, on a Windows where the name is `vmmem`: any of them counts (point 3).
+5. A distribution of WSL 1 that did not end. It has no machine for point 3 to see, so the host would read `isolated`. The one that was read ended.
+
+The WSL inside Windows, WSL's containers and a real management policy have no reading planned. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0023](../adr/0023-response-channel-v1-1.md), [ADR-0004](../adr/0004-agent-server-protocol.md), [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md), [ADR-0010](../adr/0010-agent-privilege-model-mvp.md), [ADR-0011](../adr/0011-cges-process-activity-v0-1.md), [ADR-0022](../adr/0022-single-node-production-deployment.md).

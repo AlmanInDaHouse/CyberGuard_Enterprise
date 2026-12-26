@@ -5938,6 +5938,86 @@ SPEC-037's. No account, privilege, dependency or service setting changes.
 
 **Effect.** install_ac_021 and install_ac_023 assert points 1 to 7 where a test can hold them. The runbook has point 7's cases. Status stays **Accepted**.
 
+## Amendment 2026-12-26: WSL is given back at an uninstallation, and what `msiexec` leaves
+
+**Status.** Proposed by Claude Code and ratified by Manuel on 2026-12-26 ("Si"). It amends by scope the
+second Amendment 2026-12-25, points 5 to 7, and the third, point 7. It lands with SPEC-037's
+Amendment 2026-12-26.
+
+**What surfaced it.** The lab's experiment E15 found that an isolation does not cut WSL with mirrored
+networking. From SPEC-037's Amendment 2026-12-26 on, an isolation also turns WSL off, with the policy
+value `AllowWSL`, and records what was there. The setup lifts an isolation at an uninstallation, so it
+has to give that back too. CLAUDE.md *Delivery priorities (2026-12-15)* holds this SPEC's amendments
+except for a defect the lab finds in it. This defect is the isolation's, and the setup performs its
+end: Manuel's "Si" is also to this text not being held.
+
+**The amendment.**
+
+1. **The uninstallation's step** (the second Amendment, point 6). Under the same two conditions, it
+   removes the filters and then gives WSL back as SPEC-037 says (its Amendment 2026-12-26, point 5):
+   only where the value is still our 0, from the record in `HKLM\SOFTWARE\CyberGuard\Agent\Isolation`,
+   which then goes. `cg-setup` does it itself, and starts no process.
+   - **No record means nothing to do.** A host that was never isolated has none, so WSL does not stop
+     its uninstallation, unless Windows does not let the setup read whether there is one.
+   - **It does not depend on finding filters.** A step that finds none and finds a record gives WSL
+     back: an earlier try, or a release, may have removed the filters alone.
+   - **Code 50** is also the answer when WSL cannot be given back, or when Windows does not let the
+     setup read whether there is a record. The uninstallation stops with the product installed, and
+     its line says that the filters are gone and WSL is still off. The step's "nothing else was
+     changed" (`agent/cg-setup/src/verbs.rs:307-314`) is for the filters' refusal alone. Run again,
+     it tries again, and ends 50 again while the record is there. An agent that runs tries too, at
+     each reading.
+2. **Every other run of the step** leaves WSL as it leaves the filters: an installation, an upgrade, a
+   repair, their rollbacks, and an administrator's own `cg-setup purge`.
+3. **The local release** (point 5): `--release-isolation` exits 0 when neither a filter nor a record is
+   left, and 16 when Windows refuses either. Its line says which.
+4. **What runs none of our code** (point 7): a removal by `msiexec`, `-unsafeuninstall`, and an
+   uninstallation that fails after the service is gone; one whose step does not meet the two
+   conditions, and one during which the agent obeys an `isolate` after the step (both, the third
+   Amendment, point 7). So does an uninstallation, or a local release, that comes while a 0 the agent
+   wrote is still on its way: it lands after them, with no record (SPEC-037's Amendment 2026-12-26,
+   *What it still does not cover*). Windows stops enforcing the filters at its next start. It goes on obeying the
+   value, which names no service. **WSL stays off, for every user, until one of these:**
+   - An administrator runs the runbook's command, which removes the value and the record together. A
+     record left behind would make an agent installed later take a 0 that someone else wrote for ours.
+     The runbook says to look first at the record: where it says that the value was 0 before, or where
+     the organization turns WSL off by a policy, only the record goes.
+   - The agent is installed again, and the host is released, by an order or with the verb. The filters
+     are still there after a restart, though Windows does not enforce them (SPEC-037's second Amendment
+     2026-12-25, point 9), so the agent does not take the isolation for ended by itself.
+   - The agent is installed again and uninstalled with its setup.
+5. **A rollback to an agent older than this amendment** leaves the same, when the isolation was ordered
+   during the upgrade that failed: that agent releases the filters and does not know the record. The
+   same command ends it.
+
+**Acceptance criteria.**
+
+- **install_ac_022 (the verb)** gains, with SPEC-037's response_ac_009: 0 only with no record left, and
+  16 with its line when WSL alone is left.
+- **install_ac_023 (the uninstallation)** gains:
+  - in `cg-setup`'s tests, on keys of the test's own and never the computer's policy: a record with no
+    filter is given back; without a record nothing is read as a failure; a value that cannot be given
+    back, and a record that cannot be read, are 50, with the line of point 1, and no purge runs; no
+    other run of the step touches it;
+  - in `package-ci`'s bundle job, on the runner's own policy: an uninstallation leaves neither value
+    nor record, and gives back a former 1; an upgrade, and one whose configure fails, leave both; one
+    whose giving back is made to fail exits 50 with the product installed, and 0 when it is run again
+    with the cause gone.
+- **On the lab machine:** SPEC-037's E15, step 6, `msiexec` and the runbook's command.
+
+**Discarded.** An uninstallation that goes on when WSL cannot be given back, with a line in the log:
+nobody reads that line, and the product that could mend it is gone. A step of the MSI's own, which
+`msiexec` would run too: the package would gain a custom action that runs elevated, for a removal that
+the runbook already asks not to do on an isolated host.
+
+**Effect.** The runbooks change with the code: `install.md`, *Release an isolated endpoint on the host*,
+*An endpoint that is isolated* and code 50 (`docs/operations/install.md:819-825`, `:966-979` and
+`:1005`), and `response.md`, *An isolated host whose agent was removed*
+(`docs/operations/response.md:251-258`). No code, input, service setting, account or privilege is
+added, and the MSI installs what it installed. Until SPEC-037's code lands, the setup does as before.
+
+Status stays **Accepted**.
+
 ## References
 
 - [ADR-0008](../adr/0008-etw-crate-selection.md) — the startup reclaim of the agent's ETW session; its Amendment 2026-11-02 makes it depend on the instance lock.

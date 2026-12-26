@@ -1573,6 +1573,72 @@ read, and closes the list of what is hidden in a line. ADR-0020's Amendment 2026
 
 **Effect on other sections.** R6 is not widened: the AI is not in ingest. R3 stays closed, read: in the schema `ai` the api also reads the results and adds switches, prices, amounts and requests, and changes none (ADR-0022's Amendment 2026-12-26). The Amendment 2026-12-15's *The webhook's receiver is a third party* stands beside this one. *Out of scope* stands.
 
+## Amendment 2026-12-26, the second (SPEC-037): what E15 read of an isolation, and WSL turned off
+
+**Status.** Proposed by Claude Code and ratified by Manuel on 2026-12-26 ("Si"). It goes with ADR-0023's
+Amendment 2026-12-26 and with those of SPEC-037 and SPEC-024 of the same date. It corrects R21 of the
+Amendment 2026-12-25 (SPEC-037) and adds to its accepted threats. What it says of WSL turned off is
+what SPEC-037's code brings: until it lands, WSL with mirrored networking is not cut. The threat
+model remains `Accepted`.
+
+**Context.** R21 left two things for E15 to read on a real machine: WSL with its mirrored networking,
+and what the start of Windows lets through. E15 was run on PE on 2026-12-26
+(`docs/product/validation-plan.md`, *Results of the lab of 2026-12-26*).
+
+**The amendment.**
+
+- **R21, two sentences corrected.**
+  - "WSL with its mirrored networking is not read yet: the form of an isolation names it" reads:
+    **WSL with its mirrored networking was read, and the filters do not cut it.** Any user of the
+    host can choose that networking, so an attacker with a user's rights can too. It is closed by
+    turning WSL off while the isolation lasts, whatever its network is, with Microsoft's own policy
+    (SPEC-037's Amendment 2026-12-26). A host where that policy is not set to off, or where WSL's
+    machine still runs, reads *Partly isolated*, never *Isolated*.
+  - "what the start of Windows lets through before its filtering is read on a real machine (E15), not
+    proved" reads: **what the start of Windows lets through before its filtering is still not read.**
+    On PE the Wi-Fi was down until Windows had run about 16 seconds, so that restart shows
+    nothing of it. Once the Wi-Fi was up, PE was cut, before anyone signed in. A computer with a
+    cable, whose network is up sooner, was not read.
+- **R21, what this leaves open,** add:
+  - WSL's own containers (WSL 3), which have a policy of their own, and the WSL that comes inside
+    Windows without the Store's package: neither was read. The second reads *Partly isolated* while
+    its machine runs.
+  - A distribution of WSL 1, which has no machine for the agent to see. The one that was read, on a
+    hosted runner, ended with the policy. Where one did not, the host would read *Isolated*.
+  - What mirrored WSL sends between the filters and its end: under a second in the six rounds read on
+    hosted runners. WSL's own waits allow a minute and a half and more, and until it ends the host
+    reads *Partly isolated*.
+  - A host whose server runs on the host itself or on a machine behind it. WSL is left alone there,
+    and it reads *Partly isolated* unless WSL was off already. No supported deployment puts the
+    server in the host's WSL; someone who controls the DNS and runs a program on the
+    host can make it look so, and the state says it.
+  - An administrator of the host, or a management policy, that allows WSL again: *Partly isolated*.
+  - The other way round, WSL that stays off after a release: where the local release or the setup came
+    while the agent's write was still on its way. It harms the user, not the isolation, and the
+    runbook's command ends it.
+- **§1 Agent, Tampering**, add: *the agent changes a policy of Windows.* It writes one value,
+  `AllowWSL`, while the isolation lasts, and keeps what was there where only SYSTEM and the
+  Administrators can write. Users can read that record: it says that the host is isolated, which
+  they can see. A user can change neither. An administrator can change both, as they can lift the
+  isolation. To see whether WSL's machine ended, it reads the names of the processes that run, and
+  whose that machine is; it keeps and sends none.
+- **Threats explicitly accepted in MVP**, add to the Amendment 2026-12-25 (SPEC-037):
+  - *An order can harm the business*, add: **an isolation ends every Linux system of the host's
+    users, with what they had not saved, and Docker Desktop when it runs on WSL.** The form says so.
+    Whoever can order an isolation can cause it, a compromised api included.
+  - **An isolation destroys evidence.** What an attacker had in the memory of WSL's machine is lost.
+    Its disk stays. An investigation that needs the memory takes it first, with the network open.
+  - **A removal of the agent that runs none of our code leaves WSL off** on a host that was isolated,
+    until an administrator removes the value with the runbook's command, or an agent installed again
+    gives it back, when it is released or uninstalled with its setup. The host's own network comes
+    back at the next start of Windows, as before.
+  - Manuel's "Si" of 2026-12-26 to this amendment is their acceptance.
+
+**Effect on other sections.** R21 stays open: the names asked of the host's resolvers, a machine
+bridged to the network, a kernel driver, another product's filters and the machines with an address
+set by hand stand as they were. *An administrator of the host lifts its isolation* stands. No data
+about people is added.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

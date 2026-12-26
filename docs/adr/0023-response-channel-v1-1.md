@@ -2,6 +2,7 @@
 
 - Status: Accepted — ratified by Manuel on 2026-12-16 ("Apruebo adr--0023")
 - Date: 2026-12-16
+- Last updated: 2026-12-26
 - Deciders: Manuel (project owner; ratifies), Claude Code (drafts)
 
 **Owned by Manuel.** The whole ADR is on his list (CLAUDE.md, *Decision authority*): it changes the security posture, since the server comes to order an agent that runs as LocalSystem, and a trust boundary, since the agent comes to act on what reaches it from the server. Its Open questions are his. Ratified by Manuel on 2026-12-16 ("Apruebo adr--0023"), with its three questions answered.
@@ -220,6 +221,40 @@ him before its code. The load-bearing decisions, each with the alternatives it d
 10. **Two amendments this ADR announced and that were not written.** ADR-0004's is written with this one. ADR-0021's comes with the SPEC of a playbook's proposal, which follows SPEC-037; until then the loader refuses a live `agent.isolate`, and §4's *A playbook* is not built.
 
 **Effect on other sections.** §Consequences' *A compromised api orders* gains that ingest can lie about an order's outcome and a host's state, which pass through it (the threat model's Amendment 2026-12-25). Status stays `Accepted`.
+
+## Amendment 2026-12-26: WSL is turned off while the isolation lasts
+
+**Status.** Proposed by Claude Code and ratified by Manuel on 2026-12-26 ("Si"). That WSL is turned off is his decision of the same day ("Apagarlo (Recomendado)"), told what it costs. This text adds a means to §3's isolation, answers A8, and makes an exception to the Amendment 2026-12-25, item 3.
+
+**What surfaced it.** E15 on 2026-12-26 (`docs/product/validation-plan.md`, *Results of the lab of 2026-12-26*). An isolated host's WSL kept its network when it used mirrored networking, which any user of the host can choose for their own distributions. An attacker with that user's rights can too.
+
+**The amendment.**
+
+1. **§3, `isolate`, gains WSL's own policy beside the filters.** Once the filters are in force, the agent sets `AllowWSL` to 0, Microsoft's policy that turns WSL off for every user of a computer ([WSL's settings](https://learn.microsoft.com/en-us/windows/wsl/intune)). WSL's service then ends what runs and refuses what would start: read on two hosted runners, where an open connection ended at once and WSL's machine in under a second, and nothing had to restart for WSL to work again (SPEC-037's Amendment 2026-12-26).
+   - The filters come first and do not depend on it. When it fails, the host is as isolated as today, and reads `partial`.
+   - Every distribution is turned off, one that the filters already cut too: any user can change its network, and one rule for all is what can be checked.
+   - The agent keeps the value that was there, and gives it back at each end of the isolation: `release`, the undo of the first 5 minutes, the local release and the uninstallation. There it undoes a 0 alone, and leaves any other value that someone wrote meanwhile.
+   - Where the server runs on the host itself or on a machine behind it, or Windows does not say, WSL is left alone, since it could be where the server is, and the host reads `partial` unless WSL was off already.
+2. **A8 stands, and does not decide against this.** A8 rejects the firewall's rules because a policy can override them, and the isolation would then depend on the host's configuration. The same is true of `AllowWSL`: a management policy, or an administrator, can write 1 again. Two things differ. The isolation does not rest on it: the filters carry it, whatever becomes of the value. And the agent reads the value, and whether WSL's machine ended, each time it reads its filters, so a value that was overridden shows as `partial` at the next reading.
+3. **§3, *Within its rights*, holds, with two acts more.** The agent writes a setting of Windows that is not the product's, which it did not do before. It is one fixed value, and no order carries it. And it reads the names of the processes that run, and whose a machine of WSL's is, to see whether it ended; it keeps and sends none. No privilege, process or crate is added: `windows-sys` gains the functions for the registry and for listing processes.
+4. **The exception to the Amendment 2026-12-25, item 3.** It says that no removal of the product leaves a host isolated for good. That holds for the host's network. It does not for WSL: a value in the registry names no service, while the filters' provider does, so nothing in Windows ends it with the product. After a removal of the MSI by `msiexec`, or any other that runs none of our code, the host has its network back at the next start of Windows, and **WSL stays off until an administrator removes the value**, with the command the runbook gives, or an agent installed again gives it back, when it is released or uninstalled with its setup. An uninstallation by the setup gives it back, except in the cases of SPEC-024's Amendment 2026-12-26, point 4.
+
+**What a user of the host loses.** More than an isolation takes today, which is the network alone:
+
+- every program that runs in any of their Linux systems, with what it had not saved to a file, and the same for the other users of the host. The files stay;
+- Docker Desktop and its containers, when it runs on WSL;
+- WSL itself until the release, and after it they start their distributions again by hand.
+
+**What the investigation loses:** what an attacker had in that machine's memory. Its disk stays. Whoever needs the memory takes it before the isolation, with the network still open. The form of an isolation says all this before it is confirmed.
+
+**Discarded.**
+
+- **Two rules in the firewall Windows has for WSL.** On PE they cut mirrored WSL's new connections and not one already open. They would keep the user's work and leave an attacker's session alive.
+- **Forbidding mirrored networking alone,** another policy of WSL's. WSL's service ends what runs for `AllowWSL` alone (2.6.3, `src/windows/service/exe/ServiceMain.cpp:75-88`), so a mirrored machine that runs would go on.
+- **`wsl --shutdown`.** WSL refuses LocalSystem (2.6.3, `src/windows/service/exe/LxssUserSessionFactory.cpp:213-215`), the agent starts no process, and any user could start WSL again.
+- **Saying so and no more,** as today: the form asks the person to turn it off by hand, on a host they may not reach.
+
+**Effect on other sections.** §Consequences, *Negative*, gains the losses above and item 4. "Uninstalling the agent removes its filters" (§Compliance) gains: and gives WSL back. The threat model's R21 and accepted threats change with this amendment. Until SPEC-037's code lands, an isolation does not touch WSL. Status stays `Accepted`.
 
 ## References
 
