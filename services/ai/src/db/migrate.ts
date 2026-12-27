@@ -115,7 +115,7 @@ export async function runMigrations(
         await applyMigrations(pool);
         await writeInstallation(lock, config);
         await deleteAllExpired(lock);
-        if (config.AI_TRIAGE_HAS_KEY === true) await clearRemoval(lock);
+        if (config.AI_TRIAGE_HAS_KEY === true) await clearRemoval(lock, "late");
       } finally {
         await lock.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY]).catch(() => {});
       }

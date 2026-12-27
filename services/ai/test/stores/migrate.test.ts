@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 import { afterEach, describe, expect, inject, test } from "vitest";
 import { loadMigrateConfig } from "../../src/db/config.js";
@@ -12,7 +13,7 @@ import { DAY, insertText } from "./helpers/rows.js";
 // `cg_ai_owner` on a database as the bundle's initialisation leaves it.
 
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const MIGRATIONS = ["0001_schema", "0002_retention", "0003_runtime_grants"];
+const MIGRATIONS = ["0001_schema", "0002_retention", "0003_runtime_grants", "0004_ended_switch"];
 
 let db: Database | undefined;
 afterEach(async () => {
@@ -131,6 +132,38 @@ describe("the migrations", () => {
       .as("postgres")
       .query("SELECT org_id FROM ai.texts JOIN ai.maps USING (text_id, org_id)");
     expect(r.rows).toEqual([{ org_id: "a" }]);
+  });
+
+  test("0004_ended_switch, back and forth: its down takes the column and the api's right away, its up gives them back, and each can run twice", async () => {
+    const on = await empty();
+    await run(on);
+    // A column that was taken away leaves its place, with no name of its own.
+    const named = async () =>
+      ((await shape(on)) as { name: string }[]).filter(({ name }) => !name.includes("pg.dropped"));
+    const whole = await named();
+    const ofTheCursors = async () =>
+      (
+        await on.as("postgres").query<{ what: string }>(
+          `SELECT 'column ' || column_name AS what FROM information_schema.columns
+            WHERE table_schema = 'ai' AND table_name = 'cursors' AND column_name = 'ended_switch'
+           UNION ALL
+           SELECT grantee || ' reads ' || column_name FROM information_schema.column_privileges
+            WHERE grantee = 'cg_api' AND table_schema = 'ai' AND table_name = 'cursors'
+           ORDER BY 1`,
+        )
+      ).rows.map((row) => row.what);
+    expect(await ofTheCursors()).toEqual([
+      "cg_api reads ended_switch",
+      "cg_api reads org_id",
+      "column ended_switch",
+    ]);
+    const { up, down } = await import("../../src/db/migrations/0004_ended_switch.js");
+    const pool = on.as("cg_ai_owner");
+    const owner = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
+    for (let i = 0; i < 2; i += 1) await down(owner);
+    expect(await ofTheCursors()).toEqual([]);
+    for (let i = 0; i < 2; i += 1) await up(owner);
+    expect(await named()).toEqual(whole);
   });
 
   test("the command waits for the lock another session holds, then migrates and exits 0", async () => {

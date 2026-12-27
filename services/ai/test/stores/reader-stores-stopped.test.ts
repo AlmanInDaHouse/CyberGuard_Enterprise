@@ -1,24 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { type AddressInfo, createServer } from "node:net";
 import pino from "pino";
 import { type StartedTestContainer, getContainerRuntimeClient } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type StartedStores, startStores } from "./helpers/backends.js";
-import { Whole, sleep } from "./program-kit.js";
+import { Whole, freePort, sleep } from "./program-kit.js";
 import { SECOND, processRow } from "./reader-kit.js";
 
 // SPEC-039 §Operational §5's row for the stores, with the stores really stopped and started again, and
 // the reader's own waits: PostgreSQL and then ClickHouse. The pair is this file's own.
-
-async function freePort(): Promise<number> {
-  const server = createServer().listen(0);
-  await once(server, "listening");
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, "close");
-  return port;
-}
 
 let own: StartedStores;
 let whole: Whole;
@@ -183,6 +172,47 @@ describe("triage_ac_011 (a store that does not answer)", () => {
       for (const word of ["ping", "class: ", "stores-ai", "SELECT", "localhost"]) {
         expect(log_).not.toContain(word);
       }
+      await reader.stop();
+    },
+  );
+});
+
+describe("triage_ac_005 (a change that comes while a store is away)", () => {
+  it(
+    "triage_ac_005 (PostgreSQL stopped while the sender is another's, and then the confirmed one again): the function is off until an admin confirms again",
+    { timeout: 420_000 },
+    async () => {
+      const { kit, vendor } = whole;
+      vendor.heal();
+      const org = await whole.org();
+      await whole.run();
+      const cursor = () => kit.cursor(org).catch(() => undefined);
+      await whole.until(async () => (await cursor())?.active === true);
+
+      await halt(own.postgres);
+      // The reader hears that the sender is another's, and then the confirmed one again, while
+      // PostgreSQL takes no look at the switches.
+      await whole.startSenderAgain({ CG_AI_TRIAGE_MODEL: "another-model" });
+      await whole.heard();
+      await whole.startSenderAgain();
+      await whole.heard();
+      await resume(own.postgres);
+
+      await whole.until(
+        async () => typeof (await cursor())?.ended_switch === "string",
+        GONE_SECONDS,
+      );
+      expect((await cursor())?.active).toBe(false);
+      await sleep(2 * SECOND);
+      const asked = vendor.requests.length;
+      await kit.store(starts(org, 1));
+      await sleep(7 * SECOND);
+      expect(await kit.marks(org)).toHaveLength(0);
+      expect(vendor.requests).toHaveLength(asked);
+
+      await kit.switch(org, Date.now(), { recipient: whole.recipient });
+      await kit.store(starts(org, 1));
+      await whole.until(async () => (await whole.rated(org)) === 1);
     },
   );
 });

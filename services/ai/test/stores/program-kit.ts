@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { loadQuestionSet } from "../../src/message/index.js";
 import type { ReaderConfig } from "../../src/reader/config.js";
@@ -16,6 +18,8 @@ import { Kit, SECOND, newOrg } from "./reader-kit.js";
 const DAILY = new Set(loadDailyEvents().map((e) => e.text));
 const PROGRAM = join(import.meta.dirname, "..", "helpers", "reader-program.ts");
 
+const PARTS = { questionSet: loadQuestionSet("triage-1") };
+
 /** An evaluation that passed, of a model that is not the one the tests ask (triage_ac_005). */
 export const EVALUATED: Evaluation = {
   passed: true,
@@ -29,13 +33,19 @@ export class Whole {
   private constructor(
     readonly kit: Kit,
     readonly vendor: Vendor,
-    readonly sender: TestSender,
+    private sender: TestSender,
   ) {}
 
   static async start(stores: Stores): Promise<Whole> {
     const [kit, vendor] = await Promise.all([Kit.start(stores), startVendor()]);
-    const parts = { questionSet: loadQuestionSet("triage-1") };
-    return new Whole(kit, vendor, await startSender(vendor, { parts }));
+    return new Whole(kit, vendor, await startSender(vendor, { parts: PARTS }));
+  }
+
+  /** The sender ends and another starts in its place, with other variables of the operator's. */
+  async startSenderAgain(env: Record<string, string> = {}): Promise<void> {
+    const port = Number(new URL(this.sender.url).port);
+    await this.sender.stop();
+    this.sender = await startSender(this.vendor, { parts: PARTS, port, env });
   }
 
   async stop(): Promise<void> {
@@ -44,6 +54,12 @@ export class Whole {
     await this.sender.stop();
     await this.vendor.close();
     await this.kit.stop();
+  }
+
+  /** The reader has heard the sender that runs now say who it is. */
+  async heard(): Promise<void> {
+    const { looks } = this.sender;
+    await this.until(() => this.sender.looks >= looks + 2);
   }
 
   /** What an admin of the tests confirms. */
@@ -122,3 +138,13 @@ export class Whole {
 }
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** A port of this computer that nobody listens on. */
+export async function freePort(): Promise<number> {
+  const server = createServer().listen(0);
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, "close");
+  return port;
+}

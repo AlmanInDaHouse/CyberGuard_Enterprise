@@ -30,6 +30,8 @@ export interface TestSender {
   /** The log as written. */
   readonly log: string;
   config(): Promise<unknown>;
+  /** How many times it has answered `GET /config`. */
+  readonly looks: number;
   /** `POST /rate` with a request that passes, but for what `change` says. */
   rate(change?: Partial<RateRequest>): Promise<RateReply>;
   /** The same with no connection, for more at once than a computer takes. */
@@ -41,9 +43,12 @@ export interface TestSender {
 
 export async function startSender(
   vendor: Vendor,
-  options: Omit<SenderOptions, "settings" | "log"> & { env?: Record<string, string> } = {},
+  options: Omit<SenderOptions, "settings" | "log"> & {
+    env?: Record<string, string>;
+    port?: number;
+  } = {},
 ): Promise<TestSender> {
-  const { env, ...rest } = options;
+  const { env, port = 0, ...rest } = options;
   const settings = readSettings(
     {
       CG_AI_TRIAGE_URL: vendor.url,
@@ -64,7 +69,11 @@ export async function startSender(
       },
     }),
   });
-  await sender.app.listen({ host: "127.0.0.1", port: 0 });
+  let looks = 0;
+  sender.app.addHook("onResponse", async (req) => {
+    if (req.url === "/config") looks += 1;
+  });
+  await sender.app.listen({ host: "127.0.0.1", port });
   const url = `http://127.0.0.1:${(sender.app.server.address() as AddressInfo).port}`;
 
   const request = (change: Partial<RateRequest> = {}): RateRequest => ({
@@ -96,6 +105,9 @@ export async function startSender(
         .map((line) => JSON.parse(line) as Record<string, unknown>);
     },
     config: async () => (await fetch(`${url}/config`)).json(),
+    get looks() {
+      return looks;
+    },
     async rate(change) {
       return JSON.parse((await post(JSON.stringify(request(change)))).body) as RateReply;
     },

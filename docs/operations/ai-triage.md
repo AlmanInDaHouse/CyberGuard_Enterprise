@@ -35,9 +35,9 @@ The sender checks its variables at its start. On one it refuses it ends with a l
 cg-ai-out: fatal: CG_AI_TRIAGE_URL is empty, and there is a key
 ```
 
-In a version whose AI has not passed its evaluation, the sender looks at no variable: it ends with [that version's line](#a-version-whose-ai-has-not-passed-its-evaluation), whatever they say.
-
 Read it with `docker compose logs --no-color --tail 20 ai-out`, correct `.env` and run `docker compose up -d` again.
+
+In a version whose AI has not passed its evaluation, the sender looks at no variable: it ends with [that version's line](#a-version-whose-ai-has-not-passed-its-evaluation), whatever they say.
 
 ### Writing another key
 
@@ -131,7 +131,7 @@ A container that runs does not stop because its key is gone from `.env`. So remo
 
 **What the triage kept is deleted 30 days after that start**: the filtered texts, the answers, what their names stand for, the marks, and which computers had each act and when. What reaches the end of its own period sooner is deleted at that end. The page *AI* says the day, and two emails do, when a mail relay is configured: one at the removal and one 7 days before the deletion.
 
-**To keep it,** put the key back and run `docker compose up -d` before that day. That start clears the date, and nothing kept is lost. After that day no start brings it back, with a key or without, nor does a backup made after the removal. One made before it does, for as long as each period allows.
+**To keep it,** put the key back and run `docker compose up -d` before that day. That start clears the date, and nothing kept is lost. After that day no start brings it back, with a key or without, nor does a backup made after the removal. One made before the removal does, for as long as each period allows, when it is restored with the key in `.env`. Restored without one, the 30 days begin at the restore.
 
 The networks `ai-net` and `ai-link` stay, with no container on them, until `docker compose down`, or until `docker network rm cyberguard-enterprise_ai-net cyberguard-enterprise_ai-link`.
 

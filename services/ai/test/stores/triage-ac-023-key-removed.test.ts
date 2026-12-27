@@ -218,6 +218,41 @@ describe("triage_ac_023 (the key removed): the one-shot", () => {
     ]);
   });
 
+  /** The deletion fails until what this gives is called. */
+  const deletionFails = async (): Promise<() => Promise<unknown>> => {
+    await superuser.query("ALTER FUNCTION ai.delete_expired() RENAME TO delete_expired_away");
+    return () =>
+      superuser.query("ALTER FUNCTION ai.delete_expired_away() RENAME TO delete_expired");
+  };
+
+  test("triage_ac_023: 29 days later a start with a key clears the date and withdraws both notices, though the deletion fails", async () => {
+    await insertText(ai, { org: "kept", rating: "high" });
+    await start(false);
+    await ago(29);
+    const works = await deletionFails();
+    await expect(start(true)).rejects.toThrow("delete_expired");
+    expect(await removedAt()).toBeNull();
+    expect((await notices()).map((n) => n.withdrawn)).toEqual([true, true]);
+    // So nothing goes on the thirtieth day.
+    await works();
+    await start(true);
+    expect(await orgsLeft("texts")).toEqual(["kept"]);
+  });
+
+  test("triage_ac_023: 31 days later a start with a key waits for the deletion, and one that fails leaves the date", async () => {
+    await insertText(ai, { org: "kept", rating: "high" });
+    await start(false);
+    await ago(31);
+    const works = await deletionFails();
+    await expect(start(true)).rejects.toThrow("delete_expired");
+    expect(await removedAt()).not.toBeNull();
+    expect((await notices()).map((n) => n.withdrawn)).toEqual([false, false]);
+    await works();
+    await start(true);
+    expect(await removedAt()).toBeNull();
+    for (const table of KEPT) expect(await orgsLeft(table), table).toEqual([]);
+  });
+
   test("triage_ac_023: 31 days later a start with no key leaves nothing of what is kept, and the switches and the usage stay", async () => {
     await insertSwitch(db.as("cg_api"), { org: "kept" });
     await insertText(ai, { org: "kept", rating: "high" });

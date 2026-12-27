@@ -204,10 +204,15 @@ describe("triage_ac_011 (failures)", () => {
   ])(
     "triage_ac_011 (the two parts have another %s): nothing is asked, and what waits is once they are the same",
     async (_, change) => {
-      const recipient = { ...RECIPIENT, ...("data_version" in change ? change : {}) };
-      await ask.kit.switch(org, ask.kit.clock - HOUR / 2, { recipient });
       ask.sender.config_ = { ...CONFIG, ...change };
       await ask.look();
+      if ("data_version" in change) {
+        // Another kind of data ends the confirmation, and an admin confirms the sender's.
+        expect((await ask.kit.cursor(org))?.active).toBe(false);
+        ask.kit.clock += SECOND;
+        await ask.kit.switch(org, ask.kit.clock, { recipient: { ...RECIPIENT, ...change } });
+        await ask.look();
+      }
       await ask.wait(org, "text");
       await ask.askAll();
       expect(ask.sender.asked).toEqual([]);

@@ -20,8 +20,8 @@ The triage, a reader and a sender, is [SPEC-039](../../docs/specs/SPEC-039-ai-tr
 
 `src/evaluation/` says whether this version's AI has passed its evaluation. Its record is `evaluation.json`, beside this
 file, and there is none until one passes. It names the question set, and one digest of the filter, the checker, the
-list, the message and `rating.ts`. With no record, or with one of another set
-or digest, the sender ends at its start and the reader reads no event and asks nothing (SPEC-039 §Operational §13).
+list, the message and `rating.ts`. With no record, or with one of another set or digest, the sender ends at its start
+and the reader reads no event and asks nothing (SPEC-039 §Operational §13).
 
 `src/sender/` is the sender, `ai-out` in the bundle. It has a way out and sees no event. `index.js` is its program, on
 port 8080, with `GET /config` and `POST /rate` for the reader and `GET /health` for the container. `config.ts` holds

@@ -1520,6 +1520,8 @@ describe("triage_ac_004 — the schema ai", () => {
         "cg_api: USAGE schema ai",
         ...API_READS.map((t) => `cg_api: SELECT ai.${t}`),
         ...shown.map((c) => `cg_api: SELECT ai.texts(${c})`),
+        "cg_api: SELECT ai.cursors(org_id)",
+        "cg_api: SELECT ai.cursors(ended_switch)",
         ...API_INSERTS.map((t) => `cg_api: INSERT ai.${t}`),
         "cg_ingest: USAGE schema ai",
         "cg_ingest: SELECT ai.notices",
@@ -1583,7 +1585,12 @@ describe("triage_ac_004 — the schema ai", () => {
 
   test("cg_api: no map, no text and no act's key; a switch, a price and a request written once; no UPDATE and no DELETE", async () => {
     const api = as("cg_api", "ai");
-    for (const t of ["maps", "acts", "cursors"]) await refused(api, `SELECT 1 FROM ai.${t}`);
+    for (const t of ["maps", "acts"]) await refused(api, `SELECT 1 FROM ai.${t}`);
+    // Of the cursors, the switch that a change has ended, and nothing of what was read.
+    await allowed(api, "SELECT org_id, ended_switch FROM ai.cursors");
+    for (const c of ["switch_id", "active", "arrived_at", "event_id", "updated_at", "*"]) {
+      await refused(api, `SELECT ${c} FROM ai.cursors`);
+    }
     for (const c of ["text", "act", "*"]) await refused(api, `SELECT ${c} FROM ai.texts`);
     await refused(api, "SELECT text_id FROM ai.texts WHERE text LIKE '%x%'");
     await allowed(api, "SELECT text_id, state, reason, rating, kept_until FROM ai.texts");

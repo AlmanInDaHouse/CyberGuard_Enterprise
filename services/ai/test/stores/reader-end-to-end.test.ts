@@ -197,6 +197,48 @@ describe("triage_ac_005 (two keys)", () => {
   });
 });
 
+describe("triage_ac_005 (a change ends the admin's confirmation)", () => {
+  it("triage_ac_005 (the sender starts with another model, and then with the one before): nothing is read or sent until an admin confirms again", async () => {
+    const org = await whole.org();
+    const start = (i: number) =>
+      processRow({
+        org,
+        agent: agents[0],
+        arrived: Date.now(),
+        line: `ping.exe -n ${i} localhost`,
+      });
+    const [first, between] = [start(1), start(2)];
+    await whole.kit.store([first]);
+    await whole.run();
+    await whole.until(async () => (await whole.rated(org)) === 1);
+
+    await whole.startSenderAgain({ CG_AI_TRIAGE_MODEL: "another-model" });
+    await whole.until(async () => (await whole.kit.cursor(org))?.active === false);
+    await whole.startSenderAgain();
+    await whole.until(async () => {
+      const row = await whole.functionRow();
+      return row.model === TEST_MODEL && row.state === "working";
+    });
+    // Some looks at the switches, each of which finds the confirmed three. An event that comes after them
+    // would be read if one of them had put the function on again.
+    await sleep(2 * SECOND);
+    const asked = whole.vendor.requests.length;
+    await whole.kit.store([{ ...between, arrived_at: chTime(Date.now()) }]);
+    // Past the 5 seconds that the reading stays behind, and some looks.
+    await sleep(8 * SECOND);
+    expect(await whole.kit.marks(org)).toHaveLength(1);
+    expect(whole.vendor.requests).toHaveLength(asked);
+
+    await whole.kit.switch(org, Date.now(), { recipient: whole.recipient });
+    const after = start(3);
+    await whole.kit.store([after]);
+    await whole.until(async () => (await whole.rated(org)) === 2);
+    const marked = (await whole.kit.marks(org)).map((m) => m.event_id).sort();
+    expect(marked).toEqual([first.event_id, after.event_id].sort());
+    for (const request of whole.vendor.requests) expect(request.model).toBe(TEST_MODEL);
+  });
+});
+
 describe("triage_ac_020 (a version whose AI has not passed)", () => {
   it("triage_ac_020 (the reader alone): it reads no event and asks nothing", async () => {
     const org = await whole.org();

@@ -220,8 +220,11 @@ describe("triage_ac_005 (changed, said of a recipient that is no longer the one 
     expect(await ask.asking.fill()).toBe(1);
 
     const other = { ...RECIPIENT, model: "other-model" };
+    // The reader hears that the sender is another's, the page shows it, and an admin confirms it.
     ask.sender.config_ = { ...CONFIG, ...other };
-    await ask.kit.switch(org, ask.kit.clock - 10 * SECOND, { recipient: other });
+    await ask.look();
+    ask.kit.clock += SECOND;
+    await ask.kit.switch(org, ask.kit.clock, { recipient: other });
     await ask.look();
     await ask.wait(org, "of after");
     say(word("changed"));

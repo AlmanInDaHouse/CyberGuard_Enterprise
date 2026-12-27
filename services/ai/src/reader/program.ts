@@ -127,8 +127,6 @@ export async function startReader(options: ReaderOptions): Promise<Reader> {
   let mayRead = false;
   const readTurn = async (): Promise<undefined> => {
     try {
-      if (!mayRead) await checkClickHouse(ch);
-      mayRead = true;
       let failure: unknown = null;
       let left: OrgOn[] = [];
       let lookAt = 0;
@@ -136,9 +134,15 @@ export async function startReader(options: ReaderOptions): Promise<Reader> {
         // The switches every 5 seconds, also while an org has hours of events to read: another may
         // have gone off, or on.
         if (performance.now() >= lookAt) {
-          left = (await lookAtSwitches(pool, state.fn(), now())).on;
+          const fn = state.fn();
+          left = (await lookAtSwitches(pool, fn, now())).on;
+          line.lookWritten(fn.reported ?? []);
           lookAt = performance.now() + lookMs;
         }
+        // After the switches: ClickHouse's silence stops the reading, and not what an admin turned off
+        // nor a change of the sender's.
+        if (!mayRead) await checkClickHouse(ch);
+        mayRead = true;
         // A batch of each org in turn, so that one with a long way to go does not hold the others.
         const next: OrgOn[] = [];
         try {

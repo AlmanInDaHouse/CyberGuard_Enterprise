@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
-import { Whole, sleep } from "./program-kit.js";
-import { SECOND, newOrg, processRow } from "./reader-kit.js";
+import { Whole, freePort, sleep } from "./program-kit.js";
+import { SECOND, chTime, newOrg, processRow } from "./reader-kit.js";
 
 // How the program puts the reader's works together: what one of them, or one org, must not hold up.
 
@@ -46,6 +46,36 @@ describe("triage_ac_005 (the switches are looked at every 5 seconds)", () => {
       return text?.reason === "turned_off" && (await marks(on)) === 1;
     });
     expect(await marks(long)).toBeLessThan(1000);
+  });
+});
+
+describe("triage_ac_005 (a change that comes while a store is away)", () => {
+  it("triage_ac_005 (ClickHouse away at the reader's start, and the sender another's): it is written at once, and the function is off until an admin confirms again", async () => {
+    const org = await whole.org();
+    await whole.startSenderAgain({ CG_AI_TRIAGE_MODEL: "another-model" });
+    const config = { ...whole.config(), AI_CH_URL: `http://127.0.0.1:${await freePort()}` };
+    const first = await whole.run({ config });
+    // ClickHouse's silence stops the reading, and not the look at the switches.
+    await whole.until(
+      async () => typeof (await whole.kit.cursor(org))?.ended_switch === "string",
+      20,
+    );
+    await whole.until(async () => (await whole.functionRow()).state === "stores_silent", 20);
+    // The reader ends, and what it had seen is not lost with it.
+    await first.stop();
+
+    await whole.startSenderAgain();
+    await whole.run();
+    await whole.until(async () => (await whole.functionRow()).state === "working");
+    await sleep(2 * SECOND);
+    await whole.kit.store(starts(org, 1).map((e) => ({ ...e, arrived_at: chTime(Date.now()) })));
+    await sleep(7 * SECOND);
+    expect(await marks(org)).toBe(0);
+    expect(whole.vendor.requests).toEqual([]);
+
+    await whole.kit.switch(org, Date.now(), { recipient: whole.recipient });
+    await whole.kit.store(starts(org, 1).map((e) => ({ ...e, arrived_at: chTime(Date.now()) })));
+    await whole.until(async () => (await marks(org)) === 1);
   });
 });
 
