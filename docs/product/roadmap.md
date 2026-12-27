@@ -850,7 +850,8 @@ since it works on the data the product already has.
    PCs (E15, E6, E16) was run on 2026-12-26 ([validation plan](validation-plan.md), *Results of the
    lab of 2026-12-26*). It found that an isolation does not cut WSL with mirrored networking; Manuel
    decided that day that it is closed, before the AI's code ("Primera respuesta, yo digo que sí"): since
-   `77386e1` (#274) an isolation turns WSL off while it lasts.
+   `77386e1` (#274) an isolation turns WSL off while it lasts, read on PE on 2026-12-27 (the same plan,
+   *Results of 2026-12-27*).
    Steps 7 to 9 above, the validation and the first release, go on in parallel.
 2. **The AI analyst:** it summarises an incident, explains it citing its events, proposes the next
    steps and answers questions over the org's events, with read-only access. **Opened in Session 126**

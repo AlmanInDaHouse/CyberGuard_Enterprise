@@ -6,7 +6,7 @@ address alone, answers it alone, changes nothing on H1, and has no guard.
 
 | File | What it does |
 |---|---|
-| `e15-peer.mjs` | Tries PE's port 47815 four times a second and sends it an echo each second, and writes a line for each change of what it gets, with the time in UTC. It listens on the same port for PE's own probe, and gives PE's script those lines once PE has its network back. Node.js alone. |
+| `e15-peer.mjs` | Tries PE's port 47815 four times a second and sends it an echo each second, and writes a line for each change of what it gets, with the time in UTC. It listens on the same port for PE's own probe, and gives PE's script those lines once PE has its network back. It writes down each line of the connection that a WSL distribution of PE's holds open (`wsl <n>`), so that the last one says when it was cut. Node.js alone. |
 | `e15-peer.test.mjs` | Its tests, over loopback: `node --test harness/lab/peer/e15-peer.test.mjs`. |
 
 ```powershell

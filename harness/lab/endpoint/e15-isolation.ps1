@@ -5,7 +5,8 @@
 # upgrade (e16-goodbyes.ps1), on the parameter file's version: uninstall and msiexec run that
 # version's setup, so prepare and those two refuse when another one is installed.
 #
-# The steps, in this order, one run each:
+# The steps, in this order, one run each; WSL's own, from prepare: wsl, wsl-back, vpn, uninstall,
+# msiexec, by-hand, restore.
 #   prepare    the listener, two inbound rules for H1's address alone, WSL, PE's probe, and the
 #              baseline of every probe.
 #   isolated   an isolation ordered on the server; what each probe gets, the agent's heartbeats, and
@@ -15,12 +16,19 @@
 #   released   released from the server; isolated again, and released on the host with the service
 #              stopped (point 3). It also reads what H1 got from PE during the restart.
 #   vpn        isolated while the server is reached through OpenVPN: undone after 5 minutes (4).
-#   wsl        a WSL 2 distribution with NAT and with mirrored networking, isolated (6).
+#   wsl        a WSL 2 distribution with mirrored networking that runs, one connection to H1 open,
+#              when the order comes: its end, a start refused, and a restart (6, as that SPEC's
+#              Amendment 2026-12-26 has it). PE stays isolated, and the distribution stays for the
+#              steps after it, which read WSL too.
+#   wsl-back   a start refused after the restart; WSL given back by an order, and by the release on
+#              the host with the service stopped (6).
 #   uninstall  the setup's own uninstallation while isolated, and the setup again (5).
-#   msiexec    the MSI removed with msiexec while isolated, a restart, and the setup again (5).
+#   msiexec    the MSI removed with msiexec while isolated, a restart, and the setup again (5): with
+#              WSL's distribution there, -Step by-hand puts it back.
+#   by-hand    WSL still off after that restart, the runbook's command, and the setup again (6).
 #   restore    releases PE, removes everything this script added and checks the network. Run it
 #              whenever a step fails.
-# probe and resume are the startup tasks' own, as SYSTEM. After reboot and msiexec, resume finishes
+# probe and resume are the startup tasks' own, as SYSTEM. After reboot, wsl and msiexec, resume finishes
 # the step: a window that opens at the sign-in says so, and says when it is done, as the start of
 # cg-e15-done.exe says it to the server. Every other step, restore among them, waits for it, 30
 # minutes at most.
@@ -52,7 +60,7 @@
 # cg-e15-sign-in.exe says that the operator may sign in after -Step reboot.
 #
 # The parameter file gives evidenceRoot, timeServer, server, heartbeatPort, commit and tree;
-# prepare also needs version, and uninstall and msiexec inputsDir, version, setupSource and
+# prepare also needs version, and uninstall, msiexec and by-hand inputsDir, version, setupSource and
 # setupSha256: msiexec copies the setup before the restart, so that resume needs no drive. H1's
 # address is the one PE's hosts file gives the server's name.
 #
@@ -60,7 +68,7 @@
 [CmdletBinding()]
 param(
     [string]$ParameterFile,
-    [ValidateSet('prepare', 'isolated', 'reboot', 'released', 'vpn', 'wsl', 'uninstall', 'msiexec', 'restore', 'probe', 'resume')]
+    [ValidateSet('prepare', 'isolated', 'reboot', 'released', 'vpn', 'wsl', 'wsl-back', 'uninstall', 'msiexec', 'by-hand', 'restore', 'probe', 'resume')]
     [string]$Step = 'prepare',
     [string]$FilesDir = 'C:\cg-lab\e15',
     [string]$NetAddress = '1.1.1.1',
@@ -78,9 +86,11 @@ $Plan = [ordered]@{
     reboot    = @('do not sign in until told, some 6 minutes after the restart; then wait for the window to say DONE', 'register the startup task CG-Lab-E15-Resume', 'restart the computer', 'at the start: read the probes with the service running, then stopped, then start it')
     released  = @('nothing', 'wait for the order release and check the network', 'read the peer''s lines of the restart', 'wait for the order isolate, stop the service, run cg-agent.exe --release-isolation, check the network, start the service')
     vpn       = @('nothing; it takes some 12 minutes', 'install OpenVPN if it is absent', 'start the tunnel, point the server''s name at it in the hosts file, restart the service', 'wait for the order isolate, then for the agent to undo it', 'stop the tunnel, put the hosts file back')
-    wsl       = @('nothing', 'import the distribution CG-Lab-E15', 'read it with NAT and with mirrored networking (.wslconfig)', 'wait for the order isolate and read it again in both', 'release on the host, put .wslconfig back, remove the distribution')
+    wsl       = @('close WSL and Docker Desktop, and sign the other users out; sign in after the restart whenever you like, and wait for the window to say DONE', 'import the distribution CG-Lab-E15, with mirrored networking (.wslconfig)', 'read what it reaches, and keep a connection of its open', 'wait for the order isolate; read that WSL''s machine ends and that a start is refused', 'restart the computer; at the start: read the probes and WSL''s policy')
+    'wsl-back' = @('nothing', 'read that a start of WSL is refused', 'wait for the order release; read that WSL starts and has its network', 'wait for the order isolate, stop the service, run cg-agent.exe --release-isolation, read WSL again, start the service')
     uninstall = @('nothing', 'wait for the order isolate', 'run the setup -uninstall -quiet and check the network', 'run the setup again')
-    msiexec   = @('sign in after the restart whenever you like, and wait for the window to say DONE', 'copy the setup into the inputs'' directory', 'wait for the order isolate', 'run msiexec /x and read the probes', 'restart; at the start: check the network, release what is left, run the setup again')
+    msiexec   = @('sign in after the restart whenever you like, and wait for the window to say DONE', 'copy the setup into the inputs'' directory', 'wait for the order isolate', 'run msiexec /x and read the probes', 'restart; at the start: check the network and, without a distribution of -Step wsl, release what is left and run the setup again')
+    'by-hand' = @('nothing', 'read that a start of WSL is refused', 'run the runbook''s command and read that WSL starts and has its network', 'run cg-agent.exe --release-isolation, and the setup again')
     restore   = @('nothing', 'wait for a startup task that still works, 30 minutes at most', 'release on the host', 'remove the tunnel, the distribution, the rules, the tasks and the listener; put the hosts file and .wslconfig back', 'check the network')
     probe     = @('nothing', 'keep the computer awake', 'listen and probe each second until e15\live\probe.stop exists')
     resume    = @('nothing', 'finish the step that restarted the computer')
@@ -88,8 +98,8 @@ $Plan = [ordered]@{
 
 $startup = @('probe', 'resume') -contains $Step
 $require = @('server', 'heartbeatPort', 'commit', 'tree')
-if (@('uninstall', 'msiexec') -contains $Step) { $require += @('inputsDir', 'setupSource', 'setupSha256') }
-if (@('prepare', 'uninstall', 'msiexec') -contains $Step) { $require += 'version' }
+if (@('uninstall', 'msiexec', 'by-hand') -contains $Step) { $require += @('inputsDir', 'setupSource', 'setupSha256') }
+if (@('prepare', 'uninstall', 'msiexec', 'by-hand') -contains $Step) { $require += 'version' }
 $openvpn = Join-Path $script:CgProgramFiles 'OpenVPN\bin\openvpn.exe'
 $needed = @()
 if ($Step -eq 'vpn') {
@@ -110,7 +120,7 @@ Enter-Lab -Experiment 'e15' -Step $Step -Roles 'PE' -ParameterFile $ParameterFil
             if ($why) { return $why }
         }
     }
-    if (@('reboot', 'msiexec') -contains $Step) {
+    if (@('reboot', 'wsl', 'msiexec') -contains $Step) {
         $why = Get-LabConsoleRefusal
         if ($why) { return $why }
     }
@@ -145,6 +155,8 @@ $Undone = 'the server did not answer under the isolation: it was undone'
 $RemovedHere = 'the isolation''s filters were removed on the host'
 $StateChanged = 'the host''s isolation changed'
 $BeatSent = 'signed heartbeat sent'
+$WslOff = 'WSL is off'
+$WslContract = 'SPEC-037 Amendment 2026-12-26, E15 6'
 
 # Run inside the distribution: $1 an internet address, $2 H1's, $3 the peer's port.
 $GuestProbe = @'
@@ -160,6 +172,12 @@ tcp "$1" 80 </dev/null >/dev/null 2>&1; say tcp-net $?
 tcp "$2" "$3" </dev/null >/dev/null 2>&1; say tcp-peer $?
 if has nslookup; then timeout 6 nslookup example.com "$1" >/dev/null 2>&1; say dns-net $?; else say dns-net 127; fi
 if has ping; then ping -c 2 -W 3 "$1" >/dev/null 2>&1; say echo $?; else say echo 127; fi
+'@
+
+# And this: one connection to H1's peer, a line each second, until WSL ends.
+$GuestHold = @'
+i=0
+while :; do echo "wsl $i"; i=$((i+1)); sleep 1; done | nc "$1" "$2"
 '@
 
 # ---------------------------------------------------------------------------------------------
@@ -211,6 +229,12 @@ function Get-ProbeReading {
     $reading.Text = (@($held | Select-Object -First 12 | ForEach-Object { '{0} {1}' -f $_.Time.ToString('HH:mm:ss.fff', $script:CgInvariant), $_.Result }) -join ', ')
     if ($held.Count -gt 12) { $reading.Text += ", and $($held.Count - 12) more" }
     return $reading
+}
+
+# How many lines of WSL's connection reached the peer between two times.
+function Measure-HoldLine {
+    param($Lines, [DateTime]$From, [DateTime]$To)
+    return @($Lines | Where-Object { $_ -and $_.Kind -eq 'wsl' -and $_.Time -ge $From -and $_.Time -le $To }).Count
 }
 
 # What the agent's lines say the host is, and since when.
@@ -456,8 +480,8 @@ function Complete-Resume {
     param([string]$Why)
     $was = $State.phase
     if ($was -ne 'ready') {
-        $next = 'released'
-        if ($was -eq 'msiexec-acted') { $next = 'restore' }
+        $next = @{ 'reboot-acted' = 'released'; 'wsl-acted' = 'wsl-back'; 'msiexec-acted' = 'restore' }[$was]
+        if ($was -eq 'msiexec-acted' -and (Get-LabProp $State 'guest')) { $next = 'by-hand' }
         if ($Why) { Show-Line "STOPPED: $Why. Say it in the chat, then run -Step restore." }
         else { Show-Line "DONE: $script:Summary. The next one is -Step $next." }
     }
@@ -522,10 +546,11 @@ function Read-Window {
     foreach ($name in $ProbeNames) { Get-ProbeReading -Lines $lines -Probe $name -From $From -To $To }
 }
 
-# A window the peer's lines are read for, once PE reaches H1 again (Read-Peer).
+# A window the peer's lines are read for, once PE reaches H1 again (Read-Peer): its own probes, or
+# with Hold the lines of WSL's connection, 'some' or 'none'.
 function Add-Window {
-    param([string]$Label, [DateTime]$From, [DateTime]$To, [string]$Expect)
-    $State.windows = @($State.windows) + @([pscustomobject]@{ label = $Label; from = Format-LabUtc $From; to = Format-LabUtc $To; expect = $Expect })
+    param([string]$Label, [DateTime]$From, [DateTime]$To, [string]$Expect, [string]$Hold)
+    $State.windows = @($State.windows) + @([pscustomobject]@{ label = $Label; from = Format-LabUtc $From; to = Format-LabUtc $To; expect = $Expect; hold = $Hold })
     Save-State
 }
 
@@ -599,8 +624,8 @@ function Confirm-Network {
     Read-Peer
 }
 
-# The peer's lines, and what they say of each window not read yet.
-function Read-Peer {
+# Every line of the peer's so far, and how far H1's clock is ahead of PE's; $null when it gave none.
+function Get-Peer {
     $text = ''
     $client = New-Object System.Net.Sockets.TcpClient
     $asked = [DateTime]::UtcNow
@@ -613,12 +638,27 @@ function Read-Peer {
     } catch { Write-LabLog "the peer's lines: $($_.Exception.GetBaseException().Message)" } finally { $client.Close() }
     $lines = @(ConvertFrom-ProbeText $text)
     $clock = Get-LabFirst ($lines | Where-Object { $_.Kind -eq 'now' })
-    Add-LabResult -Name 'the peer gave its lines' -Observed ($null -ne $clock) -Expected $true -Note "$($lines.Count) lines"
-    if ($null -eq $clock) { return }
-    Save-LabText -Name 'peer.jsonl' -Lines @($text -split "`n" | Where-Object { $_.StartsWith('{') })
-    $offset = $clock.Time - $asked
+    if ($null -eq $clock) { return $null }
+    return [pscustomobject]@{ Text = $text; Lines = $lines; Offset = ($clock.Time - $asked) }
+}
+
+# The peer's lines, and what they say of each window not read yet.
+function Read-Peer {
+    $peer = Get-Peer
+    Add-LabResult -Name 'the peer gave its lines' -Observed ($null -ne $peer) -Expected $true
+    if ($null -eq $peer) { return }
+    $lines = $peer.Lines
+    $offset = $peer.Offset
+    Save-LabText -Name 'peer.jsonl' -Lines @($peer.Text -split "`n" | Where-Object { $_.StartsWith('{') })
     Write-LabLog "H1's clock less PE's: $([int]$offset.TotalMilliseconds) ms"
     foreach ($window in @($State.windows)) {
+        if (Get-LabProp $window 'hold') {
+            $count = Measure-HoldLine $lines ((ConvertFrom-LabUtc $window.from) + $offset) ((ConvertFrom-LabUtc $window.to) + $offset)
+            $word = 'none'
+            if ($count -gt 0) { $word = 'some' }
+            Add-LabResult -Name "H1 got lines of WSL's connection, $($window.label)" -Observed $word -Expected $window.hold -Note "$count lines; $WslContract, 1"
+            continue
+        }
         foreach ($probe in 'tcp', 'echo') {
             # An attempt lasts up to 2.6 s: the last ones may have been answered after the window.
             $reading = Get-ProbeReading -Lines $lines -Probe $probe -From ((ConvertFrom-LabUtc $window.from) + $offset) -To ((ConvertFrom-LabUtc $window.to) + $offset).AddSeconds(-3)
@@ -695,8 +735,10 @@ function Enter-Isolation {
 
 function Invoke-LocalRelease {
     $exe = @($script:CgAgentExe, (Join-Path $Live 'cg-agent.exe') | Where-Object { [System.IO.File]::Exists($_) })
+    $script:Released = $false
     if ($exe.Count -eq 0) { Add-LabResult -Name 'cg-agent.exe --release-isolation' -Observed 'no cg-agent.exe' -Expected 0; return }
     $run = Invoke-LabNative -Name 'release-isolation' -FilePath $exe[0] -Arguments '--release-isolation'
+    $script:Released = $run.ExitCode -eq 0
     Add-LabResult -Name 'cg-agent.exe --release-isolation, exit code' -Observed $run.ExitCode -Expected 0 -Note 'SPEC-037 Operational 9; SPEC-024 second Amendment 2026-12-25, 5'
 }
 
@@ -769,11 +811,16 @@ function Set-GuestNetwork {
     Start-Sleep -Seconds 10
 }
 
+# A file of FilesDir as the distribution sees it.
+function Get-GuestPath {
+    param([string]$Name)
+    return '/mnt/' + $FilesDir.Substring(0, 1).ToLowerInvariant() + ($FilesDir.Substring(2) -replace '\\', '/') + "/$Name"
+}
+
 # What the distribution reaches; Expect judges each probe that worked in the same mode before.
 function Read-Guest {
     param([string]$Label, [string]$Mode, [string[]]$Baseline, [string]$Expect, [string]$Contract)
-    $path = '/mnt/' + $FilesDir.Substring(0, 1).ToLowerInvariant() + ($FilesDir.Substring(2) -replace '\\', '/') + '/guest-probe.sh'
-    $run = Invoke-LabNative -Name 'wsl-probe' -FilePath 'wsl.exe' -Arguments "-d $Guest -u root -- sh $path $NetAddress $($State.peer) $Port" -TimeoutSeconds 120
+    $run = Invoke-LabNative -Name 'wsl-probe' -FilePath 'wsl.exe' -Arguments "-d $Guest -u root -- sh $(Get-GuestPath 'guest-probe.sh') $NetAddress $($State.peer) $Port" -TimeoutSeconds 120
     $read = @{}
     foreach ($line in $run.Stdout) { if ($line -match '^(mode|tcp-net|tcp-peer|dns-net|echo) (\S+)$') { $read[$Matches[1]] = $Matches[2] } }
     Add-LabResult -Name "$Label`: the networking mode" -Observed $(if ($read['mode']) { $read['mode'] } else { 'no data' }) -Expected $Mode
@@ -789,6 +836,126 @@ function Read-Guest {
     return @($read.Keys | Where-Object { $read[$_] -eq 'ok' })
 }
 
+# What wsl.exe answered to a start: the policy's refusal is told from any other failure.
+function Get-StartWord {
+    param($ExitCode, [string]$Text)
+    if ($Text -match 'cg-e15-started') { return 'started' }
+    if ($Text -match 'ERROR_ACCESS_DISABLED_BY_POLICY|0x800704ec') { return 'refused by a policy' }
+    return "exit $ExitCode"
+}
+
+function Start-Guest {
+    $run = Invoke-LabNative -Name 'wsl-start' -FilePath 'wsl.exe' -Arguments "-d $Guest -u root -- echo cg-e15-started" -TimeoutSeconds 90
+    $said = (@($run.Stdout) + @($run.Stderr)) -join ' '
+    return [pscustomobject]@{ Word = Get-StartWord $run.ExitCode $said; Said = $said }
+}
+
+function Read-Refusal {
+    param([string]$Label)
+    $start = Start-Guest
+    Add-LabResult -Name "$Label`: a start of WSL" -Observed $start.Word -Expected 'refused by a policy' -Note "$WslContract, 2; $($start.Said)"
+}
+
+# WSL's policy and the isolation's record, as the runbook looks at them.
+function Get-WslPolicy {
+    $policy = Get-LabProp (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\WSL' -ErrorAction SilentlyContinue) 'AllowWSL'
+    if ($null -eq $policy) { $policy = 'absent' }
+    $record = 'no record'
+    if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\CyberGuard\Agent\Isolation') { $record = 'a record' }
+    return "$policy; $record"
+}
+
+function Add-WslPolicy {
+    param([string]$Label, [string]$Expect)
+    Add-LabResult -Name "$Label`: WSL's policy and the isolation's record" -Observed (Get-WslPolicy) -Expected $Expect
+}
+
+# WSL's machine has this name from build 22420 on (agent/cg-agent/src/response/wsl_policy.rs).
+function Test-WslMachine {
+    return (@(Get-Process -Name 'vmmemWSL' -ErrorAction SilentlyContinue).Count -gt 0)
+}
+
+# WSL runs, with one connection to the peer that a line goes over each second. The order may come a
+# second after it is asked for, so the connection is there before.
+function Start-Hold {
+    param([string]$Label)
+    $script:HoldFrom = [DateTime]::UtcNow
+    $script:Hold = Start-Process -FilePath 'wsl.exe' -ArgumentList "-d $Guest -u root -- sh $(Get-GuestPath 'guest-hold.sh') $($State.peer) $Port" -WindowStyle Hidden -PassThru
+    $null = $script:Hold.Handle
+    $took = Wait-LabCondition -Describe "H1 gets the lines of WSL's connection" -TimeoutSeconds 60 -IntervalSeconds 2 -Condition {
+        $peer = Get-Peer
+        $peer -and (Measure-HoldLine $peer.Lines ($script:HoldFrom + $peer.Offset) ([DateTime]::MaxValue)) -ge 3
+    }
+    if ($null -eq $took) { Stop-Step "WSL's connection does not reach H1, so nothing could be read of its end ($Label)" }
+    Add-LabResult -Name "$Label`: WSL's machine runs before the order" -Observed (Test-WslMachine) -Expected $true
+}
+
+# After the order: WSL's machine ends, the agent says so and the host is isolated, all within 2
+# minutes and a heartbeat; a start is refused. The peer says until when the lines came.
+function Confirm-WslOff {
+    param([string]$Label, [DateTime]$At)
+    $limit = 150
+    [void](Wait-LabCondition -Describe "WSL's machine ended" -TimeoutSeconds $limit -Condition { -not (Test-WslMachine) })
+    $seconds = [math]::Round(([DateTime]::UtcNow - $At).TotalSeconds, 1)
+    Add-LabResult -Name "$Label`: WSL's machine runs after the order" -Observed (Test-WslMachine) -Expected $false -Note "$WslContract, 1; read $seconds s after it"
+    # The agent's own lines, some milliseconds before the order's end where WSL was off already. An
+    # order is `done` with WSL on too, and no line says that the host is then partly isolated: only a
+    # line that says isolated counts.
+    $from = $At.AddSeconds(-5)
+    [void](Wait-LabCondition -Describe 'the agent says that WSL is off, and the host isolated' -TimeoutSeconds $limit -Condition {
+            @(Find-AgentLine $WslOff $from).Count -gt 0 -and (Get-LabField (Get-LabLast (Find-AgentLine $StateChanged $from)) 'isolation') -eq 'isolated'
+        })
+    $line = Get-LabFirst (Find-AgentLine $WslOff $from)
+    $seconds = 'no data'
+    if ($line) { $seconds = [math]::Round(($line.Time - $At).TotalSeconds, 1) }
+    Add-LabResult -Name "$Label`: seconds from the order to the agent's line that WSL is off" -Observed $seconds
+    Add-LabResult -Name "$Label`: the agent says that WSL is off within 2 minutes and a heartbeat" -Observed ($null -ne $line -and $seconds -le $limit) -Expected $true -Note "$WslContract, 1"
+    $word = Get-LabField (Get-LabLast (Find-AgentLine $StateChanged $from)) 'isolation'
+    if (-not $word) { $word = 'no line: partial' }
+    Add-LabResult -Name "$Label`: what the agent says the host is" -Observed $word -Expected 'isolated' -Note "$WslContract, 1"
+    Add-WslPolicy $Label '0; a record'
+    Add-LabResult -Name "$Label`: wsl.exe, which held the connection, has ended" -Observed ($script:Hold.WaitForExit(15000)) -Expected $true
+    Read-Refusal $Label
+    $before = $At.AddSeconds(-45)
+    if ($before -lt $script:HoldFrom) { $before = $script:HoldFrom }
+    Add-Window "$Label, before the order" $before $At -Hold 'some'
+    # Under a second as read on the runners: 5 leaves room for the clocks, and then 30 lines are missed.
+    Start-Sleep -Milliseconds ([int][math]::Max(1, ($At.AddSeconds(35) - [DateTime]::UtcNow).TotalMilliseconds))
+    Add-Window "$Label, after the order" $At.AddSeconds(5) ([DateTime]::UtcNow) -Hold 'none'
+}
+
+# After the end of an isolation: the policy is what it was, WSL starts and has its network.
+function Confirm-WslBack {
+    param([string]$Label, [string]$Contract)
+    [void](Wait-LabCondition -Describe "WSL's policy is what it was" -TimeoutSeconds 60 -Condition { (Get-WslPolicy) -eq $State.wslPolicy })
+    Add-WslPolicy $Label $State.wslPolicy
+    $took = Wait-LabCondition -Describe 'WSL starts' -TimeoutSeconds 30 -Condition { $script:Start = Start-Guest; $script:Start.Word -eq 'started' }
+    Add-LabResult -Name "$Label`: a start of WSL" -Observed $script:Start.Word -Expected 'started' -Note "$Contract; waited $took s"
+    [void](Read-Guest -Label "WSL, $Label" -Mode 'mirrored' -Baseline $State.guestBaseline -Expect 'ok' -Contract $Contract)
+}
+
+# The runbook's command, word for word (docs/operations/response.md, response: wsl-give-back).
+function Invoke-GiveBack {
+    & {
+        $ErrorActionPreference = 'Stop'
+        $record = 'HKLM:\SOFTWARE\CyberGuard\Agent\Isolation'
+        $policy = 'HKLM:\SOFTWARE\Policies\WSL'
+        if (-not (Test-Path $record)) { return 'There is no record. Nothing was changed.' }
+        $before = (Get-Item $record).GetValue('AllowWSL')
+        $now = if (Test-Path $policy) { (Get-Item $policy).GetValue('AllowWSL') }
+        if ($now -isnot [int] -or $now -ne 0) {
+            'The policy does not turn WSL off. It was left as it is.'
+        } elseif ($before -is [int] -and $before -eq 0) {
+            'WSL was off before the isolation. The policy was left as it is.'
+        } else {
+            Remove-ItemProperty $policy -Name AllowWSL
+            'WSL is allowed again.'
+        }
+        Remove-Item $record
+        'The record was removed.'
+    }
+}
+
 function Remove-Guest {
     if ($State.wslConfig) {
         $former = Join-Path $Live 'wslconfig.former'
@@ -799,9 +966,17 @@ function Remove-Guest {
         Save-State
         Write-LabLog '.wslconfig is as it was'
     }
-    if (-not (Test-Guest)) { return }
-    [void](Invoke-LabNative -Name 'wsl-shutdown' -FilePath 'wsl.exe' -Arguments '--shutdown')
-    [void](Invoke-LabNative -Name 'wsl-unregister' -FilePath 'wsl.exe' -Arguments "--unregister $Guest")
+    Remove-Item -LiteralPath "$FilesDir\guest-probe.sh", "$FilesDir\guest-hold.sh" -ErrorAction SilentlyContinue
+    if (Test-Guest) {
+        [void](Wait-LabCondition -Describe 'the distribution is gone' -TimeoutSeconds 60 -IntervalSeconds 3 -Condition {
+                [void](Invoke-LabNative -Name 'wsl-shutdown' -FilePath 'wsl.exe' -Arguments '--shutdown')
+                [void](Invoke-LabNative -Name 'wsl-unregister' -FilePath 'wsl.exe' -Arguments "--unregister $Guest")
+                -not (Test-Guest)
+            })
+        if (Test-Guest) { throw "the distribution $Guest is still there: wsl.exe --unregister $Guest" }
+    }
+    $State.guest = $false
+    Save-State
 }
 
 function Test-Guest {
@@ -814,6 +989,8 @@ function Test-Guest {
 # ---------------------------------------------------------------------------------------------
 
 function Invoke-Prepare {
+    # The state says that a .wslconfig was put aside, or that the distribution is there: a new one would forget it.
+    if ((Get-LabProp $State 'wslConfig') -or (Get-LabProp $State 'guest')) { Exit-Lab -Code 1 -Message 'a run before this one was not undone: run -Step restore first' }
     Save-LabMachine -TimeServer (Get-LabParam 'timeServer')
     Save-LabBuild -Commit (Get-LabParam 'commit') -Tree (Get-LabParam 'tree') -Files @()
     if ((Get-LabService).State -ne 'Running') { Exit-Lab -Code 1 -Message 'the agent does not run: install and enroll it first' }
@@ -837,6 +1014,7 @@ function Invoke-Prepare {
     $script:State = [pscustomobject]@{
         labHost = [Environment]::MachineName; preparedUtc = Format-LabUtc ([DateTime]::UtcNow); peer = $peer; resolver = $resolver[0]
         baseline = @(); peerBaseline = @(); windows = @(); phase = 'ready'; actedUtc = $null; vpnInstalled = $false; vpnPid = 0; wslConfig = $null
+        guest = $false; guestBaseline = @(); wslPolicy = $null
     }
     Save-State
 
@@ -886,7 +1064,7 @@ function Invoke-Reboot {
 
 function Invoke-Resume {
     $phase = $State.phase
-    if (@('reboot-acted', 'msiexec-acted') -notcontains $phase) { Write-LabLog "nothing to finish (phase $phase)"; return }
+    if (@('reboot-acted', 'wsl-acted', 'msiexec-acted') -notcontains $phase) { Write-LabLog "nothing to finish (phase $phase)"; return }
     Show-Line 'Windows has started and the step goes on by itself. Run nothing yet: wait for DONE.'
     $label = 'restarted while isolated'
     if ($phase -eq 'msiexec-acted') { $label = 'restarted after msiexec' }
@@ -901,13 +1079,18 @@ function Invoke-Resume {
     Add-LabResult -Name "$label`: seconds from the start of Windows to PE's probe" -Observed ([math]::Round(($began - $boot).TotalSeconds, 1)) -Note 'no program of PE can say what passed before; the peer can'
     # What H1 gets before PE's probe runs is read, not judged: SPEC-037 leaves it to this reading.
     Add-Window "$label, from the restart to PE's probe" $acted $began ''
-    if ($phase -eq 'reboot-acted') {
-        Add-SignedIn "$label, at the start"
+    if ($phase -ne 'msiexec-acted') {
+        if ($phase -eq 'reboot-acted') { Add-SignedIn "$label, at the start" }
         $took = Wait-LabCondition -Describe 'the service runs' -TimeoutSeconds 300 -Condition { (Get-LabService).State -eq 'Running' }
         Add-LabResult -Name "$label`: the service runs" -Observed ($null -ne $took) -Expected $true
         Wait-Beat $label $boot
         Measure-Cut $label 'SPEC-037 E15 2' ([DateTime]$began.AddSeconds(5)) -NoAgent
         [void](Get-FilterCount $label 'some')
+    }
+    if ($phase -eq 'wsl-acted') {
+        Add-WslPolicy $label '0; a record'
+        Add-LabResult -Name "$label`: WSL's machine runs" -Observed (Test-WslMachine) -Expected $false -Note "$WslContract, 2"
+    } elseif ($phase -eq 'reboot-acted') {
         [void](Stop-LabService)
         Add-LabResult -Name "$label`: the service is stopped" -Observed (Get-LabService).State -Expected 'Stopped'
         Measure-Cut "$label, the service stopped" 'SPEC-037 E15 2' -NoAgent
@@ -918,6 +1101,7 @@ function Invoke-Resume {
     } else {
         Confirm-Network $label 'SPEC-037 E15 5; SPEC-024 second Amendment 2026-12-25, 7' 240
         [void](Get-FilterCount $label)
+        if ($State.guest) { Add-WslPolicy $label '0; a record'; return }
         Invoke-LocalRelease
         [void](Get-FilterCount "$label, released" 'none')
         Invoke-Setup 'install'
@@ -984,7 +1168,15 @@ function Invoke-Vpn {
         })
     Add-LabResult -Name 'vpn: the agent reaches the server through the tunnel alone' -Observed ($script:Ways -join ',') -Expected $script:Tunnel
 
+    if ($State.guest) {
+        # WSL is left alone where the server's adapter could lead to the host's own machines: one that is no
+        # card, has a hardware address of its own and no default route (SPEC-037, its second Amendment 2026-12-26, 3).
+        $way = Get-NetAdapter -InterfaceIndex (Find-NetRoute -RemoteIPAddress $script:Tunnel | Select-Object -First 1).InterfaceIndex -ErrorAction SilentlyContinue
+        Add-LabResult -Name 'vpn: the tunnel''s adapter has a hardware address' -Observed ([bool]("$(Get-LabProp $way 'MacAddress')" -replace '[0:-]')) -Expected $false -Note "$(Get-LabProp $way 'InterfaceDescription')"
+        Start-Hold 'vpn'
+    }
     $at = Enter-Isolation 'vpn' -Vpn
+    if ($State.guest) { Confirm-WslOff 'vpn' $at }
     Measure-Cut 'vpn, isolated' 'SPEC-037 E15 4' -NoAgent
     [void](Wait-LabCondition -Describe 'the agent undid the isolation' -TimeoutSeconds 480 -IntervalSeconds 2 -Condition { @(Find-AgentLine $Undone $at).Count -gt 0 })
     $line = Get-LabFirst (Find-AgentLine $Undone $at)
@@ -995,6 +1187,7 @@ function Invoke-Vpn {
     Add-LabResult -Name 'vpn: what the agent says' -Observed (Get-LabField $line 'isolation') -Expected 'undone' -Note 'SPEC-037 E15 4'
     Add-LabResult -Name 'vpn: heartbeats the server answered while isolated' -Observed @(Find-AgentLine $BeatSent $at.AddSeconds(5) | Where-Object { $line -and $_.Time -lt $line.Time }).Count -Expected 0 -Note 'the isolation cut the tunnel'
     if (-not $line) { Invoke-LocalRelease }
+    if ($State.guest) { Confirm-WslBack 'undone after 5 minutes' "$WslContract, 3" }
     # The heartbeat that carries the state goes through the tunnel, up again.
     if ($line) { Wait-Beat 'vpn, undone' $line.Time }
     Add-LabResult -Name 'vpn: openvpn.exe ran throughout' -Observed (-not $vpn.HasExited) -Expected $true
@@ -1004,36 +1197,62 @@ function Invoke-Vpn {
 }
 
 function Invoke-Wsl {
-    $env:WSL_UTF8 = '1'
+    if ((Get-WslPolicy) -match '^0;') { Stop-Step 'WSL is off here already: PE is isolated, or a policy turns it off' }
     Remove-Guest
     [void](Invoke-LabNative -Name 'wsl-version' -FilePath 'wsl.exe' -Arguments '--version' -TimeoutSeconds 60)
     [System.IO.File]::WriteAllText((Join-Path $FilesDir 'guest-probe.sh'), ($GuestProbe -replace "`r", '') + "`n")
+    [System.IO.File]::WriteAllText((Join-Path $FilesDir 'guest-hold.sh'), ($GuestHold -replace "`r", '') + "`n")
     $rootfs = @(Get-ChildItem -Path (Join-Path $FilesDir 'rootfs*') -File)[0].FullName
     $run = Invoke-LabNative -Name 'wsl-import' -FilePath 'wsl.exe' -Arguments "--import $Guest $FilesDir\guest $rootfs --version 2" -TimeoutSeconds 600
-    if ($run.ExitCode -ne 0) { Stop-Step 'the distribution was not imported (WSL needs the restart after its installation)' }
+    if ($run.ExitCode -ne 0) { Stop-Step 'the distribution was not imported (WSL needs a restart after its installation)' }
+    $State.guest = $true
+    $State.wslPolicy = Get-WslPolicy
+    Save-State
+    Add-WslPolicy 'wsl, before' 'absent; no record'
 
-    Set-GuestNetwork 'nat'
-    $nat = Read-Guest -Label 'WSL with NAT, before' -Mode 'nat' -Expect 'ok'
     Set-GuestNetwork 'mirrored'
-    $mirrored = Read-Guest -Label 'WSL mirrored, before' -Mode 'mirrored' -Expect 'ok'
-    [void](Enter-Isolation 'wsl')
-    $contract = 'SPEC-037 E15 6; its second Amendment 2026-12-25, 1'
-    [void](Read-Guest 'WSL mirrored, started while isolated' 'mirrored' $mirrored '' "$contract`: read here, not decided")
-    Set-GuestNetwork 'nat'
-    [void](Read-Guest 'WSL with NAT, started while isolated' 'nat' $nat 'cut' $contract)
+    $State.guestBaseline = @(Read-Guest -Label 'WSL mirrored, before' -Mode 'mirrored' -Expect 'ok')
+    Save-State
+    Start-Hold 'wsl'
+    $at = Enter-Isolation 'wsl'
+    Confirm-WslOff 'wsl' $at
+    Measure-Cut 'wsl, isolated' "$WslContract, 1"
+    Restart-Pc 'wsl-acted' 'Sign in when you like: this window opens again. Run nothing until it says DONE, some 3 minutes after the start.'
+}
+
+# In the operator's session: SYSTEM, which the startup task is, has no WSL of its own to start.
+function Invoke-WslBack {
+    $label = 'restarted while isolated'
+    if ((Get-WslPolicy) -ne '0; a record') { Stop-Step "WSL is not off by an isolation ($(Get-WslPolicy)): -Step wsl leaves it so" }
+    Read-Refusal $label
+    [void](Wait-Order 'release' "$WslContract, 3")
+    Confirm-Network 'released from the server' 'SPEC-037 E15 3'
+    [void](Get-FilterCount 'released from the server' 'none')
+    Confirm-WslBack 'released from the server' "$WslContract, 3"
+
+    Start-Hold 'released on the host'
+    $at = Enter-Isolation 'released on the host'
+    Confirm-WslOff 'released on the host' $at
+    [void](Stop-LabService)
+    $since = [DateTime]::UtcNow
     Invoke-LocalRelease
-    Confirm-Network 'wsl, released' 'SPEC-037 Operational 9'
-    [void](Read-Guest 'WSL with NAT, released' 'nat' $nat 'ok' $contract)
-    Remove-Guest
+    Confirm-WslBack 'released on the host' "$WslContract, 3"
+    Confirm-Network 'released on the host' 'SPEC-037 E15 3'
+    [void](Get-FilterCount 'released on the host' 'none')
+    [void](Start-LabService)
+    Wait-Beat 'released on the host' $since
 }
 
 function Invoke-Uninstall {
-    [void](Enter-Isolation 'uninstall')
+    if ($State.guest) { Start-Hold 'uninstall' }
+    $at = Enter-Isolation 'uninstall'
+    if ($State.guest) { Confirm-WslOff 'uninstall' $at }
     Measure-Cut 'before the uninstallation' 'SPEC-037 E15 1'
     Invoke-Setup 'uninstall'
     Confirm-Network 'uninstalled while isolated' 'SPEC-037 E15 5; SPEC-024 second Amendment 2026-12-25, 6'
     [void](Get-FilterCount 'uninstalled while isolated' 'none')
     Add-LabResult -Name 'uninstalled: the service exists' -Observed (Get-LabService).Exists -Expected $false
+    if ($State.guest) { Confirm-WslBack 'uninstalled while isolated' "$WslContract, 4" }
     Invoke-Setup 'install'
 }
 
@@ -1042,35 +1261,58 @@ function Invoke-Msiexec {
     if ($msi.Count -ne 1) { Exit-Lab -Code 1 -Message "$($msi.Count) MSI packages of CyberGuard are registered, not one" }
     # Now, so that the startup task needs no drive the operator may have taken away.
     [void](Get-Setup)
-    [void](Enter-Isolation 'msiexec')
+    if ($State.guest) { Start-Hold 'msiexec' }
+    $at = Enter-Isolation 'msiexec'
+    if ($State.guest) { Confirm-WslOff 'msiexec' $at }
     Measure-Cut 'before msiexec' 'SPEC-037 E15 1'
     $run = Invoke-LabNative -Name 'msiexec' -FilePath 'msiexec.exe' -Arguments "/x $($msi[0]['key']) /qn /norestart" -TimeoutSeconds 600
     Add-LabResult -Name 'msiexec /x, exit code' -Observed $run.ExitCode -Expected 0, 3010
     Add-LabResult -Name 'removed with msiexec: the service exists' -Observed (Get-LabService).Exists -Expected $false
     Measure-Cut 'removed with msiexec' 'SPEC-024 second Amendment 2026-12-25, 7: the filters stay until the next start' -NoAgent
     [void](Get-FilterCount 'removed with msiexec' 'some')
+    if ($State.guest) { Add-WslPolicy 'removed with msiexec' '0; a record' }
     Restart-Pc 'msiexec-acted' 'Sign in when you like: this window opens again. Run nothing until it says DONE, some 5 minutes after the start.'
+}
+
+function Invoke-ByHand {
+    if (-not $State.guest) { Stop-Step 'there is no distribution of -Step wsl' }
+    $label = 'removed with msiexec and restarted'
+    Add-LabResult -Name "$label`: the service exists" -Observed (Get-LabService).Exists -Expected $false
+    Add-WslPolicy $label '0; a record'
+    Read-Refusal $label
+    $said = @(Invoke-GiveBack) -join ' '
+    Add-LabResult -Name "$label`: what the runbook's command says" -Observed $said -Expected 'WSL is allowed again. The record was removed.' -Note "$WslContract, 4; docs/operations/response.md, WSL and the record"
+    Confirm-WslBack "after the runbook's command" "$WslContract, 4"
+    Invoke-LocalRelease
+    [void](Get-FilterCount $label 'none')
+    Invoke-Setup 'install'
 }
 
 # Each part on its own, so that one that fails does not keep PE cut or the rest in place.
 function Invoke-Restore {
     $script:Failed = @()
     $parts = [ordered]@{
-        'the isolation' = { Invoke-LocalRelease }
+        'the isolation' = { Invoke-LocalRelease; if (-not $script:Released) { throw 'cg-agent.exe --release-isolation did not end with 0' } }
+        'WSL''s policy' = { if ((Get-WslPolicy) -eq '0; a record') { [void](Invoke-GiveBack) } }
         'the tunnel'    = { Remove-Tunnel }
         'OpenVPN'       = { if ($State.vpnInstalled) { [void](Invoke-LabNative -Name 'openvpn-remove' -FilePath 'msiexec.exe' -Arguments "/x $FilesDir\openvpn.msi /qn /norestart" -TimeoutSeconds 600); $State.vpnInstalled = $false; Save-State } }
-        'WSL'           = { Remove-Guest; Remove-Item -LiteralPath "$FilesDir\guest-probe.sh" -ErrorAction SilentlyContinue }
+        'WSL'           = { Remove-Guest }
         'the service'   = { if ((Get-LabService).State -eq 'Stopped') { [void](Start-LabService) } }
         'the peer'      = { if ($State.peer -and @($State.windows).Count -gt 0) { Read-Peer } }
         'the resume'    = { Remove-Task $ResumeTask; Remove-Task $WindowTask; $State.phase = 'ready'; Save-State }
         'the probe'     = { Stop-Probe }
         'the rules'     = { Remove-Rules }
-        'the copies'    = { Remove-Item -Path "$Live\*.exe", "$Live\*.ps1", "$Live\e15-params.json" -ErrorAction SilentlyContinue }
+        # The executable stays where it could not release: after msiexec it is the only one.
+        'the copies'    = {
+            Remove-Item -Path "$Live\cg-e15-*.exe", "$Live\*.ps1", "$Live\e15-params.json" -ErrorAction SilentlyContinue
+            if ($script:Failed -notcontains 'the isolation') { Remove-Item -LiteralPath "$Live\cg-agent.exe" -ErrorAction SilentlyContinue }
+        }
     }
     foreach ($name in $parts.Keys) {
         try { & $parts[$name] } catch { $script:Failed += $name; Write-LabLog "$name`: $($_.Exception.Message)" }
     }
     [void](Get-FilterCount 'restored' 'none')
+    if ($State.wslPolicy) { Add-WslPolicy 'restored' $State.wslPolicy }
     $left = @(Get-ScheduledTask -TaskName 'CG-Lab-E15-*' -ErrorAction SilentlyContinue).Count + @(Get-NetFirewallRule -Name 'CG-Lab-E15-*' -ErrorAction SilentlyContinue).Count
     Add-LabResult -Name 'restored: tasks and rules of E15 left' -Observed $left -Expected 0
     $took = Wait-LabCondition -Describe 'PE reaches the internet and the server' -TimeoutSeconds 60 -IntervalSeconds 2 -Condition { $h1 = Resolve-Server; $h1 -and (Test-Tcp $NetAddress 80) -and (Test-Tcp $h1 $ServerPort) }
@@ -1091,7 +1333,7 @@ try {
     if ($State -and $State.labHost -ne [Environment]::MachineName) { Exit-Lab -Code 1 -Message "$StatePath names $($State.labHost), not this machine" }
     if (-not $State -and $Step -eq 'restore') {
         [void][System.IO.Directory]::CreateDirectory($Live)
-        $State = [pscustomobject]@{ labHost = [Environment]::MachineName; peer = $null; windows = @(); phase = 'ready'; vpnInstalled = $false; vpnPid = 0; wslConfig = $null }
+        $State = [pscustomobject]@{ labHost = [Environment]::MachineName; peer = $null; windows = @(); phase = 'ready'; vpnInstalled = $false; vpnPid = 0; wslConfig = $null; guest = $false; wslPolicy = $null }
     }
     if (-not $State -and $Step -ne 'prepare') { Exit-Lab -Code 1 -Message 'run -Step prepare first' }
     if (-not $startup -and $State -and $State.phase -ne 'ready') {
@@ -1099,6 +1341,8 @@ try {
         $State = Read-State
         if ($State.phase -ne 'ready' -and @('prepare', 'restore') -notcontains $Step) { Stop-Step "the step before did not finish ($($State.phase))" }
     }
+    # wsl.exe writes UTF-16 without it.
+    $env:WSL_UTF8 = '1'
     switch ($Step) {
         'prepare' { Invoke-Prepare }
         'isolated' { Invoke-Isolated }
@@ -1106,8 +1350,10 @@ try {
         'released' { Invoke-Released }
         'vpn' { Invoke-Vpn }
         'wsl' { Invoke-Wsl }
+        'wsl-back' { Invoke-WslBack }
         'uninstall' { Invoke-Uninstall }
         'msiexec' { Invoke-Msiexec }
+        'by-hand' { Invoke-ByHand }
         'restore' { Invoke-Restore }
         'probe' {
             Write-LabLog "the computer is kept awake while this runs: $([CgLab.Native]::KeepAwake())"

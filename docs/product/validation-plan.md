@@ -1200,3 +1200,21 @@ The E12 row above (2026-12-20) stands: E17 ran the ladder again, on a newer buil
 ### What a restart while isolated did to the Wi-Fi
 
 After a restart of an isolated PE, Windows' NCSI log (event 4042) read capability 1 where it read 2 after the release that ended each of the two readings. About 32 s after the connection WLAN AutoConfig logged a recovery from limited connectivity (4003) and the adapter was away 7 s; 65 s after the reconnection Windows disconnected it (8003, reason 13) for 69 s. In the second reading the pair came again 6 min 26 s later; in the first, the next recovery came 7 min 8 s after the one before, and the release followed it. Read in two restarts of two. In the isolations made without a restart, the longest 5 minutes, the Wi-Fi did not drop. PE's log holds the same pair on 2026-12-25, before the agent was installed. The isolation permits none of NCSI's probes (SPEC-037 §Operational §5); that this is what sets Windows off is an inference. Which component asks for the second disconnection is not established.
+
+## Results of 2026-12-27: an isolation turns WSL off
+
+E15's step 6, read again as SPEC-037's Amendment 2026-12-26 asks. PE and S are those of the day before; the agent is `77386e1` as 0.10.2, unsigned. WSL is 2.6.3, with a distribution of mirrored networking, the mode that was not cut on 2026-12-26. Both computers were on a home Wi-Fi. A distribution ran before each order with a connection to H1 open, a line each second on it. Manuel ran the steps on PE; the orders were sent through the product's API as PE asked for them. The evidence is on H1, outside this repository.
+
+353 readings, 10 not as expected, and none of those is WSL's.
+
+| What the amendment asks | Verdict | What it showed | Not read |
+|---|---|---|---|
+| 1. A distribution that runs when the order comes | Pass, 5 of 5 | WSL's machine was gone when it was looked for, 0.9 to 1.6 s after the order ended. H1 got no line after the order's end, by the two clocks. In the four that the server could hear of, it read `partial` first and `isolated` 4 to 7 s later, at the agent's next reading | Docker Desktop; a distribution with systemd, or one being imported |
+| 2. A start while isolated | Pass, 6 of 6 | Refused by the policy after each of the five orders and, after a restart, at the first try with a user signed in | The first moments after that restart: the first try came some 9 minutes after it |
+| 3. Given back by an order, by the release on the host with the service stopped, and by the 5 minutes without an answer | Pass | The policy's value and the record were gone each time. WSL started 2.6 to 3.5 s after it was asked, with its network whole. The undo came at 300 s, through a VPN | A VPN whose adapter has a hardware address of its own |
+| 4. The uninstallation, and `msiexec` | Pass | Uninstalled: WSL started, with its network. Removed with `msiexec` and restarted: the network was back, WSL was refused, and the runbook's command gave it back: a start took 4.9 s | A record that cannot be understood |
+
+The ten others:
+
+- **Eight are H1's echo requests.** The Wi-Fi lost 12 to 16 % of them before the orders, more than the reading allows for a baseline: four readings say so, and four that follow are not judged. H1 got no answer to one in any isolated stretch. The TCP attempts, four a second, had their baseline each time and were cut.
+- **Two are of the restart while isolated.** PE was not on the Wi-Fi until its user connected it, since the day before it had been told not to connect to it by itself: the server did not answer the agent, nor the resolver PE. The isolation and WSL's policy were in force all the while.
