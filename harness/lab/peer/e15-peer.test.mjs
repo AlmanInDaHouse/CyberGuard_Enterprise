@@ -69,13 +69,17 @@ test('a connection is ok or refused, and an echo is told from an unreachable', a
 
 test('the listener echoes, gives its lines, and answers nothing else', async (t) => {
   const lines = [0, 30].map((second) => JSON.stringify({ at: stamp(second), from: 'h1', kind: 'change', probe: 'tcp', result: 'ok', was: null }));
-  const server = listener('127.0.0.1', lines);
+  const written = [];
+  const server = listener('127.0.0.1', lines, (line) => written.push(line));
   t.after(() => server.close());
   const port = await listening(server);
   const [echoed, now, ...rest] = (await ask(port, 'echo 1\nlines\n')).trim().split('\n');
   assert.equal(echoed, 'echo 1');
   assert.equal(JSON.parse(now).kind, 'now');
   assert.deepEqual(rest, lines);
+  // WSL's connection: each line is written down, nothing comes back, and another form ends it.
+  assert.equal(await ask(port, 'wsl 0\nwsl 1\nwsl x\nwsl 2\n'), '');
+  assert.deepEqual(written.map(({ from, kind, n }) => [from, kind, n]), [['h1', 'wsl', 0], ['h1', 'wsl', 1]]);
   assert.equal(await ask(port, 'GET / HTTP/1.1\r\n\r\n'), '');
   assert.equal(await ask(port, 'x'.repeat(500)), '');
   // Any other machine is closed without a word.

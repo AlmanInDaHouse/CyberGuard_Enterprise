@@ -20,7 +20,8 @@
 // A result is `ok`; `refused`, an answer too, since PE's stack sent it; or that nothing came back.
 //
 // It also listens on --port, for PE alone. A line `echo <text>` is sent back, for the connection
-// PE's probe holds open; `lines` is answered with this clock and every line so far, so that PE's
+// PE's probe holds open; `wsl <n>`, from the connection a distribution of PE's holds open, is written
+// down as {"at":"...Z","from":"h1","kind":"wsl","n":<n>}; `lines` is answered with this clock and every line so far, so that PE's
 // script reads them once it has its network back.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
@@ -114,7 +115,7 @@ export function echo(host, limit = ECHO_MS) {
 }
 
 // The listener: PE's connections alone, a line at a time.
-export function listener(pe, lines) {
+export function listener(pe, lines, write = () => {}) {
   return net.createServer((socket) => {
     socket.on('error', () => socket.destroy());
     if (socket.remoteAddress?.replace(/^::ffff:/, '') !== pe) return void socket.destroy();
@@ -128,6 +129,8 @@ export function listener(pe, lines) {
       for (const line of asked) {
         if (line.startsWith('echo ') && line.length <= LINE_MAX) {
           socket.write(`${line.trim()}\n`);
+        } else if (/^wsl \d{1,6}$/.test(line)) {
+          write({ at: new Date().toISOString(), from: 'h1', kind: 'wsl', n: Number(line.slice(4)) });
         } else if (line.trim() === 'lines') {
           const now = JSON.stringify({ at: new Date().toISOString(), from: 'h1', kind: 'now' });
           return void socket.end(`${[now, ...lines].join('\n')}\n`);
@@ -145,7 +148,7 @@ export async function run({ pe, listen, port, minutes, out }) {
     appendFileSync(out, `${text}\n`);
     if (line.kind === 'change') console.log(`${line.at} ${line.probe}: ${line.result}`);
   };
-  const server = listener(pe, lines);
+  const server = listener(pe, lines, write);
   await new Promise((resolve, reject) => server.once('error', reject).listen(port, listen, resolve));
   write({ at: new Date().toISOString(), from: 'h1', kind: 'start' });
   const tally = new Tally('h1');

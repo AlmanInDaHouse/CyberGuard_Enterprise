@@ -48,7 +48,7 @@ const change = (seconds, probe, result) => JSON.stringify({ at: at(seconds), fro
 const minute = (seconds) => JSON.stringify({ at: at(seconds), from: 'pe', kind: 'minute', results: {} });
 
 test('the guard refuses this host at every step, with the mark\'s reason alone', { skip: skip || existsSync('C:/cg-lab/lab-host.json') }, () => {
-  for (const step of ['isolated', 'reboot', 'wsl', 'restore', 'probe']) {
+  for (const step of ['isolated', 'reboot', 'wsl', 'wsl-back', 'by-hand', 'restore', 'probe']) {
     const run = spawnSync('powershell.exe', [...arguments_, '-File', script, '-ParameterFile', path.join(here, 'lab-params.example.pe.json'), '-Step', step], { encoding: 'utf8', timeout: 60000 });
     assert.equal(run.status, 2, run.stderr);
     assert.match(run.stderr.trim(), new RegExp(`^e15 ${step}: refused: the lab mark C:.cg-lab.lab-host\\.json is absent: this is not a marked lab host$`));
@@ -57,7 +57,7 @@ test('the guard refuses this host at every step, with the mark\'s reason alone',
 });
 
 test('every step says what the operator does; the agent\'s lines and its provider are the agent\'s', { skip }, () => {
-  const read = psJson(`[ordered]@{ steps = @($steps); plan = @($Plan.Keys); operator = @($Plan.Values | ForEach-Object { $_[0] }); lines = @($OrderEnded, $Confirmed, $Undone, $RemovedHere, $StateChanged, $BeatSent) }`);
+  const read = psJson(`[ordered]@{ steps = @($steps); plan = @($Plan.Keys); operator = @($Plan.Values | ForEach-Object { $_[0] }); lines = @($OrderEnded, $Confirmed, $Undone, $RemovedHere, $StateChanged, $BeatSent, $WslOff) }`);
   assert.deepEqual([...read.plan].sort(), [...read.steps].sort());
   assert.ok(read.operator.every(Boolean));
   const source = readdirSync(response, { recursive: true }).filter((name) => name.endsWith('.rs')).map((name) => readFileSync(path.join(response, name), 'utf8')).join('\n');
@@ -155,11 +155,142 @@ test('the filters, the hosts file, the tunnel\'s file and its log', { skip }, ()
   assert.equal(read.noTunnel, '');
 });
 
+test('a refusal by the policy is told from another failure, and WSL\'s lines are counted', { skip }, () => {
+  const wsl = (seconds) => JSON.stringify({ at: at(seconds), from: 'h1', kind: 'wsl', n: seconds });
+  const read = psJson(`
+    $lines = @(ConvertFrom-ProbeText $env:CG_T_LINES)
+    $zero = ConvertFrom-LabUtc '${at(0)}'
+    [ordered]@{
+      refused = Get-StartWord -1 'This program is blocked by group policy. Error code: Wsl/ERROR_ACCESS_DISABLED_BY_POLICY'
+      started = Get-StartWord 0 'cg-e15-started'
+      other = Get-StartWord 1 'Error code: Wsl/Service/E_UNEXPECTED'
+      before = Measure-HoldLine $lines $zero $zero.AddSeconds(3)
+      after = Measure-HoldLine $lines $zero.AddSeconds(8) $zero.AddSeconds(80)
+      nothing = Measure-HoldLine @() $zero $zero.AddSeconds(80)
+    }`, { CG_T_LINES: [wsl(0), wsl(1), wsl(2), change(2, 'tcp', 'timeout'), wsl(3), minute(60)].join('\n') });
+  assert.deepEqual(read, { refused: 'refused by a policy', started: 'started', other: 'exit 1', before: 4, after: 0, nothing: 0 });
+});
+
+test('WSL\'s policy, its record, its machine and the runbook\'s command are the product\'s', { skip }, () => {
+  const text = readFileSync(script, 'utf8').replaceAll('\r', '');
+  const product = readFileSync(path.join(response, 'response', 'wsl_policy.rs'), 'utf8');
+  for (const [name, key] of [['POLICY', 'SOFTWARE\\Policies\\WSL'], ['RECORD', 'SOFTWARE\\CyberGuard\\Agent\\Isolation']]) {
+    assert.ok(product.includes(`const ${name}: &str = r"${key}";`), name);
+    assert.ok(text.includes(`-LiteralPath 'HKLM:\\${key}'`), key);
+  }
+  assert.ok(product.includes('const MACHINE: &str = "vmmemWSL";') && text.includes("Get-Process -Name 'vmmemWSL'"));
+  const runbook = readFileSync(path.join(here, '..', '..', '..', 'docs', 'operations', 'response.md'), 'utf8').replaceAll('\r', '');
+  const command = /<!-- response: wsl-give-back -->\n\n```powershell\n([\s\S]*?)\n```/.exec(runbook)[1];
+  const own = /^function Invoke-GiveBack \{\n([\s\S]*?)\n\}$/m.exec(text)[1].split('\n').map((line) => line.replace(/^ {4}/, '')).join('\n');
+  assert.equal(own, command);
+});
+
+// The steps that read WSL, one after another, on a Windows that is made up: what an isolation and its
+// ends do to WSL is replaced, and so is every command.
+function wslSteps(extra = '') {
+  return psJson(`
+    $script:Lab = [pscustomobject]@{ DryRun = $false; Evidence = 'none'; Params = [pscustomobject]@{}; Pending = @{}; Unwritten = @{} }
+    $results = New-Object System.Collections.Generic.List[object]; $calls = New-Object System.Collections.Generic.List[string]
+    $W = @{ policy = 'absent; no record'; machine = $false; from = [DateTime]::UtcNow; installed = $true }
+    $State = [pscustomobject]@{ peer = '192.0.2.1'; phase = 'ready'; actedUtc = Format-LabUtc ([DateTime]::UtcNow); preparedUtc = Format-LabUtc ([DateTime]::UtcNow); baseline = @(); windows = @(); wslConfig = $null; guest = $false; guestBaseline = @(); wslPolicy = $null }
+    $FilesDir = $env:CG_T_DIR; $NetAddress = '1.1.1.1'; $Port = 47815; $StatePath = 'none'; $ProbeFile = 'none'; $NowPath = 'none'; $Live = $env:CG_T_DIR
+    [System.IO.File]::WriteAllText((Join-Path $FilesDir 'rootfs.tar.gz'), '')
+    function Isolate { $W.policy = '0; a record'; $W.machine = $false; $W.from = [DateTime]::UtcNow; return $W.from }
+    function Free { $W.policy = 'absent; no record' }
+    function Write-LabLog { }
+    function Show-Line { }
+    function Save-State { }
+    function Set-GuestNetwork { }
+    function Remove-Guest { $State.guest = $false }
+    function Add-SignedIn { }
+    function Wait-Beat { }
+    function Get-Setup { }
+    function Show-Waiting { }
+    function Confirm-Network { param($Label) $calls.Add("network $Label") }
+    function Measure-Cut { param($Label) $calls.Add("cut $Label") }
+    function Get-FilterCount { return 0 }
+    function Get-LabInstalledProducts { @{ key = '{00000000-0000-0000-0000-000000000000}'; bundleCachePath = $null } }
+    function Get-LabService { [pscustomobject]@{ Exists = $W.installed; State = 'Running' } }
+    function Stop-LabService { $calls.Add('service stopped') }
+    function Start-LabService { $calls.Add('service started') }
+    function Stop-Step { param($Why) throw "stopped: $Why" }
+    function Restart-Pc { param($Phase) $calls.Add("restart $Phase"); $State.phase = $Phase }
+    function Get-CimInstance { [pscustomobject]@{ LastBootUpTime = (Get-Date).AddSeconds(-30) } }
+    function Read-LabSharedBytes { return , ([byte[]]@()) }
+    function ConvertFrom-ProbeText { [pscustomobject]@{ Time = [DateTime]::UtcNow.AddSeconds(60); Kind = 'start'; Probe = ''; Result = '' } }
+    function Wait-LabCondition { param($Describe, $Condition, $TimeoutSeconds, $IntervalSeconds) if (& $Condition) { return 1.0 } }
+    function Add-LabResult { param($Name, $Observed, $Expected, $Note)
+      $off = $PSBoundParameters.ContainsKey('Expected') -and @($Expected | ForEach-Object { "$_" }) -notcontains "$Observed"
+      $results.Add([pscustomobject]@{ name = $Name; observed = "$Observed"; off = $off }) }
+    function Get-WslPolicy { return $W.policy }
+    function Test-WslMachine { return $W.machine }
+    function Invoke-GiveBack { $calls.Add('the runbook'); Free; 'WSL is allowed again.'; 'The record was removed.' }
+    function Invoke-Setup { param($Action) $calls.Add("setup $Action"); $W.installed = $Action -eq 'install'; if ($Action -eq 'uninstall') { Free } }
+    function Enter-Isolation { param($Label, [switch]$Vpn) $calls.Add("isolated $Label"); return (Isolate) }
+    function Wait-Order { param($Order) $calls.Add("order $Order"); Free; return [DateTime]::UtcNow }
+    function Find-AgentLine { param([string[]]$Message, $Since)
+      $line = { param($text, $fields) ConvertFrom-LabAgentLine -File 'agent.jsonl' -Line (ConvertTo-Json -Compress -Depth 4 -InputObject @{ timestamp = Format-LabUtc $W.from; level = 'INFO'; fields = (@{ message = $text } + $fields) }) }
+      if ($Message -contains $WslOff -and $W.policy -like '0;*') { & $line $WslOff @{} }
+      if ($Message -contains $OrderEnded) { & $line $OrderEnded @{ action = 'isolate'; outcome = 'done' } } }
+    function Start-Process { param($FilePath, $ArgumentList, $WindowStyle, [switch]$PassThru)
+      $calls.Add("hold $($ArgumentList -replace '^.*/')"); $W.machine = $true
+      $held = [pscustomobject]@{ Handle = 1 }
+      Add-Member -InputObject $held -MemberType ScriptMethod -Name WaitForExit -Value { return (-not $W.machine) }
+      return $held }
+    function Invoke-LabNative { param($Name, $FilePath, $Arguments, $TimeoutSeconds)
+      $run = [pscustomobject]@{ ExitCode = 0; Stdout = @(); Stderr = @() }
+      $off = $W.policy -like '0;*'
+      if ($Name -eq 'release-isolation') { Free }
+      if ($Name -eq 'msiexec') { $W.installed = $false }
+      if ($Name -eq 'wsl-start') { if ($off) { $run.ExitCode = -1; $run.Stdout = @('Error code: Wsl/ERROR_ACCESS_DISABLED_BY_POLICY') } else { $run.Stdout = @('cg-e15-started') } }
+      if ($Name -eq 'wsl-probe' -and -not $off) { $run.Stdout = @('mode mirrored', 'tcp-net ok', 'tcp-peer ok', 'dns-net ok', 'echo ok'); $W.machine = $true }
+      return $run }
+    $script:CgAgentExe = $env:CG_T_COMMON
+    ${extra}
+    $leaks = @(foreach ($name in 'Invoke-Wsl', 'Invoke-Resume', 'Invoke-WslBack', 'Invoke-Uninstall', 'Invoke-Msiexec', 'Invoke-Resume', 'Invoke-ByHand') { $calls.Add("- $name"); & $name })
+    [ordered]@{ off = @($results | Where-Object { $_.off } | ForEach-Object { "$($_.name): $($_.observed)" }); names = @($results | ForEach-Object { $_.name }); calls = @($calls); leaks = $leaks.Count
+      windows = @($State.windows | Where-Object { $_.hold } | ForEach-Object { "$($_.label): $($_.hold), $([int]((ConvertFrom-LabUtc $_.to) - (ConvertFrom-LabUtc $_.from)).TotalSeconds)" }) }`, { CG_T_DIR: mkdtempIn() });
+}
+const made = [];
+const mkdtempIn = () => { made.push(mkdtempSync(path.join(tmpdir(), 'cg-e15-wsl-'))); return made.at(-1); };
+
+test('WSL is read before each order, while isolated and after every end, in the amendment\'s order', { skip }, (t) => {
+  t.after(() => made.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
+  const read = wslSteps();
+  assert.deepEqual(read.off, []);
+  assert.equal(read.leaks, 0, 'no step writes to the pipeline');
+  assert.deepEqual(read.calls, [
+    '- Invoke-Wsl', 'hold guest-hold.sh 192.0.2.1 47815', 'isolated wsl', 'cut wsl, isolated', 'restart wsl-acted',
+    '- Invoke-Resume', 'cut restarted while isolated',
+    '- Invoke-WslBack', 'order release', 'network released from the server', 'hold guest-hold.sh 192.0.2.1 47815', 'isolated released on the host', 'service stopped', 'network released on the host', 'service started',
+    '- Invoke-Uninstall', 'hold guest-hold.sh 192.0.2.1 47815', 'isolated uninstall', 'cut before the uninstallation', 'setup uninstall', 'network uninstalled while isolated', 'setup install',
+    '- Invoke-Msiexec', 'hold guest-hold.sh 192.0.2.1 47815', 'isolated msiexec', 'cut before msiexec', 'cut removed with msiexec', 'restart msiexec-acted',
+    '- Invoke-Resume', 'network restarted after msiexec',
+    '- Invoke-ByHand', 'the runbook', 'setup install',
+  ]);
+  for (const label of ['wsl', 'restarted while isolated', 'released on the host', 'uninstall', 'msiexec', 'removed with msiexec and restarted']) {
+    assert.ok(read.names.includes(`${label}: a start of WSL`), label);
+  }
+  for (const label of ['released from the server', 'released on the host', 'uninstalled while isolated', "after the runbook's command"]) {
+    assert.ok(read.names.includes(`WSL, ${label}: tcp-net`), label);
+  }
+  assert.equal(read.windows.length, 8);
+  assert.ok(read.windows.every((window, i) => window.includes(i % 2 ? 'after the order: none' : 'before the order: some')), read.windows.join('; '));
+});
+
+test('a WSL that goes on, or that does not come back, is said', { skip }, (t) => {
+  t.after(() => made.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
+  const on = wslSteps("function Isolate { $W.from = [DateTime]::UtcNow; return $W.from }; function Invoke-WslBack { }; function Invoke-ByHand { }").off.join('; ');
+  for (const part of ["wsl: WSL's machine runs after the order: True", 'wsl: the agent says that WSL is off within 2 minutes and a heartbeat: False', "wsl: WSL's policy and the isolation's record: absent; no record", 'wsl: a start of WSL: started']) assert.ok(on.includes(part), `${part} in ${on}`);
+  const stays = wslSteps('function Free { }').off.join('; ');
+  for (const part of ["released from the server: WSL's policy and the isolation's record: 0; a record", 'WSL, released from the server: tcp-net: no data', "WSL, after the runbook's command: tcp-net: no data"]) assert.ok(stays.includes(part), `${part} in ${stays}`);
+});
+
 // The script's own end, with its steps and every command that touches Windows replaced; the time a
 // wait takes is counted, not spent.
 test('restore waits for a startup task at work, within a bound, and the task says when it is done', { skip }, () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'cg-lab-e15-'));
-  const main = (step, phase, minutes, { extra = '', ordered = 240, booted = 200 } = {}) => psJson(`
+  const main = (step, phase, minutes, { extra = '', ordered = 240, booted = 200, guest = false } = {}) => psJson(`
     $calls = New-Object System.Collections.Generic.List[string]
     $script:Lab = [pscustomobject]@{ DryRun = $false; Evidence = $null; Params = [pscustomobject]@{}; Pending = @{}; Unwritten = @{} }
     $Live = $env:CG_T_DIR; $StatePath = Join-Path $Live 'state.json'; $NowPath = Join-Path $Live 'now.txt'
@@ -168,7 +299,7 @@ test('restore waits for a startup task at work, within a bound, and the task say
     # The startup task works for so many minutes; the restart was ordered, and Windows started, so
     # many seconds ago.
     $began = [DateTime]::UtcNow
-    $State = [pscustomobject]@{ labHost = [Environment]::MachineName; phase = '${phase}'; actedUtc = Format-LabUtc $began.AddSeconds(-${ordered}) }
+    $State = [pscustomobject]@{ labHost = [Environment]::MachineName; phase = '${phase}'; actedUtc = Format-LabUtc $began.AddSeconds(-${ordered}); guest = $${guest} }
     Save-State
     function Write-Host { }
     function Start-Sleep { param($Seconds, $Milliseconds) $script:Clock += $Milliseconds / 1000 }
@@ -210,6 +341,10 @@ test('restore waits for a startup task at work, within a bound, and the task say
     const done = main('resume', 'msiexec-acted', 0);
     assert.deepEqual(done.calls, ['Invoke-Resume', 'events', 'sign cg-e15-done.exe in phase ready', 'Remove-Task CG-Lab-E15-Resume', 'exit 0']);
     assert.match(done.window, /^\d\d:\d\d {2}DONE: 9 readings, 1 not as expected\. The next one is -Step restore\.\r\n$/);
+    for (const [phase, guest, next] of [['reboot-acted', false, 'released'], ['wsl-acted', true, 'wsl-back'], ['msiexec-acted', true, 'by-hand']]) {
+      rmSync(path.join(folder, 'now.txt'), { force: true });
+      assert.ok(main('resume', phase, 0, { guest }).window.includes(`The next one is -Step ${next}.`), next);
+    }
     rmSync(path.join(folder, 'now.txt'), { force: true });
     const failed = main('resume', 'reboot-acted', 0, { extra: "function Invoke-Resume { throw 'no way' }" });
     assert.deepEqual(failed.calls, ['sign cg-e15-done.exe in phase ready', 'Remove-Task CG-Lab-E15-Resume', 'exit 1 the step failed. PE may be cut from the network: run -Step restore']);
