@@ -154,6 +154,14 @@ impl Acts for SlowToRead {
         NotInstalled.release()
     }
 
+    fn wsl(&self) -> Option<Arc<dyn cg_agent::response::wsl::Policy>> {
+        NotInstalled.wsl()
+    }
+
+    fn is_behind(&self, address: SocketAddr) -> Option<bool> {
+        NotInstalled.is_behind(address)
+    }
+
     fn kill(&self, target: &KillTarget) -> Ending {
         NotInstalled.kill(target)
     }

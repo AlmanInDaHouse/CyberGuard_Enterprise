@@ -4,9 +4,10 @@
 //! and the guard of the SCM tests, one at a time.
 //!
 //! Each one bounds itself. [`Isolation::allowed`] starts, before the first
-//! filter, another process that removes every filter of the product's
-//! [`LIMIT`] later, whatever this one does; the test removes them itself when
-//! it ends, by a failed assertion too, and only then ends that process.
+//! filter, another process that removes every filter of the product's, and
+//! gives WSL back, [`LIMIT`] later, whatever this one does; the test does both
+//! itself when it ends, by a failed assertion too, and only then ends that
+//! process.
 //!
 //! The other process, and the "other program" that an isolation cuts, are
 //! this test executable run again with [`ROLE`] in its environment: a target
@@ -17,10 +18,13 @@
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cg_agent::response::filters::{PROVIDER, SUBLAYER};
-use cg_agent::response::wfp;
+use cg_agent::response::wsl::{self, Policy as _, Record, Setting, Wsl};
+use cg_agent::response::wsl_policy::Registry;
+use cg_agent::response::{wfp, Refusal};
 use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{LocalFree, HANDLE};
 use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
@@ -29,7 +33,8 @@ use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
     FwpmTransactionBegin0,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSecurityDescriptorToStringSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
+    SE_REGISTRY_KEY,
 };
 use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
 use windows_sys::Win32::System::Rpc::RPC_C_AUTHN_WINNT;
@@ -88,8 +93,8 @@ fn say(text: &str) {
     println!("{MARK}{text}");
 }
 
-/// Wait, then remove every filter. It is alone by then: its test may be gone,
-/// and its output with it.
+/// Wait, then remove every filter and give WSL back. It is alone by then: its
+/// test may be gone, and its output with it.
 fn watchdog() {
     let bound = std::env::var(BOUND).ok().and_then(|ms| ms.parse().ok());
     let bound = bound.map_or(LIMIT, Duration::from_millis);
@@ -97,7 +102,7 @@ fn watchdog() {
     say("ready");
     std::thread::sleep(until.saturating_duration_since(Instant::now()));
     for _ in 0..30 {
-        if wfp::remove().is_ok() {
+        if wfp::remove().is_ok() && give_wsl_back().is_ok() {
             break;
         }
         std::thread::sleep(Duration::from_secs(1));
@@ -120,6 +125,7 @@ impl Isolation {
     pub fn bounded(bound: Duration) -> Self {
         refuse_unless_disposable_runner(&Scm::open());
         assert_eq!(wfp::read().expect("read the filters"), [], "none before");
+        assert_eq!(wsl_record(), Record::None, "none before");
         let path = std::env::current_exe().expect("this executable");
         let since = Instant::now();
         let mut watchdog = helper(&path, WATCHDOG)
@@ -156,13 +162,13 @@ impl Isolation {
 
 impl Drop for Isolation {
     fn drop(&mut self) {
-        // The filters first: a failure leaves them to the watchdog.
-        match wfp::remove() {
+        // The filters first: a failure leaves the rest to the watchdog.
+        match wfp::remove().and_then(|()| give_wsl_back()) {
             Ok(()) => {
                 let _ = self.watchdog.kill();
                 let _ = self.watchdog.wait();
             }
-            Err(refusal) => eprintln!("the filters are left to the watchdog: {refusal}"),
+            Err(refusal) => eprintln!("the isolation is left to the watchdog: {refusal}"),
         }
     }
 }
@@ -361,8 +367,66 @@ pub fn netsh_names_the_product() -> bool {
         .any(|key| state.contains(&braced(*key)))
 }
 
-/// Assert that nothing of the product's is left, by both readings.
+// WSL, on this runner's own policy.
+
+/// The policy WSL obeys on this runner.
+pub fn wsl_policy() -> Setting {
+    let policy = Registry::of_this_host().read().expect("read WSL's policy");
+    note("WSL's policy", &policy);
+    policy
+}
+
+pub fn wsl_record() -> Record {
+    Registry::of_this_host().record().expect("read the record")
+}
+
+/// Whether Windows shows a machine of WSL's.
+pub fn wsl_machine_runs() -> bool {
+    Registry::of_this_host()
+        .machine_runs()
+        .expect("list the processes")
+}
+
+fn give_wsl_back() -> Result<(), Refusal> {
+    Wsl::new(Arc::new(Registry::of_this_host()))
+        .give_back(Instant::now() + wsl::BOUND)
+        .map(drop)
+}
+
+/// The variable with the name of the WSL 2 distribution the job made.
+pub const GUEST: &str = "CG_RESPONSE_TESTS_GUEST";
+
+/// `wsl.exe` running `command` in the job's distribution, its output as text.
+pub fn in_the_guest(command: &[&str]) -> Command {
+    let name = std::env::var(GUEST).expect("the name of a WSL 2 distribution");
+    let mut wsl = Command::new("wsl.exe");
+    wsl.args(["-d", &name, "-e"])
+        .args(command)
+        .env("WSL_UTF8", "1");
+    wsl
+}
+
+/// Whether the distribution starts, or runs, and a program in it: `false` is
+/// WSL's refusal by its policy, and any other failure is the test's.
+pub fn wsl_starts(when: &str) -> bool {
+    let output = in_the_guest(&["true"]).output().expect("run wsl.exe");
+    let text = [output.stdout, output.stderr].concat();
+    let text = String::from_utf8_lossy(&text).into_owned();
+    note(&format!("wsl.exe, {when}"), (output.status.code(), &text));
+    let refused = text.contains("ERROR_ACCESS_DISABLED_BY_POLICY");
+    assert!(output.status.success() != refused, "{when}: {text}");
+    !refused
+}
+
+/// Assert that nothing of the product's is left, by both readings, nor a
+/// record of WSL's policy: an undo says that it is done before it gives WSL
+/// back.
 pub fn assert_nothing_is_left(when: &str) {
+    let until = Instant::now() + 2 * wsl::BOUND;
+    while wsl_record() != Record::None && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(wsl_record(), Record::None, "{when}");
     assert_eq!(wfp::read().expect("read the filters"), [], "{when}");
     assert!(!wfp::has_remains().expect("read the provider"), "{when}");
     assert!(!netsh_names_the_product(), "{when}");
@@ -443,6 +507,36 @@ impl ByHand {
         let code = unsafe { FwpmTransactionBegin0(self.0, 0) };
         assert_eq!(code, 0, "begin a transaction: {code:#x}");
     }
+}
+
+/// The access list, in SDDL, of the record of WSL's policy.
+pub fn record_access_list() -> String {
+    let path: Vec<u16> = r"MACHINE\SOFTWARE\CyberGuard\Agent\Isolation"
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let mut security: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated path, and a pointer that lives for the call,
+    // which sets it to memory freed below; nothing else is asked for.
+    let code = unsafe {
+        GetNamedSecurityInfoW(
+            path.as_ptr(),
+            SE_REGISTRY_KEY,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut security,
+        )
+    };
+    assert_eq!(code, 0, "read the security of the record");
+    let sddl = sddl_of(security);
+    // SAFETY: memory the call returned, freed once.
+    unsafe { LocalFree(security) };
+    note("the access list of the record", &sddl);
+    // As the filters' lists: Windows' mark of a list it keeps.
+    sddl.replacen("D:PAI(", "D:P(", 1)
 }
 
 /// `security`'s access list in SDDL.

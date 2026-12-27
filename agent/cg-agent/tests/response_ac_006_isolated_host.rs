@@ -12,6 +12,9 @@
 //! release all of it works, and no filter, sublayer or provider of the
 //! product's is left. A transaction made to fail half-way leaves none.
 //!
+//! These isolations are the filters alone, without WSL's part (Amendment
+//! 2026-12-26): what they do to a machine of WSL's is what the filters cut.
+//!
 //! No machine outside connects to a hosted runner, so what an isolation does
 //! to a connection another machine opens is E15's.
 #![cfg(windows)]
@@ -36,8 +39,6 @@ const SERVER: &str = "github.com";
 const OTHER: &str = "www.microsoft.com";
 /// A resolver outside that is not this host's.
 const OUTSIDE_RESOLVER: &str = "1.1.1.1:53";
-/// The variable with the name of the WSL 2 distribution the job made.
-const GUEST: &str = "CG_RESPONSE_TESTS_GUEST";
 /// The one with the name of the container the job made, in a machine of its own
 /// whose hardware address is outside Hyper-V's range.
 const OTHER_GUEST: &str = "CG_RESPONSE_TESTS_OTHER_GUEST";
@@ -94,6 +95,7 @@ fn response_ac_006_an_isolated_host_reaches_its_server_alone() {
         .map(|address| SocketAddr::new(*address, 53))
         .expect("the host has a resolver");
     assert_ne!(own_resolver, outside_resolver);
+    assert_eq!(acts.is_behind(server), Some(false));
     let (v4, v6) = (loopback("127.0.0.1:0"), loopback("[::1]:0"));
     let mut other = OtherProgram::start();
 
@@ -256,6 +258,8 @@ fn response_ac_006_a_server_that_is_a_virtual_machine_is_reached() {
     }
     let _isolation = Isolation::allowed();
     let acts = InstalledActs::new();
+    // An order would leave its WSL alone (response_ac_017).
+    assert_eq!(acts.is_behind(server), Some(true));
     let plan = Plan {
         server: vec![server],
         resolvers: Vec::new(),

@@ -6,12 +6,13 @@
 //! agent's log, with the step it failed at and no path (§Operational §11).
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use super::filters::{self, Filter};
-use super::wfp::{self, Refusal};
+use super::wsl_policy::Registry;
 use super::{
-    adapters, kill, resolvers, Acts, Detail, Ending, Filters, KillTarget, NotInstalled, Plan,
+    adapters, kill, resolvers, wfp, wsl, Acts, Detail, Ending, Filters, KillTarget, NotInstalled,
+    Plan, Refusal,
 };
 use crate::paths::DevicePathMap;
 
@@ -21,6 +22,7 @@ pub struct InstalledActs {
     /// Why the filters could not be read last time, so that a reading before
     /// every POST logs a failure once.
     unread: Mutex<Option<Refusal>>,
+    wsl: Arc<Registry>,
 }
 
 impl Default for InstalledActs {
@@ -36,6 +38,7 @@ impl InstalledActs {
         InstalledActs {
             paths: DevicePathMap::from_system(),
             unread: Mutex::new(None),
+            wsl: Arc::new(Registry::of_this_host()),
         }
     }
 }
@@ -108,6 +111,20 @@ impl Acts for InstalledActs {
         wfp::remove().map_err(refused)
     }
 
+    fn wsl(&self) -> Option<Arc<dyn wsl::Policy>> {
+        Some(Arc::clone(&self.wsl) as Arc<dyn wsl::Policy>)
+    }
+
+    fn is_behind(&self, address: SocketAddr) -> Option<bool> {
+        match adapters::is_behind(address) {
+            Ok(behind) => Some(behind),
+            Err(code) => {
+                tracing::warn!(code, "where the server is could not be read");
+                None
+            }
+        }
+    }
+
     fn kill(&self, target: &KillTarget) -> Ending {
         kill::kill(target, &self.paths)
     }
@@ -152,6 +169,14 @@ impl Acts for ConsoleActs {
 
     fn release(&self) -> Result<(), Detail> {
         NotInstalled.release()
+    }
+
+    fn wsl(&self) -> Option<Arc<dyn wsl::Policy>> {
+        NotInstalled.wsl()
+    }
+
+    fn is_behind(&self, address: SocketAddr) -> Option<bool> {
+        NotInstalled.is_behind(address)
     }
 
     fn kill(&self, target: &KillTarget) -> Ending {

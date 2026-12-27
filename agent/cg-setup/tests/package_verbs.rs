@@ -10,14 +10,19 @@
 #![cfg(windows)]
 
 mod fixtures;
+#[path = "../../cg-agent/tests/test_registry/mod.rs"]
+mod test_registry;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use cg_agent::response;
+use cg_agent::response::release::{self, Left};
+use cg_agent::response::wsl::{Policy as _, Record as WslRecord, Setting, Value as PolicyValue};
 use cg_agent::service::command_key::CommandKey;
 use cg_setup::cli::PurgeStep;
 use cg_setup::codes;
@@ -36,6 +41,7 @@ use fixtures::{
     bootstrap_text, certificate, closed_directory_sddl, private_file_sddl, test_policy,
     versioned_copy, Root, TOKEN, WAIT,
 };
+use test_registry::Own;
 
 // --- Helpers -----------------------------------------------------------------------
 
@@ -1462,31 +1468,45 @@ fn install_ac_023_the_step_lifts_the_isolation_of_its_own_uninstallation() {
     }
 }
 
-/// Point 6's order and its code: the filters go before anything else, the
-/// purge after them; a removal that fails is 50, its line naming what Windows
-/// refused and that nothing else changed, and no purge runs.
+/// The agent of this setup's own build, as it is read in place.
+fn own_agent() -> Option<InstalledVersion> {
+    let [x, y, z] = numeric(SETUP_VERSION).expect("X.Y.Z");
+    Some(InstalledVersion {
+        file_version: [x, y, z, 0],
+        product_version: Some(SETUP_VERSION.to_string()),
+    })
+}
+
+/// Point 6's order and its code: the isolation ends before anything else, the
+/// purge after it; an end that fails is 50, its line naming what Windows
+/// refused and what is left, the filters with nothing else changed or WSL
+/// with the filters gone (the Amendment 2026-12-26, point 1), and no purge
+/// runs.
 #[test]
 fn install_ac_023_the_isolation_is_lifted_before_anything_else() {
-    let [x, y, z] = numeric(SETUP_VERSION).expect("X.Y.Z");
-    let own = || {
-        Some(InstalledVersion {
-            file_version: [x, y, z, 0],
-            product_version: Some(SETUP_VERSION.to_string()),
-        })
-    };
     let refused = || Refusal::new(codes::PURGE_INCOMPLETE, "the purge's own");
-    for (confirmed, uninstallation, installed, lift_fails, expected, code) in [
-        (true, true, own(), false, &["lift", "purge"][..], 47),
-        (false, true, own(), false, &["lift"], 0),
-        (true, true, own(), true, &["lift"], 50),
-        (false, true, own(), true, &["lift"], 50),
-        (true, true, None, true, &["purge"], 47),
-        (false, true, None, true, &[], 0),
-        (true, false, own(), true, &["purge"], 47),
-        (false, false, own(), true, &[], 0),
+    let filters = Left::Filters(response::Refusal {
+        step: "remove a filter",
+        code: 5,
+    });
+    let wsl = Left::Wsl(response::Refusal {
+        step: "write WSL's policy",
+        code: 5,
+    });
+    for (confirmed, uninstallation, installed, left, expected, code) in [
+        (true, true, own_agent(), None, &["lift", "purge"][..], 47),
+        (false, true, own_agent(), None, &["lift"], 0),
+        (true, true, own_agent(), Some(filters), &["lift"], 50),
+        (false, true, own_agent(), Some(filters), &["lift"], 50),
+        (true, true, own_agent(), Some(wsl), &["lift"], 50),
+        (false, true, own_agent(), Some(wsl), &["lift"], 50),
+        (true, true, None, Some(filters), &["purge"], 47),
+        (false, true, None, Some(filters), &[], 0),
+        (true, false, own_agent(), Some(filters), &["purge"], 47),
+        (false, false, own_agent(), Some(filters), &[], 0),
     ] {
         let did = RefCell::new(Vec::new());
-        let what = format!("{confirmed} {uninstallation} {installed:?} {lift_fails}");
+        let what = format!("{confirmed} {uninstallation} {installed:?} {left:?}");
         let result = verbs::purge_step(
             PurgeStep {
                 confirmed,
@@ -1498,11 +1518,7 @@ fn install_ac_023_the_isolation_is_lifted_before_anything_else() {
             },
             || {
                 did.borrow_mut().push("lift");
-                if lift_fails {
-                    Err("remove a filter: Win32 error 5".to_string())
-                } else {
-                    Ok(())
-                }
+                left.map_or(Ok(()), Err)
             },
             || {
                 did.borrow_mut().push("purge");
@@ -1515,17 +1531,164 @@ fn install_ac_023_the_isolation_is_lifted_before_anything_else() {
             Err(refusal) => {
                 assert_eq!(refusal.code, code, "{what}: {}", refusal.line);
                 if code == codes::PURGE_ISOLATION_KEPT {
-                    for fragment in [
-                        "isolation",
-                        "remove a filter: Win32 error 5",
-                        "nothing else was changed",
-                    ] {
-                        assert!(refusal.line.contains(fragment), "{}", refusal.line);
-                    }
-                    assert_one_line(&refusal);
+                    let line = if left == Some(filters) {
+                        "cg-setup: the filters of the host's isolation could not be removed: \
+                         remove a filter: Win32 error 5; nothing else was changed, and the agent \
+                         stays installed"
+                    } else {
+                        "cg-setup: the filters of the host's isolation are gone, and WSL is still \
+                         off: write WSL's policy: Win32 error 5; the agent stays installed"
+                    };
+                    assert_eq!(refusal.line, line, "{what}");
                 }
             }
         }
+    }
+}
+
+/// The step on WSL's policy and record in `own`, as on a host with no filter
+/// left, or whose filters Windows removes. No purge may run.
+fn step_on(own: &Own, step: PurgeStep, installed: Option<InstalledVersion>) -> Result<(), Refusal> {
+    verbs::purge_step(
+        step,
+        || installed,
+        || release::end(|| Ok(()), Arc::new(own.registry())).map(drop),
+        || panic!("a purge ran"),
+    )
+}
+
+/// Burn's uninstallation, with `CG_PURGE=yes` or without it.
+fn uninstallation(confirmed: bool) -> PurgeStep {
+    PurgeStep {
+        confirmed,
+        uninstallation: true,
+    }
+}
+
+/// A policy with `value`, in a key of its own.
+fn wsl_policy(value: Option<PolicyValue>) -> Setting {
+    Setting { key: true, value }
+}
+
+/// The policies a host can have before an isolation.
+fn former_policies() -> [Setting; 5] {
+    let number = |number| wsl_policy(Some(PolicyValue::number(number)));
+    let none = Setting {
+        key: false,
+        value: None,
+    };
+    [none, wsl_policy(None), number(0), number(1), number(7)]
+}
+
+/// Turn WSL off in `own` as an isolation does, from `former`.
+fn turn_wsl_off(own: &Own, former: &Setting) {
+    own.set(former);
+    let registry = own.registry();
+    registry.keep(former).expect("keep the record");
+    let off = PolicyValue::number(0);
+    registry.write(Some(&off)).expect("write a 0");
+}
+
+/// The Amendment 2026-12-26, point 1 (install_ac_023), on keys of the test's
+/// own: a record with no filter left is given back and goes.
+#[test]
+fn install_ac_023_wsl_is_given_back_from_its_record_with_no_filter() {
+    for former in former_policies() {
+        let own = Own::new();
+        turn_wsl_off(&own, &former);
+        assert_eq!(
+            step_on(&own, uninstallation(false), own_agent()),
+            Ok(()),
+            "{former:?}"
+        );
+        assert_eq!(own.registry().read(), Ok(former));
+        assert_eq!(own.registry().record(), Ok(WslRecord::None));
+    }
+}
+
+/// A host that was never isolated has no record, and nothing of its policy is
+/// a failure or is changed: a 0 there is someone else's.
+#[test]
+fn install_ac_023_without_a_record_wsl_stops_no_uninstallation() {
+    for policy in former_policies() {
+        let own = Own::new();
+        own.set(&policy);
+        assert_eq!(
+            step_on(&own, uninstallation(false), own_agent()),
+            Ok(()),
+            "{policy:?}"
+        );
+        assert_eq!(own.registry().read(), Ok(policy));
+        assert_eq!(own.registry().record(), Ok(WslRecord::None));
+    }
+}
+
+/// A value that cannot be given back and a record that cannot be read are 50,
+/// with point 1's line, and no purge runs; the record stays, and the step run
+/// again with the cause gone gives WSL back.
+#[test]
+fn install_ac_023_wsl_that_cannot_be_given_back_is_50_and_is_tried_again() {
+    let former = wsl_policy(Some(PolicyValue::number(1)));
+    for (step, hold) in [
+        (
+            "write WSL's policy",
+            Own::refuse_the_policy as fn(&Own) -> _,
+        ),
+        ("read the record of WSL's policy", Own::hide_the_record),
+    ] {
+        let own = Own::new();
+        turn_wsl_off(&own, &former);
+        for confirmed in [true, false] {
+            let held = hold(&own);
+            let result = step_on(&own, uninstallation(confirmed), own_agent());
+            drop(held);
+            let line = format!(
+                "the filters of the host's isolation are gone, and WSL is still off: {step}: \
+                 Win32 error 5; the agent stays installed"
+            );
+            assert_eq!(
+                result,
+                Err(Refusal::new(codes::PURGE_ISOLATION_KEPT, line)),
+                "{confirmed}"
+            );
+            let kept = WslRecord::Of(former.clone());
+            assert_eq!(own.registry().record(), Ok(kept), "{step}");
+        }
+        assert_eq!(step_on(&own, uninstallation(false), own_agent()), Ok(()));
+        assert_eq!(own.registry().read(), Ok(former.clone()));
+        assert_eq!(own.registry().record(), Ok(WslRecord::None));
+    }
+}
+
+/// Point 2: an installation's step, an upgrade's and a repair's, which have
+/// no action, their rollback's, whose action is another, and an
+/// administrator's own `purge`, no uninstallation any of them, leave WSL off,
+/// and so does the uninstallation of a setup an upgrade replaced, which finds
+/// the newer agent.
+#[test]
+fn install_ac_023_no_other_run_of_the_step_gives_wsl_back() {
+    let own = Own::new();
+    let former = wsl_policy(Some(PolicyValue::number(1)));
+    turn_wsl_off(&own, &former);
+    let newer = InstalledVersion {
+        file_version: [99, 0, 0, 0],
+        product_version: Some("99.0.0".to_string()),
+    };
+    let no_uninstallation = PurgeStep {
+        confirmed: false,
+        uninstallation: false,
+    };
+    for (step, installed) in [
+        (no_uninstallation, own_agent()),
+        (uninstallation(false), Some(newer)),
+        (uninstallation(false), None),
+    ] {
+        let what = format!("{step:?} {installed:?}");
+        assert_eq!(step_on(&own, step, installed), Ok(()), "{what}");
+        let off = wsl_policy(Some(PolicyValue::number(0)));
+        assert_eq!(own.registry().read(), Ok(off), "{what}");
+        let kept = WslRecord::Of(former.clone());
+        assert_eq!(own.registry().record(), Ok(kept), "{what}");
     }
 }
 

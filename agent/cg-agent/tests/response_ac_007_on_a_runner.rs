@@ -3,7 +3,8 @@
 //! the bound, which the test shortens, the filters are removed and `undone`
 //! and `server_unreachable` reported; with an answer, a later silence lifts
 //! nothing; a stop between the plan and the filters leaves the state `none`,
-//! and one between the filters and the mark leaves it `isolated`.
+//! and one between the filters and the mark leaves it `partial`, WSL not
+//! turned off yet (Amendment 2026-12-26).
 #![cfg(windows)]
 
 mod common;
@@ -58,6 +59,18 @@ fn before_a_post(channel: &Arc<Channel>) {
         .block_on(channel.observe(Duration::from_secs(5)));
 }
 
+/// The host is isolated once WSL's machine, if one ran, has ended.
+fn assert_isolated(channel: &Arc<Channel>) {
+    assert!(
+        response::eventually(LONG, || {
+            before_a_post(channel);
+            state(channel) == IsolationState::Isolated
+        }),
+        "{:?}",
+        state(channel)
+    );
+}
+
 fn isolate(channel: &Channel) -> serde_json::Value {
     let order = response::order(1, "isolate");
     channel.offer(response::answer(std::slice::from_ref(&order)).as_bytes());
@@ -84,7 +97,7 @@ fn response_ac_007_an_isolation_nothing_answers_under_is_lifted() {
     let order = isolate(&channel);
     let done = response::wait_results(&channel, 1);
     assert_eq!(done[0].outcome, Outcome::Done, "{done:#?}");
-    assert_eq!(state(&channel), IsolationState::Isolated);
+    assert_isolated(&channel);
     assert_eq!(filters(), Filters::Whole);
     assert!(!connects(outside), "the host is cut");
 
@@ -114,8 +127,7 @@ fn response_ac_007_an_isolation_that_was_answered_stays() {
     response::wait_results(&channel, 1);
     channel.answered(SocketAddr::from(NOWHERE), channel.connections().mark());
     std::thread::sleep(SHORT + Duration::from_secs(2));
-    before_a_post(&channel);
-    assert_eq!(state(&channel), IsolationState::Isolated);
+    assert_isolated(&channel);
     assert_eq!(filters(), Filters::Whole);
 
     // An order lifts it.
@@ -156,12 +168,12 @@ fn response_ac_007_a_stop_before_the_filters_leaves_no_isolation() {
 }
 
 #[test]
-fn response_ac_007_a_stop_before_the_mark_leaves_the_host_isolated() {
+fn response_ac_007_a_stop_before_the_mark_leaves_the_host_partial() {
     let directory = tempfile::tempdir().expect("tempdir");
     let path = directory.path().join("response.json");
     let _isolation = Isolation::allowed();
     let (channel, _guard) = stopped_at(Moment::WriteApplied, &path);
-    assert_eq!(state(&channel), IsolationState::Isolated);
+    assert_eq!(state(&channel), IsolationState::Partial);
     assert_eq!(filters(), Filters::Whole);
     channel.offer(response::answer(&[response::order(2, "release")]).as_bytes());
     assert!(response::eventually(LONG, || state(&channel) == IsolationState::None));

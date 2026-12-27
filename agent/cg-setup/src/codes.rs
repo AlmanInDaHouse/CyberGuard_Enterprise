@@ -54,8 +54,10 @@ pub const PURGE_REFUSED: u8 = 46;
 /// The purge may have removed some of the data, or its outcome is unread.
 pub const PURGE_INCOMPLETE: u8 = 47;
 
-/// The purge step could not remove the isolation's filters, and changed
-/// nothing else (SPEC-024's second Amendment 2026-12-25, point 6).
+/// The purge step could not end the isolation: Windows refused to remove its
+/// filters, and nothing was changed (SPEC-024's second Amendment 2026-12-25,
+/// point 6), or, with them gone, to give WSL back (its Amendment 2026-12-26,
+/// point 1).
 pub const PURGE_ISOLATION_KEPT: u8 = 50;
 
 // The custody verb, `cg-setup`'s alone, which the setup never exits with

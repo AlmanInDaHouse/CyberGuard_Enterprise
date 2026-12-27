@@ -8,10 +8,10 @@
   preflight back with cg-setup reverse. Purge purges only on an uninstallation given CG_PURGE=yes,
   before the MSI; an installation runs it with no option, which changes nothing (the Amendments
   2026-11-15, points 1 and 2, and 2026-11-16); every uninstallation has it remove the filters of an
-  isolation of the host (the second Amendment 2026-12-25, point 6). Burn carries no secret: the
-  bundle variables name a file, the migration's choices, the server's public command key and the
-  purge's confirmation, never the token. The setup has no condition or search of its own:
-  preflight decides.
+  isolation of the host and give WSL back (the second Amendment 2026-12-25, point 6, and the
+  Amendment 2026-12-26, point 1). Burn carries no secret: the bundle variables name a file, the
+  migration's choices, the server's public command key and the purge's confirmation, never the
+  token. The setup has no condition or search of its own: preflight decides.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
@@ -74,9 +74,10 @@
            is purge with no option, which changes nothing. The uninstallation passes the setup's
            action, with which cg-setup honours yes only on an uninstallation, so that Burn's
            rollback of an installation's step purges nothing (the Amendment 2026-11-16), and with
-           which, whatever CG_PURGE is, it removes the filters of an isolation of the host, but
-           not for a setup an upgrade replaced (the second Amendment 2026-12-25, point 6). A code
-           other than 0 stops the uninstallation with the product installed. -->
+           which, whatever CG_PURGE is, it removes the filters of an isolation of the host and
+           gives WSL back, but not for a setup an upgrade replaced (the second Amendment
+           2026-12-25, point 6, and the Amendment 2026-12-26, points 1 and 2). A code other than 0
+           stops the uninstallation with the product installed. -->
       <ExePackage Id="Purge" CacheId="cg-setup-purge-$(var.ProductVersion)-$(var.BuildId)" PerMachine="yes"
                   Vital="yes" DetectCondition="WixBundleInstalled"
                   SourceFile="$(var.SetupExe)" Name="purge\cg-setup.exe"

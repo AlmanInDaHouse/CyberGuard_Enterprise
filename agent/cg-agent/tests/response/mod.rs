@@ -1,9 +1,11 @@
 //! Shared by the response channel's tests (SPEC-037): the known answer and
-//! its key, orders signed as the api signs them, a host whose filters and
-//! processes are a test's, and an agent in process with a channel of the
-//! test's. Nothing here touches the machine's network or processes.
+//! its key, orders signed as the api signs them, a host whose filters,
+//! processes and WSL are a test's, and an agent in process with a channel of
+//! the test's. Nothing here touches the machine's network, processes or
+//! registry.
 #![allow(dead_code)]
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
@@ -11,8 +13,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use cg_agent::response::state::{State, StateFile};
+use cg_agent::response::wsl::{Policy, Record, Setting, Value as PolicyValue};
 use cg_agent::response::{
-    Acts, Channel, CommandResult, Detail, Ending, Filters, Guard, KillTarget, Pin, Plan, Setup,
+    Acts, Channel, CommandResult, Detail, Ending, Filters, Guard, KillTarget, Pin, Plan, Refusal,
+    Setup,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use ed25519_dalek::Signer as _;
@@ -22,6 +26,8 @@ use serde_json::{json, Value};
 pub const AGENT_ID: &str = "01934abc-def0-7000-89ab-0000000000c1";
 /// A server nothing here connects to.
 pub const SERVER: &str = "https://cyberguard.test:8443";
+/// The address [`setup`]'s resolver gives for it.
+pub const ADDRESS: ([u8; 4], u16) = ([192, 0, 2, 10], 8443);
 
 /// `tests/fixtures/response-command.json`.
 pub fn fixture() -> Value {
@@ -138,29 +144,236 @@ pub enum Call {
 
 type OnKill = Box<dyn Fn(&KillTarget) + Send + Sync>;
 
+/// One thing the agent did of WSL's policy (`Policy`'s functions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Touch {
+    Read,
+    Write,
+    RemoveKey,
+    Record,
+    Keep,
+    Forget,
+    Machine,
+}
+
+type OnTouch = Arc<dyn Fn(Touch) + Send + Sync>;
+
+/// WSL's policy, its record and its machine, as values.
+pub struct Wsl {
+    inner: Mutex<WslState>,
+    changed: Condvar,
+}
+
+struct WslState {
+    setting: Setting,
+    record: Record,
+    machine: bool,
+    touches: Vec<Touch>,
+    fails: HashSet<Touch>,
+    hangs: HashSet<Touch>,
+    on_touch: Option<OnTouch>,
+}
+
+/// The code of what a test makes Windows refuse: `ERROR_ACCESS_DENIED`.
+pub const DENIED: u32 = 5;
+
+/// A policy that is not there, its key neither.
+pub fn no_policy() -> Setting {
+    Setting {
+        key: false,
+        value: None,
+    }
+}
+
+/// The policy `value`.
+pub fn policy(value: PolicyValue) -> Setting {
+    Setting {
+        key: true,
+        value: Some(value),
+    }
+}
+
+/// WSL turned off.
+pub fn off() -> Setting {
+    policy(PolicyValue::number(0))
+}
+
+impl Wsl {
+    fn new() -> Arc<Self> {
+        Arc::new(Wsl {
+            inner: Mutex::new(WslState {
+                setting: no_policy(),
+                record: Record::None,
+                machine: false,
+                touches: Vec::new(),
+                fails: HashSet::new(),
+                hangs: HashSet::new(),
+                on_touch: None,
+            }),
+            changed: Condvar::new(),
+        })
+    }
+
+    pub fn setting(&self) -> Setting {
+        self.inner.lock().unwrap().setting.clone()
+    }
+
+    pub fn set(&self, setting: Setting) {
+        self.inner.lock().unwrap().setting = setting;
+    }
+
+    pub fn kept(&self) -> Record {
+        self.inner.lock().unwrap().record.clone()
+    }
+
+    pub fn set_record(&self, record: Record) {
+        self.inner.lock().unwrap().record = record;
+    }
+
+    /// Whether a machine of WSL's runs.
+    pub fn set_machine(&self, runs: bool) {
+        self.inner.lock().unwrap().machine = runs;
+    }
+
+    pub fn touches(&self) -> Vec<Touch> {
+        self.inner.lock().unwrap().touches.clone()
+    }
+
+    /// What it changed, in order.
+    pub fn changes(&self) -> Vec<Touch> {
+        let changes = [Touch::Write, Touch::RemoveKey, Touch::Keep, Touch::Forget];
+        let mut touches = self.touches();
+        touches.retain(|touch| changes.contains(touch));
+        touches
+    }
+
+    /// Windows refuses these from now on, and no others.
+    pub fn fail(&self, touches: &[Touch]) {
+        self.inner.lock().unwrap().fails = touches.iter().copied().collect();
+    }
+
+    /// These do not come back, until another call leaves them out.
+    pub fn hang(&self, touches: &[Touch]) {
+        self.inner.lock().unwrap().hangs = touches.iter().copied().collect();
+        self.changed.notify_all();
+    }
+
+    /// Run `act` before each touch.
+    pub fn on_touch(&self, act: impl Fn(Touch) + Send + Sync + 'static) {
+        self.inner.lock().unwrap().on_touch = Some(Arc::new(act));
+    }
+
+    fn touch<T>(&self, touch: Touch, act: impl FnOnce(&mut WslState) -> T) -> Result<T, Refusal> {
+        let on_touch = self.inner.lock().unwrap().on_touch.clone();
+        if let Some(on_touch) = on_touch {
+            on_touch(touch);
+        }
+        let mut inner = self.inner.lock().unwrap();
+        while inner.hangs.contains(&touch) {
+            inner = self.changed.wait(inner).unwrap();
+        }
+        if inner.fails.contains(&touch) {
+            return Err(Refusal {
+                step: "do what a test refuses",
+                code: DENIED,
+            });
+        }
+        inner.touches.push(touch);
+        Ok(act(&mut inner))
+    }
+}
+
+impl Policy for Wsl {
+    fn read(&self) -> Result<Setting, Refusal> {
+        self.touch(Touch::Read, |wsl| wsl.setting.clone())
+    }
+
+    fn write(&self, value: Option<&PolicyValue>) -> Result<(), Refusal> {
+        self.touch(Touch::Write, |wsl| {
+            wsl.setting.key |= value.is_some();
+            wsl.setting.value = value.cloned();
+        })
+    }
+
+    fn remove_empty_key(&self) -> Result<(), Refusal> {
+        self.touch(Touch::RemoveKey, |wsl| {
+            wsl.setting.key &= wsl.setting.value.is_some();
+        })
+    }
+
+    fn record(&self) -> Result<Record, Refusal> {
+        self.touch(Touch::Record, |wsl| wsl.record.clone())
+    }
+
+    fn keep(&self, former: &Setting) -> Result<(), Refusal> {
+        self.touch(Touch::Keep, |wsl| {
+            wsl.record = Record::Of(former.clone());
+        })
+    }
+
+    fn forget(&self) -> Result<(), Refusal> {
+        self.touch(Touch::Forget, |wsl| wsl.record = Record::None)
+    }
+
+    fn machine_runs(&self) -> Result<bool, Refusal> {
+        self.touch(Touch::Machine, |wsl| wsl.machine)
+    }
+}
+
 /// A host whose filters are this value: it cuts nothing and ends nothing.
 pub struct Host {
     filters: Mutex<Filters>,
     calls: Mutex<Vec<Call>>,
     /// What the next isolation and release answer when they fail.
     fails: Mutex<Option<Detail>>,
+    /// How long Windows takes to remove the filters.
+    slow: Mutex<Duration>,
     resolvers: Vec<IpAddr>,
     ending: Mutex<Ending>,
     on_kill: Mutex<Option<OnKill>>,
     changed: Condvar,
+    pub wsl: Arc<Wsl>,
+    /// The policy in place of [`Self::wsl`]'s, where a test has one.
+    policy: Option<Arc<dyn Policy>>,
+    behind: Mutex<Option<bool>>,
+    /// The addresses it was asked about.
+    asked: Mutex<Vec<SocketAddr>>,
 }
 
 impl Host {
     pub fn new() -> Arc<Self> {
-        Arc::new(Host {
+        Arc::new(Self::with(None))
+    }
+
+    /// One whose WSL is `policy`'s.
+    pub fn on(policy: Arc<dyn Policy>) -> Arc<Self> {
+        Arc::new(Self::with(Some(policy)))
+    }
+
+    fn with(policy: Option<Arc<dyn Policy>>) -> Self {
+        Host {
             filters: Mutex::new(Filters::None),
             calls: Mutex::new(Vec::new()),
             fails: Mutex::new(None),
+            slow: Mutex::default(),
             resolvers: vec!["192.0.2.53".parse().expect("an address")],
             ending: Mutex::new(Ending::Done),
             on_kill: Mutex::new(None),
             changed: Condvar::new(),
-        })
+            wsl: Wsl::new(),
+            policy,
+            behind: Mutex::new(Some(false)),
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Whether the server is on this host or on a machine behind it.
+    pub fn set_behind(&self, behind: Option<bool>) {
+        *self.behind.lock().unwrap() = behind;
+    }
+
+    pub fn asked(&self) -> Vec<SocketAddr> {
+        self.asked.lock().unwrap().clone()
     }
 
     pub fn set_filters(&self, filters: Filters) {
@@ -169,6 +382,11 @@ impl Host {
 
     pub fn fail_with(&self, detail: Option<Detail>) {
         *self.fails.lock().unwrap() = detail;
+    }
+
+    /// Windows takes `time` to remove the filters from now on.
+    pub fn release_in(&self, time: Duration) {
+        *self.slow.lock().unwrap() = time;
     }
 
     pub fn end_with(&self, ending: Ending) {
@@ -234,9 +452,21 @@ impl Acts for Host {
 
     fn release(&self) -> Result<(), Detail> {
         self.called(Call::Release);
+        let slow = *self.slow.lock().unwrap();
+        std::thread::sleep(slow);
         self.failure()?;
         self.set_filters(Filters::None);
         Ok(())
+    }
+
+    fn wsl(&self) -> Option<Arc<dyn Policy>> {
+        let own = || Arc::clone(&self.wsl) as Arc<dyn Policy>;
+        Some(self.policy.clone().unwrap_or_else(own))
+    }
+
+    fn is_behind(&self, address: SocketAddr) -> Option<bool> {
+        self.asked.lock().unwrap().push(address);
+        *self.behind.lock().unwrap()
     }
 
     fn kill(&self, target: &KillTarget) -> Ending {
@@ -263,12 +493,33 @@ pub fn pinned(path: Option<&Path>) -> State {
 /// The service's channel on `host`, its name resolved to one address.
 pub fn setup(path: Option<&Path>, host: &Arc<Host>) -> Setup {
     Setup::service(pinned(path), Arc::clone(host) as Arc<dyn Acts>)
-        .with_resolver(|_, port| Ok(vec![SocketAddr::from(([192, 0, 2, 10], port))]))
+        .with_resolver(|_, _| Ok(vec![SocketAddr::from(ADDRESS)]))
 }
 
 /// A channel with no delivery loop: the test offers answers and reads bodies.
+/// The server answered it at [`ADDRESS`], as it did any agent that has an
+/// order of its.
 pub fn start(setup: Setup) -> (Arc<Channel>, Guard) {
-    Channel::start(setup, AGENT_ID, SERVER)
+    let (channel, guard) = Channel::start(setup, AGENT_ID, SERVER);
+    channel.answered(SocketAddr::from(ADDRESS), 0);
+    (channel, guard)
+}
+
+/// Read the host as the delivery loop does before a POST.
+pub fn before_a_post(channel: &Arc<Channel>) {
+    tokio::runtime::Runtime::new()
+        .expect("a runtime")
+        .block_on(channel.observe(Duration::from_secs(2)));
+}
+
+/// Offer `command` and wait for its report, which the server then has.
+pub fn obeyed(channel: &Arc<Channel>, command: Value) -> CommandResult {
+    channel.offer(answer(std::slice::from_ref(&command)).as_bytes());
+    let results = wait_results(channel, 1);
+    assert_eq!(results.len(), 1, "{results:#?}");
+    assert_eq!(results[0].command_id, id(&command));
+    channel.acknowledged(&results);
+    results.into_iter().next().expect("one")
 }
 
 /// The reports waiting for a `2xx`.

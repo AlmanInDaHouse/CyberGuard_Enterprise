@@ -389,11 +389,14 @@ impl Document {
     }
 
     /// Take what the filters say (§Operational §7: they decide, not the
-    /// file). `installed` is false for a console, whose file records no
+    /// file), and, under a whole set, whether WSL is off (Amendment 2026-12-26,
+    /// point 3): with `None`, it was not read, and what was last said of it
+    /// stands. `installed` is false for a console, whose file records no
     /// isolation. What it changed, for the log.
     pub(super) fn settle(
         &mut self,
         filters: Filters,
+        wsl_off: Option<bool>,
         installed: bool,
         now: DateTime<Utc>,
     ) -> Option<Settled> {
@@ -425,8 +428,10 @@ impl Document {
                 }
                 self.standing.state
             }
-            Filters::Whole => IsolationState::Isolated,
-            Filters::Partial => IsolationState::Partial,
+            Filters::Whole if wsl_off.unwrap_or(before == IsolationState::Isolated) => {
+                IsolationState::Isolated
+            }
+            Filters::Whole | Filters::Partial => IsolationState::Partial,
         };
         if filters != Filters::None {
             let mut since = now;

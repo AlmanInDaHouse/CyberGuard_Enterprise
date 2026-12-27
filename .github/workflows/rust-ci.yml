@@ -120,14 +120,15 @@ jobs:
   # run on, built only with the test-only `response-tests` feature. They run
   # here alone, on this disposable runner, one at a time, and never on a
   # development host. Another process lifts what each one did 60 seconds later
-  # whatever it does; the last step lifts it again, should the tests' processes
-  # have ended with their step. Their red evidence is a probe pull request
-  # closed without landing (CLAUDE.md compensating control 1), which reads the
-  # `[evidence]` lines too: what the host reached before, during and after.
+  # whatever it does, WSL's policy too; the last step lifts it again, should
+  # the tests' processes have ended with their step. Their red evidence is a
+  # probe pull request closed without landing (CLAUDE.md compensating control
+  # 1), which reads the `[evidence]` lines too: what the host reached before,
+  # during and after.
   check-windows-isolation:
     name: the isolation on a disposable runner
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -152,7 +153,7 @@ jobs:
 
       # Built apart, so that the network is whole while cargo needs it.
       - name: Build the isolation's tests (response-tests)
-        run: cargo test -p cg-agent --features response-tests --no-run --test response_ac_006_isolated_host --test response_ac_007_on_a_runner --test response_ac_009_local_release
+        run: cargo test -p cg-agent --features response-tests --no-run --test response_ac_006_isolated_host --test response_ac_007_on_a_runner --test response_ac_009_local_release --test response_ac_018_wsl_on_a_runner
 
       # A machine that reaches the network through the host's own address
       # translation, for the tests that read what an isolation does to one.
@@ -201,11 +202,29 @@ jobs:
           if ($LASTEXITCODE) { throw "the container was not started" }
           docker exec cg-other-guest ipconfig /all | Select-String "Physical"
 
-      - name: "cargo test, the isolation's tests (response-tests)"
+      # The filters alone, with both machines behind the host.
+      - name: "cargo test, the isolation's filters (response-tests)"
         env:
           CG_RESPONSE_TESTS_GUEST: cg-guest
           CG_RESPONSE_TESTS_OTHER_GUEST: cg-other-guest
-        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_006_isolated_host --test response_ac_007_on_a_runner --test response_ac_009_local_release -- --test-threads=1 --nocapture
+        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_006_isolated_host -- --test-threads=1 --nocapture
+
+      # A machine that Windows may name as it does WSL's on older builds: with
+      # it there, a host isolated with WSL off can stay partly isolated
+      # (SPEC-037 Amendment 2026-12-26, point 3).
+      - name: The container ends
+        if: ${{ !cancelled() }}
+        run: |
+          docker rm -f cg-other-guest
+          Get-Process vmmem* -ErrorAction SilentlyContinue | Format-Table Name, Id, SessionId
+          exit 0
+
+      # An isolation by an order, which turns WSL off too, and its ends.
+      - name: "cargo test, the isolation's orders and WSL (response-tests)"
+        if: ${{ !cancelled() }}
+        env:
+          CG_RESPONSE_TESTS_GUEST: cg-guest
+        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_007_on_a_runner --test response_ac_009_local_release --test response_ac_018_wsl_on_a_runner -- --test-threads=1 --nocapture
 
       - name: The local release, whatever the tests left
         if: always()

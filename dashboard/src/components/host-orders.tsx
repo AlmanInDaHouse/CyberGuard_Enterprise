@@ -59,9 +59,18 @@ function IsolationNotes({ several }: { several: boolean }) {
         Work open over the network is lost: remote sessions, files on shares, downloads, calls.
       </li>
       <li>
-        {several ? "Their" : "Its"} Hyper-V virtual machines and Linux subsystems (WSL) lose the
-        network too. Turn off by hand what may keep it: a machine bridged to the network, WSL with
-        mirrored networking, and the machines of other products.
+        {several ? "Their" : "Its"} Hyper-V virtual machines lose the network too. Turn off by hand
+        what may keep it: a machine bridged to the network and the machines of other products.
+      </li>
+      <li>
+        WSL, the Linux that runs inside Windows, is turned off for every user of{" "}
+        {several ? "each host" : "the host"} until it is released. What is not saved there is lost;
+        the files stay. Docker Desktop stops when it runs on WSL. After the release, each user
+        starts their Linux again by hand.
+      </li>
+      <li>
+        What an attacker had in WSL's memory is lost too; its disk stays. If the investigation needs
+        that memory, take it before you confirm.
       </li>
       <li>
         If other computers depend on {several ? "one of them" : "it"}, a file server for example, it

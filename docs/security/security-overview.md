@@ -97,10 +97,10 @@ test of the repository reads the proxy's outbound traffic.
   - **Each is signed by the api's command key** and checked on the endpoint: the signature, the agent
     it is for, its 15 minutes of life, a sequence that only grows, and its form. Neither ingest nor
     whoever holds the CA's key can make one. The agent records it before it acts, so it acts once.
-  - **An isolation** blocks the host's traffic with Windows' own filtering but for the agent's
-    connection to its server, and lasts through a restart. The agent undoes it when no answer of the
-    server comes in its first 5 minutes; after that, only an order or an administrator of the host
-    lifts it, with `cg-agent.exe --release-isolation`. It is not a physical disconnection (R21, below).
+  - **An isolation** blocks the host's traffic with Windows' own filtering but for the agent's connection to
+    its server, turns WSL off with Microsoft's policy, and lasts through a restart. The agent undoes it when
+    no answer of the server comes in its first 5 minutes; after that, only an order or an administrator of the
+    host lifts it, with `cg-agent.exe --release-isolation`. It is not a physical disconnection (R21, below).
   - **An end of a process** checks the process's creation time and image first, and refuses one that
     Windows marks critical, `lsass.exe` and the agent itself; Windows refuses a protected one, such as
     an antivirus.
@@ -337,7 +337,7 @@ amendments). The main ones for a buyer:
 | R11, logons and connections are personal data | Open: kept 365 days by default; detection, the explorer, the drill, the forensic export and report, and an alert's page read them, a logon's user name and domain shown to an admin or an analyst alone (`docs/security/threat-model.md:326`) |
 | R19, data about people kept in Postgres without a period | Open: an alert's matched attributes, a suppression's conditions, an explorer search's audit row, and an order's reason and the image path of a process ordered ended outlive the event; a period is roadmap step 9's (`docs/security/threat-model.md:1221-1229`) |
 | R20, what the dashboard says of a response passes through ingest | Open: a compromised ingest can show a host as isolated that is not, or hide the warning of a forged order, which the agent's own log keeps; with R6's destination, debt #99 (`docs/security/threat-model.md:1403-1408`) |
-| R21, an isolation is not a physical disconnection | Open: names asked of the host's resolvers, a virtual machine bridged to the network, one with a hardware address of its own in the three cases of the runbook (`docs/operations/response.md`, *Virtual machines, WSL and containers*), a kernel driver and another product's filters can still carry traffic; WSL with its mirrored networking is not cut, as read on a real machine (`docs/product/validation-plan.md`, *Results of the lab of 2026-12-26*, E15); the virtual machines of other products than Hyper-V but for a bridged VirtualBox one, which is not cut, and what the start of Windows lets through are not read (`docs/security/threat-model.md:1409-1424`) |
+| R21, an isolation is not a physical disconnection | Open: names asked of the host's resolvers, a virtual machine bridged to the network, one with a hardware address of its own in the three cases of the runbook (`docs/operations/response.md`, *Virtual machines, WSL and containers*), a kernel driver and another product's filters can still carry traffic; the filters do not cut WSL with its mirrored networking, as read on a real machine (`docs/product/validation-plan.md`, *Results of the lab of 2026-12-26*, E15), so an isolation turns WSL off with Microsoft's policy, and a host where that policy is not set to off, or where WSL's machine still runs, reads *Partly isolated*; WSL's own containers, the virtual machines of other products than Hyper-V but for a bridged VirtualBox one, which is not cut, and what the start of Windows lets through are not read (`docs/security/threat-model.md:1409-1424`, `:1590-1618`) |
 | R12, not every dependency is audited to the same bar | Open: development dependencies fail only on critical; one allowed `cargo audit` warning (`docs/security/threat-model.md:327`; debts #110, #159) |
 | R13, the dashboard–api leg is plain HTTP | Open, on an internal single-host network; TLS when a deployment spans hosts (`docs/security/threat-model.md:328`) |
 | R18, an imaged or cloned enrolled endpoint carries its identity | Open: detected by the copy flag, not prevented; to be read on the isolated machines (`docs/security/threat-model.md:643-653`, `:708`) |
