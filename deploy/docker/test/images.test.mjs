@@ -1,5 +1,5 @@
 // SPEC-023 §Data contracts §2 and deploy_ac_019's image half, with deploy_ac_001's clause
-// on the Dockerfiles: the four product images, built from the commit (deploy-ci.yml builds
+// on the Dockerfiles: the five product images, built from the commit (deploy-ci.yml builds
 // them as cyberguard-<name>:test before this file runs; CG_TEST_IMAGE_TAG names another tag).
 // Each runs as its non-root uid, carries LICENSE, NOTICE, the labels of §Data contracts §2
 // and a health check, and its Dockerfile pins every base image by digest; in the ingest image
@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { request } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname, join } from "node:path";
@@ -40,6 +40,7 @@ const OCI_LABELS = [
 const IMAGES = [
   { name: "ingest", uid: "1000", dockerfile: "services/ingest/Dockerfile" },
   { name: "api", uid: "1000", dockerfile: "services/api/Dockerfile" },
+  { name: "ai", uid: "1000", dockerfile: "services/ai/Dockerfile" },
   { name: "dashboard", uid: "1000", dockerfile: "dashboard/Dockerfile" },
   { name: "proxy", uid: "10001", dockerfile: "deploy/docker/proxy/Dockerfile" },
 ];
@@ -422,6 +423,61 @@ describe("the api image's files", () => {
     if (process.env.CG_TEST_VERSION) assert.equal(version, process.env.CG_TEST_VERSION);
     assert.equal(content.stdout, `${version}\n`);
     assert.match(version, /^[0-9A-Za-z.+-]{1,64}$/);
+  });
+});
+
+// SPEC-039 §Operational §12 and §13: one image, three commands, and what holds the AI back in it.
+describe("the ai image's files", () => {
+  const image = imageOf("ai");
+  const node = (script, ...args) => docker(["run", "--rm", "--network", "none", ...HARDENED, image, "node", "--input-type=module", "-e", script, ...args]);
+
+  test("publishes no port and runs the reader; the sender and the one-shot are beside it", () => {
+    assert.equal(inspect(image).Config.ExposedPorts, undefined);
+    assert.deepEqual(inspect(image).Config.Cmd, ["node", "dist/reader/index.js"]);
+    const r = docker(["run", "--rm", "--entrypoint", "ls", image, "/app/dist/reader/index.js", "/app/dist/sender/index.js", "/app/dist/db/migrate.js", "/app/questions/triage-1.json", "/app/dist/words/words.json"]);
+    assert.equal(r.status, 0, r.stderr);
+  });
+
+  // The daily check reads its events a day after the image starts: one that lacks them would say so then.
+  test("the questions and the 12 events of the daily check are in it, and its code reads them", () => {
+    const r = node(`const { loadQuestionSet, QUESTION_SET } = await import("/app/dist/message/index.js");
+      const { loadDailyEvents } = await import("/app/dist/reader/daily.js");
+      process.stdout.write(loadQuestionSet(QUESTION_SET).id + " " + loadDailyEvents().length);`);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, "triage-1 12");
+  });
+
+  test("uid 1000 can write nothing of /app", () => {
+    const r = docker(["run", "--rm", "--entrypoint", "sh", image, "-c", 'for p in $(find /app -path /app/node_modules -prune -o -print); do if [ -w "$p" ]; then echo "$p"; fi; done']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "", `writable by uid 1000:\n${r.stdout}`);
+  });
+
+  test("triage_ac_020: its digest of the filter, the checker, the list, the message and the rating is the tree's, and its record is the tree's or none", () => {
+    const own = node('const { ownDigests } = await import("/app/dist/evaluation/digests.js"); process.stdout.write(ownDigests().code_digest);');
+    assert.equal(own.status, 0, own.stderr);
+    // digests.ts's own rule, written again: the tree here has no build.
+    const src = join(REPO, "services", "ai", "src");
+    const code = ["filter", "closed", "message"].flatMap((dir) =>
+      readdirSync(join(src, dir), { recursive: true }).map((f) => `${dir}/${f.replaceAll("\\", "/")}`).filter((f) => f.endsWith(".ts")));
+    const digest = createHash("sha256");
+    for (const file of [...code, "reader/rating.ts", "words/index.ts", "words/near.ts", "words/words.json"].sort()) {
+      const text = readFileSync(join(src, file), "utf8").replaceAll("\r\n", "\n");
+      digest.update(`${file}\n${Buffer.byteLength(text)}\n`).update(text);
+    }
+    assert.equal(own.stdout, digest.digest("hex"));
+    const committed = join(REPO, "services", "ai", "evaluation.json");
+    const carried = docker(["run", "--rm", "--entrypoint", "cat", image, "/app/evaluation.json"]);
+    if (existsSync(committed)) assert.equal(carried.stdout, readFileSync(committed, "utf8"));
+    else assert.notEqual(carried.status, 0, "the image carries a record that the tree has not");
+  });
+
+  test("triage_ac_020: with no record of its own the sender ends with its one line, whatever it is given", { skip: existsSync(join(REPO, "services", "ai", "evaluation.json")) && "this version has a record" }, () => {
+    const given = { CG_AI_TRIAGE_URL: "https://vendor.invalid/v1", CG_AI_TRIAGE_MODEL: "clef-test", CG_AI_TRIAGE_KEY: "a-key-of-the-tests", CG_AI_TRIAGE_CA_FILE: "",
+      CG_AI_INVESTIGATOR_URL: "https://vendor.invalid/v1", CG_AI_INVESTIGATOR_MODEL: "clef-test", CG_AI_INVESTIGATOR_KEY: "a-key-of-the-tests" };
+    const r = docker(["run", "--rm", "--network", "none", ...HARDENED, ...Object.entries(given).flatMap(([k, v]) => ["-e", `${k}=${v}`]), image, "node", "dist/sender/index.js"]);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /^cg-ai-out: fatal: this version's AI has not passed its evaluation: it has no record\n$/);
   });
 });
 

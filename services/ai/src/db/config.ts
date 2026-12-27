@@ -42,6 +42,12 @@ const Fields = z.object({
   AI_RETENTION_PROCESS_DAYS: retentionDays,
   AI_RETENTION_NETWORK_DAYS: retentionDays,
   AI_RETENTION_LOGON_DAYS: retentionDays,
+  // Whether `.env` has the triage's key, which this program is never given. The compose always says
+  // it; unset, nobody has said it, and the date of a removed key stays as it is.
+  AI_TRIAGE_HAS_KEY: z
+    .enum(["true", ""], { error: 'must be "true" or empty' })
+    .transform((value) => value === "true")
+    .optional(),
 });
 
 /** What `ai-migrate` reads (SPEC-039 §Data contracts §5). */

@@ -365,6 +365,14 @@ They land verbatim in `docs/security/threat-model.md`, with the implementation, 
 
 **Effect.** sealed_ac_001 covers the api's three contexts, with the new one's known answer set by the code. The runbooks' texts that name what `API_FORENSIC_PASSPHRASE` protects gain the command key. Losing that passphrase now also loses the command key: the api does not start, and a new key has to be given to each endpoint by its setup (SPEC-024's second Amendment 2026-12-25). The rest is unchanged. Status stays **Accepted**.
 
+## Amendment 2026-12-27 (SPEC-039): a secret that is in clear, the key of the AI's vendor
+
+**What surfaced it.** SPEC-039's pull request 5 lets the operator write the vendor's key in `.env`. ADR-0024 and the threat model's Amendment 2026-12-26, R26, which Manuel ratified, accept it there in clear.
+
+**The amendment.** §Scope, *Out of scope*, gains the key of the AI's vendor, `CG_AI_TRIAGE_KEY`. It is in clear in `.env` and in the environment of the container `ai-out` alone, as the mail relay's password is in ingest's. No store holds it, so there is nothing for this SPEC to seal: the sender gives it to the vendor with each text. Whoever reads it can spend the client's money, and opens no event with it (R26).
+
+**Effect.** None on the secrets this SPEC seals, its code or its criteria. Status stays **Accepted**.
+
 ## References
 
 - [ADR-0022](../adr/0022-single-node-production-deployment.md) — §5, the secrets; its Amendment 2026-12-05 (SPEC-028).

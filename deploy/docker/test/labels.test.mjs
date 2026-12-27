@@ -1,4 +1,4 @@
-// Debt #132: the revision and documentation labels of the four images, as their Dockerfiles
+// Debt #132: the revision and documentation labels of the five images, as their Dockerfiles
 // write them. A build that names no revision, a local one, is labelled `unknown` and its
 // documentation points at main's runbooks, not at `tree/unknown`; a build that names one, the
 // release's and deploy-ci's, carries it in both, as before. images.test.mjs reads the labels of
@@ -15,6 +15,7 @@ const SOURCE = "https://github.com/AlmanInDaHouse/CyberGuard_Enterprise";
 const DOCKERFILES = [
   "services/ingest/Dockerfile",
   "services/api/Dockerfile",
+  "services/ai/Dockerfile",
   "dashboard/Dockerfile",
   "deploy/docker/proxy/Dockerfile",
 ];

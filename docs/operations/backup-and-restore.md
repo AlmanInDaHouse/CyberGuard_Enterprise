@@ -19,7 +19,7 @@ Both scripts read `.env` and run a plain `docker compose` in the directory they 
 
 `<stamp>` is the date and time of the backup run in UTC, written `YYYYMMDDTHHMMSSZ`. The two files of one backup carry the same one.
 
-The Postgres dump holds ingest's and the api's schemas, and the schema `ai`, which is empty in this release (SPEC-039): the CA, the enrollment tokens, the agents, the alerts, the incidents, the playbook records, the detection cursor, the orders to the agents, the users, the audit log, the forensic key and the command key. The private keys of the CA, of the forensic key and of the command key, and the users' TOTP secrets, are in it encrypted under passphrases that `.env` holds (`CG_INGEST_CA_PASSPHRASE`, `CG_API_FORENSIC_PASSPHRASE` and `CG_API_DB_ENC_PASSPHRASE`). The ClickHouse archive holds the events of the process, network and logon classes (`cges_events`), the events ingest kept apart when ClickHouse refused them (`cges_quarantine`), and the agents' heartbeats (`heartbeats`). The view through which the api reads the events, in the database `cyberguard_api`, and the view of the database `cyberguard_ai` hold no data and are not in the archive: a new stack makes its own when it first starts. Both files hold personal data, which [data-protection.md](data-protection.md) lists.
+The Postgres dump holds ingest's and the api's schemas, and the schema `ai`, with what the AI kept, each filtered text and what its names stand for among it (SPEC-039): the CA, the enrollment tokens, the agents, the alerts, the incidents, the playbook records, the detection cursor, the orders to the agents, the users, the audit log, the forensic key and the command key. The private keys of the CA, of the forensic key and of the command key, and the users' TOTP secrets, are in it encrypted under passphrases that `.env` holds (`CG_INGEST_CA_PASSPHRASE`, `CG_API_FORENSIC_PASSPHRASE` and `CG_API_DB_ENC_PASSPHRASE`). The ClickHouse archive holds the events of the process, network and logon classes (`cges_events`), the events ingest kept apart when ClickHouse refused them (`cges_quarantine`), and the agents' heartbeats (`heartbeats`). The view through which the api reads the events, in the database `cyberguard_api`, and the view of the database `cyberguard_ai` hold no data and are not in the archive: a new stack makes its own when it first starts. Both files hold personal data, which [data-protection.md](data-protection.md) lists.
 
 ## The passphrase and `.env`
 
@@ -102,19 +102,19 @@ In order, `restore.sh`:
 
 1. Decrypts both files once, and stops if either does not decrypt or `gpg` finds it manipulated. It starts and stops nothing before this check.
 2. Starts the stores (`postgres`, `clickhouse` and `redis`), and stops unless Postgres has no table in the schemas `ingest`, `api` and `ai` and ClickHouse none in the database `cyberguard`. It stops no service and restores nothing before this check.
-3. Stops the dashboard, the api and ingest, so that neither service generates a CA, a forensic key or a command key before the restore.
+3. Stops the dashboard, the api, ingest and the AI's two containers, so that neither service generates a CA, a forensic key or a command key before the restore.
 4. Restores the Postgres dump as the superuser (`pg_restore --clean --if-exists`), over the roles and schemas that the stack's initialisation created from `.env`.
 5. Decrypts the ClickHouse archive onto the backup disk, as `restore-<time>.zip`, where `<time>` is the UTC time `restore.sh` started, written as `<stamp>` is; restores it once `gpg` has found it whole; and deletes it.
-6. Runs the migration one-shots, `ingest-migrate` and then `api-migrate`, with the services still stopped. They find every migration of the dump applied, and `ingest-migrate` gives the restored ClickHouse tables this release's time-to-live, with the periods of `.env`, whatever the archive's was.
+6. Runs the migration one-shots, `ingest-migrate` and then `api-migrate`, with the services still stopped. They find every migration of the dump applied, and `ingest-migrate` gives the restored ClickHouse tables this release's time-to-live, with the periods of `.env`, whatever the archive's was. Then it runs `ai-migrate`, which deletes what the AI kept past its end; when that one fails, `restore.sh` says so and goes on.
 7. Has ClickHouse apply that time-to-live to the events (`cges_events`) and to the events kept apart (`cges_quarantine`), and waits until it has. A row past its class's period is gone then, and on a longer period a process's command line and user are empty 365 days after their arrival.
-8. Starts the stack (`docker compose up -d --wait`).
+8. Starts the stack (`docker compose up -d`) and waits until ingest, the api, the dashboard and the proxy are healthy. It does not wait for the AI's two containers.
 
 Its own lines, besides those of `docker compose`, are:
 
 ```text
 restore.sh: checking both files
 restore.sh: starting the stores
-restore.sh: stopping the dashboard, the api and ingest
+restore.sh: stopping the dashboard, the api, ingest and the AI
 restore.sh: the Postgres dump
 restore.sh: the ClickHouse archive
 restore.sh: the migrations
@@ -147,6 +147,7 @@ Recover into a separate project, preserving the failed installation's volumes fo
    - `.env`, owned by root;
    - in `provided` mode, `tls/dashboard.crt` and `tls/dashboard.key`;
    - when `CG_SMTP_CA_FILE` is set, the file it names, in `relay/`;
+   - when `CG_AI_TRIAGE_CA_FILE` is set, the file it names, in `ai-ca/`;
    - when the installation has one, its override file, as `docker-compose.override.yml` beside `docker-compose.yml`, with any host directory it mounts. `restore.sh` runs a plain `docker compose`, which reads an override file under that name, or the files `COMPOSE_FILE` names, and no other ([configuration.md](configuration.md#compose-override-files)).
 4. Check what in `.env` names the old host. Browsers reach the dashboard by `CG_DASHBOARD_HOSTNAME`. Agents reach ingest by the names and addresses of `CG_AGENT_SERVER_NAMES`, one of which the URLs of their `agent.toml` name. Plan their route to the new host, switching production clients only after verification. `CG_BIND_ADDRESS` must be `0.0.0.0` or an address of the new host. When a network the new host routes overlaps `CG_APP_SUBNET`, set `CG_APP_SUBNET`, `CG_APP_IP_RANGE` and `CG_DASHBOARD_APP_ADDRESS` to addresses it does not route, as [install.md](install.md#check-the-app-networks-addresses) says. Keep the secrets as they are. Make any logging collector and mounted operator files available before the containers start.
 5. Run `setup.sh`:
@@ -191,7 +192,7 @@ A `COMPOSE_PROJECT_NAME` line in `.env` moves with it, so the restored installat
 
 ### What `restore.sh` refuses
 
-Each of these lines ends the run with exit status 1, but the first of the two on an archive left on the backup disk.
+Each of these lines ends the run with exit status 1, but the first of the two on an archive left on the backup disk and the one on `ai-migrate`.
 
 | Line | Cause and remedy |
 |---|---|
@@ -211,12 +212,13 @@ Each of these lines ends the run with exit status 1, but the first of the two on
 | `restore.sh: decrypting <ch file> failed` | As the row above. |
 | `restore.sh: RESTORE DATABASE failed` | As the row above. |
 | `restore.sh: the archive could not be deleted from the backup disk: remove /backups/<archive> in the clickhouse container` | The run goes on, applies the retention, and ends with the next row's line. |
-| `restore.sh: the stack is not started: remove /backups/<archive> in the clickhouse container, then run docker compose up -d --wait` | Both stores are restored and their retention is applied. Remove the archive with `docker compose exec -T clickhouse rm -f /backups/<archive>`, then start the stack with `docker compose up -d --wait`. |
+| `restore.sh: the stack is not started: remove /backups/<archive> in the clickhouse container, then run docker compose up -d` | Both stores are restored and their retention is applied. Remove the archive with `docker compose exec -T clickhouse rm -f /backups/<archive>`, then start the stack with `docker compose up -d`, and wait for the product with `docker compose up -d --wait --no-deps ingest api dashboard proxy`. |
 | `restore.sh: <one-shot> failed; do not start this stack: discard its volumes and restore again` | The migrations did not end well: read the output of `ingest-migrate` or `api-migrate` above the line, for instance a `CG_RETENTION_*` value out of its bounds. Remove the cause and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
+| `restore.sh: ai-migrate failed: the restore goes on without the AI` | The run goes on. Read the output of `ai-migrate` above the line. The product works without it, and ingest deletes what the AI kept past its end; the AI's reader can lack a right or a table until a start of `ai-migrate` ends well. Remove the cause, for instance the accounts that an installation from before them lacks ([upgrade.md](upgrade.md#the-accounts-of-the-schema-ai-before-the-migrations)), then run `docker compose up -d`. |
 | `restore.sh: the retention of <table> could not be applied; do not start this stack: discard its volumes and restore again` | ClickHouse refused the statement: its message is above the line. Remove the cause and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
 | `restore.sh: the retention failed on <table> (ClickHouse error <number>, <name>); do not start this stack: discard its volumes and restore again` | ClickHouse could not rewrite a part, and failed again at each try for half a minute. Find the cause while the stores are still there, as below the table, and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
 | `restore.sh: system.mutations could not be read; do not start this stack: discard its volumes and restore again` | The `clickhouse` container did not answer, for instance because it stopped: read `docker compose logs --no-color --tail 60 clickhouse`. Remove the cause and restore again ([Starting again from empty stores](#starting-again-from-empty-stores)). |
-| `restore.sh: the stack did not start` | Both stores are restored and their retention is applied. A service did not start: find its line in `docker compose logs --no-color --tail 60`, remove the cause, then run `docker compose up -d --wait`. For instance, without the relay's CA file in `relay/`, ingest stops with `cg-ingest: fatal: invalid configuration: INGEST_SMTP_CA_FILE: must name a readable file`. |
+| `restore.sh: the stack did not start` | Both stores are restored and their retention is applied. A service did not start: find its line in `docker compose logs --no-color --tail 60`, remove the cause, then run `docker compose up -d` and, to wait for the product, `docker compose up -d --wait --no-deps ingest api dashboard proxy`. For instance, without the relay's CA file in `relay/`, ingest stops with `cg-ingest: fatal: invalid configuration: INGEST_SMTP_CA_FILE: must name a readable file`. |
 
 A failure of the retention names ClickHouse's error and not its reason, because the reason can quote a row, a command line among it. This command prints the reason. Treat what it prints as you treat the events:
 

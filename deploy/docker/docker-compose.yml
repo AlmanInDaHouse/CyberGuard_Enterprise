@@ -2,11 +2,17 @@
 # operator's bundle directory: set-up first (`./setup.sh`, which fills `.env`), then
 # `docker compose up -d --wait`.
 #
-# In the repository the four product images are named by tag; the published bundle names
+# In the repository the five product images are named by tag; the published bundle names
 # each as <name>:<version>@sha256:<digest> (the release, SPEC-023 §Operational §12). The
 # stores' images are their publishers', pinned by digest. Every secret is a `${CG_…}` of
 # `.env` with no default, the ones a container uses required (`:?`), so nothing starts
 # before setup.sh has run.
+#
+# The AI's reader and its sender (SPEC-039) are of the profile `ai`, which .env turns on when it
+# holds the vendor's key: with no key neither they nor ai-net exist. Nothing else waits for them,
+# nor needs ai-migrate to end well. `docker compose up --wait` starts every other service whatever
+# they do, and then ends with 1 and the name of the one that ended badly; after `up -d`, `up -d
+# --wait --no-deps ingest api dashboard proxy` waits for the product alone.
 
 # The project's name keeps the volumes' and networks' names wherever the bundle is unpacked
 # (SPEC-023 Amendment 2026-10-25, item 5). An installation that needs another sets
@@ -20,7 +26,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-# Ingest, the api, the dashboard, the proxy and the one-shots.
+# Ingest, the api, the dashboard, the proxy, the AI's two and the one-shots.
 x-hardened: &hardened
   read_only: true
   cap_drop: [ALL]
@@ -126,6 +132,11 @@ services:
         condition: service_completed_successfully
       api-migrate:
         condition: service_completed_successfully
+      # Waited for, so that what the AI kept past its end is gone before a page can ask for it; a
+      # failure of it stops nothing.
+      ai-migrate:
+        condition: service_completed_successfully
+        required: false
       redis:
         condition: service_healthy
     healthcheck:
@@ -177,6 +188,11 @@ services:
     depends_on:
       ingest-migrate:
         condition: service_completed_successfully
+      # Its function deletes what the AI kept (SPEC-039 §Data contracts §5). A failure of it stops
+      # nothing.
+      ai-migrate:
+        condition: service_completed_successfully
+        required: false
       redis:
         condition: service_healthy
     healthcheck:
@@ -185,6 +201,71 @@ services:
         - node
         - -e
         - "require('https').get({host:'127.0.0.1',port:8080,path:'/health',rejectUnauthorized:false,timeout:4000},(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # The AI's reader (SPEC-039): it reads the events and has no way out. It asks the sender, which
+  # has one and reads no store. Either can end, by a right that is missing or an evaluation that has
+  # not passed, and Docker starts it again.
+  ai:
+    <<: *hardened
+    image: ghcr.io/almanindahouse/cyberguard-ai:unreleased
+    profiles: [ai]
+    user: "1000:1000"
+    restart: unless-stopped
+    tmpfs: [/tmp]
+    environment:
+      AI_PG_URL: postgres://cg_ai:${CG_PG_AI_PASSWORD:?run setup.sh}@postgres:5432/cyberguard
+      AI_CH_URL: http://clickhouse:8123
+      AI_CH_USER: cg_ai
+      AI_CH_PASSWORD: ${CG_CH_AI_PASSWORD:?run setup.sh}
+      AI_CH_DB: cyberguard_ai
+      AI_SENDER_URL: http://ai-out:8080
+      AI_LOG_LEVEL: ${CG_LOG_LEVEL:-info}
+    networks: [data, ai-link]
+    # After ingest's one-shot too, which gives the reader its rights: the AI's waits for it.
+    depends_on:
+      ai-migrate:
+        condition: service_completed_successfully
+        required: false
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get({host:'127.0.0.1',port:8082,path:'/health',timeout:4000},(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # The AI's sender: the one container that holds the vendor's key.
+  ai-out:
+    <<: *hardened
+    image: ghcr.io/almanindahouse/cyberguard-ai:unreleased
+    profiles: [ai]
+    user: "1000:1000"
+    restart: unless-stopped
+    tmpfs: [/tmp]
+    command: ["node", "dist/sender/index.js"]
+    environment:
+      CG_AI_TRIAGE_URL: ${CG_AI_TRIAGE_URL:-}
+      CG_AI_TRIAGE_MODEL: ${CG_AI_TRIAGE_MODEL:-}
+      CG_AI_TRIAGE_CA_FILE: ${CG_AI_TRIAGE_CA_FILE:-}
+      CG_AI_TRIAGE_KEY: ${CG_AI_TRIAGE_KEY}
+    volumes:
+      - ./ai-ca:/run/cyberguard/ai-ca:ro
+    networks: [ai-link, ai-net]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get({host:'127.0.0.1',port:8080,path:'/health',timeout:4000},(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
       interval: 30s
       timeout: 5s
       retries: 3
@@ -229,6 +310,31 @@ services:
     networks: [data]
     # After ingest's one-shot, so that the two never wait for each other's locks (SPEC-023's
     # second Amendment 2026-10-26, item 2).
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ingest-migrate:
+        condition: service_completed_successfully
+
+  # At each start, with a key or none: the schema `ai`, the operator's periods, the date of a removed
+  # key and the deletion of what is past its end (SPEC-039 §Data contracts §5). It is told whether
+  # there is a key, and never the key.
+  ai-migrate:
+    <<: *hardened
+    image: ghcr.io/almanindahouse/cyberguard-ai:unreleased
+    user: "1000:1000"
+    restart: "no"
+    tmpfs: [/tmp]
+    command: ["node", "dist/db/migrate.js"]
+    healthcheck:
+      disable: true
+    environment:
+      AI_PG_URL: postgres://cg_ai_owner:${CG_PG_AI_OWNER_PASSWORD:?run setup.sh}@postgres:5432/cyberguard
+      AI_RETENTION_PROCESS_DAYS: ${CG_RETENTION_PROCESS_DAYS:-365}
+      AI_RETENTION_NETWORK_DAYS: ${CG_RETENTION_NETWORK_DAYS:-365}
+      AI_RETENTION_LOGON_DAYS: ${CG_RETENTION_LOGON_DAYS:-365}
+      AI_TRIAGE_HAS_KEY: ${CG_AI_TRIAGE_KEY:+true}
+    networks: [data]
     depends_on:
       postgres:
         condition: service_healthy
@@ -338,6 +444,12 @@ networks:
     internal: true
   # Ingest's, to its published ports and to the relay.
   agents: {}
+  # Between the AI's reader and its sender.
+  ai-link:
+    internal: true
+  # The sender's, to the vendor. docs/operations/ai-triage.md says how the host's firewall lets it
+  # reach that host alone.
+  ai-net: {}
 
 volumes:
   pg_data: {}

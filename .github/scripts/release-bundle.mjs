@@ -24,7 +24,7 @@ export const LEFT_OUT = ["test", "proxy", "docker-compose.test.yml"];
 
 /**
  * The compose with each product image named `<registry>/cyberguard-<name>:<version>@<digest>`.
- * Refuses a compose that names an image of the four nowhere, or that keeps an image not
+ * Refuses a compose that names an image of the five nowhere, or that keeps an image not
  * pinned by digest.
  */
 export function rewriteCompose(text, version, digests) {

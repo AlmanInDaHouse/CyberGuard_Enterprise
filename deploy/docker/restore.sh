@@ -8,18 +8,20 @@
 #
 # Before it stops or restores anything, it decrypts both files once, so that a wrong
 # passphrase or a file gpg finds manipulated stops it there, and starts the stores and
-# refuses unless both are empty. Then it stops ingest, the api and the dashboard, so that neither service
-# generates a CA or a forensic key first, the migration one-shots not having run; restores
-# the dump as the superuser (pg_restore --clean --if-exists), over the roles and schemas the
-# initialisation created, and the ClickHouse archive, decrypted onto ClickHouse's backup
-# disk, restored, and deleted from it. Before any service reads the stores, it applies the
-# events' retention, the 365 days of a process's command line and user among it (SPEC-021
-# §Operational §6): the migration one-shots, which find every migration applied, give the
-# restored tables this release's time-to-live, whatever the archive's was, and ClickHouse
-# applies it to every part. Then it starts the stack. When the run ends before that start,
-# whatever ended it, what it restored is not to be started. Redis is not restored: users sign
-# in again. The passphrase reaches gpg on a file descriptor. docker compose reads
-# COMPOSE_PROJECT_NAME and COMPOSE_FILE, when set, as it always does.
+# refuses unless both are empty. Then it stops ingest, the api, the dashboard and the AI's two
+# containers, so that neither service generates a CA or a forensic key first, the migration
+# one-shots not having run; restores the dump as the superuser (pg_restore --clean
+# --if-exists), over the roles and schemas the initialisation created, and the ClickHouse
+# archive, decrypted onto ClickHouse's backup disk, restored, and deleted from it. Before any
+# service reads the stores, it applies the events' retention, the 365 days of a process's
+# command line and user among it (SPEC-021 §Operational §6): the migration one-shots, which
+# find every migration applied, give the restored tables this release's time-to-live, whatever
+# the archive's was, and ClickHouse applies it to every part. The AI's one-shot deletes what the
+# AI kept past its end (SPEC-039 §Data contracts §5); a failure of it stops nothing, since
+# ingest deletes it too. Then it starts the stack. When the run ends before that start, whatever
+# ended it, what it restored is not to be started. Redis is not restored: users sign in again.
+# The passphrase reaches gpg on a file descriptor. docker compose reads COMPOSE_PROJECT_NAME and
+# COMPOSE_FILE, when set, as it always does.
 set -eu
 umask 077
 
@@ -87,8 +89,8 @@ ch_tables=$(docker compose exec -T clickhouse clickhouse-client \
   -q "SELECT count() FROM system.tables WHERE database = 'cyberguard'")
 [ "$ch_tables" = 0 ] || fail "ClickHouse is not empty ($ch_tables tables in cyberguard): restore into a new stack"
 
-say "stopping the dashboard, the api and ingest"
-docker compose stop dashboard api ingest >/dev/null 2>&1 || true
+say "stopping the dashboard, the api, ingest and the AI"
+docker compose stop dashboard api ingest ai ai-out >/dev/null 2>&1 || true
 
 say "the Postgres dump"
 : > "$status"
@@ -121,6 +123,8 @@ for one_shot in ingest-migrate api-migrate; do
   docker compose up --no-deps --force-recreate --exit-code-from "$one_shot" "$one_shot" ||
     fail "$one_shot failed; $discard"
 done
+docker compose up --no-deps --force-recreate --exit-code-from ai-migrate ai-migrate ||
+  say "ai-migrate failed: the restore goes on without the AI"
 
 say "the retention"
 # Each ALTER returns once ClickHouse has the mutation, which then runs in the background for as
@@ -161,8 +165,11 @@ EOF
 done
 
 [ -z "$archive_left" ] ||
-  fail "the stack is not started: remove /backups/$archive in the clickhouse container, then run docker compose up -d --wait"
+  fail "the stack is not started: remove /backups/$archive in the clickhouse container, then run docker compose up -d"
 
 say "starting the stack"
-docker compose up -d --wait || fail "the stack did not start"
+# All of it, then the wait for the product alone: the AI's containers can end by themselves, as in
+# a version whose AI has not passed its evaluation, and a wait for them would then fail.
+docker compose up -d || fail "the stack did not start"
+docker compose up -d --wait --no-deps ingest api dashboard proxy || fail "the stack did not start"
 say "restored $pg_file and $ch_file; users sign in again"

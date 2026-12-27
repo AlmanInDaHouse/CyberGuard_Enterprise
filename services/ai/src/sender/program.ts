@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { notPassedLine, readEvaluation } from "../evaluation/index.js";
 import { RefusedVariable, readSettings } from "./config.js";
 import { type SenderOptions, buildSender } from "./server.js";
 
@@ -8,11 +9,16 @@ export const SENDER_PORT = 8080;
 /** What a test gives: the image's program gives nothing. */
 export interface ProgramOptions extends Omit<SenderOptions, "settings"> {
   caDir?: string;
+  /** A record of the test's own (SPEC-039 §Operational §13). */
+  evaluationFile?: string;
   host?: string;
   port?: number;
 }
 
 const say = (line: string): void => void process.stderr.write(`cg-ai-out: ${line}\n`);
+
+/** This version's AI has not passed its evaluation: nothing that the operator writes changes it. */
+class NotPassed extends Error {}
 
 /**
  * The sender's program, `ai-out`: it reads its configuration, listens, and stops on a signal. A
@@ -20,11 +26,12 @@ const say = (line: string): void => void process.stderr.write(`cg-ai-out: ${line
  * (SPEC-039 §Data contracts §1).
  */
 export async function runSender(options: ProgramOptions = {}): Promise<void> {
-  const { caDir, host = "0.0.0.0", port = SENDER_PORT, ...rest } = options;
+  const { caDir, evaluationFile, host = "0.0.0.0", port = SENDER_PORT, ...rest } = options;
   try {
+    // First, so that the line is the same whatever the variables say (SPEC-039 §Operational §13).
+    const evaluation = readEvaluation(evaluationFile);
+    if (!evaluation.passed) throw new NotPassed(notPassedLine(evaluation));
     const settings = readSettings(process.env, caDir);
-    // SPEC-039 §Operational §13: the check of the evaluation's record goes here, with pull request
-    // 5. A version whose AI has not passed ends at this point, as a refused variable does.
     const sender = buildSender({ settings, ...rest });
 
     // In its container the sender is PID 1, which a signal without a handler does not end.
@@ -44,7 +51,7 @@ export async function runSender(options: ProgramOptions = {}): Promise<void> {
     await sender.app.listen({ host, port });
     say(`listening on port ${(sender.app.server.address() as AddressInfo).port}`);
   } catch (e) {
-    say(`fatal: ${e instanceof RefusedVariable ? e.message : nameOf(e)}`);
+    say(`fatal: ${e instanceof RefusedVariable || e instanceof NotPassed ? e.message : nameOf(e)}`);
     process.exitCode = 1;
   }
 }

@@ -101,7 +101,7 @@ function orderProblems(all) {
 
 test("the images job, and the bundle after it, wait for the agent job", () => {
   assert.deepEqual(orderProblems(releaseJobs), []);
-  const images = "  images:\n    name: The four images, pushed and attested\n    needs: [licences, agent]\n";
+  const images = "  images:\n    name: The five images, pushed and attested\n    needs: [licences, agent]\n";
   assert.ok(release.includes(images), "the images job needs the licence check and the agent job");
   const alongside = jobs(release.replace(images, () => images.replace("[licences, agent]", "licences")));
   assert.deepEqual(orderProblems(alongside), ["images does not wait for the agent job", "bundle does not wait for the agent job"]);

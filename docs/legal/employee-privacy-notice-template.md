@@ -44,7 +44,7 @@ Also for each customer's counsel.
 cyber attacks on its Windows computers and servers. A program, the CyberGuard agent, runs on
 [the devices listed in §3] and sends security events to a server that [Customer] operates on its
 own infrastructure. The supplier of the software does not receive these events
-(`docs/adr/0004-agent-server-protocol.md:98`; `docs/security/data-inventory.md:24-43`).
+(`docs/adr/0004-agent-server-protocol.md:98`; `docs/security/data-inventory.md:24-45`).
 
 ### 2. Purposes
 
@@ -72,10 +72,10 @@ When you use a monitored device, the agent records:
   address and computer name. Successful sign-ins by system and service accounts are left out, and when a
   sign-in fails for an account that does not exist, the typed name is not kept, in case it was a
   password (`agent/cg-agent/src/logon/mod.rs:155-158`, `:194-206`). Whether sign-ins are recorded
-  at all depends on the device's Windows audit settings (`docs/security/data-inventory.md:84-86`).
+  at all depends on the device's Windows audit settings (`docs/security/data-inventory.md:86-88`).
 - **Programs started and stopped**: the program's name and its location on disk, which can include
   your user name (for example a profile folder), its parent program, times and exit code
-  (`docs/security/data-inventory.md:112-149`).
+  (`docs/security/data-inventory.md:114-151`).
 - **What each program was started with**: its command line, the text that you, a shortcut or another
   program gave it when it started, up to its first 1024 characters, and the identifier (SID) of the
   account it ran as. A command line can name documents, folders, addresses and people. Before it leaves
@@ -84,16 +84,16 @@ When you use a monitored device, the agent records:
   (`docs/operations/data-protection.md`, *The command line and the user of a process*).
 - **Network connections** the device opens or accepts: the two IP addresses and ports, the
   direction and the program that made it. Not the content, the amount of data, the websites or
-  addresses visited by name, or DNS queries (`docs/security/data-inventory.md:150-175`).
+  addresses visited by name, or DNS queries (`docs/security/data-inventory.md:152-177`).
 - **The device's name**, which may include your name if the device is named after you
-  (`docs/security/data-inventory.md:226-238`).
+  (`docs/security/data-inventory.md:228-240`).
 - **That the device is on, and when it leaves**: the agent reports regularly while the device is on,
   and says when the device shuts down, restarts or goes to sleep (some laptops say so when their
   screen turns off) and when the agent itself is stopped. This can show when you were using the
   device. It does not say who was at it
-  (`docs/security/data-inventory.md:232-233`, `:238-242`).
+  (`docs/security/data-inventory.md:234-235`, `:240-244`).
 
-**Not collected** (`docs/security/data-inventory.md:302-328`): the content of files, documents,
+**Not collected** (`docs/security/data-inventory.md:305-331`): the content of files, documents,
 email or chat; browser history, or web addresses other than one a program was started with;
 keystrokes, clipboard, screenshots, screen, camera or microphone recordings; location; file activity;
 installed software or settings. The system cannot open your files, see your screen, or run programs or commands on your device
@@ -110,20 +110,20 @@ and why, and nobody can delete that record in the current version.
 ### 5. Who can see it
 
 - [Customer]'s security staff with an account on the system, in three roles; a viewer does not see
-  sign-in user names (`docs/security/data-inventory.md:286-300`). Each search is recorded in an
+  sign-in user names (`docs/security/data-inventory.md:289-303`). Each search is recorded in an
   audit log.
 - [Customer]'s server administrators, who can read all stored data. No page of the system shows the
   command lines or the accounts programs ran as: only its automatic detection and these
-  administrators can read them (`docs/security/data-inventory.md:286-300`).
+  administrators can read them (`docs/security/data-inventory.md:289-303`).
 - Evidence packages and reports that authorised staff export for an investigation, which may be
   given to [legal advisers, insurers, law enforcement, courts] where needed.
 - Notifications of incidents sent by email to [recipient] and to [a messaging or ticketing
   service]: in their supplied form these carry the incident's title, severity and device identifier, not your name,
-  addresses or program paths (`docs/security/data-inventory.md:357-358`).
+  addresses or program paths (`docs/security/data-inventory.md:360-361`).
 - [Where [Customer] has set up email for the system:] a daily email to [recipient] that lists the
   devices that have stopped reporting, each with its name, which may include yours, since when, and
   whether it had said that it was shutting down, going to sleep or being stopped
-  (`docs/security/data-inventory.md:357`).
+  (`docs/security/data-inventory.md:360`).
 - [Service providers that operate or support the system for [Customer], under a data-processing
   agreement.]
 
@@ -139,21 +139,21 @@ and why, and nobody can delete that record in the current version.
   (`docs/operations/data-protection.md`, *How long they are kept*).
 - Alerts and investigation records that cite an event, and an order to end a program, keep some of its
   details (for example an address or a program path) after the event itself is deleted, with no automatic deletion in the
-  current version (`docs/security/data-inventory.md:269-277`). [Customer's period and how it is
+  current version (`docs/security/data-inventory.md:271-280`). [Customer's period and how it is
   applied.]
 - That a device was on: its regular reports, [30 days] after they reach the server (default 30
   days, settable from 7 to 3650 by [Customer]). Of what it said as it left, and of the last time it
   stopped reporting for 5 minutes or more, only the latest, with no automatic deletion in the current
-  version (`docs/security/data-inventory.md:232-233`).
+  version (`docs/security/data-inventory.md:234-235`).
 - On the device itself, the agent's log also notes when the device went to sleep and came back. Only
   its administrators can read it, and its oldest entries go when it reaches its size limit, not after
-  a set time (`docs/security/data-inventory.md:337`).
+  a set time (`docs/security/data-inventory.md:340`).
 - The times a device stopped reporting without saying why, for 15 minutes or more; those of 5 or
   more after the agent was stopped; and those of 5 or more after which the agent had started again
   while Windows had not: when each began and ended, and how. One that raised no alert is deleted 30
   days after it ended, or after the device was withdrawn from the system; one that raised an alert is
   kept with it, with no automatic deletion in the current version. No other shutdown or sleep that the
-  device announced is in this list (`docs/security/data-inventory.md:354`).
+  device announced is in this list (`docs/security/data-inventory.md:357`).
 - Backups: [period set by [Customer]; at most 365 days each]. A backup holds what the server held on
   its day, so a command line can stay in an encrypted backup up to about 730 days after it reached the
   server.

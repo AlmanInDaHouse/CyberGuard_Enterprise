@@ -27,12 +27,14 @@ be corrected.
   traffic beyond the server" (`docs/adr/0004-agent-server-protocol.md:98`). On the server, the
   api, the dashboard and the three stores sit on internal networks alone, from which no route
   leaves the host, so neither their code nor the third-party images they run can reach outside
-  it. Two containers have a route out: ingest, whose code connects only to the SMTP relay and the
+  it. As installed, two containers have a route out: ingest, whose code connects only to the SMTP relay and the
   webhook's receiver the operator configures
   ([data-protection.md](../operations/data-protection.md#notifications)), and the proxy, whose Caddy may fetch an OCSP response from the issuer of a
   certificate the operator provides (`docs/adr/0022-single-node-production-deployment.md:42-43`;
-  `deploy/docker/docker-compose.yml:321-338`;
-  [security-overview.md](security-overview.md#trust-boundaries)). The bundle sets no firewall
+  `deploy/docker/docker-compose.yml:427-444`;
+  [security-overview.md](security-overview.md#trust-boundaries)). A third, the AI's sender, exists
+  only once the operator has written a key for it
+  ([ai-triage.md](../operations/ai-triage.md)). The bundle sets no firewall
   rule, so limiting that egress is the host's firewall (`docs/operations/install.md:54`). The
   dashboard's image turns Next.js's telemetry off (`dashboard/Dockerfile:22`, `:77`), and the
   product writes, collects and sends no crash dump (`docs/security/threat-model.md:355`; the
@@ -270,8 +272,9 @@ days at the most; only the server's administrator reads it.
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
   incidents, the triage history, playbook records, agents, enrollment tokens, the rule catalog,
   the rules' states, the suppressions, the detection controls' history and the orders to the
-  agents), but for an agent's silence that raised no alert, 30 days after it ended; nothing in the
-  product deletes any other Postgres row (`docs/operations/data-protection.md:200`, `:214`). An alert keeps
+  agents), but for an agent's silence that raised no alert, 30 days after it ended, and what the AI's
+  triage keeps of an event (SPEC-039 §Data contracts §5); nothing in the product deletes any other
+  Postgres row (`docs/operations/data-protection.md:200`, `:214`). An alert keeps
   the ids of the events it cites and its matched attributes, a logon's SID and source address or a
   connection's addresses among them, after the events are deleted; a suppression keeps its
   conditions, an explorer search's audit row the values searched for, and an order its reason and,
@@ -293,7 +296,7 @@ days at the most; only the server's administrator reads it.
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
 | The api's ClickHouse user | A view of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:44-77` |
-| A third ClickHouse user, `cg_ai`, as whom no service of this release signs in (SPEC-039) | A view of its own of the same three classes, a process's command line and its user's SID among the columns; each query within 60 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:89-127` |
+| The AI's reader, where the triage is on, which it cannot be in this version | A view of `cges_events` of its own: the rows of classes 1007, 4001 and 3002, with a process's command line and its user's SID, and a logon's SID, user name and domain; each query within 60 s; and each agent's host name. It writes in the schema `ai` alone, and has no route to the internet | SPEC-039 §Data contracts §3; `deploy/docker/clickhouse/initdb/10-users.sh:89-127` |
 | Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:43`, `:78` |
 | The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:188` |
 | Whoever holds a backup and its passphrase | Every record and every event the backup holds, the command lines and the users of processes among them | `docs/operations/data-protection.md:284-301` |

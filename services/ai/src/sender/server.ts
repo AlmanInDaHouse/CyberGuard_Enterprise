@@ -11,6 +11,7 @@ import {
 import {
   type Answer,
   DATA_VERSION,
+  QUESTION_SET,
   type QuestionSet,
   buildMessage,
   loadQuestionSet,
@@ -21,9 +22,6 @@ import type { SenderSettings } from "./config.js";
 import { type LimitFigures, createLimits } from "./limits.js";
 import { type SentLog, createSentLog } from "./log.js";
 import { type VendorOptions, createVendorClient } from "./vendor.js";
-
-/** The question set of this version (SPEC-039 §Operational §4). */
-export const QUESTION_SET = "triage-1";
 
 /**
  * How long the texts in flight have to end once the sender is told to stop. Docker kills a container

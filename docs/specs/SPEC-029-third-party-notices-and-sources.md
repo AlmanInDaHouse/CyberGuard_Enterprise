@@ -196,6 +196,15 @@ Effect:
 - Points 3 to 5's failures and lines are the generators' tests' (§Test scenarios), each seen refusing its case; notices_ac_006's test reads the dashboard's MPL sources and its font's line.
 - SPEC-023's first Amendment 2026-10-26, item 2, names the base image's software as "Node.js, npm, Yarn, Corepack and the operating system's packages" (`SPEC-023-production-deployment.md:473`). For the Node images that list reads: Node.js and the operating system's packages. The proxy's list is unchanged.
 
+## Amendment 2026-12-27 (SPEC-039): a fifth image
+
+What surfaced it: SPEC-039's pull request 5 adds the image `ai` to the release.
+
+1. **§3 and §4** hold for five images. `ai` is a Node image: its notices are made as ingest's and the api's, from the packages it ships and the packages of its root. Its pruned root is the other Node images', from the same base and digest, and keeps the same 10 packages (the Amendment 2026-12-05, points 1 and 2).
+2. **The image-sources asset** is made from the five Dockerfiles, and each image is checked against it.
+
+Effect: notices_ac_005 to notices_ac_007 read the fifth image as they read the other Node images. No package enters by it that ingest's image or the api's has not.
+
 ## References
 
 - [SPEC-023](SPEC-023-production-deployment.md), [SPEC-024](SPEC-024-agent-installer-service.md) — the images, the Windows package and the release.

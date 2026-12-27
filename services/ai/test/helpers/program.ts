@@ -1,6 +1,7 @@
 import dns from "node:dns";
 import { isIP } from "node:net";
 import { runSender } from "../../src/sender/program.js";
+import { recordFile } from "./evaluation.js";
 
 // The sender's program as index.ts runs it, for a test to start as a process of its own: with the
 // directory of the test's authority, on a free port of the loopback. No name is looked up from
@@ -21,8 +22,12 @@ process.channel?.unref();
 // It does not outlive the test that started it.
 process.on("disconnect", () => process.exit(3));
 
+// Without a file of the test's, a record that passes.
+const passing = process.env.TEST_EVALUATION_FILE === undefined ? recordFile() : null;
 await runSender({
+  evaluationFile: passing?.file ?? process.env.TEST_EVALUATION_FILE,
   caDir: process.env.TEST_CA_DIR,
   host: "127.0.0.1",
   port: 0,
 });
+passing?.remove();

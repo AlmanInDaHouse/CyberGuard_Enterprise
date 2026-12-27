@@ -25,7 +25,7 @@ Apache-2.0 today (`LICENSE`), and the commercial licence is the owner's open dec
 8. Whether a data-processing agreement is attached by default or only when the vendor reaches
    customer data ([dpa-draft.md](dpa-draft.md)).
 9. Counsel's reading of the third-party licences, MS-RL and the GPL sources among them, before the
-   first sale (`docs/security/release-checklist.md:39`, RC-12), and whether any export-control
+   first sale (`docs/security/release-checklist.md:40`, RC-12), and whether any export-control
    classification applies to the product's cryptography (to confirm; not assessed here).
 
 ## 1. Parties and definitions
@@ -108,9 +108,9 @@ Act, which cannot be excluded by contract; counsel to word.]
 - The Software is self-hosted. The Agent sends only to the Server it is configured for
   (`docs/adr/0004-agent-server-protocol.md:98`); on the Server, only `ingest` (to the SMTP relay
   and webhook receiver the Customer configures) and the proxy (an OCSP request to a certificate's
-  issuer) have a route off the host (`docs/security/data-inventory.md:24-43`). The Software
+  issuer) have a route off the host (`docs/security/data-inventory.md:24-45`). The Software
   sends nothing to the Vendor and gives the Vendor no access to the installation
-  (`docs/security/data-inventory.md:41-43`).
+  (`docs/security/data-inventory.md:43-45`).
 - The Customer is the controller of Customer Data and decides the purposes, legal basis,
   retention and information given to the people concerned
   (`docs/operations/data-protection.md:3`). The Vendor does not process Customer Data under this
@@ -122,13 +122,13 @@ Act, which cannot be excluded by contract; counsel to word.]
 ## 7. Support, updates and security fixes
 
 - **Updates.** The Vendor publishes releases as GitHub Releases with `SHA256SUMS` and
-  build-provenance attestations (`.github/workflows/release.yml:331-338`;
+  build-provenance attestations (`.github/workflows/release.yml:338-345`;
   `docs/operations/install.md:92-107`). The Agent does not update itself: the Customer runs the
-  newer setup on each endpoint (`docs/operations/upgrade.md:354-356`), and upgrades the Server as
+  newer setup on each endpoint (`docs/operations/upgrade.md:378-380`), and upgrades the Server as
   `docs/operations/upgrade.md` says.
 - **Code signing.** [At this commit the setup and executables are not Authenticode-signed
   (`docs/adr/0022-single-node-production-deployment.md:67`); the owner has decided to buy signing
-  before the first release (`docs/security/release-checklist.md:45`). Update this line then.]
+  before the first release (`docs/security/release-checklist.md:46`). Update this line then.]
 - **Support levels**: [channels, hours, severity levels, response and resolution targets].
 - **Support period for security updates**: [at least [5] years from [placing on the market /
   each release]; counsel to align with the CRA, Art. 13(8)].
@@ -149,7 +149,7 @@ decide which become obligations]:
   `docs/security/threat-model.md:643-653`);
 - backups and their custody, `.env` apart (`docs/operations/backup-and-restore.md:24-30`);
 - the Windows audit policy that decides whether logons are logged
-  (`docs/security/data-inventory.md:84-86`);
+  (`docs/security/data-inventory.md:86-88`);
 - which endpoints take orders, who may give them, and what an order does to the Customer's work:
   the Software does not know which host others depend on, nor which process holds unsaved work
   (`docs/security/threat-model.md:1438-1439`; `docs/operations/response.md`, *Before you isolate*);
@@ -185,7 +185,7 @@ physical disconnection, and does not cut every virtual machine (`docs/security/t
   with the Customer: the Vendor holds none. The Documentation describes removal of the Agent
   (`docs/operations/install.md:861-965`) and erasure of a whole installation
   (`docs/operations/data-protection.md:305-320`), which is logical deletion, not a secure erasure
-  of media (`docs/security/data-inventory.md:421-423`).
+  of media (`docs/security/data-inventory.md:424-426`).
 - Surviving clauses: [§5, §6, §9-§12].
 
 ## 12. General

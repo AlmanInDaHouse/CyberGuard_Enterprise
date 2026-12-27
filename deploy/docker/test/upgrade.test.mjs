@@ -3,9 +3,10 @@
 // images in two directories; this is not evidence for a future version pair.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { cpSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { buildPassedImage, removeImage, stackOf, startVendor, until, writeKey } from "./ai-stack.mjs";
 import {
   API_EXCLUDED_COLUMNS,
   COMMAND_LINE_PLACES,
@@ -17,6 +18,7 @@ import {
   freePort,
   makeDashboardTls,
   ok,
+  SECRETS,
   readEnv,
   run,
   setEnv,
@@ -40,7 +42,29 @@ GRANT SELECT ON cyberguard.cges_events TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
 `;
-/** Writes over `dir`'s files what a bundle before SPEC-039's has: nothing of the AI's accounts. */
+/** `text`, a compose file, without the entries of the AI's: its three services with the comments above
+ *  each, its two networks, and the waits for its one-shot. */
+function composeWithoutAi(text) {
+  const out = [];
+  let comments = [];
+  let dropped = -1;
+  for (const line of text.split("\n")) {
+    const indent = line.search(/\S/);
+    if (dropped >= 0 && (indent > dropped || indent < 0)) continue;
+    dropped = -1;
+    // A comment goes or stays with the entry below it.
+    if (/^\s+#/.test(line)) {
+      comments.push(line);
+      continue;
+    }
+    if (/^\s+ai(-out|-migrate|-link|-net)?:/.test(line)) dropped = indent;
+    else out.push(...comments, line);
+    comments = [];
+  }
+  return out.join("\n");
+}
+
+/** Writes over `dir`'s files what a bundle before SPEC-039's has: nothing of the AI. */
 function withoutAi(dir) {
   const rewrite = (file, change) => {
     const text = change(readFileSync(join(dir, file), "utf8").replaceAll("\r", ""));
@@ -48,7 +72,9 @@ function withoutAi(dir) {
     writeFileSync(join(dir, file), text);
   };
   const dropLines = (text) => text.split("\n").filter((line) => !/cg_ai|_AI_|SCHEMA ai/.test(line)).join("\n");
-  for (const file of [".env.example", "docker-compose.yml", "postgres/10-roles.sh"]) rewrite(file, dropLines);
+  for (const file of [".env.example", "postgres/10-roles.sh"]) rewrite(file, dropLines);
+  for (const file of ["docker-compose.yml", "docker-compose.override.yml"]) rewrite(file, (text) => dropLines(composeWithoutAi(text)));
+  rmSync(join(dir, "ai-ca"), { recursive: true });
   rewrite("postgres/20-schemas.sql", (text) => dropLines(text.replaceAll(/,\s*cg_ai_owner(, cg_ai)?/g, "")));
   rewrite("setup.sh", (text) => text.replaceAll(/ ?\bCG_(PG|CH)_AI_[A-Z_]+/g, ""));
   rewrite("clickhouse/initdb/10-users.sh", (text) => dropLines(text.replace(/^  # The accounts of the AI's reader [\s\S]*?^SQL\n/m, "")));
@@ -341,9 +367,28 @@ test("triage_ac_004: cg_ai's view has the columns of SPEC-039, and the statement
   assert.deepEqual(initialisation.filter((s) => /cg_ai|cyberguard_ai/.test(s)), []);
 });
 
+test("triage_ac_019: the older bundle of the test below has nothing of the AI, and the runbook's order is the one it runs", () => {
+  const dir = copyBundle();
+  renameSync(join(dir, "docker-compose.test.yml"), join(dir, "docker-compose.override.yml"));
+  withoutAi(dir);
+  assert.equal(run("sh", ["-c", "cp .env.example .env"], { cwd: dir }).status, 0);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(COMPOSE|CG)_/.test(name)));
+  const filled = { ...env, ...Object.fromEntries(SECRETS.map((name) => [name, "a".repeat(64)])), CG_DASHBOARD_HOSTNAME: "a", CG_AGENT_SERVER_NAMES: "a" };
+  const config = JSON.parse(ok("docker", ["compose", "--profile", "ai", "config", "--format", "json"], { cwd: dir, env: filled }));
+  assert.deepEqual(Object.keys(config.services).sort(), ["api", "api-migrate", "clickhouse", "dashboard", "ingest", "ingest-migrate", "postgres", "proxy", "redis"]);
+  assert.deepEqual(Object.keys(config.networks).sort(), ["agents", "app", "data", "edge", "public"]);
+  assert.deepEqual(Object.keys(config.services.ingest.depends_on).sort(), ["ingest-migrate", "redis"]);
+
+  const text = document.replaceAll("\r", "");
+  const order = ["stop", "backup", "migrate", "ai-migrate", "start", "ai-start"].map((id) => text.indexOf(`<!-- upgrade: ${id} -->`));
+  assert.ok(order.every((at) => at > 0), JSON.stringify(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(command("stop"), /^docker compose stop dashboard api ingest ai ai-out$/m);
+});
+
 test("upgrade: both migration commands finish before writers restart, and a failure stops the block (#127)", {
   skip: !(IS_ROOT && process.env.CG_TEST_STACK === "1") && "set CG_TEST_STACK=1 as POSIX root",
-  timeout: 7 * 60_000,
+  timeout: 12 * 60_000,
 }, async () => {
   const older = copyBundle();
   const newer = copyBundle();
@@ -379,6 +424,8 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     const id = compose(newer, ["ps", "-aq", service]);
     return ok("docker", ["inspect", "--format", "{{.State.StartedAt}}", id]);
   };
+  let vendor;
+  let passed;
   try {
     compose(older, ["up", "-d", "--wait"]);
     // The older release's ledger ends before the migration that gives cg_ai its rights in ingest.
@@ -441,6 +488,10 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     ok("sh", ["-c", command("migrate")], { cwd: newer });
     assertStopped();
     const migrated = states();
+    // SPEC-039 §Operational §12: the AI's one-shot after the other two, with no key.
+    ok("sh", ["-c", command("ai-migrate")], { cwd: newer });
+    assert.equal(states().get("ai-migrate")?.ExitCode, 0);
+    assertStopped();
     for (const service of ["ingest-migrate", "api-migrate"]) {
       assert.equal(migrated.get(service)?.State, "exited");
       assert.equal(migrated.get(service)?.ExitCode, 0);
@@ -493,7 +544,30 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     }
     assert.equal(compose(newer, ["exec", "-T", "api", "node", "dist/cli/forensic-key.js"]), anchor);
     assert.equal(compose(newer, ["exec", "-T", "ingest", "node", "dist/cli/export-ca.js"]), ca);
+
+    // With no key the last block starts nothing.
+    ok("sh", ["-c", command("ai-start")], { cwd: newer });
+    assert.ok(!states().has("ai") && !states().has("ai-out"));
+
+    // triage_ac_019: with a key and a switch, an event of the upgraded server gets its mark. The
+    // data of before is there, and none of it is read: the cursor starts at the switch.
+    [vendor, passed] = [await startVendor(), buildPassedImage()];
+    const override = join(newer, "docker-compose.override.yml");
+    writeFileSync(override, readFileSync(override, "utf8").replaceAll(/cyberguard-ai:\S+/g, () => passed));
+    writeKey(newer, vendor);
+    ok("sh", ["-c", command("ai-start")], { cwd: newer });
+    const stack = stackOf(newer);
+    vendor.join(`${project}_ai-net`);
+    await until(() => stack.states().get("ai-out")?.Health === "healthy" && stack.states().get("ai")?.Health === "healthy", 90,
+      () => `${stack.logs("ai")}\n${stack.logs("ai-out")}`);
+    stack.turnOn();
+    await until(() => stack.psql("SELECT count(*) FROM ai.cursors WHERE active") === "1", 60, "the reader does not see the switch");
+    assert.match(await stack.marked(stack.quietEvent()), /^rated\|low\|$/);
+    assert.equal(stack.psql("SELECT count(*) FROM ai.event_marks"), "1");
   } finally {
+    vendor?.stop();
+    run("docker", ["compose", "--profile", "ai", "down", "-v", "--remove-orphans"], { cwd: newer });
+    if (passed) removeImage(passed);
     run("docker", ["compose", "down", "-v", "--remove-orphans"], { cwd: older });
   }
 });

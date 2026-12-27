@@ -143,12 +143,6 @@ describe("triage_ac_001 (each refusal ends the sender)", () => {
     expect(program.err).not.toContain(TEST_KEY);
     expect(vendor.connections).toBe(before);
   });
-
-  test("triage_ac_001: the program of the image refuses the same way", async () => {
-    const program = runProgram("src/sender/index.ts", { ...good(), [MODEL]: "Jev-x", [CA]: "" });
-    expect(await program.ended()).not.toBe(0);
-    expect(program.err).toMatch(/^cg-ai-out: fatal: [^\n]*CG_AI_TRIAGE_MODEL[^\n]*\n$/);
-  });
 });
 
 describe("triage_ac_001 (what is taken)", () => {

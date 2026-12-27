@@ -794,6 +794,38 @@ The item's reasons, that no code captured the two fields and that SPEC-021 was n
 
 **Effect.** Additive: no service, network, volume, port or variable that an operator sets changes, and nothing connects with the new accounts. An older `.env` needs `setup.sh` once, as every upgrade runs it; without it the compose stops, naming the missing password. *Discarded:* making the accounts with the image that uses them. An operator would then set a key on an installation whose stores were made before, and find that it does nothing.
 
+## Amendment 2026-12-27 (SPEC-039), the second: the AI's image, containers and networks
+
+**What surfaced it.** SPEC-039's pull request 5, inside ADR-0022's two Amendments of 2026-12-26. The accounts of the amendment above get the containers that use them.
+
+**The amendment.**
+
+1. **§Data contracts §2 and §Operational §12, the images.** Five in place of four: `ai`, from `services/ai/Dockerfile`, uid 1000, with the bases and digests of the other Node images. It exposes no port. It has three commands: the reader, its own, the sender and the one-shot, which the compose names. `deploy-ci` builds it, and runs SPEC-039's criteria on a stack of their own in a second job beside the first, so that the workflow keeps to its 20 minutes. The release builds, signs, attests and lists it as the others. The release's script reads nothing of the AI's evaluation.
+2. **§Operational §1, the stack.** Three services more. `ai-migrate`, a one-shot at each start, on `data`. `ai`, on `data` and `ai-link`, and `ai-out`, on `ai-link` and `ai-net`, both of the profile `ai`. Each is hardened as ingest is and publishes no port. `ai-link` is internal and `ai-net` is not: with a key of the AI's, the containers with a route out are the proxy, ingest and `ai-out`.
+3. **§Operational §1, the order.** `ai-migrate` starts when `ingest-migrate` has completed successfully. Ingest, the api and `ai` start when `ai-migrate` has ended, well or badly (`required: false`). No service waits for `ai` or `ai-out`.
+4. **§Data contracts §3, the variables.** `CG_AI_TRIAGE_URL`, `CG_AI_TRIAGE_MODEL`, `CG_AI_TRIAGE_CA_FILE` and `CG_AI_TRIAGE_KEY`, empty as installed, whose forms and refusals are SPEC-039 §Data contracts §1's. The sender reads them under those names. The key is in its environment alone, and `ai-migrate` gets `AI_TRIAGE_HAS_KEY`, `true` or empty. The line `COMPOSE_PROFILES=${CG_AI_TRIAGE_KEY:+ai}` comes after the key's, in `.env.example` and in an older `.env` that `setup.sh` completes, since Compose reads `.env` from its first line down.
+5. **§Data contracts §1, the bundle.** The directory `ai-ca/`, mounted read-only in `ai-out`, for the private CA of a vendor's server, as `relay/` is for the relay's.
+6. **§Operational §10, the restore.** `restore.sh` stops `ai` and `ai-out` with the other three, and runs `ai-migrate` after the other two one-shots. A failure of `ai-migrate` is said and stops nothing: ingest deletes what the AI kept past its end too. At its end the script starts the whole stack, and waits for ingest, the api, the dashboard and the proxy alone.
+7. **The operator's documents.** `docs/operations/ai-triage.md` is new: the two keys, the host's firewall for `ai-net`, a version whose AI has not passed, and the removal of the key. The upgrade stops the AI's two containers with the writers, runs `ai-migrate` after the other two, and starts them last when there is a key.
+
+**What Compose does.** SPEC-039's *Risks* names three things that nobody had tried. Tried on 2026-12-27 with Compose v2.40.3-desktop.1, on a small compose with the bundle's health checks and restarts, and then with v2.40.3 on the bundle itself, where `deploy-ci` reads them each time:
+
+- a service starts after a one-shot that failed, when its dependency says `required: false`;
+- `up --wait` ends with 0 when a one-shot that a service depends on has ended with 0. When that one-shot failed it ends with 1 and names it, `required: false` or not, with every other service started;
+- with a sender that ends at once, every other service starts and is healthy. `up --wait` then ends with 1 and names the sender, whatever its exit code and restart policy. `up` without `--wait` ends with 0.
+
+So a status of 1 of `up --wait` does not say that the product is down. What says it is `up -d` followed by `up -d --wait --no-deps ingest api dashboard proxy`, which item 6 uses.
+
+**The criteria.** Each gains what follows.
+
+- deploy_ac_001: the three services, the two networks and who is on each, the profile, the order of item 3, where the key is, and the hardening, the logs and the health checks as the others'. With no key neither the two containers nor `ai-net` is in the rendered compose; with a key they are; with the two lines the other way round they are not. Each password of the AI's is also in the one container that signs in with it.
+- deploy_ac_002: the triage's variables are added to an older `.env`, the profile's line after the key's.
+- deploy_ac_003 and deploy_ac_012: `ai-migrate` has ended with 0 too.
+- deploy_ac_019: the image `ai` is among the images. It carries the digest of the filter, the checker, the list, the message and the rating that its tree has, and an evaluation's record only when the tree has one.
+- triage_ac_002, 003, 012, 015, 019, 020 and 023, their parts in `deploy-ci`, are in `deploy/docker/test/ai.test.mjs` and `upgrade.test.mjs`.
+
+**Effect.** With no key, one container more runs at each start and ends. No published port and no value that an operator had set changes. *Discarded:* a wait for `ai-migrate` to end well, by which the AI could stop detection; and `restart: on-failure` for the sender with an exit code of 0, by which a sender that ended would not start again, and `up --wait` ends with 1 all the same.
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.

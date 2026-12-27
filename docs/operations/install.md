@@ -225,7 +225,7 @@ Then start the stack:
 docker compose up -d --wait
 ```
 
-It pulls the images and initialises the three stores on their empty volumes. It runs the migration one-shots, `ingest-migrate` and then `api-migrate`, and starts ingest once `ingest-migrate` has completed, the api once both have, then the dashboard and the proxy, each once the service before it is healthy. When it returns with status 0, the seven services are healthy and the two one-shots have exited with status 0. At its first start ingest generates its CA and its server certificate, and the api the forensic key and the command key.
+It pulls the images and initialises the three stores on their empty volumes. It runs the migration one-shots, `ingest-migrate` and then `api-migrate` and `ai-migrate`, and starts ingest once `ingest-migrate` and `ai-migrate` have ended, the api once the three have, then the dashboard and the proxy, each once the service before it is healthy. When it returns with status 0, the seven services are healthy and the three one-shots have exited with status 0. The AI triage is off: its two containers start only when `.env` holds a vendor's key ([ai-triage.md](ai-triage.md)). At its first start ingest generates its CA and its server certificate, and the api the forensic key and the command key.
 
 When it fails, the services' last lines show why:
 

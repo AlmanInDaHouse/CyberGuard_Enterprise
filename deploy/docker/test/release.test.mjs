@@ -4,7 +4,7 @@
 // (CG_TEST_RELEASE_DIR, with CG_TEST_RELEASE_VERSION): deploy_ac_019's dry-run half (each
 // image built with BuildKit's SBOM and provenance attached; the bundle), deploy_ac_001's
 // clause over the published bundle's compose (every image pinned by digest), and SPEC-029
-// notices_ac_007's last clause (the image-sources asset against the four images' databases).
+// notices_ac_007's last clause (the image-sources asset against the five images' databases).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,8 +36,8 @@ describe("the bundle step's rewrites", () => {
         assert.equal(image, before[i]);
       }
     }
-    // The six product services, the two one-shots among them, and each of the four images.
-    assert.equal(images.filter((i) => i.startsWith(`${REGISTRY}/`)).length, 6);
+    // The nine product services, the three one-shots among them, and each of the five images.
+    assert.equal(images.filter((i) => i.startsWith(`${REGISTRY}/`)).length, 9);
     for (const { name } of IMAGES) assert.ok(images.some((i) => i.includes(`/cyberguard-${name}:1.2.3@`)));
   });
 
@@ -161,7 +161,7 @@ describe("the release dry run", { skip: !DIR && "no release dry run (CG_TEST_REL
             (p.externalRefs ?? []).some((r) => r.referenceType === "purl" && r.referenceLocator.startsWith(`pkg:${type}/`)),
         );
       assert.ok(named("apk", "musl"), "the SBOM names no Alpine package");
-      const node = { ingest: "fastify", api: "fastify", dashboard: "next" }[name];
+      const node = { ingest: "fastify", api: "fastify", ai: "fastify", dashboard: "next" }[name];
       if (node) assert.ok(named("npm", node), `the SBOM names no ${node}`);
       if (name === "dashboard") {
         assert.ok(!packages.some((p) => p.name === "sharp" || p.name.startsWith("@img/")), "the SBOM names sharp");
@@ -169,7 +169,7 @@ describe("the release dry run", { skip: !DIR && "no release dry run (CG_TEST_REL
     });
   }
 
-  test("notices_ac_007: the image-sources asset holds the source of each package under GPL, LGPL or MPL of the four images' databases, each file SOURCES names with its SHA-512", () => {
+  test("notices_ac_007: the image-sources asset holds the source of each package under GPL, LGPL or MPL of the five images' databases, each file SOURCES names with its SHA-512", () => {
     // SPEC-029 §Data contracts §4. Each image's package database and Alpine release, read from
     // its layout's linux/amd64 image, the last layer holding a file winning.
     const top = `cyberguard-image-sources-${VERSION}`;
@@ -219,7 +219,7 @@ describe("the release dry run", { skip: !DIR && "no release dry run (CG_TEST_REL
         }
       }
     }
-    assert.ok(needed > 0, "no package under GPL, LGPL or MPL in the four images");
+    assert.ok(needed > 0, "no package under GPL, LGPL or MPL in the five images");
     // Each file SOURCES names, with its SHA-512, under its origin's directory.
     let origin = null;
     let checked = 0;

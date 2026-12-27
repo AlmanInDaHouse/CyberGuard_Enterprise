@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { type AddressInfo, type Socket, connect, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +111,26 @@ test("once started, ingest keeps running and answers /health with its stores unr
       }
       await new Promise((r) => setTimeout(r, 200));
     }
+    // An idle client for the cut to end. Ingest's first call for the AI fails here, where no schema
+    // `ai` is, and the pool closes the connection of a query that failed; the next is a minute away.
+    // A refused enrollment leaves its own.
+    while (!stdout.includes("ai_expiry_failed")) {
+      if (Date.now() - start > 60_000) throw new Error(`ingest made no call for the AI: ${stdout}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const refused = await fetch(`http://127.0.0.1:${enrollPort}/v1/agents/enroll`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        envelope_version: "0.1.0",
+        enrollment_token: "no-token-of-this-server",
+        agent_pubkey: randomBytes(32).toString("base64url"),
+        agent_hostname: "a-host",
+        agent_platform: "windows",
+        agent_version: "0.0.0",
+      }),
+    });
+    expect(refused.status).toBe(401);
     await Promise.all([pg.cut(), kv.cut()]);
     // Time for the pool to see its idle client end.
     await new Promise((r) => setTimeout(r, 1500));

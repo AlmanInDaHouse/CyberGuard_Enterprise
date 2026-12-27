@@ -356,7 +356,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       assert.equal(s.get(name)?.State, "running", name);
       assert.equal(s.get(name)?.Health, "healthy", name);
     }
-    for (const name of ["ingest-migrate", "api-migrate"]) {
+    for (const name of ["ingest-migrate", "api-migrate", "ai-migrate"]) {
       assert.equal(s.get(name)?.State, "exited", name);
       assert.equal(s.get(name)?.ExitCode, 0, name);
     }
@@ -1093,7 +1093,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       for (const name of ["proxy", "dashboard", "api", "ingest", "postgres", "clickhouse", "redis"]) {
         assert.equal(s.get(name)?.Health, "healthy", name);
       }
-      for (const name of ["ingest-migrate", "api-migrate"]) assert.equal(s.get(name)?.ExitCode, 0, name);
+      for (const name of ["ingest-migrate", "api-migrate", "ai-migrate"]) assert.equal(s.get(name)?.ExitCode, 0, name);
 
       const forensic = ok("docker", composeArgs(["exec", "-T", "api", "node", "dist/cli/forensic-key.js"]), { cwd: dir }).split("\n")[1];
       assert.equal(forensic, prior.forensicFingerprint);

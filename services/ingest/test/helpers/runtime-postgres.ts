@@ -36,6 +36,8 @@ export interface RuntimePostgres {
   owner: Config;
   runtimePool: pg.Pool;
   superPool: pg.Pool;
+  /** The URL of another of the bundle's roles, whose search path is `schema`. */
+  urlOf(role: keyof typeof PASSWORDS, schema: string): string;
   stop(): Promise<void>;
 }
 
@@ -56,8 +58,8 @@ export async function startRuntimePostgres(suite: Config): Promise<RuntimePostgr
     .withExposedPorts(5432)
     .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
     .start();
-  const url = (user: keyof typeof PASSWORDS) =>
-    `postgres://${user}:${PASSWORDS[user]}@${container.getHost()}:${container.getMappedPort(5432)}/cyberguard?options=-c%20search_path%3Dingest%2Cpublic`;
+  const url = (user: keyof typeof PASSWORDS, schema = "ingest") =>
+    `postgres://${user}:${PASSWORDS[user]}@${container.getHost()}:${container.getMappedPort(5432)}/cyberguard?options=-c%20search_path%3D${schema}%2Cpublic`;
   try {
     await runPgMigrations({ INGEST_PG_URL: url("cg_ingest_owner") });
   } catch (err) {
@@ -74,6 +76,7 @@ export async function startRuntimePostgres(suite: Config): Promise<RuntimePostgr
     owner: { ...suite, INGEST_PG_URL: url("postgres") },
     runtimePool,
     superPool,
+    urlOf: url,
     async stop() {
       await runtimePool.end();
       await superPool.end();

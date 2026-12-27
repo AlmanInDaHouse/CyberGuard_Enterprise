@@ -7,6 +7,9 @@ import type { QuestionSet } from "./questions.js";
 export { type Answer, MAX_ANSWER_BYTES, readAnswer } from "./answer.js";
 export { type Question, type QuestionSet, loadQuestionSet } from "./questions.js";
 
+/** The question set of this version (SPEC-039 §Operational §4). */
+export const QUESTION_SET = "triage-1";
+
 /** What kind of data leaves (§Data contracts §8). */
 export const DATA_VERSION = 1;
 
