@@ -1,3 +1,4 @@
+import { AiMarks, EventAiMark } from "@/components/ai-marks";
 import { EndProcess } from "@/components/end-process";
 import { Tags } from "@/components/incidents-table";
 import { IncidentHost } from "@/components/response-state";
@@ -198,6 +199,9 @@ function EventMembers({ e }: { e: TimelineEvent }) {
  * `null` when it could not be read: its state and the link to its page. With `canOrder` a process
  * can be ended on the row of its start, on `eventsHost`, the same host as the form names it.
  *
+ * Each event the AI has read has its mark, and, with `canCopy`, the way to what was sent for it
+ * (SPEC-039 §Operational §11).
+ *
  * `silences` are the agents of an incident that a silence raised, one or a group (SPEC-036 Amendment
  * 2026-12-25 §5), for those who read the agents; `null` when they could not be read.
  */
@@ -208,6 +212,7 @@ export function IncidentDetailView({
   executions,
   assignable,
   canOrder = false,
+  canCopy = false,
   host,
   eventsHost,
   silences,
@@ -218,6 +223,7 @@ export function IncidentDetailView({
   executions?: PlaybookExecutions | null;
   assignable?: AssignableUsers | null;
   canOrder?: boolean;
+  canCopy?: boolean;
   host?: AgentItem | null;
   eventsHost?: KnownHost;
   silences?: IncidentSilences | null;
@@ -320,42 +326,53 @@ export function IncidentDetailView({
                       {ofSilence ? `No events: ${noEventReason(hosts)}` : "No events."}
                     </p>
                   ) : (
-                    <div className="cg-panel overflow-x-auto">
-                      <table className="cg-table">
-                        <thead>
-                          <tr>
-                            <th>Time</th>
-                            <th>Class</th>
-                            <th>Event</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {events.events.map((e) => (
-                            <tr key={e.event_id} data-testid="event-row" translate="no">
-                              <td className="w-[1%]">
-                                <Timestamp value={e.event_time} stacked />
-                              </td>
-                              <td className="w-[1%] whitespace-nowrap">
-                                <span data-testid="event-class" className="font-semibold">
-                                  {CLASS_NAMES[e.class_uid] ?? `Class ${e.class_uid}`}
-                                </span>
-                                <span className="cg-data block text-[11px] text-ink-faint">
-                                  {e.class_uid} · act {e.activity_id}
-                                </span>
-                              </td>
-                              <td className="text-[12.5px]">
-                                <div className="flex flex-col gap-1">
-                                  <EventMembers e={e} />
-                                  {canOrder && isStart(e) && (
-                                    <EndProcess event={e} host={eventsHost} />
-                                  )}
-                                </div>
-                              </td>
+                    <AiMarks
+                      events={events.events.map(({ agent_id, event_id }) => ({
+                        agent_id,
+                        event_id,
+                      }))}
+                    >
+                      <div className="cg-panel overflow-x-auto">
+                        <table className="cg-table">
+                          <thead>
+                            <tr>
+                              <th>Time</th>
+                              <th>Class</th>
+                              <th>Event</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {events.events.map((e) => (
+                              <tr key={e.event_id} data-testid="event-row" translate="no">
+                                <td className="w-[1%]">
+                                  <Timestamp value={e.event_time} stacked />
+                                </td>
+                                <td className="w-[1%] whitespace-nowrap">
+                                  <span data-testid="event-class" className="font-semibold">
+                                    {CLASS_NAMES[e.class_uid] ?? `Class ${e.class_uid}`}
+                                  </span>
+                                  <span className="cg-data block text-[11px] text-ink-faint">
+                                    {e.class_uid} · act {e.activity_id}
+                                  </span>
+                                </td>
+                                <td className="text-[12.5px]">
+                                  <div className="flex flex-col gap-1">
+                                    <EventMembers e={e} />
+                                    <EventAiMark
+                                      event={{ agent_id: e.agent_id, event_id: e.event_id }}
+                                      canCopy={canCopy}
+                                    />
+                                    {canOrder && isStart(e) && (
+                                      <EndProcess event={e} host={eventsHost} />
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </AiMarks>
                   )}
                   {events.missing_cited_events > 0 && (
                     <p data-testid="events-missing" className="cg-quiet">

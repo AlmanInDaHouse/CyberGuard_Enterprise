@@ -54,7 +54,12 @@ export interface IncidentDetail {
   alerts: ResolvedAlert[];
 }
 
-export type AlertListItem = ResolvedAlert;
+/** An item of `GET /v1/alerts`. Its agent and the events it cites give the alert's AI mark (SPEC-009
+ *  Amendment 2026-12-27; SPEC-039 §Data contracts §4). */
+export interface AlertListItem extends ResolvedAlert {
+  agent_id: string;
+  source_events: string[];
+}
 
 export interface Page<T> {
   items: T[];

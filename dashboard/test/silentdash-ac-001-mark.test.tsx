@@ -161,8 +161,10 @@ describe("silentdash_ac_001 — an admin's form", () => {
       posted(204);
       fireEvent.click(within(form).getByRole("button", { name: "Save" }));
       await vi.waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1));
-      const [url, init] = fetchMock.mock.calls.at(-1) ?? [];
-      expect(String(url)).toBe(`/api/agents/${HOST}/always-on`);
+      // Beside it, the page asks for the AI's warning (SPEC-039).
+      const [, init] =
+        fetchMock.mock.calls.find(([u]) => String(u) === `/api/agents/${HOST}/always-on`) ?? [];
+      expect(init?.method).toBe("POST");
       expect(JSON.parse(String(init?.body))).toEqual({ always_on });
       await vi.waitFor(() => expect(screen.queryByRole("form")).toBeNull());
     },
@@ -173,7 +175,7 @@ describe("silentdash_ac_001 — an admin's form", () => {
     fireEvent.click(within(form).getByRole("radio", { name: "Always on" }));
     fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form")).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/always-on"))).toEqual([]);
   });
 
   test.each([

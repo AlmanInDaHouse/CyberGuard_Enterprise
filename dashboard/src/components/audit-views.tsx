@@ -1,6 +1,6 @@
 import { EmptyState } from "@/components/incidents-table";
 import { Timestamp } from "@/components/ui/badges";
-import type { AuditLogItem, TriageHistoryItem } from "@/lib/api/audit";
+import { type AuditLogItem, type TriageHistoryItem, actionWords } from "@/lib/api/audit";
 import type { DetectionHistoryItem } from "@/lib/api/detection";
 import { statusLabel } from "@/lib/triage";
 import { cn } from "@/lib/utils";
@@ -104,8 +104,15 @@ export function AuditLogTable({ items }: { items: AuditLogItem[] }) {
                   none
                 )}
               </td>
-              <td translate="no" className="cg-data font-semibold">
-                {row.action}
+              <td>
+                <span translate="no" className="cg-data font-semibold">
+                  {row.action}
+                </span>
+                {actionWords(row.action) !== null && (
+                  <span className="block text-[12px] text-ink-muted">
+                    {actionWords(row.action)}
+                  </span>
+                )}
               </td>
               <td>
                 {row.target_id === null ? (

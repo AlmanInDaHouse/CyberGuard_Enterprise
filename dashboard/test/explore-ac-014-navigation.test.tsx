@@ -66,12 +66,14 @@ test("every role has the Events entry, directly after Playbooks", () => {
     ...common,
     "Agents /agents",
     "Response /response",
+    "AI /ai",
     "Account /account",
   ]);
   expect(labels("admin")).toEqual([
     ...common,
     "Agents /agents",
     "Response /response",
+    "AI /ai",
     "Tokens /tokens",
     "Users /users",
     "Audit /audit",

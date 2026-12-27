@@ -312,6 +312,8 @@ describe("suppressdash_ac_003 — /alerts", () => {
     final_score: 0.9,
     revision: "1",
     suppression_id: null,
+    agent_id: AGENT,
+    source_events: [],
     ...over,
   });
 

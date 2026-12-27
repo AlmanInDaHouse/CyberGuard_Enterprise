@@ -213,6 +213,30 @@ export const MUTATIONS = {
     fields: ["event_id", "reason", "totp_code"],
     session: true,
   },
+  // SPEC-039 §Operational §6, §7 and §10: the triage's switch, which goes off with `on` alone; its
+  // price; and the request for a copy of what was sent.
+  aiSwitch: {
+    path: () => "/v1/ai/triage/switch",
+    hasId: false,
+    fields: ["on", "address", "model", "data_version", "form_version", "time_zone", "totp_code"],
+    booleans: ["on"],
+    integers: ["data_version", "form_version"],
+    optional: ["address", "model", "data_version", "form_version", "time_zone", "totp_code"],
+    session: true,
+  },
+  aiPrice: {
+    path: () => "/v1/ai/triage/price",
+    hasId: false,
+    fields: ["input_per_million", "output_per_million", "currency", "notice_amount"],
+    nullable: ["notice_amount"],
+    session: true,
+  },
+  aiCopy: {
+    path: () => "/v1/ai/copies",
+    hasId: false,
+    fields: ["agent_id", "event_id"],
+    session: true,
+  },
 } as const satisfies Record<string, MutationRoute>;
 
 /** An `[id]` as the api writes ids. Any other text, a `/` among them, reaches no api path. */
@@ -326,9 +350,9 @@ async function readBody(req: Request, route: MutationRoute): Promise<string | nu
  * before the body or a cookie is read); for a route with a session, the session and CSRF
  * cookies (`401` without both); the `[id]` (`404` unless a UUID); the body (`400`). Then the
  * api's route, with `Cookie: cgsess=<token>` and `x-csrf-token` for a route with a session,
- * neither for the invitation's, and the request's `X-Forwarded-For`. Its `200` and `201` are
- * answered with its body, its `204` with none, its refusals with their status and `error`
- * code; any other answer, or a `200` or `201` that is not JSON, `502`; no answer, `503`.
+ * neither for the invitation's, and the request's `X-Forwarded-For`. Its `200`, `201` and `202`
+ * are answered with its body, its `204` with none, its refusals with their status and `error`
+ * code; any other answer, or one of the first three that is not JSON, `502`; no answer, `503`.
  */
 export async function handleMutation(
   req: Request,
@@ -370,7 +394,7 @@ export async function handleMutation(
   if (res.status === 204) {
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
-  if (res.status === 200 || res.status === 201) {
+  if (res.status === 200 || res.status === 201 || res.status === 202) {
     const answered = res.body;
     if (typeof answered !== "object" || answered === null || Array.isArray(answered)) {
       return respond(UPSTREAM);

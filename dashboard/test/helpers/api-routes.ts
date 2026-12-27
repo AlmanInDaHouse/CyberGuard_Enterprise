@@ -1,5 +1,8 @@
 import type { Mock } from "vitest";
 
+/** Where the browser's own requests go, whose addresses are relative. */
+const DASHBOARD = "http://dashboard.test";
+
 /** The api's answer to one read: its status and its JSON body. */
 export type Answer = [status: number, body?: unknown];
 
@@ -14,7 +17,7 @@ export function answerByPath(fetchMock: Mock, routes: Record<string, Answer | An
     queued.set(path, Array.isArray(answer[0]) ? [...(answer as Answer[])] : [answer as Answer]);
   }
   fetchMock.mockImplementation(async (url: URL | string) => {
-    const path = new URL(String(url)).pathname;
+    const path = new URL(String(url), DASHBOARD).pathname;
     const answers = queued.get(path);
     // The last answer of a path stays, for a page read again.
     const answer = answers && answers.length > 1 ? answers.shift() : answers?.[0];
@@ -24,7 +27,9 @@ export function answerByPath(fetchMock: Mock, routes: Record<string, Answer | An
   });
 }
 
-/** The URLs the page read, in their order. */
+/** The URLs the page's server read, in their order; not what the browser then asked the dashboard. */
 export function readUrls(fetchMock: Mock): URL[] {
-  return fetchMock.mock.calls.map(([url]) => new URL(String(url)));
+  return fetchMock.mock.calls
+    .filter(([url]) => !String(url).startsWith("/"))
+    .map(([url]) => new URL(String(url)));
 }

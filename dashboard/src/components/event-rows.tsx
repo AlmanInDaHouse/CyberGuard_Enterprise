@@ -1,3 +1,4 @@
+import { AiMarks, EventAiMark } from "@/components/ai-marks";
 import { EndProcess } from "@/components/end-process";
 import { EmptyState } from "@/components/incidents-table";
 import {
@@ -132,71 +133,82 @@ function Pivots({ e, range }: { e: ExplorerEvent; range: { from: string; to: str
 /**
  * The rows of a page of events. `evidence` holds the event ids an incident's alerts cite, each
  * marked; `range` is the page's, for the process pivot. With `canOrder`, a process's start can be
- * ended, on the host that `hosts` names by its agent's id, when the page knows it.
+ * ended, on the host that `hosts` names by its agent's id, when the page knows it. Each event the AI has read has its mark, and, with `canCopy`,
+ * the way to what was sent for it (SPEC-039 §Operational §11).
  */
 export function EventRows({
   items,
   range,
   evidence,
   canOrder = false,
+  canCopy = false,
   hosts = {},
 }: {
   items: ExplorerEvent[];
   range: { from: string; to: string } | null;
   evidence?: ReadonlySet<string>;
   canOrder?: boolean;
+  canCopy?: boolean;
   hosts?: Readonly<Record<string, KnownHost>>;
 }) {
   if (items.length === 0) {
     return <EmptyState testId="explorer-empty">No events in the range.</EmptyState>;
   }
   return (
-    <div className="cg-panel overflow-x-auto">
-      <table data-testid="explorer-table" className="cg-table">
-        <thead>
-          <tr>
-            <th>Time (UTC)</th>
-            <th>Agent</th>
-            <th>Class</th>
-            <th>Activity</th>
-            <th>Event</th>
-            <th>Pivot</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((e) => {
-            const marked = evidence?.has(e.event_id) ?? false;
-            return (
-              <tr
-                key={e.event_id}
-                data-testid="explorer-row"
-                data-evidence={marked ? "true" : undefined}
-                translate="no"
-                className={marked ? "bg-accent/10" : undefined}
-              >
-                <td className="w-[1%]">
-                  <span className="cg-data whitespace-nowrap">{e.event_time}</span>
-                  {marked && (
-                    <span className="cg-eyebrow mt-1 block text-[10px] text-accent">Evidence</span>
-                  )}
-                </td>
-                <td className="cg-data text-[12px] text-ink-muted">{e.agent_id}</td>
-                <td>{className(e.class_uid)}</td>
-                <td>{activityName(e.class_uid, e.activity_id)}</td>
-                <td>
-                  <div className="flex min-w-[18rem] flex-col gap-1">
-                    <Members e={e} />
-                    {canOrder && isStart(e) && <EndProcess event={e} host={hosts[e.agent_id]} />}
-                  </div>
-                </td>
-                <td>
-                  <Pivots e={e} range={range} />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <AiMarks events={items.map(({ agent_id, event_id }) => ({ agent_id, event_id }))}>
+      <div className="cg-panel overflow-x-auto">
+        <table data-testid="explorer-table" className="cg-table">
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Agent</th>
+              <th>Class</th>
+              <th>Activity</th>
+              <th>Event</th>
+              <th>Pivot</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((e) => {
+              const marked = evidence?.has(e.event_id) ?? false;
+              return (
+                <tr
+                  key={e.event_id}
+                  data-testid="explorer-row"
+                  data-evidence={marked ? "true" : undefined}
+                  translate="no"
+                  className={marked ? "bg-accent/10" : undefined}
+                >
+                  <td className="w-[1%]">
+                    <span className="cg-data whitespace-nowrap">{e.event_time}</span>
+                    {marked && (
+                      <span className="cg-eyebrow mt-1 block text-[10px] text-accent">
+                        Evidence
+                      </span>
+                    )}
+                  </td>
+                  <td className="cg-data text-[12px] text-ink-muted">{e.agent_id}</td>
+                  <td>{className(e.class_uid)}</td>
+                  <td>{activityName(e.class_uid, e.activity_id)}</td>
+                  <td>
+                    <div className="flex min-w-[18rem] flex-col gap-1">
+                      <Members e={e} />
+                      <EventAiMark
+                        event={{ agent_id: e.agent_id, event_id: e.event_id }}
+                        canCopy={canCopy}
+                      />
+                      {canOrder && isStart(e) && <EndProcess event={e} host={hosts[e.agent_id]} />}
+                    </div>
+                  </td>
+                  <td>
+                    <Pivots e={e} range={range} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </AiMarks>
   );
 }

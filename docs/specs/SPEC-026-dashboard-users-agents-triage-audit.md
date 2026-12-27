@@ -469,9 +469,15 @@ An analyst reads the address and the model that one text went to, in the copy of
 - The first four are written in the transaction of the row they record. `ai.copy.read` is committed before the copy is sent; when it cannot be, the answer is `503` and nothing is given. That route has no `HEAD` form, which would record a copy that it does not send.
 - §4's "never an address" is of a person's or a client's. `ai.switch.on` holds the address of the AI's vendor, which names who receives what leaves.
 - The order of the checks is §Data contracts §3's. Turning the function on takes a fresh code after the body, as SPEC-037's orders do.
-- The menu's entry and the audit view's words for these actions come with the dashboard's code (SPEC-039, pull request 7).
 
-**Effect on other sections.** None. No acceptance criterion of this SPEC changes: the routes' own are triage_ac_005, triage_ac_013, triage_ac_014, triage_ac_016 and triage_ac_020.
+§Operational §9 gains, with the dashboard's code (SPEC-039, pull request 7):
+
+- **The page `/ai`**, an admin's and an analyst's, with its entry *AI* in the navigation after *Response*. SPEC-039 §Operational §11 says what it shows. It is not read again on a timer, since an admin reads a form there.
+- **The marks**, every role's, on the alerts' list, an alert's page, an incident's events and timeline and the explorer. The browser asks for them once the page is shown, up to 100 events at a time, and the page is whole without them.
+- **Six handlers under `/api/ai/`.** The switch, the price and the request for a copy are mutations as every other. The marks are asked for by a `POST` with the same-origin check and no CSRF token, as the explorer's searches are (SPEC-032 §Data contracts §8), so that no address of the browser holds the events. A copy and a computer's counts are `GET`s, which carry no `Origin`: a request of another site is told by `Sec-Fetch-Site` and refused, besides the session's `SameSite=Strict`.
+- **The audit view** says in words, beside its code, what each of the five actions is. Its filter takes them as it takes any other.
+
+**Effect on other sections.** dash_ac_010's lists of the navigation gain the entry for an admin and an analyst, and dash_ac_009 holds for the three mutations. No other acceptance criterion of this SPEC changes: the routes' and the pages' own are triage_ac_005, triage_ac_013, triage_ac_014, triage_ac_016, triage_ac_020 and triage_ac_023.
 
 ## References
 

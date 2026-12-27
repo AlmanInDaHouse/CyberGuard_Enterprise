@@ -32,6 +32,20 @@ export interface TriageHistoryItem {
   new_email: string | null;
 }
 
+/** What an action's code says, for those whose code alone does not: the AI's (SPEC-039 §Operational
+ *  §10). They name the act, done or refused, which the row's outcome says. */
+const ACTION_WORDS: Readonly<Record<string, string>> = {
+  "ai.switch.on": "Turning the AI triage on",
+  "ai.switch.off": "Turning the AI triage off",
+  "ai.price.set": "Writing the AI's price",
+  "ai.copy.request": "Asking for a copy of what was sent to the AI",
+  "ai.copy.read": "Reading a copy of what was sent to the AI",
+};
+
+export function actionWords(action: string): string | null {
+  return ACTION_WORDS[action] ?? null;
+}
+
 /** The audit view is an admin's alone (SPEC-026 §Operational §1). */
 export function canReadAudit(role: string): boolean {
   return role === "admin";

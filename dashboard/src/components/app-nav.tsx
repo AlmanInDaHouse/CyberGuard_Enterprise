@@ -1,5 +1,6 @@
 import { SignOutButton } from "@/components/sign-out-button";
 import { canReadAgents } from "@/lib/api/agents";
+import { canReadAi } from "@/lib/api/ai";
 import { canReadAudit } from "@/lib/api/audit";
 import { canOrder } from "@/lib/api/response";
 import type { SessionUser } from "@/lib/api/session";
@@ -12,7 +13,8 @@ import type { ReactNode } from "react";
  *  incidents, the alerts, the overview, the coverage and the playbooks (SPEC-033 §Operational §4,
  *  after the alerts), the events (SPEC-032 §Operational §6, directly after *Playbooks*), the
  *  rules (SPEC-031 §Operational §7, after the events) and its own account; an admin and an
- *  analyst reach the agents' page and the orders' (SPEC-037 §Operational §10); only an admin
+ *  analyst reach the agents' page, the orders' (SPEC-037 §Operational §10) and the AI's (SPEC-039
+ *  §Operational §11); only an admin
  *  reaches the tokens', the users' and the audit view's pages. The role shows or hides an entry;
  *  the api's checks decide. */
 export function navEntries(role: string): { href: string; label: string }[] {
@@ -31,6 +33,8 @@ export function navEntries(role: string): { href: string; label: string }[] {
     ...(canReadAgents(role) ? [{ href: "/agents", label: "Agents" }] : []),
     // SPEC-037 §Operational §10: the orders, an admin's and an analyst's.
     ...(canOrder(role) ? [{ href: "/response", label: "Response" }] : []),
+    // SPEC-039 §Operational §11: the AI's page, an admin's and an analyst's.
+    ...(canReadAi(role) ? [{ href: "/ai", label: "AI" }] : []),
     ...(canManageTokens(role) ? [{ href: "/tokens", label: "Tokens" }] : []),
     ...(role === "admin" ? [{ href: "/users", label: "Users" }] : []),
     ...(canReadAudit(role) ? [{ href: "/audit", label: "Audit" }] : []),

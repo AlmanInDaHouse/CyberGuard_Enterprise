@@ -61,6 +61,8 @@ const alertOf = (status: string, alertId = ALERT) => ({
   event_time: "2026-06-01T00:00:00.000Z",
   final_score: 0.9,
   revision: "1780000000000002",
+  agent_id: AGENT,
+  source_events: [],
 });
 
 const incidentOf = (over: Partial<IncidentDetail> = {}): IncidentDetail => ({
