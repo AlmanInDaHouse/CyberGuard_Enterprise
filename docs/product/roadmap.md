@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-126.md](../handoff-session-126.md)).
+([handoff-session-127.md](../handoff-session-127.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -856,8 +856,9 @@ since it works on the data the product already has.
    steps and answers questions over the org's events, with read-only access. **Opened in Session 126**
    with Manuel's answers to the questions below. Its contract is ADR-0024, with
    the threat model's amendment and the second filter, ratified by him on 2026-12-26. The triage's SPECs, SPEC-038 (what
-   leaves) and SPEC-039 (the service), were accepted that day; its code is next, in eight pull requests,
-   and the investigation follows with a SPEC of its own. **After the triage, the mail** (his answer of 2026-12-26, below).
+   leaves) and SPEC-039 (the service), were accepted that day, and **its code landed in Session 127**
+   (`3088df2` to `2e53c74`), off until an evaluation passes. The evaluation is next, and the investigation follows
+   with a SPEC of its own. **After the triage, the mail** (his answer of 2026-12-26, below).
 3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
    was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
    the same day (§B2): without it the triage sees no link a program is given. **It landed in Session
