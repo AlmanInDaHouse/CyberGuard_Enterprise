@@ -857,7 +857,7 @@ since it works on the data the product already has.
    with Manuel's answers to the questions below. Its contract is ADR-0024, with
    the threat model's amendment and the second filter, ratified by him on 2026-12-26. The triage's SPECs, SPEC-038 (what
    leaves) and SPEC-039 (the service), were accepted that day, and **its code landed in Session 127**
-   (`3088df2` to `2e53c74`), off until an evaluation passes. The evaluation is next, and the investigation follows
+   (`3088df2` to `0145e29`), off until an evaluation passes. The evaluation is next, and the investigation follows
    with a SPEC of its own. **After the triage, the mail** (his answer of 2026-12-26, below).
 3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
    was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
