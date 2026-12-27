@@ -10,7 +10,9 @@
  * address, a password, a code or a token. The explorer's `events.search` and
  * `events.timeline` rows (SPEC-032 §Data contracts §5, by scope SPEC-008's item 4) hold the
  * search's parameters as admitted, a monitored host's address or range and a person's name
- * and domain among them; never the requester's address, a password, a code or a token.
+ * and domain among them; never the requester's address, a password, a code or a token. The AI's
+ * rows (SPEC-039 §Operational §6 and §10) hold the vendor's address and model, the versions and the
+ * time zone that an admin confirmed, a price, or the ids of a copy; never a text that was sent.
  */
 export interface AuditEvent {
   userId?: string | null;

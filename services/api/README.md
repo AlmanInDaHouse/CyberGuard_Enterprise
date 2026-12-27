@@ -26,6 +26,12 @@ The response channel, `POST /v1/response/isolate`, `/release` and `/kill` and
 admin or an analyst orders with a fresh TOTP code, the api signs the command with its command key
 and inserts it into ingest's `response_orders`, and ingest carries it to the agent.
 `dist/cli/command-key.js` prints that key's public half.
+The AI triage's routes, `GET /v1/ai`, `GET /v1/ai/marks`, `POST /v1/ai/triage/switch` and `/price`,
+`POST /v1/ai/copies`, `GET /v1/ai/copies/:id` and `GET /v1/agents/:id/ai`, are **SPEC-039**
+(`src/ai/`). They read the schema `ai`, which `services/ai` owns, and write in it the switches, the
+prices and the requests for a copy. With that schema missing or failing they answer 503
+`ai_unavailable`, and no other route changes. `FORM_VERSION` (`src/ai/params.ts`) goes up with each
+change of the text that the dashboard's form shows.
 
 **Status:** scaffolded at the SPEC-008 harness-first RED gate — the structure
 (migrations + Fastify scaffold) is green; the auth logic is stubbed and the nine

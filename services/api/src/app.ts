@@ -1,5 +1,6 @@
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import { registerAiRoutes } from "./ai/routes.js";
 import { appendAudit } from "./auth/audit.js";
 import { requestContext } from "./auth/context.js";
 import { registerAuthRoutes } from "./auth/routes.js";
@@ -155,7 +156,7 @@ export function buildApp(
     if (err instanceof ConflictError) return reply.code(409).send({ error: err.code });
     if (err instanceof StoreUnavailableError) {
       req.log.error({ error: describe(err.cause) }, "store unavailable");
-      return reply.code(503).send({ error: "unavailable" });
+      return reply.code(503).send({ error: err.code });
     }
     // An error Fastify raises with its own status keeps it; anything else is a 500.
     const statusCode = (err as { statusCode?: number }).statusCode;
@@ -181,5 +182,6 @@ export function buildApp(
   registerDetectionRoutes(app, services);
   registerOverviewRoutes(app, services);
   registerResponseRoutes(app, services);
+  registerAiRoutes(app, services);
   return app;
 }

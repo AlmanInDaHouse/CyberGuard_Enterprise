@@ -184,7 +184,7 @@ One attempt is made, with no retry. A failure is logged at `warn` by ingest, `in
 
 ### The AI triage
 
-Off while `CG_AI_TRIAGE_KEY` is empty. What they turn on, and how to turn it off, is in [ai-triage.md](ai-triage.md).
+A model outside the server can mark each new act as low, medium or high. **It is off as installed, and in this version it cannot be turned on:** its evaluation has not passed, so with a key written the sender ends at its start with one line that says so, and the dashboard refuses the switch. Leave the four empty. What they turn on, and how to turn it off, is in [ai-triage.md](ai-triage.md). What leaves, what is kept and who sees it is in [data-protection.md](data-protection.md#the-ai-triage).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -195,6 +195,10 @@ Off while `CG_AI_TRIAGE_KEY` is empty. What they turn on, and how to turn it off
 | `COMPOSE_PROFILES` | `${CG_AI_TRIAGE_KEY:+ai}` | Not a setting. It starts the two containers when there is a key. It stays below the key's line: Compose reads `.env` from its first line down. |
 
 The sender alone reads the four, under these names, and ends at its start on one it refuses, with a line that names it: `cg-ai-out: fatal: <variable> <reason>`. Two values are refused whatever the rest: an address at `typesafe.ai` or under it, and a model whose name begins with `jev` (ADR-0024 §8).
+
+The key alone turns nothing on. In a version whose evaluation has passed, an admin then turns the triage on in the dashboard, with a fresh code, for the address and the model written here. A change of either turns it off until an admin confirms again, even if what was here before is written back. There is no ceiling to what it spends: the dashboard shows the tokens and the cost, and an admin can ask for a notice at an amount.
+
+The key is a credential, in clear in `.env` as `CG_SMTP_PASS` is. Should it leak, have the vendor issue another. When it is removed, what the triage kept is deleted 30 days later, and a key put back before then keeps it.
 
 ### Backups
 
@@ -402,7 +406,7 @@ The `api-migrate` one-shot has `API_PG_URL` alone, as `cg_api_owner`, with `${CG
 
 - The dashboard: `API_BASE_URL` is `http://api:8081`. `PORT` and `HOSTNAME`, Next's, keep the image's `3000` and `0.0.0.0`.
 - The proxy: `CG_DASHBOARD_HOSTNAME`, `CG_TLS_MODE` and `CG_HTTPS_PORT`, which its configuration reads.
-- Postgres: the superuser `postgres` with `CG_PG_SUPERUSER_PASSWORD`, the database `cyberguard`, and the six `CG_PG_*` passwords of the other login roles, which its initialisation reads.
+- Postgres: the superuser `postgres` with `CG_PG_SUPERUSER_PASSWORD`, the database `cyberguard`, and the six other `CG_PG_*` passwords of the services' roles, which its initialisation reads.
 - ClickHouse: the administrator `cg_admin` with `CG_CH_ADMIN_PASSWORD`, the database `cyberguard`, and `CG_CH_INGEST_PASSWORD`, `CG_CH_API_PASSWORD` and `CG_CH_AI_PASSWORD`, which its initialisation reads.
 - The key-value store: `CG_REDIS_INGEST_PASSWORD` and `CG_REDIS_API_PASSWORD`, from which its entrypoint writes its users at each start.
 

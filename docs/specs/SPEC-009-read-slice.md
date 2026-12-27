@@ -318,6 +318,22 @@ This is SPEC-009's third amendment of 2026-10-15; a bare reference to "SPEC-009 
 - The threat model, when the code lands: R7 narrows to the shared credentials that can write what the key signs. Those are the shared Postgres superuser, which can rewrite which events an incident's alerts name (debt #86), and the shared ClickHouse credential, which can rewrite the events themselves (debt #108, new), both roadmap §F. The record of the system as built (§3's "an export or a report writes none", §7's "any role… neither is audited") changes with it. The threat model is Manuel's, and `docs/handoff-session-40.md` lists the change for his audit.
 - Not backward-compatible for a viewer that exported, which no component does: the dashboard requests neither route. Debt #90 closes with the code that implements this amendment.
 
+## Amendment 2026-12-27: the alerts' list names each alert's computer and the events it cites (SPEC-039)
+
+**What surfaced it.** SPEC-039 §Operational §11 shows the AI's mark of an alert in the alerts' list. The mark is worked out from the marks of the events that the alert cites (its §Data contracts §4), and the api gives a mark for a pair of a computer and an event. The items of `GET /v1/alerts` name neither: §Data contracts §3 makes an item the `ResolvedAlert` of §2. The page of one alert has had both since SPEC-031 (its §Data contracts §5).
+
+**The amendment.** It is additive.
+
+1. **§Data contracts §3.** Each item of `GET /v1/alerts` also has `agent_id`, the alert's computer, and `source_events`, the ids of the events that the alert cites, in the order in which the alert keeps them: at most 20 (SPEC-034 §Data contracts §5), and `[]` for the alert of a built-in rule, which cites none (SPEC-036 §Data contracts §2).
+2. **That list alone.** `ResolvedAlert` does not change. An incident's detail, the drill, the export, the report and the answer of an alert's status change (SPEC-026 §Data contracts §3) stay as they are.
+3. **No mark is in the answer.** The list reads `ingest.alerts` as before and nothing of the schema `ai`, and no parameter filters or orders it by a mark (SPEC-039 F5).
+
+**Who reads it.** Every role, as the list. Each of them already reads both values in `GET /v1/alerts/:id`, so nobody sees anything new.
+
+**Effect.** read_ac_003 gains the two members, with an alert of 20 events and one of a built-in rule, and an incident's detail and a status change without them. An item grows by 850 bytes at most, and a page of 200 by 170 KB. Backward-compatible: no member changes or goes.
+
+*Discarded:* the mark inside the list's answer, which would tie the list to the schema `ai` (SPEC-039 Decision record 2); a route that takes an alert's id and gives its mark, by which the AI's routes would read the alerts too; and the two members in `ResolvedAlert`, which would change an incident's detail and what the report is made from, for no page that uses them.
+
 ## References
 
 - [SPEC-008](SPEC-008-auth-core.md) — the auth-core this slice sits behind; `:40`/`:592` defer the reads + their RBAC matrix to here; the `makeRequireSession`/`makeRequireRole` preHandler factories (`services/api/src/auth/prehandlers.ts`, realised at SPEC-008's GREEN gate), `cgsess` cookie, `POST /v1/auth/login`, and Fastify+Zod scaffold this SPEC reuses.

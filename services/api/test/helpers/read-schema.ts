@@ -31,20 +31,22 @@ const INGEST_MIGRATIONS = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../ingest/src/db/migrations",
 );
-const LEDGER = "ingest_kysely_migration";
+/** SPEC-039: the schema `ai` is services/ai's, applied the same way, with its own ledger's name. */
+const AI_MIGRATIONS = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../ai/src/db/migrations",
+);
 
-function ingestMigrationProvider(): MigrationProvider {
+function migrationProvider(folder: string): MigrationProvider {
   return {
     async getMigrations(): Promise<Record<string, Migration>> {
-      const entries = (await fs.readdir(INGEST_MIGRATIONS))
+      const entries = (await fs.readdir(folder))
         .filter((f) => /\.(?:js|mjs|ts)$/.test(f) && !f.endsWith(".d.ts"))
         .sort();
       const migrations: Record<string, Migration> = {};
       for (const file of entries) {
         const name = file.replace(/\.(?:js|mjs|ts)$/, "");
-        migrations[name] = (await import(
-          pathToFileURL(path.join(INGEST_MIGRATIONS, file)).href
-        )) as Migration;
+        migrations[name] = (await import(pathToFileURL(path.join(folder, file)).href)) as Migration;
       }
       return migrations;
     },
@@ -52,26 +54,42 @@ function ingestMigrationProvider(): MigrationProvider {
 }
 
 /** Apply ingest's REAL Postgres migrations to the api test PG (no ClickHouse). */
-export async function applyReadSchema(config: Config): Promise<void> {
+export function applyReadSchema(config: Config): Promise<void> {
+  return applyMigrations(config, "ingest", INGEST_MIGRATIONS);
+}
+
+/** Apply services/ai's REAL migrations: the schema `ai`, empty, as before its reader's first
+ *  start (SPEC-039). */
+export function applyAiSchema(config: Config): Promise<void> {
+  return applyMigrations(config, "ai", AI_MIGRATIONS);
+}
+
+async function applyMigrations(
+  config: Config,
+  schema: "ingest" | "ai",
+  folder: string,
+): Promise<void> {
   const pool = new pg.Pool({ connectionString: config.API_PG_URL });
-  // Ingest's search path, as ingest's own migration step sets it (SPEC-023 §Operational §13):
+  // The service's search path, as its own migration step sets it (SPEC-023 §Operational §13):
   // its tables land in its schema, which the api names.
   pool.on("connect", (client) => {
-    client.query("SET search_path TO ingest, public").catch(() => {});
+    client.query(`SET search_path TO ${schema}, public`).catch(() => {});
   });
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
   try {
     const migrator = new Migrator({
       db,
-      provider: ingestMigrationProvider(),
-      migrationTableName: LEDGER,
-      migrationLockTableName: `${LEDGER}_lock`,
-      migrationTableSchema: "ingest",
+      provider: migrationProvider(folder),
+      migrationTableName: `${schema}_kysely_migration`,
+      migrationLockTableName: `${schema}_kysely_migration_lock`,
+      migrationTableSchema: schema,
     });
     const { error, results } = await migrator.migrateToLatest();
     for (const r of results ?? []) {
       if (r.status === "Error") {
-        throw new Error(`ingest migration failed in api test setup: ${r.migrationName}`);
+        throw new Error(`${schema} migration failed in api test setup: ${r.migrationName}`, {
+          cause: error,
+        });
       }
     }
     if (error) throw error instanceof Error ? error : new Error(String(error));
