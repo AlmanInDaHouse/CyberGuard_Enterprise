@@ -99,6 +99,27 @@ describe("deploy_ac_002 — setup.sh", { skip: !IS_ROOT && "needs POSIX root, as
     assert.ok(readFileSync(join(dir, ".env"), "utf8").startsWith(older), "another line changed");
   });
 
+  // SPEC-039 §Data contracts §1: Compose reads .env from its first line down, so the profile's line
+  // must come after the key's.
+  test("triage_ac_002: in an older .env the AI's variables are added, the profile's line after the key's, and a further run keeps a key", () => {
+    const dir = ready();
+    const older = readFileSync(join(dir, ".env"), "utf8").split("\n").filter((l) => !/^(CG_AI_|COMPOSE_PROFILES=)/.test(l)).join("\n");
+    assert.doesNotMatch(older, /^(CG_AI_|COMPOSE_PROFILES)/m);
+    writeFileSync(join(dir, ".env"), older);
+    const r = setup(dir);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const names = readFileSync(join(dir, ".env"), "utf8").split("\n").map((l) => l.split("=")[0]);
+    for (const name of ["CG_AI_TRIAGE_URL", "CG_AI_TRIAGE_MODEL", "CG_AI_TRIAGE_CA_FILE", "CG_AI_TRIAGE_KEY", "COMPOSE_PROFILES"]) {
+      assert.equal(names.filter((n) => n === name).length, 1, name);
+      assert.ok(r.stdout.includes(name), `${name} not named as added`);
+    }
+    assert.ok(names.indexOf("COMPOSE_PROFILES") > names.indexOf("CG_AI_TRIAGE_KEY"));
+    assert.equal(readEnv(dir).get("COMPOSE_PROFILES"), "${CG_AI_TRIAGE_KEY:+ai}");
+    setEnv(dir, { CG_AI_TRIAGE_KEY: "a-key-of-the-tests" });
+    assert.equal(setup(dir).status, 0);
+    assert.equal(readEnv(dir).get("CG_AI_TRIAGE_KEY"), "a-key-of-the-tests");
+  });
+
   test("an empty hostname, or provided mode without its TLS files, is refused, naming what is missing", () => {
     for (const [name, value] of [["CG_DASHBOARD_HOSTNAME", ""], ["CG_AGENT_SERVER_NAMES", ""]]) {
       const dir = ready();

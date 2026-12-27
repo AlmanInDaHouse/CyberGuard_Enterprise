@@ -37,7 +37,7 @@ function anchors(file) {
 }
 
 test("deploy_ac_021: all operator documents exist and their local document links resolve, their anchors included", () => {
-  for (const name of ["README", "install", "configuration", "backup-and-restore", "upgrade", "agent-identity", "response", "data-protection", "forensic-verification"]) {
+  for (const name of ["README", "install", "configuration", "backup-and-restore", "upgrade", "agent-identity", "response", "ai-triage", "data-protection", "forensic-verification"]) {
     const file = join(DOCS, `${name}.md`);
     assert.ok(existsSync(file), name);
     const text = readFileSync(file, "utf8");
@@ -53,14 +53,37 @@ test("deploy_ac_021: all operator documents exist and their local document links
   }
 });
 
+// SPEC-039 F5: with a key, a container of the AI's can end while the product runs, and `up --wait` for
+// the whole stack then answers with a failure. Only a first start, which has no key, waits for it all.
+test("SPEC-039: after the first start, what the operator is told to run waits for the product and not for the AI", () => {
+  const texts = [
+    ...readdirSync(DOCS).filter((name) => name.endsWith(".md")).map((name) => `docs/operations/${name}`),
+    ...["README.md", "restore.sh", "backup.sh", "setup.sh", ".env.example", "docker-compose.yml"].map((name) => `deploy/docker/${name}`),
+  ];
+  const whole = Object.fromEntries(texts.map((file) => [file, readFileSync(join(REPO, file), "utf8").match(/docker compose up -d --wait(?! (--no-deps|postgres))/g)?.length ?? 0]).filter(([, n]) => n > 0));
+  assert.deepEqual(whole, {
+    // What it answers then.
+    "docs/operations/ai-triage.md": 1,
+    // The first start.
+    "docs/operations/forensic-verification.md": 1,
+    "docs/operations/install.md": 1,
+    "deploy/docker/README.md": 1,
+    "deploy/docker/docker-compose.yml": 1,
+  });
+  const product = "docker compose up -d --wait --no-deps ingest api dashboard proxy";
+  for (const text of [configuration, backup, readFileSync(join(DOCS, "ai-triage.md"), "utf8"), readFileSync(join(REPO, "deploy/docker/restore.sh"), "utf8")]) {
+    assert.ok(text.includes(product));
+  }
+});
+
 test("the documented TLS syslog override replaces json-file options on every service and bounds its local cache", () => {
   const dir = copyBundle();
   writeFileSync(join(dir, ".env"), readFileSync(join(dir, ".env.example")));
   setEnv(dir, { ...Object.fromEntries(SECRETS.map((s) => [s, "0".repeat(64)])),
     CG_DASHBOARD_HOSTNAME: "cg.example.test", CG_AGENT_SERVER_NAMES: "localhost" });
   writeFileSync(join(dir, "logging.yml"), block("logging", "yaml"));
-  const rendered = JSON.parse(ok("docker", ["compose", "-f", "docker-compose.yml", "-f", "logging.yml", "config", "--format", "json"], { cwd: dir }));
-  assert.equal(Object.keys(rendered.services).length, 9);
+  const rendered = JSON.parse(ok("docker", ["compose", "-f", "docker-compose.yml", "-f", "logging.yml", "--profile", "ai", "config", "--format", "json"], { cwd: dir }));
+  assert.equal(Object.keys(rendered.services).length, 12);
   for (const [name, service] of Object.entries(rendered.services)) {
     assert.equal(service.logging.driver, "syslog", name);
     const options = service.logging.options;

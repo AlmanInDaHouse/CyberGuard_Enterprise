@@ -16,9 +16,9 @@ The steps, in order; stop on any nonzero command result:
 2. Carry the installation's files into the newer directory.
 3. Run `setup.sh` there and review the added settings.
 4. Pull the newer images.
-5. Stop the dashboard, the api and ingest; take the pre-upgrade backup.
-6. With the writers still stopped, run the step the newer release adds before the migrations, then both migration one-shots, then the other steps it adds.
-7. Start the services and check the installation.
+5. Stop the dashboard, the api, ingest and the AI's two containers; take the pre-upgrade backup.
+6. With the writers still stopped, run the step the newer release adds before the migrations, then the three migration one-shots, then the other steps it adds.
+7. Start the services, the AI's two last, and check the installation.
 
 ### Unpack the newer bundle
 
@@ -39,6 +39,7 @@ The newer directory holds the bundle's files alone. Copy into it what the instal
 | `.env` | Always. | It holds the secrets the stores and the keys were set up with, and the installation's settings, `COMPOSE_PROJECT_NAME` among them when it is set. |
 | `tls/dashboard.crt` and `tls/dashboard.key` | In `provided` mode. | The dashboard's certificate and key. |
 | The CA file in `relay/` | When `CG_SMTP_CA_FILE` is set. | The relay's private CA, which `CG_SMTP_CA_FILE` names. |
+| The CA file in `ai-ca/` | When `CG_AI_TRIAGE_CA_FILE` is set. | The private CA of the AI vendor's server, which `CG_AI_TRIAGE_CA_FILE` names. |
 | `docker-compose.override.yml` | When the installation has one ([configuration.md](configuration.md#compose-override-files)). | The newer directory's `docker compose` reads it only when it is there. |
 | The backup directory | When `CG_BACKUP_DIR` names a directory inside the bundle's directory, as its default `backups` does. | `backup.sh` resolves a relative `CG_BACKUP_DIR` against its working directory. Re-evaluate every relative path from the newer directory, even a path starting with `..`; an absolute path stays the same. |
 
@@ -48,6 +49,7 @@ The first command always applies; each other one when its row does. The last one
 cp -p <older>/.env <newer>/.env
 cp -p <older>/tls/dashboard.crt <older>/tls/dashboard.key <newer>/tls/
 cp -p <older>/relay/<CA file> <newer>/relay/
+cp -p <older>/ai-ca/<CA file> <newer>/ai-ca/
 cp -p <older>/docker-compose.override.yml <newer>/
 cp -pR <older>/backups <newer>/backups
 ```
@@ -87,8 +89,10 @@ Coordinate the maintenance window with administrators: no other migration, resto
 <!-- upgrade: stop -->
 
 ```sh
-docker compose stop dashboard api ingest
+docker compose stop dashboard api ingest ai ai-out
 ```
+
+The last two are the AI's. Where they do not exist, the command passes over them.
 
 A migration that changes a table a running service holds a lock on waits for that lock, up to five minutes, and the service's own statements on that table wait behind it meanwhile; past five minutes the migration fails (*When a lock wait runs out*, below). Stopping these services removes their active database sessions. Other operator or maintenance sessions can still hold locks; stopping the writers does not grant exclusive database access. The proxy and the stores stay up.
 
@@ -119,7 +123,17 @@ docker compose up --no-deps --force-recreate --exit-code-from ingest-migrate ing
 docker compose up --no-deps --force-recreate --exit-code-from api-migrate api-migrate
 ```
 
-Proceed only when both one-shots exited 0. The first applies ingest's Postgres migrations, then its ClickHouse tables and retention; the second applies the api's Postgres migrations. A normal whole-stack `up` can start ingest as soon as `ingest-migrate` succeeds, while `api-migrate` is still running. This upgrade procedure deliberately runs both before restarting either writer (debt #127).
+Proceed only when both one-shots of this block exited 0. The first applies ingest's Postgres migrations, then its ClickHouse tables and retention; the second applies the api's Postgres migrations. A normal whole-stack `up` can start ingest as soon as `ingest-migrate` succeeds, while `api-migrate` is still running. This upgrade procedure deliberately runs both before restarting either writer (debt #127).
+
+Then the AI's one-shot, with a key in `.env` or none:
+
+<!-- upgrade: ai-migrate -->
+
+```sh
+docker compose up --no-deps --force-recreate --exit-code-from ai-migrate ai-migrate
+```
+
+A failure of this one holds nothing: read its line, go on with the upgrade, and correct it afterwards. The product runs without the AI. `cg-ai migrate: fatal: PostgreSQL refused the account of AI_PG_URL` says that the step before the migrations was left out. Run after the migrations it is too late for ingest's grant, and the AI's reader then ends with a line that names the right it lacks ([The accounts of the schema `ai`](#the-accounts-of-the-schema-ai-before-the-migrations)).
 
 Then, with the writers still stopped, run each step [Steps a release adds](#steps-a-release-adds) gives for the newer release.
 
@@ -133,6 +147,16 @@ docker compose up -d --wait --no-deps ingest api
 docker compose up -d --wait --no-deps dashboard proxy
 docker compose ps -a
 ```
+
+Last, the AI's two containers, which this command starts when `.env` holds the vendor's key, and which do nothing otherwise:
+
+<!-- upgrade: ai-start -->
+
+```sh
+docker compose config --services | grep -x -e ai -e ai-out | xargs -r docker compose up -d --no-deps
+```
+
+In a version whose AI has not passed its evaluation, `ai-out` ends with a line that says so ([ai-triage.md](ai-triage.md#a-version-whose-ai-has-not-passed-its-evaluation)). That is no failure of the upgrade.
 
 `--no-deps` here avoids rerunning the completed migrations. Wait for healthy ingest and api before the dashboard and proxy. Confirm a dashboard sign-in, an existing agent's new heartbeat and the expected records; inspect the service logs on a failure. Record the deployed release and the results in the maintenance record.
 
@@ -163,8 +187,8 @@ The first line names the one-shot's own lock, which another session holds: anoth
 A run that fails on a Postgres lock timeout has committed none of that run's Postgres migrations and, for ingest, changed nothing in ClickHouse. This does not undo a preceding successful one-shot. A later ClickHouse failure leaves ingest's Postgres migrations committed. Keep the writers stopped and read the output:
 
 ```sh
-docker compose logs ingest-migrate api-migrate
-docker compose stop dashboard api ingest
+docker compose logs ingest-migrate api-migrate ai-migrate
+docker compose stop dashboard api ingest ai ai-out
 ```
 
 Find and resolve the competing session with its owner, then repeat the migration block above. Do not kill an unidentified database session or raise the timeout to hide contention. Owner roles can still take either service's advisory key; the two distinct keys are not an isolation boundary. Schedule one upgrade at a time and restrict owner credentials to maintenance. The bound is per lock wait, not a five-minute limit for the whole upgrade.

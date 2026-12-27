@@ -26,7 +26,7 @@
 # source, from --archive (the development host's `git archive --format=tar.gz
 # --prefix=cyberguard/ <sha>`) or else GitHub's public archive of the SHA (as P1.1 fetches it,
 # plan :813-815), its SHA-256 recorded and its commit id checked against --sha
-# (git get-tar-commit-id; git is required); then the four images as deploy-ci's images job
+# (git get-tar-commit-id; git is required); then the five images as deploy-ci's images job
 # builds them (.github/workflows/deploy-ci.yml:104-114), with CG_VERSION the dry-run version and
 # CG_REVISION the SHA, tagged as the bundle's compose names them,
 # ghcr.io/almanindahouse/cyberguard-<name>:unreleased (plan :432-433); then
@@ -213,10 +213,11 @@ do_build() {
   lab_run tar -xzf "$tgz" -C "$src" --strip-components=1
 
   local name df tag ids=""
-  for name in ingest api dashboard proxy; do
+  for name in ingest api ai dashboard proxy; do
     case "$name" in
       ingest) df=services/ingest/Dockerfile ;;
       api) df=services/api/Dockerfile ;;
+      ai) df=services/ai/Dockerfile ;;
       dashboard) df=dashboard/Dockerfile ;;
       proxy) df=deploy/docker/proxy/Dockerfile ;;
     esac
@@ -466,7 +467,7 @@ do_upgrade() {
     [ ! -e "$newer" ] || lab_die 2 "refused: $newer exists; the newer bundle's directory is a new one"
     grep -F -q 'No release brings such a step yet.' "$work/src/docs/operations/upgrade.md" 2> /dev/null ||
       lab_die 2 "refused: the newer build's upgrade.md lists steps a release adds (*Steps a release adds*): they are not this script's"
-    for name in ingest api dashboard proxy; do
+    for name in ingest api ai dashboard proxy; do
       tag="ghcr.io/almanindahouse/cyberguard-$name:unreleased"
       id=$(docker image inspect --format '{{.Id}}' "$tag" 2> /dev/null || true)
       grep -F -x -q "image: $tag $id" "$work/build.txt" || lab_die 2 "refused: $tag is not the image $work/build.txt records; run build again"

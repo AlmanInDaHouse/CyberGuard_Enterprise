@@ -1,6 +1,7 @@
 # services/ai
 
-The AI analyst ([ADR-0024](../../docs/adr/0024-ai-analyst-on-hosted-models.md)). It is being built and is in no image yet.
+The AI analyst ([ADR-0024](../../docs/adr/0024-ai-analyst-on-hosted-models.md)). Its image is one, with three commands: the
+reader (`dist/reader/index.js`), the sender (`dist/sender/index.js`) and the one-shot `ai-migrate` (`dist/db/migrate.js`).
 
 What leaves for a hosted model is [SPEC-038](../../docs/specs/SPEC-038-ai-filter-and-message.md)'s:
 
@@ -13,8 +14,14 @@ What leaves for a hosted model is [SPEC-038](../../docs/specs/SPEC-038-ai-filter
 The triage, a reader and a sender, is [SPEC-039](../../docs/specs/SPEC-039-ai-triage.md)'s. `src/link/` holds what the two say to each other.
 
 `src/db/` is the schema `ai`: its migrations, and `migrate.ts`, the one-shot `ai-migrate`, which runs them as
-`cg_ai_owner`, writes the operator's periods and deletes what is past its end. `delete_expired()` is the one place that
-deletes, and the database itself writes when a row ends (`migrations/0002_retention.ts`).
+`cg_ai_owner`, writes the operator's periods and the date of a removed key, and deletes what is past its end.
+`delete_expired()` is the one place that deletes, and the database itself writes when a row ends
+(`migrations/0002_retention.ts`).
+
+`src/evaluation/` says whether this version's AI has passed its evaluation. Its record is `evaluation.json`, beside this
+file, and there is none until one passes. It names the question set, and one digest of the filter, the checker, the
+list, the message and `rating.ts`. With no record, or with one of another set
+or digest, the sender ends at its start and the reader reads no event and asks nothing (SPEC-039 §Operational §13).
 
 `src/sender/` is the sender, `ai-out` in the bundle. It has a way out and sees no event. `index.js` is its program, on
 port 8080, with `GET /config` and `POST /rate` for the reader and `GET /health` for the container. `config.ts` holds
@@ -35,8 +42,7 @@ sender. They meet in the tables of the schema `ai`.
 
 At its start it checks its rights in both stores (`rights.ts`) and ends with one line that names the one it lacks.
 `GET /health` answers on 127.0.0.1:8082 for the container's check: 503 when a loop has begun no turn in 5 minutes, and
-200 while a store or the vendor is away. No version has the record of an evaluation yet, and without one the reader
-reads no event and asks nothing (SPEC-039 §Operational §13).
+200 while a store or the vendor is away.
 
 The tests' vendor is `test/helpers/vendor.ts`, an HTTPS server on the loopback that fails when it is told to, and
 `test/helpers/sender.ts` starts a sender against it. No test calls a real one. `test/stores/program-kit.ts` puts the

@@ -27,7 +27,7 @@ Open the proxy's two ports to the browsers that use the dashboard, and ingest's 
 
 Agents connect to ingest's ports directly. Ingest terminates their TLS itself, and its heartbeat listener authenticates each agent by its client certificate: put no proxy that terminates TLS in front of these two ports.
 
-When notification is on, ingest connects to the relay, `CG_SMTP_HOST` on `CG_SMTP_PORT`. With `CG_NOTIFY_WEBHOOK_URL` set, ingest connects to the URL's host on the URL's port, 443 when it names none, over HTTPS, directly: it uses no proxy. Open both to ingest where an egress filter stands. The api, the dashboard and the stores sit on internal networks alone, with no route out of the host.
+When notification is on, ingest connects to the relay, `CG_SMTP_HOST` on `CG_SMTP_PORT`. With `CG_NOTIFY_WEBHOOK_URL` set, ingest connects to the URL's host on the URL's port, 443 when it names none, over HTTPS, directly: it uses no proxy. Open both to ingest where an egress filter stands. With `CG_AI_TRIAGE_KEY` set, the container `ai-out` connects to the host of `CG_AI_TRIAGE_URL`, over HTTPS, directly ([ai-triage.md](ai-triage.md#the-hosts-firewall)). The api, the dashboard, the AI's reader and the stores sit on internal networks alone, with no route out of the host.
 
 ### Client addresses and the Docker daemon
 
@@ -69,17 +69,21 @@ CG_AGENT_SERVER_NAMES=<a DNS name agents use>,<an IP address agents use>
 
 ### Applying a change
 
-A change to `.env` takes effect at the next `docker compose up`, which runs the two migration one-shots again and starts the services with the new values:
+A change to `.env` takes effect at the next `docker compose up`, which runs the three migration one-shots again and starts the services with the new values. The second command waits until the product is healthy:
 
 ```sh
-docker compose up -d --wait
+docker compose up -d
+docker compose up -d --wait --no-deps ingest api dashboard proxy
 ```
+
+It names the product's four services because, with an AI key set, a wait for every container can answer with a status other than 0 while the product runs ([ai-triage.md](ai-triage.md#what-docker-compose-up---wait-answers)).
 
 The exceptions:
 
+- `CG_AI_TRIAGE_KEY` emptied takes the removal of two containers first ([ai-triage.md](ai-triage.md#removing-the-key)).
 - A generated secret is not changed after the first `docker compose up` ([Secrets](#secrets)).
 - `COMPOSE_PROJECT_NAME` is set before the first `docker compose up` ([The project name](#the-project-name)).
-- The `app` network's three variables take `docker compose down`, then `docker compose up -d --wait` ([The `app` network's addresses](#the-app-networks-addresses)).
+- The `app` network's three variables take `docker compose down`, then the two commands above ([The `app` network's addresses](#the-app-networks-addresses)).
 - `CG_BACKUP_DIR` is read by `backup.sh`, and `CG_BACKUP_PASSPHRASE` by `backup.sh` and `restore.sh`, at each run; no container reads either.
 
 ## Bundle variables
@@ -178,6 +182,20 @@ One attempt is made, with no retry. A failure is logged at `warn` by ingest, `in
 - `ESENDLIMIT`: the 15 seconds passed.
 - `unknown`: anything else.
 
+### The AI triage
+
+Off while `CG_AI_TRIAGE_KEY` is empty. What they turn on, and how to turn it off, is in [ai-triage.md](ai-triage.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CG_AI_TRIAGE_URL` | empty | The full `https` address that takes the triage's message, at most 2,048 characters, with no user, query or fragment. Required when the key is set. |
+| `CG_AI_TRIAGE_MODEL` | empty | The model's name at that address, 1 to 100 printable characters with no blank. Required when the key is set. |
+| `CG_AI_TRIAGE_CA_FILE` | empty | The name of a PEM file in the bundle's `ai-ca/` directory holding the private CA of that address's server. Empty: the public certificate authorities. |
+| `CG_AI_TRIAGE_KEY` | empty | The key of the vendor's account, 1 to 512 printable characters with no blank. It turns the triage's two containers on. A server that asks for no key takes any value. One that holds a `$` goes between single quotes, since Compose reads the name of a variable after a `$`. |
+| `COMPOSE_PROFILES` | `${CG_AI_TRIAGE_KEY:+ai}` | Not a setting. It starts the two containers when there is a key. It stays below the key's line: Compose reads `.env` from its first line down. |
+
+The sender alone reads the four, under these names, and ends at its start on one it refuses, with a line that names it: `cg-ai-out: fatal: <variable> <reason>`. Two values are refused whatever the rest: an address at `typesafe.ai` or under it, and a model whose name begins with `jev` (ADR-0024 §8).
+
 ### Backups
 
 | Variable | Default | Meaning |
@@ -228,12 +246,12 @@ The idle lifetime is not above the cap. The api reads both when it starts. From 
 | `CG_PG_INGEST_PASSWORD` | generated | Postgres's `cg_ingest`, which ingest connects as. |
 | `CG_PG_API_OWNER_PASSWORD` | generated | Postgres's `cg_api_owner`, which `api-migrate` runs the api's migrations as. |
 | `CG_PG_API_PASSWORD` | generated | Postgres's `cg_api`, which the api connects as. |
-| `CG_PG_AI_OWNER_PASSWORD` | generated | Postgres's `cg_ai_owner`, which owns the schema `ai`. No service of this release connects as it (SPEC-039). |
-| `CG_PG_AI_PASSWORD` | generated | Postgres's `cg_ai`, which reads and writes in that schema. No service of this release connects as it. |
+| `CG_PG_AI_OWNER_PASSWORD` | generated | Postgres's `cg_ai_owner`, which `ai-migrate` runs the AI's migrations as. |
+| `CG_PG_AI_PASSWORD` | generated | Postgres's `cg_ai`, which the AI's reader connects as. |
 | `CG_CH_ADMIN_PASSWORD` | generated | ClickHouse's administrator, `cg_admin`: the initialisation, `ingest-migrate`, `backup.sh` and `restore.sh`. |
 | `CG_CH_INGEST_PASSWORD` | generated | ClickHouse's `cg_ingest`, which ingest connects as. |
 | `CG_CH_API_PASSWORD` | generated | ClickHouse's `cg_api`, which the api connects as. |
-| `CG_CH_AI_PASSWORD` | generated | ClickHouse's `cg_ai`, which reads the view `cyberguard_ai.cges_events` alone. No service of this release connects as it. |
+| `CG_CH_AI_PASSWORD` | generated | ClickHouse's `cg_ai`, which the AI's reader connects as. |
 | `CG_REDIS_INGEST_PASSWORD` | generated | The key-value store's `cg_ingest`, which ingest and the store's health check connect as. |
 | `CG_REDIS_API_PASSWORD` | generated | The key-value store's `cg_api`, which the api connects as. |
 | `CG_INGEST_CA_PASSPHRASE` | generated | Ingest seals with it, in its own process, the private key of the CA that signs the agents' certificates and ingest's own. Postgres holds the key sealed and never receives the passphrase (SPEC-028). |
@@ -286,7 +304,8 @@ On an installed stack, a change to them takes the network down and up again. `do
 
 ```sh
 docker compose down
-docker compose up -d --wait
+docker compose up -d
+docker compose up -d --wait --no-deps ingest api dashboard proxy
 ```
 
 ## Service variables
@@ -363,6 +382,22 @@ The compose leaves `API_PORT` unset: `8081`.
 
 The `api-migrate` one-shot has `API_PG_URL` alone, as `cg_api_owner`, with `${CG_PG_API_OWNER_PASSWORD:?run setup.sh}`. It starts when `ingest-migrate` has completed successfully, and the api when both have.
 
+### The AI
+
+| Container | Variable | In the production compose |
+|---|---|---|
+| `ai` | `AI_PG_URL` | `postgres://cg_ai:${CG_PG_AI_PASSWORD:?run setup.sh}@postgres:5432/cyberguard` |
+| `ai` | `AI_CH_URL`, `AI_CH_USER`, `AI_CH_DB` | `http://clickhouse:8123`, `cg_ai`, `cyberguard_ai`: it holds the view through which the reader reads the events of `cyberguard` |
+| `ai` | `AI_CH_PASSWORD` | `${CG_CH_AI_PASSWORD:?run setup.sh}` |
+| `ai` | `AI_SENDER_URL` | `http://ai-out:8080`, on `ai-link` |
+| `ai` | `AI_LOG_LEVEL` | `${CG_LOG_LEVEL:-info}` |
+| `ai-out` | the four `CG_AI_TRIAGE_*` | as in `.env` |
+| `ai-migrate` | `AI_PG_URL` | `postgres://cg_ai_owner:${CG_PG_AI_OWNER_PASSWORD:?run setup.sh}@postgres:5432/cyberguard` |
+| `ai-migrate` | `AI_RETENTION_PROCESS_DAYS`, `AI_RETENTION_NETWORK_DAYS`, `AI_RETENTION_LOGON_DAYS` | the events' three periods, as ingest has them |
+| `ai-migrate` | `AI_TRIAGE_HAS_KEY` | `${CG_AI_TRIAGE_KEY:+true}`: whether there is a key, and never the key |
+
+`ai-migrate` starts when `ingest-migrate` has completed successfully. Ingest, the api and `ai` wait until it has ended, and start whether or not it ended well.
+
 ### The dashboard, the proxy and the stores
 
 - The dashboard: `API_BASE_URL` is `http://api:8081`. `PORT` and `HOSTNAME`, Next's, keep the image's `3000` and `0.0.0.0`.
@@ -380,10 +415,11 @@ cg-ingest: fatal: invalid configuration: <VAR>: <reason>
 cg-api: fatal: invalid configuration: <VAR>: <reason>
 ```
 
-The line names the service variable and never quotes a value, except a refused `API_TRUSTED_PROXIES` entry, an address, which its reason quotes. It names the first variable refused: correct it and start again, and the next one, if any, follows. The two one-shots check the variables they use before they change anything, with the same line after their own prefix:
+The line names the service variable and never quotes a value, except a refused `API_TRUSTED_PROXIES` entry, an address, which its reason quotes. It names the first variable refused: correct it and start again, and the next one, if any, follows. The three one-shots check the variables they use before they change anything, with the same line after their own prefix:
 
 - `ingest-migrate` checks its Postgres and ClickHouse variables and the four retention periods: `cg-ingest migrate: fatal: invalid configuration: <VAR>: <reason>`;
-- `api-migrate` checks `API_PG_URL`: `cg-api migrate: fatal: invalid configuration: API_PG_URL: <reason>`.
+- `api-migrate` checks `API_PG_URL`: `cg-api migrate: fatal: invalid configuration: API_PG_URL: <reason>`;
+- `ai-migrate` checks `AI_PG_URL` and the three periods: `cg-ai migrate: fatal: invalid configuration: <VAR>: <reason>`. Its failure stops no service.
 
 Read a service's line with:
 
@@ -504,7 +540,8 @@ A playbook that fails to load stops ingest at its start, naming the file. The im
 Ingest reads both directories when it starts. After a change to the override file or to `CG_SOAR_PLAYBOOKS_DIR`, apply it with:
 
 ```sh
-docker compose up -d --wait
+docker compose up -d
+docker compose up -d --wait --no-deps ingest api dashboard proxy
 ```
 
 After a change to the files of a directory the override already mounts, restart ingest:
@@ -517,7 +554,7 @@ docker compose restart ingest
 
 The compose keeps each container's output, its standard output and standard error, in Docker's `json-file` log on the host, rotated at 10 MB, five files per container. Ingest and the api write JSON lines there at `CG_LOG_LEVEL`, and the proxy its access log. `docker compose logs <service>` reads them.
 
-The threat model asks for a year of retention for service logs ([threat-model.md](../security/threat-model.md)); the bundle runs no log store. The following complete override uses Docker's TLS-verified syslog driver for all nine services, including the migration one-shots. Replace `logs.example.net:6514` with the collector's DNS name and port, and place its issuing CA on the **Docker daemon's host** at the absolute path shown. The collector's certificate must cover that DNS name. No container mount supplies this CA to the daemon.
+The threat model asks for a year of retention for service logs ([threat-model.md](../security/threat-model.md)); the bundle runs no log store. The following complete override uses Docker's TLS-verified syslog driver for all twelve services, the migration one-shots and the AI's two containers among them. Replace `logs.example.net:6514` with the collector's DNS name and port, and place its issuing CA on the **Docker daemon's host** at the absolute path shown. The collector's certificate must cover that DNS name. No container mount supplies this CA to the daemon.
 
 Compose's `!override` replaces the options map: the inherited `json-file` options `max-size` and `max-file` must not leak into the syslog driver. The `cache-*` options bound Docker's local dual-logging cache, which keeps `docker compose logs` usable; the collector owns the one-year retention. This changes logging only when the operator applies the override; the bundle's default remains `json-file`.
 
@@ -549,6 +586,12 @@ services:
   ingest-migrate:
     logging: *shipped-logging
   api-migrate:
+    logging: *shipped-logging
+  ai-migrate:
+    logging: *shipped-logging
+  ai:
+    logging: *shipped-logging
+  ai-out:
     logging: *shipped-logging
   postgres:
     logging: *shipped-logging

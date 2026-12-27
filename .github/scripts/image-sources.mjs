@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPEC-029 §Data contracts §4 and its Amendment 2026-12-05 (debt #130): the release's asset
-// cyberguard-image-sources-X.Y.Z.tar, the source of each operating-system package the four images
+// cyberguard-image-sources-X.Y.Z.tar, the source of each operating-system package the five images
 // hold under GPL, LGPL or MPL, alone or among other licences, once for each origin; and the check
 // of a built image against it.
 //

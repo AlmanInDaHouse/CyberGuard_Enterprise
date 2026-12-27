@@ -1,12 +1,13 @@
 name: deploy-ci
 
 # SPEC-023 §Operational §12: on a pull request that touches the deployment or what its
-# images are built from, build the four product images from the commit and run
+# images are built from, build the five product images from the commit and run
 # deploy/docker/test/ against them: the images (deploy_ac_019's image half), the compose's
 # contract (deploy_ac_001), the set-up script (deploy_ac_002) and the stack an operator brings
 # up from the bundle (deploy_ac_003 and 006 to 012: the backup and restore need gpg, which the
 # runner has), with a Linux debug build of cg-agent for deploy_ac_009 and 012. It pushes
-# nothing. Its second job is the release's dry run (SPEC-023 §Operational §12, its Amendment
+# nothing. Its second job runs SPEC-039's criteria on a stack of its own, beside the first. Its
+# third is the release's dry run (SPEC-023 §Operational §12, its Amendment
 # 2026-10-26, item 4): the release's image-sources asset (SPEC-029 §Data contracts §4), image
 # builds, each checked against it, and bundle step, pushed and attested nowhere,
 # which deploy/docker/test/release.test.mjs reads. It also runs every Monday on main, and on
@@ -61,7 +62,7 @@ permissions:
 
 jobs:
   images:
-    name: The four images and the bundle, from the commit
+    name: The five images and the bundle, from the commit
     # ubuntu-latest began serving Ubuntu 26.04 on 2026-11-10, where the dashboard's next
     # build dies with kill EACCES under this job's plain docker build (#149). This job, the
     # release dry run below and release.yml's Ubuntu jobs run on ubuntu-24.04 together
@@ -110,6 +111,7 @@ jobs:
           }
           build ingest services/ingest/Dockerfile
           build api services/api/Dockerfile
+          build ai services/ai/Dockerfile
           build dashboard dashboard/Dockerfile
           build proxy deploy/docker/proxy/Dockerfile
 
@@ -131,7 +133,7 @@ jobs:
           node .github/scripts/check-licences.mjs
 
       # As root, as the installation runs setup.sh (its chown), one file at a time: each stack
-      # test brings up a stack of its own.
+      # test brings up a stack of its own. ai.test.mjs is the next job's.
       - name: Run deploy/docker/test against them
         env:
           GH_TOKEN: ${{ github.token }}
@@ -140,9 +142,68 @@ jobs:
           CG_TEST_VERSION: 0.0.0-ci
           CG_TEST_STACK: "1"
           CG_TEST_AGENT: ${{ github.workspace }}/target/debug/cg-agent
+        run: |
+          set -eu
+          tests=$(ls deploy/docker/test/*.test.mjs | grep -v '/ai\.test\.mjs$')
+          sudo --preserve-env=GH_TOKEN,DOCKER_HOST,CG_TEST_PRODUCTION_BASELINE,CG_TEST_REVISION,CG_TEST_VERSION,CG_TEST_STACK,CG_TEST_AGENT env "PATH=$PATH" "DOCKER_CONFIG=$HOME/.docker" \
+            node --test --test-concurrency=1 $tests
+
+  # SPEC-039's criteria marked [D]: the AI in the bundle's stack, against the vendor of the tests in a
+  # container. A job of its own, since after the job above it would take the workflow near its 20
+  # minutes (CLAUDE.md, CI monitoring).
+  ai:
+    name: The AI in the bundle's stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          # As in the job above: corepack brings pnpm later.
+          package-manager-cache: false
+
+      - name: Set up the supported Docker baseline
+        uses: docker/setup-docker-action@1a6edb0ba9ac496f6850236981f15d8f9a82254d # v5.0.0
+        with:
+          version: v29.1.2
+          set-host: true
+
+      - name: Set up the supported Compose baseline
+        uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0
+        with:
+          version: v2.40.3
+
+      - name: Build the images
+        run: |
+          set -eu
+          build() {
+            docker build --build-arg CG_VERSION=0.0.0-ci --build-arg CG_REVISION="$GITHUB_SHA" \
+              -f "$2" -t "cyberguard-$1:test" .
+          }
+          build ingest services/ingest/Dockerfile
+          build api services/api/Dockerfile
+          build ai services/ai/Dockerfile
+          build dashboard dashboard/Dockerfile
+          build proxy deploy/docker/proxy/Dockerfile
+
+      # The vendor is services/ai's own (test/helpers/vendor-container.ts), run from the workspace.
+      - name: Install the workspace's packages
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Run ai.test.mjs against them
+        env:
+          CG_TEST_STACK: "1"
         run: >-
-          sudo --preserve-env=GH_TOKEN,DOCKER_HOST,CG_TEST_PRODUCTION_BASELINE,CG_TEST_REVISION,CG_TEST_VERSION,CG_TEST_STACK,CG_TEST_AGENT env "PATH=$PATH" "DOCKER_CONFIG=$HOME/.docker"
-          node --test --test-concurrency=1 "deploy/docker/test/*.test.mjs"
+          sudo --preserve-env=DOCKER_HOST,CG_TEST_STACK env "PATH=$PATH" "DOCKER_CONFIG=$HOME/.docker"
+          node --test deploy/docker/test/ai.test.mjs
 
   # SPEC-023 §Operational §12 and its Amendment 2026-10-26, item 4: the release's image builds
   # and bundle step, run as the release runs them but pushed nowhere and attested nowhere:

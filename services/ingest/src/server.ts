@@ -1,6 +1,7 @@
 import type { AddressInfo, Socket } from "node:net";
 import type { Server as TlsServer } from "node:tls";
 import { pino } from "pino";
+import { startAiExpiry } from "./ai/expiry.js";
 import { buildEnrollApp, buildHeartbeatApp } from "./app.js";
 import {
   SERVER_CHECK_INTERVAL_MS,
@@ -67,6 +68,8 @@ export interface StartOptions {
    * (SPEC-017 capture_ac_020 reads the lines of the elements kept apart).
    */
   appLogStream?: { write(line: string): void };
+  /** A test seam: the time between two rounds of what ingest does for the AI (a minute). */
+  aiIntervalMs?: number;
 }
 
 /** Run `check` every `intervalMs`, one at a time, until `stop()`, which awaits a run in flight. */
@@ -231,6 +234,9 @@ export async function startIngest(
     );
     // SPEC-036 §Operational §2 — the scan for silent agents, beside it and with its off-switch.
     const silenceScanner = startProdSilenceScanner(config, services, enrollApp.log);
+    // SPEC-039 §Data contracts §5 — what the AI kept past its end goes, whatever runs of the AI and
+    // with detection off too: on a timer of its own.
+    const aiExpiry = startAiExpiry(services.pool, enrollApp.log, options.aiIntervalMs);
 
     // SPEC-004 Amendment 2026-10-15 item 4 — the running check of the certificate
     // the listener serves; after a reissue each new handshake gets the new pair.
@@ -275,9 +281,9 @@ export async function startIngest(
       heartbeatUrl: `https://${bindHost}:${heartbeatPort}`,
       caCertPem: services.ca.caCertPem,
       async close() {
-        // Stop the scanner and the driver first: each stop() cancels the pending tick and
-        // awaits what is in flight (bounded), so services.close() below never races them.
-        await Promise.all([silenceScanner.stop(), detectionDriver.stop()]);
+        // Stop what runs on a timer first: each stop() cancels the pending tick and awaits
+        // what is in flight (bounded), so services.close() below never races them.
+        await Promise.all([silenceScanner.stop(), detectionDriver.stop(), aiExpiry.stop()]);
         await serverCertCheck.stop();
         await Promise.allSettled([enrollApp.close(), heartbeatApp.close()]);
         await services.close();

@@ -427,10 +427,10 @@ back.
   Authenticode certificate exists (D-signing).
 - **The server's images,** built on S from that commit's `git archive`, so S needs no repository
   credential:
-  - as deploy-ci's `images` job builds them (`.github/workflows/deploy-ci.yml:104-114`), with
+  - as deploy-ci's `images` job builds them (`.github/workflows/deploy-ci.yml:105-116`), with
     `CG_VERSION` the dry-run version;
   - tagged as the bundle's compose names them, `ghcr.io/almanindahouse/cyberguard-<name>:unreleased`
-    (`deploy/docker/docker-compose.yml:42`, `:75`, `:104`, `:145`).
+    (`deploy/docker/docker-compose.yml:48`, `:81`, `:110`, `:156`).
 - **The server's bundle,** `deploy/docker/` from the same archive, installed as `install.md` gives
   it from *Unpack the bundle* (`:108`) on.
 - **The endpoint's copy of the setup.** Each endpoint downloads it in its browser from a lab web
@@ -810,7 +810,7 @@ end-to-end harness (`docs/adr/0001-monorepo-layout.md:41`), and a folder inside 
 top-level one is not a new top-level directory, which its criteria govern (`:53-59`). Its rule
 on one-off helpers (`:61`) places a helper that one service uses, which these are not. Their
 first change adds `lab/` to `harness/README.md`'s *Layout*. `ts-ci` runs on `harness/**`
-(`.github/workflows/ts-ci.yml:12`), so a change to them runs it; `rules_ac_003` reads
+(`.github/workflows/ts-ci.yml:13`), so a change to them runs it; `rules_ac_003` reads
 `harness/scenarios/` alone.
 
 ### P1: the scripts

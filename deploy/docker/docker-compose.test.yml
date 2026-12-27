@@ -1,4 +1,4 @@
-# The bundle's tests' override (SPEC-023 §Data contracts §1): the four product images built
+# The bundle's tests' override (SPEC-023 §Data contracts §1): the five product images built
 # from the commit, which deploy-ci.yml tags cyberguard-<name>:test. Not in the published
 # bundle.
 services:
@@ -10,6 +10,12 @@ services:
     image: cyberguard-api:${CG_TEST_IMAGE_TAG:-test}
   api-migrate:
     image: cyberguard-api:${CG_TEST_IMAGE_TAG:-test}
+  ai:
+    image: cyberguard-ai:${CG_TEST_IMAGE_TAG:-test}
+  ai-out:
+    image: cyberguard-ai:${CG_TEST_IMAGE_TAG:-test}
+  ai-migrate:
+    image: cyberguard-ai:${CG_TEST_IMAGE_TAG:-test}
   ingest:
     image: cyberguard-ingest:${CG_TEST_IMAGE_TAG:-test}
   ingest-migrate:

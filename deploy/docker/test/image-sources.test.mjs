@@ -4,7 +4,7 @@
 // directory and its upstream files checked against the APKBUILD's sha512sums, the asset and the
 // check of an image against it. That the APKBUILD is read in a container with no network is
 // images.test.mjs's (it needs the Docker engine); that the release dry run's asset holds the
-// source of every package of the four images' databases that asks for it is release.test.mjs's.
+// source of every package of the five images' databases that asks for it is release.test.mjs's.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

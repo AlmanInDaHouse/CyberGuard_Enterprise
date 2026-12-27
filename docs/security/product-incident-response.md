@@ -41,11 +41,11 @@ The product raises no alert about its own compromise. These are the records an o
 | `response.isolate`, `response.release` or `response.kill` with the outcome `denied`, or an order nobody admits to | The dashboard's audit view (admin); its **Response** page (admin, analyst) | A session in the wrong hands, guessing the code; with the order given, the user's authenticator too, or a compromised api |
 | A change of an incident's status or assignee with no matching audit row | The triage history beside the audit log | The api's credential used outside the api: the history keeps each change whether or not the api writes its audit row (`docs/adr/0022-single-node-production-deployment.md:203`) |
 | A user who cannot sign in, or whose authenticator stopped working | The user | Someone completed their invitation or reset first (R14, `docs/security/threat-model.md:329`) |
-| `server_cert_expiring`, `server_cert_expired` | Ingest's log | An operator-provided server certificate near its end (`docs/operations/configuration.md:440`) |
+| `server_cert_expiring`, `server_cert_expired` | Ingest's log | An operator-provided server certificate near its end (`docs/operations/configuration.md:474`) |
 
 Read ingest's lines with the command of `docs/operations/agent-identity.md:31-35`. The container
 logs keep five files of 10 MB per container; anything older is only in the installation's log
-shipping, if the operator set one up (`docs/operations/configuration.md:516-522`). **[Owner]** A
+shipping, if the operator set one up (`docs/operations/configuration.md:550-556`). **[Owner]** A
 forwarding of the audit log and of these lines to the client's SIEM is not built.
 
 ## First steps in any incident
@@ -144,7 +144,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
   (`docs/operations/install.md:301-314`).
 - **Limits**: the product cannot list sessions or end every session at once. Lowering
   `CG_SESSION_MAX_HOURS` to 1 ends, at their next request, the sessions older than an hour
-  (`docs/operations/configuration.md:200-207`). **[Owner]** A global session revocation.
+  (`docs/operations/configuration.md:217-224`). **[Owner]** A global session revocation.
 - **Review** the account's rows in the audit view, filtered by its user id.
 
 ### A malicious insider
@@ -159,7 +159,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
   and every key, can read every store and change the audit log. The threat model accepts this
   insider (`docs/security/threat-model.md:220`). The controls are the client's: separate the
   host's administrators from the dashboard's, ship the container logs off the host
-  (`docs/operations/configuration.md:516-522`), and keep `.env` and the backups under separate
+  (`docs/operations/configuration.md:550-556`), and keep `.env` and the backups under separate
   custody. If such an insider acted, treat it as a compromised host.
 
 ### A compromised api process
@@ -212,8 +212,8 @@ been rewritten before any export (`docs/operations/forensic-verification.md:177`
 ### A compromised server host, or a leaked `.env`
 
 `.env` holds every store's password and the passphrases that open the CA's key, the forensic key,
-the command key and the TOTP secrets (`docs/operations/configuration.md:258`). The bundle cannot rotate a
-generated secret (`docs/operations/configuration.md:252-257`), so the response is that of a leaked
+the command key and the TOTP secrets (`docs/operations/configuration.md:275`). The bundle cannot rotate a
+generated secret (`docs/operations/configuration.md:269-274`), so the response is that of a leaked
 CA key, above, with these additions:
 
 - the users' TOTP secrets, the forensic key and the command key open for whoever holds `.env` with the
@@ -222,12 +222,12 @@ CA key, above, with these additions:
   (`docs/operations/forensic-verification.md:178`);
 - the secrets that come from outside: change the SMTP password at the relay, and replace the
   dashboard's TLS pair and any operator-provided ingest pair, revoking the old certificates at
-  their issuer (`docs/operations/configuration.md:418-471`);
+  their issuer (`docs/operations/configuration.md:452-505`);
 - a backup with its `.env` is readable by whoever holds both: treat backups copied elsewhere as
   exposed (`docs/operations/backup-and-restore.md:24-30`).
 
 A backup stolen without `.env` is encrypted with `gpg` AES256 under a 256-bit generated passphrase
-(`deploy/docker/backup.sh:58-59`; `docs/operations/configuration.md:250`).
+(`deploy/docker/backup.sh:58-59`; `docs/operations/configuration.md:267`).
 
 ### A vulnerability reported in the product
 
@@ -242,7 +242,7 @@ A backup stolen without `.env` is encrypted with `gpg` AES256 under a 256-bit ge
 4. **Release**: a version tag publishes. The tag freeze stops it until the owner approves the
    release and the smallest change that permits it (`docs/security/release-protection.md:51-56`).
    Operators upgrade the server with `docs/operations/upgrade.md` and each endpoint with the newer
-   setup (`docs/operations/upgrade.md:354`). Agents do not update themselves, and the server does
+   setup (`docs/operations/upgrade.md:378`). Agents do not update themselves, and the server does
    not refuse an older agent version: ADR-0004's minimum supported version
    (`docs/adr/0004-agent-server-protocol.md:89-93`) is not built in `services/ingest/src/`. A
    client can only revoke and re-enroll an endpoint it cannot upgrade.

@@ -82,7 +82,13 @@ export interface Vendor {
 export const VENDOR_WORDS = "words-of-the-vendor";
 
 export async function startVendor(
-  options: { certificateFor?: string; path?: string } = {},
+  options: {
+    certificateFor?: string;
+    path?: string;
+    /** Where it listens, for the bundle's tests, whose vendor is in a container (vendor-container.ts). */
+    host?: string;
+    port?: number;
+  } = {},
 ): Promise<Vendor> {
   const pki = await testPki(options.certificateFor);
   const requests: VendorRequest[] = [];
@@ -202,7 +208,7 @@ export async function startVendor(
     take();
     if (ms !== undefined) later(ms, () => https.emit("connection", socket));
   });
-  front.listen({ host: "127.0.0.1", port: 0 });
+  front.listen({ host: options.host ?? "127.0.0.1", port: options.port ?? 0 });
   await once(front, "listening");
 
   const caDir = mkdtempSync(join(tmpdir(), "cg-ai-vendor-"));

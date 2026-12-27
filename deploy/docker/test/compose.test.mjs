@@ -20,7 +20,7 @@ function composeEnv() {
 }
 
 const config = JSON.parse(
-  ok("docker", ["compose", "-f", join(BUNDLE, "docker-compose.yml"), "config", "--no-interpolate", "--format", "json"], {
+  ok("docker", ["compose", "-f", join(BUNDLE, "docker-compose.yml"), "--profile", "ai", "config", "--no-interpolate", "--format", "json"], {
     cwd: BUNDLE,
     env: composeEnv(),
   }),
@@ -50,8 +50,10 @@ function within(ip, cidr) {
 const services = config.services;
 
 const LONG_RUNNING = ["proxy", "dashboard", "api", "ingest", "postgres", "clickhouse", "redis"];
-const ONE_SHOTS = ["ingest-migrate", "api-migrate"];
-const HARDENED = ["proxy", "dashboard", "api", "ingest", ...ONE_SHOTS];
+const ONE_SHOTS = ["ingest-migrate", "api-migrate", "ai-migrate"];
+/** The AI's reader and its sender, of the profile `ai` (SPEC-039 §Data contracts §1). */
+const AI = ["ai", "ai-out"];
+const HARDENED = ["proxy", "dashboard", "api", "ingest", ...AI, ...ONE_SHOTS];
 const STORES = ["postgres", "clickhouse", "redis"];
 
 /** A port's published form, `host_ip:published:target`, as the compose writes it. */
@@ -74,8 +76,8 @@ test("the project is cyberguard-enterprise (Amendment 2026-10-25, item 5)", () =
   assert.equal(config.name, "cyberguard-enterprise");
 });
 
-test("the seven services and the two one-shots, and no other", () => {
-  assert.deepEqual(Object.keys(services).sort(), [...LONG_RUNNING, ...ONE_SHOTS].sort());
+test("the seven services, the AI's two and the three one-shots, and no other", () => {
+  assert.deepEqual(Object.keys(services).sort(), [...LONG_RUNNING, ...AI, ...ONE_SHOTS].sort());
 });
 
 test("published ports: the proxy's two and ingest's two, each on CG_BIND_ADDRESS", () => {
@@ -92,9 +94,9 @@ test("published ports: the proxy's two and ingest's two, each on CG_BIND_ADDRESS
   for (const p of published) assert.equal(p.host_ip, "${CG_BIND_ADDRESS:-0.0.0.0}", `${p.name}`);
 });
 
-test("edge, app and data are internal; public and agents are not", () => {
-  for (const n of ["edge", "app", "data"]) assert.equal(config.networks[n]?.internal, true, n);
-  for (const n of ["public", "agents"]) assert.notEqual(config.networks[n]?.internal, true, n);
+test("edge, app, data and ai-link are internal; public, agents and ai-net are not", () => {
+  for (const n of ["edge", "app", "data", "ai-link"]) assert.equal(config.networks[n]?.internal, true, n);
+  for (const n of ["public", "agents", "ai-net"]) assert.notEqual(config.networks[n]?.internal, true, n);
 });
 
 test("the api on no non-internal network, the dashboard not on data, the one-shots on data alone", () => {
@@ -166,7 +168,7 @@ test("api-migrate starts when ingest-migrate has completed successfully (the sec
   assert.equal(services["api-migrate"].depends_on["ingest-migrate"]?.condition, "service_completed_successfully");
   assert.equal(services["api-migrate"].depends_on.postgres?.condition, "service_healthy");
   // The api still starts when both have.
-  for (const oneShot of ONE_SHOTS) {
+  for (const oneShot of ["ingest-migrate", "api-migrate"]) {
     assert.equal(services.api.depends_on[oneShot]?.condition, "service_completed_successfully");
   }
 });
@@ -188,7 +190,7 @@ test("log rotation on every service; a health check and a restart policy on ever
     assert.equal(s.logging?.options?.["max-size"], "10m", `${name} max-size`);
     assert.equal(s.logging?.options?.["max-file"], "5", `${name} max-file`);
   }
-  for (const name of LONG_RUNNING) {
+  for (const name of [...LONG_RUNNING, ...AI]) {
     assert.ok(services[name].healthcheck?.test?.length, `${name} health check`);
     assert.equal(services[name].restart, "unless-stopped", `${name} restart`);
   }
@@ -210,6 +212,7 @@ test("the product images are named by tag in the repository", () => {
   for (const [name, image] of [
     ["proxy", "proxy"], ["dashboard", "dashboard"], ["api", "api"], ["api-migrate", "api"],
     ["ingest", "ingest"], ["ingest-migrate", "ingest"],
+    ["ai", "ai"], ["ai-out", "ai"], ["ai-migrate", "ai"],
   ]) {
     assert.match(services[name].image, new RegExp(`^ghcr\\.io/almanindahouse/cyberguard-${image}:[^@]+$`), name);
   }
@@ -240,16 +243,16 @@ test("every generated secret a container uses is required (${CG_…:?}); CG_BACK
   }
 });
 
-// SPEC-039 §Operational §12: the initialisation of each store makes its accounts for the AI. No
-// other service has their passwords.
-test("the AI's three passwords reach the stores that make its accounts, and no other service", () => {
+// SPEC-039 §Operational §12: the initialisation of each store makes its accounts for the AI. Each
+// password reaches that store and the one container that signs in with it.
+test("the AI's three passwords reach the stores that make its accounts, the container that uses each, and no other service", () => {
   const holders = (secret) => Object.keys(services).filter((name) => JSON.stringify(services[name]).includes(`\${${secret}`));
-  for (const [secret, store] of [
-    ["CG_PG_AI_OWNER_PASSWORD", "postgres"],
-    ["CG_PG_AI_PASSWORD", "postgres"],
-    ["CG_CH_AI_PASSWORD", "clickhouse"],
+  for (const [secret, store, user] of [
+    ["CG_PG_AI_OWNER_PASSWORD", "postgres", "ai-migrate"],
+    ["CG_PG_AI_PASSWORD", "postgres", "ai"],
+    ["CG_CH_AI_PASSWORD", "clickhouse", "ai"],
   ]) {
-    assert.deepEqual(holders(secret), [store], secret);
+    assert.deepEqual(holders(secret).sort(), [user, store].sort(), secret);
     assert.match(env(store)[secret], new RegExp(`^\\$\\{${secret}:\\?`));
   }
 });
@@ -293,4 +296,103 @@ test("each service connects as its runtime credential, each one-shot as its owne
   assert.match(env("api").API_REDIS_URL, url("cg_api", "CG_REDIS_API_PASSWORD"));
   assert.equal(env("ingest").INGEST_PG_URL.includes("search_path%3Dingest%2Cpublic"), true);
   assert.equal(env("api").API_PG_URL.includes("search_path%3Dapi%2Cpublic"), true);
+});
+
+// SPEC-039: what the AI adds to the bundle (§Operational §12). The stack's half is ai.test.mjs's.
+
+const example = readFileSync(join(BUNDLE, ".env.example"), "utf8").split(/\r?\n/);
+/** .env.example's lines that set a variable, in order: [name, value]. */
+const exampleLines = example
+  .filter((l) => /^[A-Z_]+=/.test(l))
+  .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]);
+const PROFILE_LINE = ["COMPOSE_PROFILES", "${CG_AI_TRIAGE_KEY:+ai}"];
+
+test("triage_ac_002: .env.example has the four variables of the triage, empty, each with what is recommended above it, and the profile's line after the key's", () => {
+  const triage = exampleLines.filter(([name]) => name.startsWith("CG_AI_"));
+  assert.deepEqual(triage, [
+    ["CG_AI_TRIAGE_URL", ""],
+    ["CG_AI_TRIAGE_MODEL", ""],
+    ["CG_AI_TRIAGE_CA_FILE", ""],
+    ["CG_AI_TRIAGE_KEY", ""],
+  ]);
+  for (const [name] of triage) {
+    const above = example.slice(0, example.indexOf(`${name}=`));
+    const comment = above.slice(above.findLastIndex((line) => !line.startsWith("#")) + 1);
+    assert.ok(comment.some((line) => line.startsWith("# Recommended: ")), name);
+  }
+  const names = exampleLines.map(([name]) => name);
+  assert.deepEqual(exampleLines.find(([name]) => name === "COMPOSE_PROFILES"), PROFILE_LINE);
+  assert.ok(names.indexOf("COMPOSE_PROFILES") > names.indexOf("CG_AI_TRIAGE_KEY"), "Compose reads the key first");
+});
+
+/** The compose rendered with .env.example's lines of the AI, in their order, and this key. */
+const withKey = (key, lines = exampleLines) =>
+  rendered(Object.fromEntries(
+    lines.filter(([name]) => name.startsWith("CG_AI_") || name === "COMPOSE_PROFILES")
+      .map(([name, value]) => [name, name === "CG_AI_TRIAGE_KEY" ? key : value]),
+  ));
+
+test("triage_ac_002: with no key neither container nor ai-net exists; with a key all do; with the lines the other way round none does", () => {
+  const off = withKey("");
+  assert.deepEqual(Object.keys(off.services).sort(), [...LONG_RUNNING, ...ONE_SHOTS].sort());
+  assert.equal(off.networks["ai-net"], undefined);
+  const on = withKey("a-key-of-the-tests");
+  assert.deepEqual(Object.keys(on.services).sort(), [...LONG_RUNNING, ...AI, ...ONE_SHOTS].sort());
+  assert.ok(on.networks["ai-net"] && on.networks["ai-link"]);
+  // Why the order is held: Compose reads .env from its first line down.
+  assert.equal(withKey("a-key-of-the-tests", [...exampleLines].reverse()).services.ai, undefined);
+});
+
+test("triage_ac_003: the reader is on data and ai-link, the sender on ai-link and ai-net, and nobody else on either", () => {
+  const on = (network) => Object.keys(services).filter((name) => network in (services[name].networks ?? {})).sort();
+  assert.deepEqual(Object.keys(services.ai.networks).sort(), ["ai-link", "data"]);
+  assert.deepEqual(Object.keys(services["ai-out"].networks).sort(), ["ai-link", "ai-net"]);
+  assert.deepEqual(on("ai-link"), ["ai", "ai-out"]);
+  assert.deepEqual(on("ai-net"), ["ai-out"]);
+  for (const name of [...AI, "ai-migrate"]) assert.deepEqual(ports(name), [], name);
+});
+
+test("triage_ac_003: the vendor's key reaches the environment of ai-out alone; ai-migrate is told whether there is one", () => {
+  assert.equal(env("ai-out").CG_AI_TRIAGE_KEY, "${CG_AI_TRIAGE_KEY}");
+  assert.equal(env("ai-migrate").AI_TRIAGE_HAS_KEY, "${CG_AI_TRIAGE_KEY:+true}");
+  const key = "a-key-of-the-tests";
+  const on = withKey(key);
+  for (const [name, service] of Object.entries(on.services)) {
+    assert.equal(JSON.stringify(service).includes(key), name === "ai-out", name);
+  }
+  assert.equal(on.services["ai-migrate"].environment.AI_TRIAGE_HAS_KEY, "true");
+  assert.equal(withKey("").services["ai-migrate"].environment.AI_TRIAGE_HAS_KEY, "");
+});
+
+test("SPEC-039: the reader connects as cg_ai and the one-shot as cg_ai_owner; the sender holds no store's address or password", () => {
+  const url = (user, secret) => new RegExp(`^[a-z]+://${user}:\\$\\{${secret}:\\?`);
+  assert.match(env("ai").AI_PG_URL, url("cg_ai", "CG_PG_AI_PASSWORD"));
+  assert.match(env("ai-migrate").AI_PG_URL, url("cg_ai_owner", "CG_PG_AI_OWNER_PASSWORD"));
+  assert.equal(env("ai").AI_CH_USER, "cg_ai");
+  assert.equal(env("ai").AI_CH_DB, "cyberguard_ai");
+  assert.match(env("ai").AI_CH_PASSWORD, /^\$\{CG_CH_AI_PASSWORD:\?/);
+  assert.equal(env("ai").AI_SENDER_URL, "http://ai-out:8080");
+  assert.deepEqual(Object.keys(env("ai-out")).sort(), ["CG_AI_TRIAGE_CA_FILE", "CG_AI_TRIAGE_KEY", "CG_AI_TRIAGE_MODEL", "CG_AI_TRIAGE_URL"]);
+  const days = ["PROCESS", "NETWORK", "LOGON"];
+  for (const d of days) assert.equal(env("ai-migrate")[`AI_RETENTION_${d}_DAYS`], env("ingest-migrate")[`INGEST_RETENTION_${d}_DAYS`], d);
+});
+
+test("SPEC-039: the sender reads its authority from ai-ca/, mounted read-only; the reader and the one-shot mount nothing", () => {
+  const mounts = (name) => (services[name].volumes ?? []).map((v) =>
+    typeof v === "string" ? v : `${v.source.replaceAll("\\", "/").replace(/^.*\//, "./")}:${v.target}${v.read_only ? ":ro" : ""}`);
+  assert.deepEqual(mounts("ai-out"), ["./ai-ca:/run/cyberguard/ai-ca:ro"]);
+  assert.deepEqual(mounts("ai"), []);
+  assert.deepEqual(mounts("ai-migrate"), []);
+  assert.ok(readFileSync(join(BUNDLE, "ai-ca", "README.md"), "utf8").includes("CG_AI_TRIAGE_CA_FILE"));
+});
+
+test("triage_ac_012: ingest, the api and the reader start after ai-migrate and though it fails; it starts after ingest-migrate", () => {
+  for (const name of ["ingest", "api", "ai"]) {
+    assert.deepEqual(services[name].depends_on["ai-migrate"], { condition: "service_completed_successfully", required: false }, name);
+  }
+  assert.equal(services["ai-migrate"].depends_on["ingest-migrate"]?.condition, "service_completed_successfully");
+  // Nothing of the product waits for the reader or the sender.
+  for (const [name, s] of Object.entries(services)) {
+    for (const other of AI) assert.ok(!(other in (s.depends_on ?? {})), `${name} waits for ${other}`);
+  }
 });

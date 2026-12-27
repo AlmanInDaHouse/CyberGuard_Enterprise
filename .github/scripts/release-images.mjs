@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPEC-023 §Operational §12 and its Amendment 2026-10-26, item 4: the release's image builds,
-// which release.yml pushes and deploy-ci.yml's dry run keeps on disk. Each of the four images
+// which release.yml pushes and deploy-ci.yml's dry run keeps on disk. Each of the five images
 // is built from the repository's root for linux/amd64, with BuildKit's SBOM and provenance
 // attestations, tagged `<version>` and `sha-<commit>`, in a docker-container builder whose
 // BuildKit image, like the SBOM generator, is pinned by digest. It writes <out>/digests.json,
@@ -28,6 +28,7 @@ export const REGISTRY = "ghcr.io/almanindahouse";
 export const IMAGES = [
   { name: "ingest", dockerfile: "services/ingest/Dockerfile" },
   { name: "api", dockerfile: "services/api/Dockerfile" },
+  { name: "ai", dockerfile: "services/ai/Dockerfile" },
   { name: "dashboard", dockerfile: "dashboard/Dockerfile" },
   { name: "proxy", dockerfile: "deploy/docker/proxy/Dockerfile" },
 ];

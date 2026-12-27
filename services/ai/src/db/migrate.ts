@@ -5,7 +5,7 @@ import { Kysely, type Migration, type MigrationProvider, Migrator, PostgresDiale
 import pg from "pg";
 import { isMain } from "../is-main.js";
 import { type MigrateConfig, loadMigrateConfig } from "./config.js";
-import { deleteAllExpired, writeInstallation } from "./installation.js";
+import { clearRemoval, deleteAllExpired, writeInstallation } from "./installation.js";
 
 /**
  * The one-shot `ai-migrate` (SPEC-039 §Data contracts §2 and §5, §Operational §12): the migrations
@@ -115,6 +115,7 @@ export async function runMigrations(
         await applyMigrations(pool);
         await writeInstallation(lock, config);
         await deleteAllExpired(lock);
+        if (config.AI_TRIAGE_HAS_KEY === true) await clearRemoval(lock);
       } finally {
         await lock.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY]).catch(() => {});
       }

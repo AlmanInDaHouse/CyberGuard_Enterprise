@@ -8,11 +8,7 @@ export default defineConfig({
         test: {
           name: "alone",
           environment: "node",
-          include: [
-            "test/filter/**/*.test.ts",
-            "test/sender/**/*.test.ts",
-            "test/reader/**/*.test.ts",
-          ],
+          include: ["test/{filter,sender,evaluation,reader}/**/*.test.ts"],
           testTimeout: 120_000,
           pool: "forks",
         },

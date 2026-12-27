@@ -68,9 +68,11 @@ function restore({ mutations = [DONE], fail = [], tables = 0 } = {}) {
 
 /** Where the first call that holds `text` is; -1 when none does. */
 const at = (calls, text) => calls.findIndex((call) => call.includes(text));
-/** The call that starts the stack's services. */
-const START = "compose up -d --wait";
-const started = (calls) => calls.includes(START);
+/** The calls that start the stack: all of it, then the wait for the product alone, so that nothing
+ *  of the AI's decides whether the stack started (SPEC-039 F5). */
+const START = "compose up -d";
+const WAIT = "compose up -d --wait --no-deps ingest api dashboard proxy";
+const started = (calls) => calls.includes(START) || calls.includes(WAIT);
 
 /** The lines of a documented message as a pattern: `<…>` is what the run fills. */
 function pattern(line) {
@@ -90,12 +92,13 @@ test("cmdline_ac_020: the one-shots, then both tables' time-to-live, then the st
   const r = restore({ mutations: [SLOW, DONE] });
   assert.equal(r.status, 0, r.output);
   const order = [
-    "compose stop dashboard api ingest",
+    "compose stop dashboard api ingest ai ai-out",
     "pg_restore",
     "RESTORE DATABASE cyberguard FROM Disk('backups'",
     "clickhouse rm -f /backups/restore-",
     "compose up --no-deps --force-recreate --exit-code-from ingest-migrate ingest-migrate",
     "compose up --no-deps --force-recreate --exit-code-from api-migrate api-migrate",
+    "compose up --no-deps --force-recreate --exit-code-from ai-migrate ai-migrate",
     "ALTER TABLE cyberguard.cges_events MATERIALIZE TTL",
     "ALTER TABLE cyberguard.cges_quarantine MATERIALIZE TTL",
     "FROM system.mutations",
@@ -107,6 +110,7 @@ test("cmdline_ac_020: the one-shots, then both tables' time-to-live, then the st
   assert.equal(r.calls.filter((call) => call.includes("FROM system.mutations")).length, 2);
   assert.equal(r.calls.indexOf(START), r.calls.lastIndexOf(START), "one start");
   assert.ok(r.calls.indexOf(START) > lastRead, r.calls.join("\n"));
+  assert.equal(r.calls.indexOf(WAIT), r.calls.indexOf(START) + 1, "then the wait");
   // The runbook's block of the script's own lines, `<…>` filled.
   const block = /Its own lines, besides those of `docker compose`, are:\n\n```text\n([\s\S]*?)```/.exec(runbook);
   assert.ok(block, "the runbook's lines");
@@ -180,6 +184,18 @@ test("cmdline_ac_020: whatever fails between the restore and the start, no servi
   const failed = documented("restore.sh: the retention failed on cges_events (ClickHouse error 6, CANNOT_PARSE_TEXT); do not start this stack: discard its volumes and restore again");
   assert.equal(failed.length, 1);
   assert.match(failed[0].remedy, /\(#starting-again-from-empty-stores\)/);
+});
+
+// SPEC-039 F5: what the AI kept ends by ingest's calls too, so a failure of its one-shot does not
+// hold the product's restore.
+test("SPEC-039: ai-migrate's failure is said and stops nothing", { skip: !HAS_SH && "needs sh" }, () => {
+  const r = restore({ fail: ["--exit-code-from ai-migrate"] });
+  assert.equal(r.status, 0, r.output);
+  const said = r.lines.filter((line) => line.includes("ai-migrate failed"));
+  assert.equal(said.length, 1, r.output);
+  assert.equal(documented(said[0]).length, 1, said[0]);
+  assert.ok(at(r.calls, "cges_events MATERIALIZE TTL") >= 0);
+  assert.ok(started(r.calls), r.calls.join("\n"));
 });
 
 test("cmdline_ac_020: an archive left on the backup disk is named at once, the retention applied before the run ends", { skip: !HAS_SH && "needs sh" }, () => {

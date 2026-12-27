@@ -5,6 +5,7 @@
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import pino, { type Logger } from "pino";
+import { readEvaluation } from "../evaluation/index.js";
 import { Asking } from "./asking.js";
 import { createClickHouse } from "./clickhouse.js";
 import { ConfigError, type ReaderConfig, loadReaderConfig } from "./config.js";
@@ -38,14 +39,10 @@ const STUCK_MS = 5 * 60_000;
 /** Docker ends a container 10 seconds after it asks it to stop. */
 const STOP_MS = 8_000;
 
-/**
- * No version has an evaluation's record until SPEC-039's pull request 5 reads the image's, and
- * without one the AI does not run (§Operational §13).
- */
-const NOT_EVALUATED: Evaluation = { passed: false, record: null };
-
 export interface ReaderOptions {
   config: ReaderConfig;
+  /** For a test alone. The program reads the image's own, and without one that passes it reads no
+   *  event and asks nothing (§Operational §13). */
   evaluation?: Evaluation;
   now?: () => Date;
   log?: Logger;
@@ -70,7 +67,7 @@ const logger = (config: ReaderConfig): Logger =>
   pino({ level: config.AI_LOG_LEVEL, base: { service: "cg-ai" } });
 
 export async function startReader(options: ReaderOptions): Promise<Reader> {
-  const { config, evaluation = NOT_EVALUATED, now = () => new Date() } = options;
+  const { config, evaluation = readEvaluation(), now = () => new Date() } = options;
   const log = options.log ?? logger(config);
   const lookMs = options.lookMs ?? LOOK_MS;
   const pool = createPool(config.AI_PG_URL, log);
