@@ -25,7 +25,7 @@ afterAll(async () => {
   await db?.drop();
 });
 
-/** §2's table: who writes each, and who reads it. `texts` is by columns for `cg_api`. */
+/** §2's table: who writes each, and who reads it. `texts` and `cursors` are by columns for `cg_api`. */
 const TABLES: Record<string, { writes: string[]; inserts?: string[]; reads: string[] }> = {
   functions: { writes: ["cg_ai"], reads: ["cg_ai", "cg_api"] },
   switches: { writes: [], inserts: ["cg_api"], reads: ["cg_ai", "cg_api"] },
@@ -89,6 +89,9 @@ describe("triage_ac_004: PostgreSQL", () => {
       "cg_ingest USAGE schema",
       "cg_ingest EXECUTE delete_expired",
       ...shown.map((c) => `cg_api SELECT texts.${c}`),
+      // Which of an org's switches a change has ended (ADR-0024 §3), and not what was read.
+      "cg_api SELECT cursors.org_id",
+      "cg_api SELECT cursors.ended_switch",
       ...Object.entries(TABLES).flatMap(([table, who]) => [
         ...who.reads.map((role) => `${role} SELECT ${table}`),
         ...who.writes.flatMap((role) => [`${role} INSERT ${table}`, `${role} UPDATE ${table}`]),
@@ -131,7 +134,7 @@ describe("triage_ac_004: PostgreSQL", () => {
     }
   });
 
-  test("triage_ac_004 (as cg_api): what a page shows, but no map, no act, no cursor, no filtered text and no act's key; three tables take a row, and none a change", async () => {
+  test("triage_ac_004 (as cg_api): what a page shows, but no map, no act, no filtered text, no act's key and nothing of what was read; three tables take a row, and none a change", async () => {
     for (const [t, who] of Object.entries(TABLES)) {
       if (who.reads.includes("cg_api")) await api.query(`SELECT * FROM ai.${t}`);
       else await refused(api, `SELECT * FROM ai.${t}`);
@@ -141,6 +144,11 @@ describe("triage_ac_004: PostgreSQL", () => {
     await refused(api, "SELECT text FROM ai.texts");
     await refused(api, "SELECT act FROM ai.texts");
     await refused(api, "SELECT 1 FROM ai.texts WHERE text = 'x'");
+    await api.query("SELECT org_id, ended_switch FROM ai.cursors");
+    for (const column of ["switch_id", "active", "arrived_at", "event_id", "updated_at"]) {
+      await refused(api, `SELECT ${column} FROM ai.cursors`);
+    }
+    await refused(api, "UPDATE ai.cursors SET ended_switch = NULL");
     await insertSwitch(api, { org: "a" });
     await refused(api, "UPDATE ai.switches SET turned_on = false");
     await refused(api, "UPDATE ai.prices SET currency = 'EUR'");

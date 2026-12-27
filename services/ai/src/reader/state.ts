@@ -44,7 +44,8 @@ export class FunctionState {
 
   /** What the two halves of the reader ask before they read or send. */
   fn(): FunctionNow {
-    return { sender: this.deps.line.known, passed: this.deps.evaluation.passed };
+    const { line, evaluation } = this.deps;
+    return { sender: line.known, reported: line.reported(), passed: evaluation.passed };
   }
 
   /** From the row that the last start left: a refused key is tried with one text and not with 8. */

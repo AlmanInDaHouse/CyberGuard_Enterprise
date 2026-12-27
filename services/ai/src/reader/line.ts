@@ -10,7 +10,7 @@ import { LIST_DIGEST } from "../words/index.js";
 import { type Outcome, Pace, type VendorState } from "./pace.js";
 import { type Rated, rate } from "./rating.js";
 import { type SenderLink, SenderSilentError } from "./sender-link.js";
-import type { Recipient } from "./switches.js";
+import type { Recipient, Reported } from "./switches.js";
 
 /** What the sender must have in common with the reader. */
 export interface Ours {
@@ -74,6 +74,8 @@ export class Line {
   differs = false;
   private questions: QuestionSet | null = null;
   private before: Before | null = null;
+  /** By recipient. In memory alone: a reader that ends before the next look forgets it. */
+  private readonly said = new Map<string, Reported>();
   private readonly ours: Ours;
 
   constructor(
@@ -109,6 +111,11 @@ export class Line {
     }
     this.known = config;
     this.answers = true;
+    const { address, model, data_version } = config;
+    this.said.set(JSON.stringify([address, model, data_version]), {
+      to: { address, model, data_version },
+      at: new Date(this.now()),
+    });
     this.questions = null;
     try {
       this.questions = this.ours.loadSet(config.question_set);
@@ -119,6 +126,18 @@ export class Line {
       config.list_digest !== this.ours.listDigest ||
       config.data_version !== this.ours.dataVersion ||
       this.questions === null;
+  }
+
+  /** Each recipient that the sender has said that it is since the last look at the switches that was
+   *  written, with the last time. A change ends an admin's confirmation, also when nobody could write
+   *  it down before it was undone (ADR-0024 §3). */
+  reported(): Reported[] {
+    return [...this.said.values()];
+  }
+
+  /** A look at the switches was written with `seen`. What was said since then stays. */
+  lookWritten(seen: readonly Reported[]): void {
+    for (const [key, reported] of this.said) if (seen.includes(reported)) this.said.delete(key);
   }
 
   /** `null` when nothing may be asked now. */

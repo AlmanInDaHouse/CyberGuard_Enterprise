@@ -184,6 +184,14 @@ export interface MarkRow {
   kept_until: Date;
 }
 
+export interface CursorRow {
+  at: string;
+  event_id: string;
+  active: boolean;
+  /** The last switch that a change has ended, which the api reads. */
+  ended_switch: string | null;
+}
+
 /** The reader of a test, on a database of its own and the suite's ClickHouse. */
 export class Kit {
   readonly deps: ReadDeps;
@@ -339,12 +347,10 @@ export class Kit {
     }
   }
 
-  async cursor(
-    org: string,
-  ): Promise<{ at: string; event_id: string; active: boolean } | undefined> {
-    const { rows } = await this.super.query<{ at: string; event_id: string; active: boolean }>(
+  async cursor(org: string): Promise<CursorRow | undefined> {
+    const { rows } = await this.super.query<CursorRow>(
       `SELECT to_char(arrived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS') AS at,
-              event_id::text, active FROM ai.cursors WHERE org_id = $1`,
+              event_id::text, active, ended_switch::text FROM ai.cursors WHERE org_id = $1`,
       [org],
     );
     return rows[0];

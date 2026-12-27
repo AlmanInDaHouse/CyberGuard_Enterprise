@@ -3,9 +3,9 @@ import type { MigrateConfig } from "./config.js";
 
 /**
  * SPEC-039 §Data contracts §5 — what the one-shot writes at each start, after the migrations: the
- * operator's periods in `installation`, the end of each row under the new ones when one changed, and,
- * with no key, the date of its removal (below). A longer period moves an end forward as a shorter one
- * moves it back.
+ * operator's periods in `installation`, the end of each row under the new ones when one changed, and
+ * the date of a removed key, written by a start with none and cleared by one with a key (below). A
+ * longer period moves an end forward as a shorter one moves it back.
  *
  * The tables that carry an end are locked while the periods change. A reader that is running wrote
  * under the old ones and its transaction ends first, or it waits and writes under the new; no row
@@ -40,6 +40,7 @@ export async function writeInstallation(
       await rewriteEnds(client, days);
     }
     if (config.AI_TRIAGE_HAS_KEY === false) await writeRemoval(client);
+    if (config.AI_TRIAGE_HAS_KEY === true) await clearRemoval(client, "in time");
     await client.query("COMMIT");
   } catch (err) {
     // The first error is the one to report, whatever a lost connection makes of the rollback.
@@ -83,14 +84,21 @@ async function writeRemoval(client: pg.ClientBase): Promise<void> {
  * A start with a key clears the date, and of its notices the one not yet sent is not sent. Which one
  * that is, only ingest knows, so both are withdrawn: it changes nothing for one it sent.
  *
- * The one-shot calls it after `deleteAllExpired()`, which goes by the date: a key that is back later
- * than 30 days, on a server that was down on that day or was restored from an old backup, brings back
- * nothing of what was kept.
+ * - `in time`: a date younger than 30 days, with the periods and in their transaction. The key is back
+ *   before the deletion, so nothing that a failure does to `deleteAllExpired()` after it may leave the
+ *   date standing, and everything to go on its day.
+ * - `late`: whatever date is left once `deleteAllExpired()` has gone by it. A key that is back later
+ *   than 30 days, on a server that was down on that day or was restored from an old backup, brings back
+ *   nothing of what was kept.
  */
-export async function clearRemoval(client: pg.ClientBase): Promise<void> {
+export async function clearRemoval(client: pg.ClientBase, back: "in time" | "late"): Promise<void> {
+  const which =
+    back === "in time"
+      ? "key_removed_at > now() - interval '720 hours'"
+      : "key_removed_at IS NOT NULL";
   await client.query(
     `WITH cleared AS (
-       UPDATE installation SET key_removed_at = NULL WHERE key_removed_at IS NOT NULL RETURNING true)
+       UPDATE installation SET key_removed_at = NULL WHERE ${which} RETURNING true)
      UPDATE notices SET withdrawn_at = now()
       WHERE kind IN ('key_removed', 'deletion_near') AND withdrawn_at IS NULL
         AND EXISTS (SELECT FROM cleared)`,

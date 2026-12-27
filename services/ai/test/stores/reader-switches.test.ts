@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, expect, inject, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import { onNow } from "../../src/reader/switches.js";
 import { FN, HOUR, Kit, RECIPIENT, SECOND, newOrg, processRow } from "./reader-kit.js";
 
@@ -112,21 +112,136 @@ test("triage_ac_005: a change of the address, the model or the data version turn
   }
 });
 
-test("triage_ac_005: when the recipient returns, the same switch is on again, from the moment the reader sees it", async () => {
-  const org = newOrg();
-  await kit.switch(org, kit.clock - 2 * HOUR);
-  await kit.look();
-  await kit.look({ sender: OTHER, passed: true });
-  const between = start(org, 60 * SECOND);
-  await kit.store([between]);
-  const now = kit.clock;
-  kit.clock = now - 30 * SECOND;
-  await kit.look();
-  kit.clock = now;
-  const after = start(org, 20 * SECOND);
-  await kit.store([after]);
-  await kit.read(org);
-  expect(await markedIds(org)).toEqual(ids(after));
+/** ADR-0024 §3: "until an admin confirms again: the consent was for that recipient and that data". */
+describe("triage_ac_005 (a change ends the admin's confirmation)", () => {
+  /** The switch that the change has ended, or that it would. */
+  let confirmation: string;
+  const ended = async (org: string) => (await kit.cursor(org))?.ended_switch;
+  /** The function went on 3 hours ago, and one of its texts waits. */
+  const confirmed = async (): Promise<string> => {
+    const org = newOrg();
+    confirmation = await kit.switch(org, kit.clock - 3 * HOUR);
+    await kit.store([start(org, 2.5 * HOUR)]);
+    await kit.read(org);
+    expect(await states(org)).toEqual(["waiting"]);
+    return org;
+  };
+  const isOn = async (org: string, fn = FN) => (await kit.look(fn)).on.some((o) => o.orgId === org);
+  /** Off though the sender says the confirmed three, and what comes is not read. */
+  const staysOff = async (org: string) => {
+    await kit.store([start(org, 60 * SECOND)]);
+    for (let i = 0; i < 2; i += 1) expect(await isOn(org)).toBe(false);
+    expect(await onNow(kit.deps.pool, org, FN)).toBeNull();
+    expect((await kit.cursor(org))?.active).toBe(false);
+    expect(await ended(org)).toBe(confirmation);
+    expect(await kit.marks(org)).toHaveLength(1);
+  };
+  /** An admin's new switch for the same three starts at its own moment, and not at the look's. */
+  const startsAgain = async (org: string) => {
+    await kit.switch(org, kit.clock - 30 * SECOND);
+    const after = start(org, 20 * SECOND);
+    await kit.store([after]);
+    await kit.read(org);
+    expect((await kit.marks(org)).map((m) => m.event_id)).toContain(after.event_id);
+    expect(await kit.marks(org)).toHaveLength(2);
+    expect(await isOn(org)).toBe(true);
+    // The api compares it with the last switch, which is another now.
+    expect(await ended(org)).toBe(confirmation);
+  };
+
+  test.each([
+    ["address", { address: OTHER.address }],
+    ["model", { model: OTHER.model }],
+    ["data version", { data_version: 2 }],
+  ])(
+    "triage_ac_005 (the %s changes and comes back): the function stays off until an admin confirms again",
+    async (_, change) => {
+      const org = await confirmed();
+      expect(await isOn(org, { sender: { ...RECIPIENT, ...change }, passed: true })).toBe(false);
+      expect(await states(org)).toEqual(["turned_off"]);
+      await staysOff(org);
+      await startsAgain(org);
+    },
+  );
+
+  test("triage_ac_005 (the reader starts again between a change and its undoing): it is off all the same", async () => {
+    const org = await confirmed();
+    await kit.look({ sender: OTHER, passed: true });
+    // A new process, to which the sender has not answered yet, and then the confirmed three.
+    expect(await isOn(org, { sender: null, passed: true })).toBe(false);
+    await staysOff(org);
+    await startsAgain(org);
+  });
+
+  test("triage_ac_005 (a change before the reader had seen the switch): that switch is ended too", async () => {
+    const org = newOrg();
+    const id = await kit.switch(org, kit.clock - HOUR);
+    expect(await isOn(org, { sender: OTHER, passed: true })).toBe(false);
+    expect(await isOn(org)).toBe(false);
+    expect(await ended(org)).toBe(id);
+    // Another org's switch is its own.
+    const other = newOrg();
+    await kit.switch(other, kit.clock - HOUR);
+    expect(await isOn(other)).toBe(true);
+  });
+
+  test("triage_ac_005 (another recipient said since the last look that was written, and the confirmed one now): nothing is asked, and the confirmation ends", async () => {
+    const org = await confirmed();
+    const reported = [
+      { to: OTHER, at: new Date(kit.clock - 60 * SECOND) },
+      { to: RECIPIENT, at: new Date(kit.clock) },
+    ];
+    expect(await onNow(kit.deps.pool, org, { ...FN, reported })).toBeNull();
+    expect(await isOn(org, { ...FN, reported })).toBe(false);
+    await staysOff(org);
+    await startsAgain(org);
+  });
+
+  test("triage_ac_005 (another recipient said before the admin confirmed this one): it ends nothing", async () => {
+    const org = newOrg();
+    await kit.switch(org, kit.clock - 60 * SECOND);
+    // Before it, and in the same millisecond, which is read in the admin's favour.
+    for (const ago of [61 * SECOND, 60 * SECOND]) {
+      const reported = [{ to: OTHER, at: new Date(kit.clock - ago) }];
+      expect(await isOn(org, { ...FN, reported })).toBe(true);
+      expect(await onNow(kit.deps.pool, org, { ...FN, reported })).not.toBeNull();
+    }
+    expect(await ended(org)).toBeNull();
+  });
+
+  test("triage_ac_005 (an admin turns it off after a change, and then on): the new switch is what counts", async () => {
+    const org = await confirmed();
+    await kit.look({ sender: OTHER, passed: true });
+    await kit.switch(org, kit.clock - 10 * 60 * SECOND, { on: false });
+    await staysOff(org);
+    await startsAgain(org);
+  });
+
+  test("triage_ac_005 (a sender that says nothing): it has changed nothing, and the function goes on", async () => {
+    const org = await confirmed();
+    for (let i = 0; i < 2; i += 1) {
+      expect(await isOn(org, { sender: null, passed: true })).toBe(true);
+    }
+    expect(await isOn(org)).toBe(true);
+    expect(await states(org)).toEqual(["waiting"]);
+    expect(await ended(org)).toBeNull();
+  });
+
+  test("triage_ac_020 (a version that has not passed, whose sender names another recipient): the confirmation ends", async () => {
+    const org = await confirmed();
+    expect(await isOn(org, { sender: OTHER, passed: false })).toBe(false);
+    await staysOff(org);
+    await startsAgain(org);
+  });
+
+  test("triage_ac_020 (a version that has not passed, and one that has): the same switch is on again", async () => {
+    const org = await confirmed();
+    for (const sender of [null, RECIPIENT]) {
+      expect(await isOn(org, { sender, passed: false })).toBe(false);
+      expect(await isOn(org)).toBe(true);
+    }
+    expect(await ended(org)).toBeNull();
+  });
 });
 
 test("triage_ac_005: a reader that stops and starts with nothing changed goes on from its cursor", async () => {

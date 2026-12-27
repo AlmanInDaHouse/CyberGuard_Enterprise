@@ -97,7 +97,21 @@ jobs:
           version: v29.1.2
           set-host: true
 
+      # The action reads its list of releases from raw.githubusercontent.com, which answered 503 in
+      # three runs of 2026-12-27. So each job tries it again, half a minute later.
       - name: Set up the supported Compose baseline
+        id: compose
+        continue-on-error: true
+        uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0
+        with:
+          version: v2.40.3
+
+      - name: Wait, when that failed
+        if: steps.compose.outcome == 'failure'
+        run: sleep 30
+
+      - name: Set up the supported Compose baseline, the second try
+        if: steps.compose.outcome == 'failure'
         uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0
         with:
           version: v2.40.3
@@ -175,6 +189,18 @@ jobs:
           set-host: true
 
       - name: Set up the supported Compose baseline
+        id: compose
+        continue-on-error: true
+        uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0
+        with:
+          version: v2.40.3
+
+      - name: Wait, when that failed
+        if: steps.compose.outcome == 'failure'
+        run: sleep 30
+
+      - name: Set up the supported Compose baseline, the second try
+        if: steps.compose.outcome == 'failure'
         uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0
         with:
           version: v2.40.3
@@ -233,6 +259,18 @@ jobs:
           set-host: true
 
       - name: Set up the supported Compose baseline
+        id: compose
+        continue-on-error: true
+        uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0
+        with:
+          version: v2.40.3
+
+      - name: Wait, when that failed
+        if: steps.compose.outcome == 'failure'
+        run: sleep 30
+
+      - name: Set up the supported Compose baseline, the second try
+        if: steps.compose.outcome == 'failure'
         uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0
         with:
           version: v2.40.3

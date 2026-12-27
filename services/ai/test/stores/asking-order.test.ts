@@ -187,4 +187,34 @@ describe("triage_ac_005 (two keys): what is asked", () => {
     await ask.askAll();
     expect(ask.sender.asked).toHaveLength(before);
   });
+
+  it("triage_ac_005 (changed, and then the same recipient again): it is off until an admin confirms again", async () => {
+    await ask.wait(org, "before");
+    // No look sees the other recipient: the sender says it to the text, and is the confirmed one again.
+    ask.sender.reply = () => word("changed");
+    await ask.askAll();
+    const { rows } = await ask.kit.super.query(
+      "SELECT max(switch_id)::text AS last FROM ai.switches WHERE org_id = $1",
+      [org],
+    );
+    for (let i = 0; i < 2; i += 1) {
+      await ask.look();
+      expect(await ask.kit.cursor(org)).toMatchObject({
+        active: false,
+        ended_switch: rows[0].last,
+      });
+    }
+    // Nor does a reader that starts again put it on.
+    await ask.restart();
+    expect((await ask.kit.cursor(org))?.active).toBe(false);
+    expect((await ask.texts(org)).before).toMatchObject({ reason: "turned_off", sent_at: null });
+
+    ask.sender.reply = () => answer(0.8);
+    await ask.kit.switch(org, ask.kit.clock);
+    await ask.look();
+    await ask.wait(org, "after");
+    await ask.askAll();
+    expect(ask.sender.texts).toEqual(["before", "after"]);
+    expect((await ask.texts(org)).after?.rating).toBe("high");
+  });
 });

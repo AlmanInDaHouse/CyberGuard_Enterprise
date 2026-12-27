@@ -8,7 +8,8 @@ import { type Kysely, sql } from "kysely";
  * - `cg_ai`, the reader: `SELECT` on every table, `INSERT` and `UPDATE` on those it writes. It
  *   changes no switch, price or request, nor the row of the installation, and deletes nothing.
  * - `cg_api`: what a page shows. Of `texts`, every column but the text and the act's key; nothing
- *   of `maps`, `acts` or `cursors`. `INSERT` alone where a person's act is a row.
+ *   of `maps` or `acts`, and of `cursors` what `0004_ended_switch` gives. `INSERT` alone where a
+ *   person's act is a row.
  * - `cg_ingest`: the notices it sends, and `delete_expired()`.
  *
  * None has a right on the migrations' ledger. A later migration that creates a table grants it in

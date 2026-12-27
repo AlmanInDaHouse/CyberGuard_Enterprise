@@ -166,11 +166,14 @@ export class AskKit {
     });
   }
 
-  /** The 5 seconds' look: the sender, the state's row and the switches. */
+  /** The 5 seconds' look, as the program's: the sender, the state's row and the switches, and the line
+   *  that is told what the look has seen. */
   async look(): Promise<void> {
     await this.line.look().catch(() => {});
     await this.state.write();
-    await this.kit.look(this.state.fn());
+    const fn = this.state.fn();
+    await this.kit.look(fn);
+    this.line.lookWritten(fn.reported ?? []);
   }
 
   /** Asks until nothing more may go, or nothing waits. */
