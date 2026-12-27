@@ -37,8 +37,8 @@ behalf:
 
 - **Support with access**: the vendor sees the dashboard, a host's shell, or files the customer
   sends: container logs, which hold client IP addresses and request lines
-  (`docs/security/data-inventory.md:389`), the audit log, a backup, which holds every record
-  (`docs/security/data-inventory.md:401-407`), or a forensic export, which holds the events it
+  (`docs/security/data-inventory.md:390`), the audit log, a backup, which holds every record
+  (`docs/security/data-inventory.md:402-408`), or a forensic export, which holds the events it
   seals, user names included (`docs/security/threat-model.md:326`).
 - **A managed service** [not offered at this commit]: the vendor operates the server for the
   customer.
@@ -104,9 +104,9 @@ supervisory authority and the people concerned (Arts. 33, 34;
 
 - The processor assists the controller with data subjects' requests (Art. 28(3)(e)) and with
   Arts. 32 to 36 (Art. 28(3)(f)). [Product fact for the controller: the bundle has no command or
-  route that exports or deletes one person's data (`docs/operations/data-protection.md:324`);
+  route that exports or deletes one person's data (`docs/operations/data-protection.md:326`);
   the one lever is a shorter period for a whole class, at least 7 days
-  (`docs/operations/data-protection.md:326`).]
+  (`docs/operations/data-protection.md:328`).]
 - At the end of the services, the processor [deletes / returns and deletes] the data it holds,
   within [30] days, and certifies it, unless law requires storage (Art. 28(3)(g)).
 
@@ -131,7 +131,7 @@ agreement.
 
 Source: [`docs/security/data-inventory.md`](../security/data-inventory.md), at the commit its
 status names. Special categories (Art. 9) are not intended; the product does not collect file
-contents, keystrokes or screenshots (`docs/security/data-inventory.md:301-321`). It does collect the
+contents, keystrokes or screenshots (`docs/security/data-inventory.md:302-322`). It does collect the
 command line of each process, free text that whoever starts it writes.
 [Counsel: whether a command line, a process image path or a host name could reveal one, and how that
 is handled.]
@@ -142,14 +142,14 @@ is handled.]
 | The same | Process starts and ends: name, image path (which can hold a user name), ids, times, exit code (`docs/security/data-inventory.md:112-149`) | ClickHouse, 365 days by default |
 | The same | Of a process start, its command line, which can name people, documents and addresses, and can hold a secret the agent's list does not know, and the SID of the account it runs as (`docs/operations/data-protection.md`, *The command line and the user of a process*) | ClickHouse, 365 days, not settable; an encrypted backup can hold one up to about 730 days after its arrival |
 | The same, and the remote parties of their connections | TCP connections: source and destination IP addresses and ports, direction, local process (`docs/security/data-inventory.md:150-175`) | ClickHouse, 365 days by default |
-| People who use the controller's Windows endpoints | When an endpoint was on or away, which can say when its user was at it: the agent's regular reports; what it says as it leaves (a stop of its service, a shutdown or a suspend); its last silence; and the silences kept, with when each began and ended and how (`docs/security/data-inventory.md:230`, `:232-233`, `:353`) | ClickHouse, the reports, 30 days by default; Postgres, what it last said and its last silence, no period; a silence kept, 30 days after it ended or the agent was revoked, or no period when it raised an alert |
+| People who use the controller's Windows endpoints | When an endpoint was on or away, which can say when its user was at it: the agent's regular reports; what it says as it leaves (a stop of its service, a shutdown or a suspend); its last silence; and the silences kept, with when each began and ended and how (`docs/security/data-inventory.md:230`, `:232-233`, `:354`) | ClickHouse, the reports, 30 days by default; Postgres, what it last said and its last silence, no period; a silence kept, 30 days after it ended or the agent was revoked, or no period when it raised an alert |
 | People whose name a host name carries | The endpoint's host name, platform and agent version (`docs/security/data-inventory.md:226-238`) | Postgres, no period; when the operator has set up email, the daily summary of silent computers, each by its host name, with since when and what its agent said, to the operator's mailbox |
 | The above, through derived records | Alerts' matched attributes (image paths, addresses, a logon's SID and source address), suppressions' conditions, explorer searches' audit rows, and the image path of a process an operator ordered ended (R19, `docs/security/threat-model.md:1221-1229`, `:1400-1401`) | Postgres, no period |
-| The controller's CyberGuard users (operators) | Email, role, status, times; Argon2id password hash; sealed TOTP secret; audit log rows with client IP address; sessions; sign-in counters by email and IP (`docs/security/data-inventory.md:375-396`); the orders each gave to an endpoint's agent, with their reason (`docs/security/data-inventory.md`, *Orders to the agents*) | Postgres, no period; Valkey, minutes to 24 hours |
-| The notification recipient | Email address (`docs/security/data-inventory.md:388`) | `.env`, as set |
-| Anyone whose address reaches the server | Client IP addresses in the container logs (`docs/security/data-inventory.md:389`) | Five files of 10 MB per container |
+| The controller's CyberGuard users (operators) | Email, role, status, times; Argon2id password hash; sealed TOTP secret; audit log rows with client IP address; sessions; sign-in counters by email and IP (`docs/security/data-inventory.md:376-397`); the orders each gave to an endpoint's agent, with their reason (`docs/security/data-inventory.md`, *Orders to the agents*) | Postgres, no period; Valkey, minutes to 24 hours |
+| The notification recipient | Email address (`docs/security/data-inventory.md:389`) | `.env`, as set |
+| Anyone whose address reaches the server | Client IP addresses in the container logs (`docs/security/data-inventory.md:390`) | Five files of 10 MB per container |
 
-Backups hold every Postgres record and every event (`docs/security/data-inventory.md:401-407`).
+Backups hold every Postgres record and every event (`docs/security/data-inventory.md:402-408`).
 
 ## Annex 2. The processor's technical and organisational measures
 

@@ -19,7 +19,7 @@ Both scripts read `.env` and run a plain `docker compose` in the directory they 
 
 `<stamp>` is the date and time of the backup run in UTC, written `YYYYMMDDTHHMMSSZ`. The two files of one backup carry the same one.
 
-The Postgres dump holds ingest's and the api's schemas: the CA, the enrollment tokens, the agents, the alerts, the incidents, the playbook records, the detection cursor, the orders to the agents, the users, the audit log, the forensic key and the command key. The private keys of the CA, of the forensic key and of the command key, and the users' TOTP secrets, are in it encrypted under passphrases that `.env` holds (`CG_INGEST_CA_PASSPHRASE`, `CG_API_FORENSIC_PASSPHRASE` and `CG_API_DB_ENC_PASSPHRASE`). The ClickHouse archive holds the events of the process, network and logon classes (`cges_events`), the events ingest kept apart when ClickHouse refused them (`cges_quarantine`), and the agents' heartbeats (`heartbeats`). The view through which the api reads the events, in the database `cyberguard_api`, holds no data and is not in the archive: a new stack makes its own when it first starts. Both files hold personal data, which [data-protection.md](data-protection.md) lists.
+The Postgres dump holds ingest's and the api's schemas, and the schema `ai`, which is empty in this release (SPEC-039): the CA, the enrollment tokens, the agents, the alerts, the incidents, the playbook records, the detection cursor, the orders to the agents, the users, the audit log, the forensic key and the command key. The private keys of the CA, of the forensic key and of the command key, and the users' TOTP secrets, are in it encrypted under passphrases that `.env` holds (`CG_INGEST_CA_PASSPHRASE`, `CG_API_FORENSIC_PASSPHRASE` and `CG_API_DB_ENC_PASSPHRASE`). The ClickHouse archive holds the events of the process, network and logon classes (`cges_events`), the events ingest kept apart when ClickHouse refused them (`cges_quarantine`), and the agents' heartbeats (`heartbeats`). The view through which the api reads the events, in the database `cyberguard_api`, and the view of the database `cyberguard_ai` hold no data and are not in the archive: a new stack makes its own when it first starts. Both files hold personal data, which [data-protection.md](data-protection.md) lists.
 
 ## The passphrase and `.env`
 
@@ -101,7 +101,7 @@ It does not check that the two files come from one backup: give it two files wit
 In order, `restore.sh`:
 
 1. Decrypts both files once, and stops if either does not decrypt or `gpg` finds it manipulated. It starts and stops nothing before this check.
-2. Starts the stores (`postgres`, `clickhouse` and `redis`), and stops unless Postgres has no table in the schemas `ingest` and `api` and ClickHouse none in the database `cyberguard`. It stops no service and restores nothing before this check.
+2. Starts the stores (`postgres`, `clickhouse` and `redis`), and stops unless Postgres has no table in the schemas `ingest`, `api` and `ai` and ClickHouse none in the database `cyberguard`. It stops no service and restores nothing before this check.
 3. Stops the dashboard, the api and ingest, so that neither service generates a CA, a forensic key or a command key before the restore.
 4. Restores the Postgres dump as the superuser (`pg_restore --clean --if-exists`), over the roles and schemas that the stack's initialisation created from `.env`.
 5. Decrypts the ClickHouse archive onto the backup disk, as `restore-<time>.zip`, where `<time>` is the UTC time `restore.sh` started, written as `<stamp>` is; restores it once `gpg` has found it whole; and deletes it.
@@ -203,7 +203,7 @@ Each of these lines ends the run with exit status 1, but the first of the two on
 | `restore.sh: CG_BACKUP_PASSPHRASE is empty: this .env is not the backed-up installation's` | Use the backed-up installation's `.env`. |
 | `restore.sh: <file> does not decrypt with this .env's passphrase, or gpg finds it manipulated` | The `.env` is not the one the backup was written under, or the file was changed. Nothing was started or stopped. |
 | `restore.sh: the stores did not start` | The stores did not become healthy. Nothing was restored. |
-| `restore.sh: Postgres is not empty (<n> tables in ingest and api): restore into a new stack` | The stores hold tables, an installation's or an earlier attempt's ([Starting again from empty stores](#starting-again-from-empty-stores)). No service was stopped and nothing was restored. |
+| `restore.sh: Postgres is not empty (<n> tables in ingest, api and ai): restore into a new stack` | The stores hold tables, an installation's or an earlier attempt's ([Starting again from empty stores](#starting-again-from-empty-stores)). No service was stopped and nothing was restored. |
 | `restore.sh: ClickHouse is not empty (<n> tables in cyberguard): restore into a new stack` | As the row above. |
 | `restore.sh: pg_restore failed` | The stores can hold part of the backup ([Starting again from empty stores](#starting-again-from-empty-stores)). |
 | `restore.sh: decrypting <pg file> failed` | As the row above. |

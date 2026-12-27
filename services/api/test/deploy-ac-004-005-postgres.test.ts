@@ -25,7 +25,7 @@ import {
 import { seedRaised, seedSilence } from "./helpers/silence.js";
 
 // deploy_ac_004 and deploy_ac_005 — SPEC-023 §Operational §4: the bundle's Postgres
-// initialisation (deploy/docker/postgres/) and the two services' migrations, run as their
+// initialisation (deploy/docker/postgres/) and the three services' migrations, run as their
 // owner roles, give each runtime role the rights its code uses and no other, and the server
 // logs no statement's parameters. And the api's own code runs as `cg_api`: the forensic key,
 // the bootstrap command, a sign-in and the reads of ingest's tables.
@@ -36,6 +36,7 @@ import { seedRaised, seedSilence } from "./helpers/silence.js";
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const INIT = join(REPO, "deploy", "docker", "postgres");
 const INGEST_MIGRATE = join(REPO, "services", "ingest", "src", "db", "migrate.ts");
+const AI_MIGRATE = join(REPO, "services", "ai", "src", "db", "migrate.ts");
 
 const PASSWORDS = {
   postgres: "deploy-004-superuser",
@@ -43,22 +44,26 @@ const PASSWORDS = {
   cg_ingest: "deploy-004-ingest",
   cg_api_owner: "deploy-004-api-owner",
   cg_api: "deploy-004-api",
+  cg_ai_owner: "deploy-004-ai-owner",
+  cg_ai: "deploy-004-ai",
 } as const;
 type Login = keyof typeof PASSWORDS;
-const RUNTIME = ["cg_ingest", "cg_api"] as const;
+const RUNTIME = ["cg_ingest", "cg_api", "cg_ai"] as const;
+const SCHEMA_OF = { cg_ingest: "ingest", cg_api: "api", cg_ai: "ai" } as const;
+type Schema = (typeof SCHEMA_OF)[keyof typeof SCHEMA_OF];
 
 let container: StartedTestContainer;
 let suite: Config;
 const pools = new Map<string, pg.Pool>();
 
 /** A role's URL, with a search path when given (as each service's connection sets it). */
-function url(user: Login, schema?: "ingest" | "api"): string {
+function url(user: Login, schema?: Schema): string {
   const base = `postgres://${user}:${PASSWORDS[user]}@${container.getHost()}:${container.getMappedPort(5432)}/cyberguard`;
   return schema ? `${base}?options=-c%20search_path%3D${schema}%2Cpublic` : base;
 }
 
 /** A pool for `user` with `schema`'s search path, kept for the file. */
-function as(user: Login, schema?: "ingest" | "api"): pg.Pool {
+function as(user: Login, schema?: Schema): pg.Pool {
   const key = `${user}/${schema ?? ""}`;
   let pool = pools.get(key);
   if (!pool) {
@@ -96,9 +101,12 @@ async function allowed(pool: pg.Pool, text: string): Promise<void> {
   await expect(pool.query(text)).resolves.toBeDefined();
 }
 
-beforeAll(async () => {
-  suite = inject("apiConfig");
-  container = await new GenericContainer("pgvector/pgvector:pg16")
+/** A Postgres as the bundle starts one: its own initialisation, on an empty data directory. With
+ *  `files`, each at its path. */
+function startBundlePostgres(
+  files: { content: Buffer; target: string }[] = [],
+): Promise<StartedTestContainer> {
+  return new GenericContainer("pgvector/pgvector:pg16")
     .withEnvironment({
       POSTGRES_USER: "postgres",
       POSTGRES_PASSWORD: PASSWORDS.postgres,
@@ -107,11 +115,32 @@ beforeAll(async () => {
       CG_PG_INGEST_PASSWORD: PASSWORDS.cg_ingest,
       CG_PG_API_OWNER_PASSWORD: PASSWORDS.cg_api_owner,
       CG_PG_API_PASSWORD: PASSWORDS.cg_api,
+      CG_PG_AI_OWNER_PASSWORD: PASSWORDS.cg_ai_owner,
+      CG_PG_AI_PASSWORD: PASSWORDS.cg_ai,
     })
     .withCopyDirectoriesToContainer([{ source: INIT, target: "/docker-entrypoint-initdb.d" }])
+    .withCopyContentToContainer(files)
     .withExposedPorts(5432)
     .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
     .start();
+}
+
+/** The AI's one-shot (SPEC-039 §Data contracts §2), as `user`. */
+async function migrateAi(user: Login): Promise<void> {
+  const ai = (await import(pathToFileURL(AI_MIGRATE).href)) as {
+    runMigrations(config: Record<string, unknown>): Promise<void>;
+  };
+  await ai.runMigrations({
+    AI_PG_URL: url(user, "ai"),
+    AI_RETENTION_PROCESS_DAYS: 365,
+    AI_RETENTION_NETWORK_DAYS: 365,
+    AI_RETENTION_LOGON_DAYS: 365,
+  });
+}
+
+beforeAll(async () => {
+  suite = inject("apiConfig");
+  container = await startBundlePostgres();
 
   // Each service's migrations as its owner role, as the bundle's one-shots run them.
   const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
@@ -121,6 +150,7 @@ beforeAll(async () => {
     true,
   );
   await runMigrations({ API_PG_URL: url("cg_api_owner", "api") });
+  await migrateAi("cg_ai_owner");
   // A table in `public`, for the refusals there that need one.
   await as("postgres").query("CREATE TABLE public.deploy_004_probe (x int)");
 }, 240_000);
@@ -131,13 +161,16 @@ afterAll(async () => {
 });
 
 describe("deploy_ac_004 — the roles", () => {
-  test("none of the five roles is a superuser, or creates databases or roles", async () => {
+  test("none of the seven roles is a superuser, or creates databases or roles", async () => {
     const r = await as("postgres").query<{ rolname: string; flags: boolean }>(
       `SELECT rolname, (rolsuper OR rolcreatedb OR rolcreaterole) AS flags FROM pg_roles
-        WHERE rolname IN ('cg_ingest_owner', 'cg_ingest', 'cg_api_owner', 'cg_api', 'cg_incident_reader')
+        WHERE rolname IN ('cg_ingest_owner', 'cg_ingest', 'cg_api_owner', 'cg_api', 'cg_ai_owner', 'cg_ai',
+                          'cg_incident_reader')
         ORDER BY rolname`,
     );
     expect(r.rows).toEqual([
+      { rolname: "cg_ai", flags: false },
+      { rolname: "cg_ai_owner", flags: false },
       { rolname: "cg_api", flags: false },
       { rolname: "cg_api_owner", flags: false },
       { rolname: "cg_incident_reader", flags: false },
@@ -148,16 +181,16 @@ describe("deploy_ac_004 — the roles", () => {
 
   test("no runtime role owns an object", async () => {
     const r = await as("postgres").query<{ n: string }>(
-      `SELECT (SELECT count(*) FROM pg_class WHERE relowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api')))
-            + (SELECT count(*) FROM pg_namespace WHERE nspowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api')))
-            + (SELECT count(*) FROM pg_proc WHERE proowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api')))
-            + (SELECT count(*) FROM pg_type WHERE typowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api')))
-            + (SELECT count(*) FROM pg_largeobject_metadata WHERE lomowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api'))) AS n`,
+      `SELECT (SELECT count(*) FROM pg_class WHERE relowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api', 'cg_ai')))
+            + (SELECT count(*) FROM pg_namespace WHERE nspowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api', 'cg_ai')))
+            + (SELECT count(*) FROM pg_proc WHERE proowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api', 'cg_ai')))
+            + (SELECT count(*) FROM pg_type WHERE typowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api', 'cg_ai')))
+            + (SELECT count(*) FROM pg_largeobject_metadata WHERE lomowner IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api', 'cg_ai'))) AS n`,
     );
     expect(Number(r.rows[0]?.n)).toBe(0);
   });
 
-  test("neither runtime role connects to the server's other databases", async () => {
+  test("no runtime role connects to the server's other databases", async () => {
     for (const role of RUNTIME) {
       for (const database of ["postgres", "template1"]) {
         const other = new URL(url(role));
@@ -178,14 +211,14 @@ describe("deploy_ac_004 — the roles", () => {
     // pg_shdepend records an owner of every kind of object, across the databases.
     const r = await as("postgres").query<{ n: string }>(
       `SELECT count(*) AS n FROM pg_shdepend
-        WHERE deptype = 'o' AND refobjid IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api'))`,
+        WHERE deptype = 'o' AND refobjid IN (SELECT oid FROM pg_roles WHERE rolname IN ('cg_ingest', 'cg_api', 'cg_ai'))`,
     );
     expect(Number(r.rows[0]?.n)).toBe(0);
   });
 
-  test("neither runtime role creates a large object", async () => {
+  test("no runtime role creates a large object", async () => {
     for (const role of RUNTIME) {
-      const pool = as(role, role === "cg_ingest" ? "ingest" : "api");
+      const pool = as(role, SCHEMA_OF[role]);
       await refused(pool, "SELECT lo_create(0)");
       await refused(pool, "SELECT lo_creat(-1)");
       await refused(pool, "SELECT lo_from_bytea(0, '\\x00')");
@@ -194,7 +227,7 @@ describe("deploy_ac_004 — the roles", () => {
 
   // SPEC-023 Amendment 2026-10-25 (debt #122): a runtime role takes no advisory lock, so it
   // cannot hold a migration's key; the owner roles, which the migrations above ran as, do.
-  test("neither runtime role takes an advisory lock; the owner roles do", async () => {
+  test("no runtime role takes an advisory lock; the owner roles do", async () => {
     // The sixteen: four functions and their pg_try_ forms, each with a bigint key and with
     // two integer keys.
     const takers = [
@@ -207,10 +240,10 @@ describe("deploy_ac_004 — the roles", () => {
     );
     expect(takers).toHaveLength(16);
     for (const role of RUNTIME) {
-      const pool = as(role, role === "cg_ingest" ? "ingest" : "api");
+      const pool = as(role, SCHEMA_OF[role]);
       for (const call of takers) await refused(pool, `SELECT ${call}`);
     }
-    for (const owner of ["cg_ingest_owner", "cg_api_owner"] as const) {
+    for (const owner of ["cg_ingest_owner", "cg_api_owner", "cg_ai_owner"] as const) {
       const r = await as(owner).query<{ locked: boolean }>(
         "SELECT pg_try_advisory_xact_lock(424242) AS locked",
       );
@@ -350,16 +383,17 @@ describe("deploy_ac_004 — the roles", () => {
     await as("postgres").query("DELETE FROM ingest.ca");
   });
 
-  test.each([["ingest"], ["api"], ["public"]])(
-    "cg_ingest and cg_api create nothing, and alter nothing, in %s",
+  test.each([["ingest"], ["api"], ["ai"], ["public"]])(
+    "no runtime role creates anything, or alters anything, in %s",
     async (schema) => {
       const table = {
         ingest: "ingest.agents",
         api: "api.users",
+        ai: "ai.texts",
         public: "public.deploy_004_probe",
-      }[schema as "ingest" | "api" | "public"];
+      }[schema as Schema | "public"];
       for (const role of RUNTIME) {
-        const pool = as(role, role === "cg_ingest" ? "ingest" : "api");
+        const pool = as(role, SCHEMA_OF[role]);
         await refused(pool, `CREATE TABLE ${schema}.deploy_004_t (x int)`);
         await refused(
           pool,
@@ -1257,18 +1291,18 @@ describe("deploy_ac_004 — the roles", () => {
   // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1, SPEC-037 §Data
   // contracts §4, SPEC-036 Amendment 2026-12-25 §3), its functions' included, nor its indexes
   // (SPEC-033 §Data contracts §2).
-  test("0013_detection_controls to 0016_agent_silences run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
+  test("0013_detection_controls to 0017_ai_reader_rights run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
           `SELECT grantee AS g, table_name AS t, NULL AS c, privilege_type AS p
              FROM information_schema.table_privileges
-            WHERE grantee IN ('cg_api', 'cg_ingest', 'cg_incident_reader')
+            WHERE grantee IN ('cg_ai', 'cg_api', 'cg_ingest', 'cg_incident_reader')
               AND table_schema = 'ingest'
            UNION ALL
            SELECT grantee, table_name, column_name, privilege_type
              FROM information_schema.column_privileges
-            WHERE grantee IN ('cg_api', 'cg_ingest', 'cg_incident_reader')
+            WHERE grantee IN ('cg_ai', 'cg_api', 'cg_ingest', 'cg_incident_reader')
               AND table_schema = 'ingest'
            UNION ALL
            SELECT grantee, routine_name, NULL, privilege_type
@@ -1286,6 +1320,9 @@ describe("deploy_ac_004 — the roles", () => {
       p: "UPDATE",
     });
     expect(before).toContainEqual({ g: "cg_ingest", t: "detection_rules", c: null, p: "INSERT" });
+    expect(before.filter((r) => r.g === "cg_ai")).toEqual(
+      ["agent_id", "hostname"].map((c) => ({ g: "cg_ai", t: "agents", c, p: "SELECT" })),
+    );
     // SPEC-037's, whole: the table's grants and the columns', for the three roles.
     const orders = before.filter((r) => r.t === "response_orders" && r.p !== "SELECT");
     expect(orders).toEqual([
@@ -1371,9 +1408,9 @@ describe("deploy_ac_004 — the roles", () => {
     );
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel', '0016_agent_silences')",
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel', '0016_agent_silences', '0017_ai_reader_rights')",
     );
-    expect(removed.rowCount).toBe(4);
+    expect(removed.rowCount).toBe(5);
     const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
       runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
     };
@@ -1384,17 +1421,20 @@ describe("deploy_ac_004 — the roles", () => {
     expect(await indexes()).toEqual(indexesBefore);
   });
 
-  test("either runtime role: no temporary table, and its migration ledger neither read nor written", async () => {
+  test("each runtime role: no temporary table, and its migration ledger neither read nor written", async () => {
     await refused(as("cg_ingest", "ingest"), "CREATE TEMPORARY TABLE deploy_004_tmp (x int)");
     await refused(as("cg_api", "api"), "CREATE TEMPORARY TABLE deploy_004_tmp (x int)");
+    await refused(as("cg_ai", "ai"), "CREATE TEMPORARY TABLE deploy_004_tmp (x int)");
     const ledgers: [(typeof RUNTIME)[number], string, string][] = [
       ["cg_ingest", "ingest", "kysely_migration"],
       ["cg_ingest", "ingest", "kysely_migration_lock"],
       ["cg_api", "api", "api_kysely_migration"],
       ["cg_api", "api", "api_kysely_migration_lock"],
+      ["cg_ai", "ai", "ai_kysely_migration"],
+      ["cg_ai", "ai", "ai_kysely_migration_lock"],
     ];
     for (const [role, schema, t] of ledgers) {
-      const pool = as(role, schema as "ingest" | "api");
+      const pool = as(role, schema as Schema);
       await refused(pool, `SELECT 1 FROM ${schema}.${t}`);
       await refused(pool, `INSERT INTO ${schema}.${t} DEFAULT VALUES`);
       // Kysely's ledger: the migrations' names, and the lock row's flag.
@@ -1402,6 +1442,264 @@ describe("deploy_ac_004 — the roles", () => {
       await refused(pool, `UPDATE ${schema}.${t} SET ${column}`);
       await refused(pool, `DELETE FROM ${schema}.${t}`);
     }
+  });
+});
+
+// SPEC-039 §Data contracts §3: every right of the AI's roles, and of the others in its schema.
+describe("triage_ac_004 — the schema ai", () => {
+  const TABLES = [
+    "acts",
+    "copies",
+    "copy_requests",
+    "cursors",
+    "daily_checks",
+    "event_marks",
+    "functions",
+    "installation",
+    "maps",
+    "notices",
+    "prices",
+    "switches",
+    "texts",
+    "usage",
+  ];
+  /** What the reader writes. The rest are the api's rows, and the one-shot's. */
+  const WRITTEN = TABLES.filter(
+    (t) => !["switches", "prices", "copy_requests", "installation"].includes(t),
+  );
+  /** The tables cg_api reads whole. */
+  const API_READS = TABLES.filter((t) => !["acts", "cursors", "maps", "texts"].includes(t));
+  const API_INSERTS = ["copy_requests", "prices", "switches"];
+
+  /** Each right as `grantee: PRIVILEGE object`, `column` in brackets: those of cg_ai anywhere in
+   *  the database, and everybody's in the schema `ai` but its owner's. */
+  async function rights(): Promise<string[]> {
+    const r = await superuser().query<{ line: string }>(
+      `WITH acl AS (
+         SELECT relowner AS owner, n.nspname AS s, n.nspname || '.' || relname AS o, relacl AS a
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         UNION ALL
+         SELECT relowner, n.nspname, n.nspname || '.' || relname || '(' || attname || ')', attacl
+           FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+         UNION ALL
+         SELECT nspowner, nspname, 'schema ' || nspname, nspacl FROM pg_namespace
+         UNION ALL
+         SELECT datdba, '', 'database ' || datname, datacl FROM pg_database
+         UNION ALL
+         SELECT proowner, n.nspname, p.oid::regprocedure::text, coalesce(proacl, acldefault('f', proowner))
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         UNION ALL
+         SELECT defaclrole, coalesce(n.nspname, ''), 'default ' || defaclobjtype::text, defaclacl
+           FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+       )
+       SELECT coalesce(r.rolname, 'PUBLIC') || ': ' || g.privilege_type || ' ' || o
+              || CASE WHEN g.is_grantable THEN ' (and grants it)' ELSE '' END AS line
+         FROM acl, aclexplode(a) g LEFT JOIN pg_roles r ON r.oid = g.grantee
+        WHERE g.grantee <> owner AND (s = 'ai' OR r.rolname = 'cg_ai')`,
+    );
+    return r.rows.map((row) => row.line).sort();
+  }
+
+  test("every right of SPEC-039 §Data contracts §3 is there, and no other", async () => {
+    const columns = await superuser().query<{ attname: string }>(
+      `SELECT attname FROM pg_attribute
+        WHERE attrelid = 'ai.texts'::regclass AND attnum > 0 AND NOT attisdropped`,
+    );
+    const shown = columns.rows.map((c) => c.attname).filter((c) => !["text", "act"].includes(c));
+    expect(shown).toHaveLength(columns.rows.length - 2);
+    expect(await rights()).toEqual(
+      [
+        "cg_ai: CONNECT database cyberguard",
+        "cg_ai: USAGE schema ai",
+        "cg_ai: USAGE schema ingest",
+        "cg_ai: SELECT ingest.agents(agent_id)",
+        "cg_ai: SELECT ingest.agents(hostname)",
+        ...TABLES.map((t) => `cg_ai: SELECT ai.${t}`),
+        ...WRITTEN.flatMap((t) => [`cg_ai: INSERT ai.${t}`, `cg_ai: UPDATE ai.${t}`]),
+        "cg_api: USAGE schema ai",
+        ...API_READS.map((t) => `cg_api: SELECT ai.${t}`),
+        ...shown.map((c) => `cg_api: SELECT ai.texts(${c})`),
+        ...API_INSERTS.map((t) => `cg_api: INSERT ai.${t}`),
+        "cg_ingest: USAGE schema ai",
+        "cg_ingest: SELECT ai.notices",
+        "cg_ingest: EXECUTE ai.delete_expired()",
+      ].sort(),
+    );
+    // Nor by a role it is a member of, nor by one that holds it.
+    const members = await superuser().query(
+      `SELECT 1 FROM pg_auth_members
+        WHERE roleid IN ('cg_ai'::regrole, 'cg_ai_owner'::regrole)
+           OR member IN ('cg_ai'::regrole, 'cg_ai_owner'::regrole)`,
+    );
+    expect(members.rows).toEqual([]);
+  });
+
+  test("the tables are the ones of §2, and cg_ai_owner owns the schema and all in it", async () => {
+    const tables = await superuser().query<{ tablename: string }>(
+      `SELECT tablename FROM pg_tables
+        WHERE schemaname = 'ai' AND tablename NOT LIKE '%kysely%' ORDER BY tablename`,
+    );
+    expect(tables.rows.map((t) => t.tablename)).toEqual(TABLES);
+    const others = await superuser().query(
+      `SELECT relname FROM pg_class WHERE relnamespace = 'ai'::regnamespace AND relowner <> 'cg_ai_owner'::regrole
+       UNION ALL
+       SELECT proname FROM pg_proc WHERE pronamespace = 'ai'::regnamespace AND proowner <> 'cg_ai_owner'::regrole
+       UNION ALL
+       SELECT nspname FROM pg_namespace WHERE nspname = 'ai' AND nspowner <> 'cg_ai_owner'::regrole`,
+    );
+    expect(others.rows).toEqual([]);
+  });
+
+  test("cg_ai: no write of a switch, a price, a request or the installation, no DELETE, and nothing of ingest's or the api's but an agent's id and host name", async () => {
+    const ai = as("cg_ai", "ai");
+    await refused(
+      ai,
+      `INSERT INTO switches (org_id, function, turned_on, user_id)
+       VALUES ('default', 'triage', false, gen_random_uuid())`,
+    );
+    for (const t of ["switches", "prices", "copy_requests", "installation"]) {
+      await allowed(ai, `SELECT 1 FROM ${t}`);
+      await refused(ai, `INSERT INTO ${t} DEFAULT VALUES`);
+    }
+    await refused(ai, "UPDATE switches SET turned_on = true");
+    await refused(ai, "UPDATE installation SET key_removed_at = NULL");
+    for (const t of TABLES) await refused(ai, `DELETE FROM ${t}`);
+    for (const t of TABLES) await refused(ai, `TRUNCATE ${t}`);
+    await refused(ai, "SELECT delete_expired()");
+
+    await allowed(ai, "SELECT agent_id, hostname FROM ingest.agents");
+    await refused(ai, "SELECT org_id FROM ingest.agents");
+    await refused(ai, "SELECT agent_id FROM ingest.agents WHERE org_id = 'default'");
+    await refused(ai, "UPDATE ingest.agents SET hostname = 'x'");
+    await refused(ai, "SELECT 1 FROM ingest.alerts");
+    const others = await superuser().query<{ t: string }>(
+      `SELECT format('%I.%I', schemaname, tablename) AS t FROM pg_tables
+        WHERE schemaname = 'api' OR (schemaname = 'ingest' AND tablename <> 'agents')`,
+    );
+    expect(others.rows.length).toBeGreaterThan(20);
+    for (const { t } of others.rows) await refused(ai, `SELECT 1 FROM ${t}`);
+  });
+
+  test("cg_api: no map, no text and no act's key; a switch, a price and a request written once; no UPDATE and no DELETE", async () => {
+    const api = as("cg_api", "ai");
+    for (const t of ["maps", "acts", "cursors"]) await refused(api, `SELECT 1 FROM ai.${t}`);
+    for (const c of ["text", "act", "*"]) await refused(api, `SELECT ${c} FROM ai.texts`);
+    await refused(api, "SELECT text_id FROM ai.texts WHERE text LIKE '%x%'");
+    await allowed(api, "SELECT text_id, state, reason, rating, kept_until FROM ai.texts");
+    for (const t of TABLES) {
+      await refused(api, `DELETE FROM ai.${t}`);
+      const column = await superuser().query<{ attname: string }>(
+        `SELECT attname FROM pg_attribute
+          WHERE attrelid = 'ai.${t}'::regclass AND attnum > 0 AND attidentity = '' LIMIT 1`,
+      );
+      await refused(api, `UPDATE ai.${t} SET ${column.rows[0]?.attname} = NULL`);
+      if (!API_INSERTS.includes(t)) await refused(api, `INSERT INTO ai.${t} DEFAULT VALUES`);
+    }
+    await refused(api, "SELECT ai.delete_expired()");
+    try {
+      await allowed(
+        api,
+        `INSERT INTO ai.switches (org_id, function, turned_on, user_id)
+         VALUES ('triage-004', 'triage', false, gen_random_uuid())`,
+      );
+      await allowed(
+        api,
+        `INSERT INTO ai.prices (org_id, function, input_per_million, output_per_million, currency, user_id)
+         VALUES ('triage-004', 'triage', 0.04, 0.04, 'USD', gen_random_uuid())`,
+      );
+      // It reads back the id the database gave the request.
+      await allowed(
+        api,
+        `INSERT INTO ai.copy_requests (org_id, user_id, agent_id, event_id)
+         VALUES ('triage-004', gen_random_uuid(), gen_random_uuid(), gen_random_uuid())
+         RETURNING request_id`,
+      );
+    } finally {
+      await superuser().query(
+        `DELETE FROM ai.switches WHERE org_id = 'triage-004';
+         DELETE FROM ai.prices WHERE org_id = 'triage-004';
+         DELETE FROM ai.copy_requests WHERE org_id = 'triage-004'`,
+      );
+    }
+  });
+
+  test("cg_ingest: delete_expired() runs; it reads the notices and no other table, and writes none", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    await allowed(ingest, "SELECT * FROM ai.delete_expired()");
+    await allowed(ingest, "SELECT 1 FROM ai.notices");
+    for (const t of TABLES) {
+      if (t !== "notices") await refused(ingest, `SELECT 1 FROM ai.${t}`);
+      await refused(ingest, `INSERT INTO ai.${t} DEFAULT VALUES`);
+      await refused(ingest, `DELETE FROM ai.${t}`);
+    }
+    await refused(ingest, "UPDATE ai.notices SET withdrawn_at = now()");
+  });
+
+  test("the one-shot as cg_ai is refused", async () => {
+    await expect(migrateAi("cg_ai")).rejects.toThrow(/42501/);
+  });
+
+  // SPEC-039 §Operational §12: backup.sh dumps the whole database, and restore.sh restores it over
+  // the roles and the schemas of a new stack's initialisation.
+  test("a dump of the database takes the schema ai with it, and its restore has every right and row", async () => {
+    await superuser().query(
+      `INSERT INTO ai.copy_requests (org_id, user_id, agent_id, event_id)
+       VALUES ('triage-004-dump', gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
+    );
+    const inside = async (c: StartedTestContainer, ...command: string[]) => {
+      const r = await c.exec(command);
+      expect(r.exitCode, r.output).toBe(0);
+      return r.stdout.trim();
+    };
+    const psql = (c: StartedTestContainer, sql: string) =>
+      inside(c, "psql", "-U", "postgres", "-d", "cyberguard", "-Atc", sql);
+    // Whole numbers of what the schema holds, and each right in it, as the catalog writes it.
+    const held = `SELECT c.relname, c.relkind, c.relowner::regrole, c.relacl FROM pg_class c
+                   WHERE relnamespace = 'ai'::regnamespace
+                  UNION ALL SELECT proname, 'f', proowner::regrole, proacl FROM pg_proc WHERE pronamespace = 'ai'::regnamespace
+                  UNION ALL SELECT nspname, 's', nspowner::regrole, nspacl FROM pg_namespace WHERE nspname = 'ai'
+                  ORDER BY 1, 2`;
+    const requests = "SELECT count(*) FROM ai.copy_requests WHERE org_id = 'triage-004-dump'";
+    await inside(
+      container,
+      ...["pg_dump", "-U", "postgres", "-d", "cyberguard", "--format=custom", "-f", "/tmp/dump"],
+    );
+    const dump = Buffer.from(await inside(container, "base64", "-w", "0", "/tmp/dump"), "base64");
+    // Copied before its start: a copy into a running container hangs on some Docker hosts.
+    const restored = await startBundlePostgres([{ content: dump, target: "/dump/cyberguard" }]);
+    try {
+      await inside(
+        restored,
+        ...["pg_restore", "-U", "postgres", "-d", "cyberguard"],
+        ...["--clean", "--if-exists", "--exit-on-error", "/dump/cyberguard"],
+      );
+      expect(await psql(restored, requests)).toBe("1");
+      expect(await psql(restored, held)).toBe(await psql(container, held));
+      expect(
+        await psql(
+          restored,
+          "SELECT has_column_privilege('cg_ai', 'ingest.agents', 'hostname', 'SELECT')",
+        ),
+      ).toBe("t");
+    } finally {
+      await restored.stop();
+      await superuser().query("DELETE FROM ai.copy_requests WHERE org_id = 'triage-004-dump'");
+    }
+  }, 180_000);
+
+  // An installation from before the AI, whose ingest migrations ran without the role: the runbook
+  // gives the two rights by hand. That these are the runbook's is `upgrade.test.mjs`'s to say.
+  test("the two grants the runbook gives by hand are ingest's migration's", async () => {
+    const before = await rights();
+    await superuser().query(
+      `REVOKE SELECT (agent_id, hostname) ON ingest.agents FROM cg_ai;
+       REVOKE USAGE ON SCHEMA ingest FROM cg_ai`,
+    );
+    expect(await rights()).toHaveLength(before.length - 3);
+    await superuser().query("GRANT USAGE ON SCHEMA ingest TO cg_ai");
+    await superuser().query("GRANT SELECT (agent_id, hostname) ON ingest.agents TO cg_ai");
+    expect(await rights()).toEqual(before);
   });
 });
 

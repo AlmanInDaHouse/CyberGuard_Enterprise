@@ -240,6 +240,20 @@ test("every generated secret a container uses is required (${CG_…:?}); CG_BACK
   }
 });
 
+// SPEC-039 §Operational §12: the initialisation of each store makes its accounts for the AI. No
+// other service has their passwords.
+test("the AI's three passwords reach the stores that make its accounts, and no other service", () => {
+  const holders = (secret) => Object.keys(services).filter((name) => JSON.stringify(services[name]).includes(`\${${secret}`));
+  for (const [secret, store] of [
+    ["CG_PG_AI_OWNER_PASSWORD", "postgres"],
+    ["CG_PG_AI_PASSWORD", "postgres"],
+    ["CG_CH_AI_PASSWORD", "clickhouse"],
+  ]) {
+    assert.deepEqual(holders(secret), [store], secret);
+    assert.match(env(store)[secret], new RegExp(`^\\$\\{${secret}:\\?`));
+  }
+});
+
 test("CG_SMTP_PASS reaches ingest as ${CG_SMTP_PASS}, with no default", () => {
   assert.equal(env("ingest").INGEST_SMTP_PASS, "${CG_SMTP_PASS}");
 });

@@ -448,6 +448,34 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     }
   });
 
+  // SPEC-039 §Data contracts §3, and ADR-0015's Amendment 2026-12-26.
+  test("triage_ac_004: a new installation has the AI's accounts as the upgrade's step leaves them; cg_ai reads the three classes in its view, and nothing else", () => {
+    const upgrade = readFileSync(join(REPO, "docs/operations/upgrade.md"), "utf8").replaceAll("\r", "");
+    const check = /<!-- upgrade: ai-check -->\n\n```sh\n([\s\S]*?)```/.exec(upgrade)?.[1];
+    assert.ok(check, "the documented check");
+    const made = ok("sh", ["-eu", "-c", check], { cwd: dir,
+      env: { ...process.env, COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: "docker-compose.yml:docker-compose.test.yml" } });
+    assert.ok(upgrade.includes(`\n${made}\n`), made);
+
+    const ids = { 1007: crypto.randomUUID(), 4001: crypto.randomUUID(), 3002: crypto.randomUUID(), 6003: crypto.randomUUID() };
+    const rows = Object.entries(ids).map(([cls, id]) => `(generateUUIDv4(), '${id}', ${cls}, 1, 1, 'u', 'n', now64(9))`).join(", ");
+    const insert = clickhouse("cg_ingest", env.get("CG_CH_INGEST_PASSWORD"), `INSERT INTO cyberguard.cges_events (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, time) VALUES ${rows}`);
+    assert.equal(insert.status, 0, insert.stderr);
+    const asAi = (query) => clickhouseAnswer(clickhouse("cg_ai", env.get("CG_CH_AI_PASSWORD"), query));
+    const which = (database) => `SELECT class_uid FROM ${database}.cges_events WHERE toString(event_id) IN ('${Object.values(ids).join("','")}') ORDER BY class_uid`;
+    assert.equal(asAi(which("cyberguard_ai")).split("\n").join(","), "1007,3002,4001");
+    assert.equal(asAi("SELECT count(process_command_line) > 0 FROM cyberguard_ai.cges_events"), "1");
+    assert.equal(asAi("SELECT getSetting('max_execution_time')"), "60");
+    assert.equal(asAi("SELECT 1 SETTINGS max_execution_time = 61"), "SETTING_CONSTRAINT_VIOLATION");
+    for (const table of ["cyberguard.cges_events", "cyberguard_api.cges_events", "cyberguard.heartbeats", "cyberguard.cges_quarantine", "system.query_log"]) {
+      assert.equal(asAi(`SELECT count() FROM ${table}`), "ACCESS_DENIED", table);
+    }
+    for (const database of ["cyberguard", "cyberguard_ai"]) {
+      assert.match(asAi(`INSERT INTO ${database}.cges_events (agent_id, event_id, class_uid) VALUES (generateUUIDv4(), generateUUIDv4(), 1007)`), /^(READONLY|ACCESS_DENIED)$/, database);
+    }
+    assert.equal(clickhouseAnswer(clickhouse("cg_ai_view", "", "SELECT 1")), "AUTHENTICATION_FAILED");
+  });
+
   describe("deploy_ac_008: the edge and a sign-in", () => {
     test("TLS refuses absent/uncovered SNI in both modes, with an additional covered provided name (#134)", async () => {
       try {
@@ -1048,7 +1076,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       // The installation that was backed up, still running: its stores are not empty.
       const live = run("sh", ["restore.sh", files.pg, files.ch], { cwd: dir, env: scripts });
       assert.equal(live.status, 1, `${live.stdout}${live.stderr}`);
-      assert.match(live.stdout, /Postgres is not empty \(\d+ tables in ingest and api\): restore into a new stack/);
+      assert.match(live.stdout, /Postgres is not empty \(\d+ tables in ingest, api and ai\): restore into a new stack/);
       assert.ok(running(), "a service was stopped");
     });
 

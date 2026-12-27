@@ -248,6 +248,8 @@ services:
       CG_PG_INGEST_PASSWORD: ${CG_PG_INGEST_PASSWORD:?run setup.sh}
       CG_PG_API_OWNER_PASSWORD: ${CG_PG_API_OWNER_PASSWORD:?run setup.sh}
       CG_PG_API_PASSWORD: ${CG_PG_API_PASSWORD:?run setup.sh}
+      CG_PG_AI_OWNER_PASSWORD: ${CG_PG_AI_OWNER_PASSWORD:?run setup.sh}
+      CG_PG_AI_PASSWORD: ${CG_PG_AI_PASSWORD:?run setup.sh}
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./postgres:/docker-entrypoint-initdb.d:ro
@@ -273,6 +275,7 @@ services:
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
       CG_CH_INGEST_PASSWORD: ${CG_CH_INGEST_PASSWORD:?run setup.sh}
       CG_CH_API_PASSWORD: ${CG_CH_API_PASSWORD:?run setup.sh}
+      CG_CH_AI_PASSWORD: ${CG_CH_AI_PASSWORD:?run setup.sh}
     volumes:
       - ch_data:/var/lib/clickhouse
       - ch_backups:/backups

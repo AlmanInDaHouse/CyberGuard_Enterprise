@@ -29,13 +29,13 @@
 #
 # A column the api starts to read joins the grant and the view here and, for an installed stack,
 # in a step of docs/operations/upgrade.md, as each change to this file does.
-#
 # A subshell: the image may source this file, and nothing here may leak into its shell.
 (
   set -eu
   sha256() { printf '%s' "$1" | sha256sum | cut -d ' ' -f 1; }
   ingest_hash=$(sha256 "${CG_CH_INGEST_PASSWORD:?}")
   api_hash=$(sha256 "${CG_CH_API_PASSWORD:?}")
+  ai_hash=$(sha256 "${CG_CH_AI_PASSWORD:?}")
   # The administrator's name and password, from the environment (CLICKHOUSE_USER,
   # CLICKHOUSE_PASSWORD), which clickhouse-client reads: on no command line.
   clickhouse-client --host 127.0.0.1 --multiquery <<SQL
@@ -76,5 +76,53 @@ CREATE USER IF NOT EXISTS cg_api IDENTIFIED WITH sha256_hash BY '$api_hash' DEFA
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
 GRANT SELECT ON cyberguard_api.cges_events TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_every_row ON cyberguard.cges_events FOR SELECT USING 1 TO cg_ingest, cg_admin;
+SQL
+  # The accounts of the AI's reader (SPEC-039 §Data contracts §3; ADR-0015 Amendment 2026-12-26,
+  # ADR-0024), made as the api's are and for the same reasons:
+  #
+  #   cg_ai        readonly = 2, SELECT on the view cyberguard_ai.cges_events alone. Its settings
+  #                profile, cg_ai_limits: a query's time is 60 s, as the default and the maximum.
+  #   cg_ai_view   the view's user, as whom nobody signs in. SELECT on the columns the triage
+  #                reads: unlike the api's, a process's command line and user, and the markers
+  #                beside them. Rows of classes 1007, 4001 and 3002 alone. Its settings profile,
+  #                cg_ai_view_limits, fixes the two settings cg_api_view_limits fixes.
+  clickhouse-client --host 127.0.0.1 --multiquery <<SQL
+CREATE DATABASE IF NOT EXISTS cyberguard_ai;
+CREATE USER IF NOT EXISTS cg_ai_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_ai_view_limits SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_ai_view;
+CREATE ROW POLICY IF NOT EXISTS cg_ai_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_ai_view;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_command_line, process_user_uid, process_cmd_line_redacted,
+  process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, src_hostname
+) ON cyberguard.cges_events TO cg_ai_view;
+CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
+  org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
+  time DateTime64(9, 'UTC'), arrived_at DateTime64(3, 'UTC'),
+  process_pid UInt32, process_uid String, process_name String, image_file_name String,
+  process_parent_pid Nullable(UInt32), process_command_line String, process_user_uid String,
+  process_cmd_line_redacted Bool, process_cmd_line_possibly_truncated Bool,
+  process_kernel_record_unavailable Bool,
+  src_ip String, src_port UInt16, dst_ip String, dst_port UInt16,
+  net_protocol String, net_direction String,
+  user_uid String, user_name String, user_domain String, logon_type_id UInt8,
+  status_id UInt8, status_code String, status_detail String,
+  auth_protocol String, src_hostname String
+) DEFINER = cg_ai_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_command_line, process_user_uid, process_cmd_line_redacted,
+  process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, src_hostname
+FROM cyberguard.cges_events;
+CREATE USER IF NOT EXISTS cg_ai IDENTIFIED WITH sha256_hash BY '$ai_hash' DEFAULT DATABASE cyberguard_ai SETTINGS readonly = 2;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_ai_limits SETTINGS max_execution_time = 60 MAX 60 TO cg_ai;
+GRANT SELECT ON cyberguard_ai.cges_events TO cg_ai;
 SQL
 )

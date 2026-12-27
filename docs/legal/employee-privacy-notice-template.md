@@ -93,7 +93,7 @@ When you use a monitored device, the agent records:
   device. It does not say who was at it
   (`docs/security/data-inventory.md:232-233`, `:238-242`).
 
-**Not collected** (`docs/security/data-inventory.md:301-327`): the content of files, documents,
+**Not collected** (`docs/security/data-inventory.md:302-328`): the content of files, documents,
 email or chat; browser history, or web addresses other than one a program was started with;
 keystrokes, clipboard, screenshots, screen, camera or microphone recordings; location; file activity;
 installed software or settings. The system cannot open your files, see your screen, or run programs or commands on your device
@@ -110,20 +110,20 @@ and why, and nobody can delete that record in the current version.
 ### 5. Who can see it
 
 - [Customer]'s security staff with an account on the system, in three roles; a viewer does not see
-  sign-in user names (`docs/security/data-inventory.md:286-299`). Each search is recorded in an
+  sign-in user names (`docs/security/data-inventory.md:286-300`). Each search is recorded in an
   audit log.
 - [Customer]'s server administrators, who can read all stored data. No page of the system shows the
   command lines or the accounts programs ran as: only its automatic detection and these
-  administrators can read them (`docs/security/data-inventory.md:286-299`).
+  administrators can read them (`docs/security/data-inventory.md:286-300`).
 - Evidence packages and reports that authorised staff export for an investigation, which may be
   given to [legal advisers, insurers, law enforcement, courts] where needed.
 - Notifications of incidents sent by email to [recipient] and to [a messaging or ticketing
   service]: in their supplied form these carry the incident's title, severity and device identifier, not your name,
-  addresses or program paths (`docs/security/data-inventory.md:356-357`).
+  addresses or program paths (`docs/security/data-inventory.md:357-358`).
 - [Where [Customer] has set up email for the system:] a daily email to [recipient] that lists the
   devices that have stopped reporting, each with its name, which may include yours, since when, and
   whether it had said that it was shutting down, going to sleep or being stopped
-  (`docs/security/data-inventory.md:356`).
+  (`docs/security/data-inventory.md:357`).
 - [Service providers that operate or support the system for [Customer], under a data-processing
   agreement.]
 
@@ -147,13 +147,13 @@ and why, and nobody can delete that record in the current version.
   version (`docs/security/data-inventory.md:232-233`).
 - On the device itself, the agent's log also notes when the device went to sleep and came back. Only
   its administrators can read it, and its oldest entries go when it reaches its size limit, not after
-  a set time (`docs/security/data-inventory.md:336`).
+  a set time (`docs/security/data-inventory.md:337`).
 - The times a device stopped reporting without saying why, for 15 minutes or more; those of 5 or
   more after the agent was stopped; and those of 5 or more after which the agent had started again
   while Windows had not: when each began and ended, and how. One that raised no alert is deleted 30
   days after it ended, or after the device was withdrawn from the system; one that raised an alert is
   kept with it, with no automatic deletion in the current version. No other shutdown or sleep that the
-  device announced is in this list (`docs/security/data-inventory.md:353`).
+  device announced is in this list (`docs/security/data-inventory.md:354`).
 - Backups: [period set by [Customer]; at most 365 days each]. A backup holds what the server held on
   its day, so a command line can stay in an encrypted backup up to about 730 days after it reached the
   server.
@@ -171,7 +171,7 @@ You can ask for access to your data, its rectification or erasure, restriction o
 and object to processing based on legitimate interest, by writing to [contact]. Some rights may be
 limited where data is needed to investigate an incident or defend legal claims. [Internal note
 for the customer, delete before issuing: the product cannot export or delete one person's events;
-the only lever is a shorter period for a whole class (`docs/operations/data-protection.md:324-326`).
+the only lever is a shorter period for a whole class (`docs/operations/data-protection.md:326-328`).
 Decide how requests are answered before issuing this notice.]
 
 You may complain to the Agencia Española de Protección de Datos (<https://www.aepd.es>) [or the authority

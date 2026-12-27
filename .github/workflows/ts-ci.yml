@@ -21,6 +21,8 @@ on:
       # SPEC-023 §Operational §4: deploy_ac_004/005 and the runtime-role tests start
       # Postgres with the bundle's initialisation.
       - "deploy/docker/postgres/**"
+      # The api's suite takes the ClickHouse users' statements from the bundle's (SPEC-039).
+      - "deploy/docker/clickhouse/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -47,6 +49,8 @@ on:
       # SPEC-023 §Operational §4: deploy_ac_004/005 and the runtime-role tests start
       # Postgres with the bundle's initialisation.
       - "deploy/docker/postgres/**"
+      # The api's suite takes the ClickHouse users' statements from the bundle's (SPEC-039).
+      - "deploy/docker/clickhouse/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -219,8 +223,9 @@ jobs:
       - name: Build (tsc)
         run: pnpm run build
 
-      # SPEC-038's criteria: no network but the loopback, and no store. They read rules/windows,
-      # rules/tests and the agent's redaction vectors, which the paths above name.
+      # SPEC-038's criteria use no network but the loopback, and read rules/windows, rules/tests and the
+      # agent's redaction vectors. SPEC-039's start PostgreSQL and ClickHouse with the bundle's
+      # initialisation (testcontainers). The paths above name all of them.
       - name: Test (vitest)
         run: pnpm test
 

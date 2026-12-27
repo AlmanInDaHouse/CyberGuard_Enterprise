@@ -16,4 +16,10 @@ The triage, a reader and a sender, is [SPEC-039](../../docs/specs/SPEC-039-ai-tr
 
 The tests' vendor is `test/helpers/vendor.ts`, an HTTPS server on the loopback that fails when it is told to, and `test/helpers/sender.ts` starts a sender against it. No test calls a real one.
 
-`ts-ci`'s `ai` job runs the tests of `test/`. A test prints its case's name and never its line.
+`src/db/` is the schema `ai`: its migrations, and `migrate.ts`, the one-shot `ai-migrate`, which runs them as
+`cg_ai_owner`, writes the operator's periods and deletes what is past its end. `delete_expired()` is the one place that
+deletes, and the database itself writes when a row ends (`migrations/0002_retention.ts`).
+
+`ts-ci`'s `ai` job runs the tests of `test/`. A test prints its case's name and never its line. Those in
+`test/stores/` start PostgreSQL and ClickHouse in containers with the bundle's own initialisation
+(`pnpm exec vitest run --project stores`); the others need no container (`--project alone`).

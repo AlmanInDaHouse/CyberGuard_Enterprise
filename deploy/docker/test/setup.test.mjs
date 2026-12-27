@@ -77,6 +77,28 @@ describe("deploy_ac_002 — setup.sh", { skip: !IS_ROOT && "needs POSIX root, as
     assert.equal(env.get("CG_PG_API_PASSWORD"), "operator-chosen-value");
   });
 
+  // SPEC-039 §Operational §12: an installation of before the AI's accounts gets their passwords.
+  test("an .env of an older bundle, without the AI's three passwords, gets them, and keeps every other line", () => {
+    const dir = ready();
+    assert.equal(setup(dir).status, 0);
+    const added = ["CG_PG_AI_OWNER_PASSWORD", "CG_PG_AI_PASSWORD", "CG_CH_AI_PASSWORD"];
+    const older = readFileSync(join(dir, ".env"), "utf8")
+      .split("\n")
+      .filter((l) => !added.some((name) => l.startsWith(`${name}=`)))
+      .join("\n");
+    writeFileSync(join(dir, ".env"), older);
+    const r = setup(dir);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const env = readEnv(dir);
+    for (const name of added) {
+      assert.match(env.get(name) ?? "", /^[0-9a-f]{64}$/, name);
+      assert.ok(r.stdout.includes(`setup.sh: added ${name}\n`), r.stdout);
+      assert.ok(!r.stdout.includes(env.get(name)), "a generated value was printed");
+    }
+    assert.ok(r.stdout.includes(`setup.sh: filled: ${added.join(" ")}\n`), r.stdout);
+    assert.ok(readFileSync(join(dir, ".env"), "utf8").startsWith(older), "another line changed");
+  });
+
   test("an empty hostname, or provided mode without its TLS files, is refused, naming what is missing", () => {
     for (const [name, value] of [["CG_DASHBOARD_HOSTNAME", ""], ["CG_AGENT_SERVER_NAMES", ""]]) {
       const dir = ready();
