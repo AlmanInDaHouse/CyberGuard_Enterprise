@@ -1,0 +1,100 @@
+[
+  {
+    "line": "net user \"bob Hunter2 /add",
+    "stretch": "bob Hunter2 /add",
+    "leaves": ["add"],
+    "whole": false,
+    "part_of_a_password": false
+  },
+  {
+    "line": "findstr password hosts.txt",
+    "stretch": "hosts.txt",
+    "leaves": ["txt"],
+    "whole": false,
+    "part_of_a_password": false
+  },
+  {
+    "line": "git commit -m \"fix password reset for bob\"",
+    "stretch": "reset",
+    "leaves": ["reset"],
+    "whole": true,
+    "part_of_a_password": false
+  },
+  {
+    "line": "cmd /c echo start| tool.exe -x",
+    "stretch": "start",
+    "leaves": ["start"],
+    "whole": true,
+    "part_of_a_password": false
+  },
+  {
+    "line": "C:/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.exe app.exe \"Server=db;Password=Hunter 2",
+    "stretch": "Hunter 2",
+    "leaves": ["2"],
+    "whole": false,
+    "part_of_a_password": true
+  },
+  {
+    "line": "cmd /c set password=Hunter ^\n 2",
+    "stretch": "Hunter ^\n 2",
+    "leaves": ["2"],
+    "whole": false,
+    "part_of_a_password": true
+  },
+  {
+    "line": "tool.exe --password \"Hunter\n2\" --x",
+    "stretch": "Hunter\n2",
+    "leaves": ["2"],
+    "whole": false,
+    "part_of_a_password": true
+  },
+  {
+    "line": "powershell -c \"tool.exe --password 'Hunter\r\n2' --x\"",
+    "stretch": "Hunter\r\n2",
+    "leaves": ["2"],
+    "whole": false,
+    "part_of_a_password": true
+  },
+  {
+    "line": "tool.exe \"password=Hunter\n2\" --x",
+    "stretch": "Hunter\n2",
+    "leaves": ["2"],
+    "whole": false,
+    "part_of_a_password": true
+  },
+  {
+    "line": "app.exe \"Server=db;User Id=sa;\nPassword=Hunter 2;\nDatabase=app\" --x",
+    "stretch": "Hunter 2",
+    "leaves": ["2"],
+    "whole": false,
+    "part_of_a_password": true
+  },
+  {
+    "line": "app.exe \"Server=db;Password=Hunter 2\r\nDatabase=app\"",
+    "stretch": "Hunter 2",
+    "leaves": ["2"],
+    "whole": false,
+    "part_of_a_password": true
+  },
+  {
+    "line": "powershell -c \"if(1){net user bob Hunter2} second.exe h.example/x run it now\"",
+    "stretch": "second.exe",
+    "leaves": ["exe"],
+    "whole": false,
+    "part_of_a_password": false
+  },
+  {
+    "line": "powershell -c net user bob \"Hunter2;second.exe h.example/x run it now\"",
+    "stretch": "Hunter2;second.exe h.example/x run it now",
+    "leaves": ["exe"],
+    "whole": false,
+    "part_of_a_password": false
+  },
+  {
+    "line": "powershell -c \"net user bob Hunter2 2>&1# ,\nsecond.exe run\"",
+    "stretch": "second.exe",
+    "leaves": ["exe"],
+    "whole": false,
+    "part_of_a_password": false
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": "src" },
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "src/words/build.ts",
+    "src/words/rules.ts",
+    "src/words/exceptions.ts",
+    "src/words/sources"
+  ]
+}
