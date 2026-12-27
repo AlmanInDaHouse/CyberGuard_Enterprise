@@ -624,8 +624,8 @@ function Confirm-Network {
     Read-Peer
 }
 
-# The peer's lines, and what they say of each window not read yet.
-function Read-Peer {
+# Every line of the peer's so far, and how far H1's clock is ahead of PE's; $null when it gave none.
+function Get-Peer {
     $text = ''
     $client = New-Object System.Net.Sockets.TcpClient
     $asked = [DateTime]::UtcNow
@@ -638,10 +638,18 @@ function Read-Peer {
     } catch { Write-LabLog "the peer's lines: $($_.Exception.GetBaseException().Message)" } finally { $client.Close() }
     $lines = @(ConvertFrom-ProbeText $text)
     $clock = Get-LabFirst ($lines | Where-Object { $_.Kind -eq 'now' })
-    Add-LabResult -Name 'the peer gave its lines' -Observed ($null -ne $clock) -Expected $true -Note "$($lines.Count) lines"
-    if ($null -eq $clock) { return }
-    Save-LabText -Name 'peer.jsonl' -Lines @($text -split "`n" | Where-Object { $_.StartsWith('{') })
-    $offset = $clock.Time - $asked
+    if ($null -eq $clock) { return $null }
+    return [pscustomobject]@{ Text = $text; Lines = $lines; Offset = ($clock.Time - $asked) }
+}
+
+# The peer's lines, and what they say of each window not read yet.
+function Read-Peer {
+    $peer = Get-Peer
+    Add-LabResult -Name 'the peer gave its lines' -Observed ($null -ne $peer) -Expected $true
+    if ($null -eq $peer) { return }
+    $lines = $peer.Lines
+    $offset = $peer.Offset
+    Save-LabText -Name 'peer.jsonl' -Lines @($peer.Text -split "`n" | Where-Object { $_.StartsWith('{') })
     Write-LabLog "H1's clock less PE's: $([int]$offset.TotalMilliseconds) ms"
     foreach ($window in @($State.windows)) {
         if (Get-LabProp $window 'hold') {
@@ -727,8 +735,10 @@ function Enter-Isolation {
 
 function Invoke-LocalRelease {
     $exe = @($script:CgAgentExe, (Join-Path $Live 'cg-agent.exe') | Where-Object { [System.IO.File]::Exists($_) })
+    $script:Released = $false
     if ($exe.Count -eq 0) { Add-LabResult -Name 'cg-agent.exe --release-isolation' -Observed 'no cg-agent.exe' -Expected 0; return }
     $run = Invoke-LabNative -Name 'release-isolation' -FilePath $exe[0] -Arguments '--release-isolation'
+    $script:Released = $run.ExitCode -eq 0
     Add-LabResult -Name 'cg-agent.exe --release-isolation, exit code' -Observed $run.ExitCode -Expected 0 -Note 'SPEC-037 Operational 9; SPEC-024 second Amendment 2026-12-25, 5'
 }
 
@@ -834,11 +844,16 @@ function Get-StartWord {
     return "exit $ExitCode"
 }
 
-function Read-Refusal {
-    param([string]$Label)
+function Start-Guest {
     $run = Invoke-LabNative -Name 'wsl-start' -FilePath 'wsl.exe' -Arguments "-d $Guest -u root -- echo cg-e15-started" -TimeoutSeconds 90
     $said = (@($run.Stdout) + @($run.Stderr)) -join ' '
-    Add-LabResult -Name "$Label`: a start of WSL" -Observed (Get-StartWord $run.ExitCode $said) -Expected 'refused by a policy' -Note "$WslContract, 2; $said"
+    return [pscustomobject]@{ Word = Get-StartWord $run.ExitCode $said; Said = $said }
+}
+
+function Read-Refusal {
+    param([string]$Label)
+    $start = Start-Guest
+    Add-LabResult -Name "$Label`: a start of WSL" -Observed $start.Word -Expected 'refused by a policy' -Note "$WslContract, 2; $($start.Said)"
 }
 
 # WSL's policy and the isolation's record, as the runbook looks at them.
@@ -860,14 +875,19 @@ function Test-WslMachine {
     return (@(Get-Process -Name 'vmmemWSL' -ErrorAction SilentlyContinue).Count -gt 0)
 }
 
-# WSL runs, with one connection to the peer that a line goes over each second.
+# WSL runs, with one connection to the peer that a line goes over each second. The order may come a
+# second after it is asked for, so the connection is there before.
 function Start-Hold {
     param([string]$Label)
     $script:HoldFrom = [DateTime]::UtcNow
     $script:Hold = Start-Process -FilePath 'wsl.exe' -ArgumentList "-d $Guest -u root -- sh $(Get-GuestPath 'guest-hold.sh') $($State.peer) $Port" -WindowStyle Hidden -PassThru
     $null = $script:Hold.Handle
-    $took = Wait-LabCondition -Describe "WSL's machine runs" -TimeoutSeconds 60 -Condition { Test-WslMachine }
-    Add-LabResult -Name "$Label`: WSL's machine runs before the order" -Observed ($null -ne $took) -Expected $true
+    $took = Wait-LabCondition -Describe "H1 gets the lines of WSL's connection" -TimeoutSeconds 60 -IntervalSeconds 2 -Condition {
+        $peer = Get-Peer
+        $peer -and (Measure-HoldLine $peer.Lines ($script:HoldFrom + $peer.Offset) ([DateTime]::MaxValue)) -ge 3
+    }
+    if ($null -eq $took) { Stop-Step "WSL's connection does not reach H1, so nothing could be read of its end ($Label)" }
+    Add-LabResult -Name "$Label`: WSL's machine runs before the order" -Observed (Test-WslMachine) -Expected $true
 }
 
 # After the order: WSL's machine ends, the agent says so and the host is isolated, all within 2
@@ -878,21 +898,30 @@ function Confirm-WslOff {
     [void](Wait-LabCondition -Describe "WSL's machine ended" -TimeoutSeconds $limit -Condition { -not (Test-WslMachine) })
     $seconds = [math]::Round(([DateTime]::UtcNow - $At).TotalSeconds, 1)
     Add-LabResult -Name "$Label`: WSL's machine runs after the order" -Observed (Test-WslMachine) -Expected $false -Note "$WslContract, 1; read $seconds s after it"
-    [void](Wait-LabCondition -Describe 'the agent says that WSL is off' -TimeoutSeconds $limit -Condition { @(Find-AgentLine $WslOff $At).Count -gt 0 })
-    $line = Get-LabFirst (Find-AgentLine $WslOff $At)
+    # The agent's own lines, some milliseconds before the order's end where WSL was off already. An
+    # order is `done` with WSL on too, and no line says that the host is then partly isolated: only a
+    # line that says isolated counts.
+    $from = $At.AddSeconds(-5)
+    [void](Wait-LabCondition -Describe 'the agent says that WSL is off, and the host isolated' -TimeoutSeconds $limit -Condition {
+            @(Find-AgentLine $WslOff $from).Count -gt 0 -and (Get-LabField (Get-LabLast (Find-AgentLine $StateChanged $from)) 'isolation') -eq 'isolated'
+        })
+    $line = Get-LabFirst (Find-AgentLine $WslOff $from)
     $seconds = 'no data'
     if ($line) { $seconds = [math]::Round(($line.Time - $At).TotalSeconds, 1) }
     Add-LabResult -Name "$Label`: seconds from the order to the agent's line that WSL is off" -Observed $seconds
     Add-LabResult -Name "$Label`: the agent says that WSL is off within 2 minutes and a heartbeat" -Observed ($null -ne $line -and $seconds -le $limit) -Expected $true -Note "$WslContract, 1"
-    Add-LabResult -Name "$Label`: what the agent says the host is" -Observed (Get-IsolationWord (Find-AgentLine @($OrderEnded, $Undone, $RemovedHere, $StateChanged) $At)).Word -Expected 'isolated' -Note "$WslContract, 1"
+    $word = Get-LabField (Get-LabLast (Find-AgentLine $StateChanged $from)) 'isolation'
+    if (-not $word) { $word = 'no line: partial' }
+    Add-LabResult -Name "$Label`: what the agent says the host is" -Observed $word -Expected 'isolated' -Note "$WslContract, 1"
     Add-WslPolicy $Label '0; a record'
     Add-LabResult -Name "$Label`: wsl.exe, which held the connection, has ended" -Observed ($script:Hold.WaitForExit(15000)) -Expected $true
-    $from = $At.AddSeconds(-45)
-    if ($from -lt $script:HoldFrom) { $from = $script:HoldFrom }
-    Add-Window "$Label, before the order" $from $At -Hold 'some'
-    # Under a second as read on the runners: 5 leaves room for the clocks.
-    Add-Window "$Label, after the order" $At.AddSeconds(5) ([DateTime]::UtcNow) -Hold 'none'
     Read-Refusal $Label
+    $before = $At.AddSeconds(-45)
+    if ($before -lt $script:HoldFrom) { $before = $script:HoldFrom }
+    Add-Window "$Label, before the order" $before $At -Hold 'some'
+    # Under a second as read on the runners: 5 leaves room for the clocks, and then 30 lines are missed.
+    Start-Sleep -Milliseconds ([int][math]::Max(1, ($At.AddSeconds(35) - [DateTime]::UtcNow).TotalMilliseconds))
+    Add-Window "$Label, after the order" $At.AddSeconds(5) ([DateTime]::UtcNow) -Hold 'none'
 }
 
 # After the end of an isolation: the policy is what it was, WSL starts and has its network.
@@ -900,6 +929,8 @@ function Confirm-WslBack {
     param([string]$Label, [string]$Contract)
     [void](Wait-LabCondition -Describe "WSL's policy is what it was" -TimeoutSeconds 60 -Condition { (Get-WslPolicy) -eq $State.wslPolicy })
     Add-WslPolicy $Label $State.wslPolicy
+    $took = Wait-LabCondition -Describe 'WSL starts' -TimeoutSeconds 30 -Condition { $script:Start = Start-Guest; $script:Start.Word -eq 'started' }
+    Add-LabResult -Name "$Label`: a start of WSL" -Observed $script:Start.Word -Expected 'started' -Note "$Contract; waited $took s"
     [void](Read-Guest -Label "WSL, $Label" -Mode 'mirrored' -Baseline $State.guestBaseline -Expect 'ok' -Contract $Contract)
 }
 
@@ -935,12 +966,17 @@ function Remove-Guest {
         Save-State
         Write-LabLog '.wslconfig is as it was'
     }
+    Remove-Item -LiteralPath "$FilesDir\guest-probe.sh", "$FilesDir\guest-hold.sh" -ErrorAction SilentlyContinue
+    if (Test-Guest) {
+        [void](Wait-LabCondition -Describe 'the distribution is gone' -TimeoutSeconds 60 -IntervalSeconds 3 -Condition {
+                [void](Invoke-LabNative -Name 'wsl-shutdown' -FilePath 'wsl.exe' -Arguments '--shutdown')
+                [void](Invoke-LabNative -Name 'wsl-unregister' -FilePath 'wsl.exe' -Arguments "--unregister $Guest")
+                -not (Test-Guest)
+            })
+        if (Test-Guest) { throw "the distribution $Guest is still there: wsl.exe --unregister $Guest" }
+    }
     $State.guest = $false
     Save-State
-    Remove-Item -LiteralPath "$FilesDir\guest-probe.sh", "$FilesDir\guest-hold.sh" -ErrorAction SilentlyContinue
-    if (-not (Test-Guest)) { return }
-    [void](Invoke-LabNative -Name 'wsl-shutdown' -FilePath 'wsl.exe' -Arguments '--shutdown')
-    [void](Invoke-LabNative -Name 'wsl-unregister' -FilePath 'wsl.exe' -Arguments "--unregister $Guest")
 }
 
 function Test-Guest {
@@ -953,6 +989,8 @@ function Test-Guest {
 # ---------------------------------------------------------------------------------------------
 
 function Invoke-Prepare {
+    # The state says that a .wslconfig was put aside, or that the distribution is there: a new one would forget it.
+    if ((Get-LabProp $State 'wslConfig') -or (Get-LabProp $State 'guest')) { Exit-Lab -Code 1 -Message 'a run before this one was not undone: run -Step restore first' }
     Save-LabMachine -TimeServer (Get-LabParam 'timeServer')
     Save-LabBuild -Commit (Get-LabParam 'commit') -Tree (Get-LabParam 'tree') -Files @()
     if ((Get-LabService).State -ne 'Running') { Exit-Lab -Code 1 -Message 'the agent does not run: install and enroll it first' }
@@ -1254,7 +1292,7 @@ function Invoke-ByHand {
 function Invoke-Restore {
     $script:Failed = @()
     $parts = [ordered]@{
-        'the isolation' = { Invoke-LocalRelease }
+        'the isolation' = { Invoke-LocalRelease; if (-not $script:Released) { throw 'cg-agent.exe --release-isolation did not end with 0' } }
         'WSL''s policy' = { if ((Get-WslPolicy) -eq '0; a record') { [void](Invoke-GiveBack) } }
         'the tunnel'    = { Remove-Tunnel }
         'OpenVPN'       = { if ($State.vpnInstalled) { [void](Invoke-LabNative -Name 'openvpn-remove' -FilePath 'msiexec.exe' -Arguments "/x $FilesDir\openvpn.msi /qn /norestart" -TimeoutSeconds 600); $State.vpnInstalled = $false; Save-State } }
@@ -1264,7 +1302,11 @@ function Invoke-Restore {
         'the resume'    = { Remove-Task $ResumeTask; Remove-Task $WindowTask; $State.phase = 'ready'; Save-State }
         'the probe'     = { Stop-Probe }
         'the rules'     = { Remove-Rules }
-        'the copies'    = { Remove-Item -Path "$Live\*.exe", "$Live\*.ps1", "$Live\e15-params.json" -ErrorAction SilentlyContinue }
+        # The executable stays where it could not release: after msiexec it is the only one.
+        'the copies'    = {
+            Remove-Item -Path "$Live\cg-e15-*.exe", "$Live\*.ps1", "$Live\e15-params.json" -ErrorAction SilentlyContinue
+            if ($script:Failed -notcontains 'the isolation') { Remove-Item -LiteralPath "$Live\cg-agent.exe" -ErrorAction SilentlyContinue }
+        }
     }
     foreach ($name in $parts.Keys) {
         try { & $parts[$name] } catch { $script:Failed += $name; Write-LabLog "$name`: $($_.Exception.Message)" }

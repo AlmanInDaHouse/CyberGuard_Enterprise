@@ -231,7 +231,9 @@ function wslSteps(extra = '') {
     function Find-AgentLine { param([string[]]$Message, $Since)
       $line = { param($text, $fields) ConvertFrom-LabAgentLine -File 'agent.jsonl' -Line (ConvertTo-Json -Compress -Depth 4 -InputObject @{ timestamp = Format-LabUtc $W.from; level = 'INFO'; fields = (@{ message = $text } + $fields) }) }
       if ($Message -contains $WslOff -and $W.policy -like '0;*') { & $line $WslOff @{} }
-      if ($Message -contains $OrderEnded) { & $line $OrderEnded @{ action = 'isolate'; outcome = 'done' } } }
+      if ($Message -contains $StateChanged -and $W.policy -like '0;*') { & $line $StateChanged @{ isolation = 'isolated'; every_filter = $true } } }
+    function Start-Sleep { }
+    function Get-Peer { [pscustomobject]@{ Offset = [TimeSpan]::Zero; Lines = @(1..4 | ForEach-Object { [pscustomobject]@{ Time = [DateTime]::UtcNow; Kind = 'wsl' } }) } }
     function Start-Process { param($FilePath, $ArgumentList, $WindowStyle, [switch]$PassThru)
       $calls.Add("hold $($ArgumentList -replace '^.*/')"); $W.machine = $true
       $held = [pscustomobject]@{ Handle = 1 }
@@ -272,16 +274,46 @@ test('WSL is read before each order, while isolated and after every end, in the 
     assert.ok(read.names.includes(`${label}: a start of WSL`), label);
   }
   for (const label of ['released from the server', 'released on the host', 'uninstalled while isolated', "after the runbook's command"]) {
-    assert.ok(read.names.includes(`WSL, ${label}: tcp-net`), label);
+    assert.ok(read.names.includes(`${label}: a start of WSL`) && read.names.includes(`WSL, ${label}: tcp-net`), label);
   }
   assert.equal(read.windows.length, 8);
   assert.ok(read.windows.every((window, i) => window.includes(i % 2 ? 'after the order: none' : 'before the order: some')), read.windows.join('; '));
 });
 
+test('no order is asked for before WSL\'s connection reaches H1', { skip }, (t) => {
+  t.after(() => made.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
+  const early = wslSteps(`
+    function Get-Peer { }
+    foreach ($name in 'Invoke-Resume', 'Invoke-WslBack', 'Invoke-Uninstall', 'Invoke-Msiexec', 'Invoke-ByHand') { Set-Item -Path "function:$name" -Value { } }
+    function Stop-Step { param($Why) $calls.Add("stopped: $Why"); throw 'end' }
+    function Invoke-Early { Start-Hold 'wsl'; [void](Enter-Isolation 'wsl') }
+    function Invoke-Wsl { try { Invoke-Early } catch { if ("$_" -ne 'end') { throw } } }`);
+  assert.deepEqual(early.calls.slice(0, 3), ['- Invoke-Wsl', 'hold guest-hold.sh 192.0.2.1 47815', "stopped: WSL's connection does not reach H1, so nothing could be read of its end (wsl)"]);
+});
+
+test('prepare forgets no run that was not undone', { skip }, () => {
+  const said = psJson(`
+    function Exit-Lab { param($Code, $Message) throw "exit $Code $Message" }
+    function Save-LabMachine { throw 'went on' }
+    function Get-LabParam { }
+    $all = foreach ($case in 'guest', 'config', 'undone', 'none') {
+      $State = switch ($case) {
+        'guest' { [pscustomobject]@{ wslConfig = $null; guest = $true } }
+        'config' { [pscustomobject]@{ wslConfig = 'a file'; guest = $false } }
+        'undone' { [pscustomobject]@{ wslConfig = $null; guest = $false } }
+        'none' { $null }
+      }
+      try { Invoke-Prepare } catch { "$_" }
+    }
+    [ordered]@{ all = @($all) }`).all;
+  const refused = 'exit 1 a run before this one was not undone: run -Step restore first';
+  assert.deepEqual(said, [refused, refused, 'went on', 'went on']);
+});
+
 test('a WSL that goes on, or that does not come back, is said', { skip }, (t) => {
   t.after(() => made.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
   const on = wslSteps("function Isolate { $W.from = [DateTime]::UtcNow; return $W.from }; function Invoke-WslBack { }; function Invoke-ByHand { }").off.join('; ');
-  for (const part of ["wsl: WSL's machine runs after the order: True", 'wsl: the agent says that WSL is off within 2 minutes and a heartbeat: False', "wsl: WSL's policy and the isolation's record: absent; no record", 'wsl: a start of WSL: started']) assert.ok(on.includes(part), `${part} in ${on}`);
+  for (const part of ["wsl: WSL's machine runs after the order: True", 'wsl: the agent says that WSL is off within 2 minutes and a heartbeat: False', "wsl: WSL's policy and the isolation's record: absent; no record", 'wsl: what the agent says the host is: no line: partial', 'wsl: a start of WSL: started']) assert.ok(on.includes(part), `${part} in ${on}`);
   const stays = wslSteps('function Free { }').off.join('; ');
   for (const part of ["released from the server: WSL's policy and the isolation's record: 0; a record", 'WSL, released from the server: tcp-net: no data', "WSL, after the runbook's command: tcp-net: no data"]) assert.ok(stays.includes(part), `${part} in ${stays}`);
 });
@@ -422,6 +454,17 @@ test('PE\'s probe and the peer, over loopback: each sees the other come and go',
     const since = results('held').length;
     await wait(3000);
     assert.equal(results('held').length, since, JSON.stringify(read()));
+    // What a distribution of PE's sends reaches the script's own reading of the peer's lines.
+    const guest = net.connect({ host: '127.0.0.2', port });
+    await once(guest, 'connect');
+    guest.write('wsl 0\nwsl 1\nwsl 2\n');
+    await wait(500);
+    const lines = psJson(`
+      function Write-LabLog { }
+      $Port = ${port}; $State = [pscustomobject]@{ peer = '127.0.0.2' }; $peer = Get-Peer
+      [ordered]@{ held = Measure-HoldLine $peer.Lines ([DateTime]::UtcNow.AddSeconds(-30) + $peer.Offset) ([DateTime]::MaxValue); near = [math]::Abs($peer.Offset.TotalSeconds) -lt 5 }`);
+    guest.destroy();
+    assert.deepEqual(lines, { held: 3, near: true });
     writeFileSync(`${out}.stop`, '');
     await once(peer, 'exit');
     await until('the peer is gone', () => ['inbound', 'out-peer', 'held'].every((name) => results(name).at(-1) !== 'ok'));
