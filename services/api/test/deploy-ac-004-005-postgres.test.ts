@@ -1115,6 +1115,26 @@ describe("deploy_ac_004 — the roles", () => {
     );
   });
 
+  // SPEC-039 §Operational §9: ingest's record of the AI's notices it sent.
+  test("ai_notice_sends: cg_ingest's SELECT, INSERT and UPDATE of what became of a notice; nobody else's, and no DELETE", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    await allowed(ingest, "INSERT INTO ai_notice_sends (notice_id) VALUES (4004)");
+    try {
+      await allowed(ingest, "UPDATE ai_notice_sends SET last_error = 'X' WHERE notice_id = 4004");
+      await allowed(ingest, "UPDATE ai_notice_sends SET sent_at = now() WHERE notice_id = 4004");
+      await allowed(ingest, "SELECT * FROM ai_notice_sends");
+      await refused(ingest, "UPDATE ai_notice_sends SET first_tried_at = now()");
+      await refused(ingest, "UPDATE ai_notice_sends SET notice_id = 1");
+      await refused(ingest, "DELETE FROM ai_notice_sends");
+      for (const other of [as("cg_api", "api"), as("cg_ai", "ai")]) {
+        await refused(other, "SELECT 1 FROM ingest.ai_notice_sends");
+        await refused(other, "INSERT INTO ingest.ai_notice_sends (notice_id) VALUES (1)");
+      }
+    } finally {
+      await as("postgres").query("DELETE FROM ingest.ai_notice_sends WHERE notice_id = 4004");
+    }
+  });
+
   test("agent_silences: cg_api's SELECT, cg_ingest's SELECT, INSERT and UPDATE of what it learns later; silence_summaries: cg_ingest's alone; no DELETE", async () => {
     const api = as("cg_api", "api");
     const ingest = as("cg_ingest", "ingest");
@@ -1298,7 +1318,7 @@ describe("deploy_ac_004 — the roles", () => {
   // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1, SPEC-037 §Data
   // contracts §4, SPEC-036 Amendment 2026-12-25 §3), its functions' included, nor its indexes
   // (SPEC-033 §Data contracts §2).
-  test("0013_detection_controls to 0017_ai_reader_rights run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
+  test("0013_detection_controls to 0018_ai_notice_sends run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
@@ -1394,6 +1414,19 @@ describe("deploy_ac_004 — the roles", () => {
     expect(before.filter((r) => r.c === "always_on" && r.p === "UPDATE")).toEqual([
       { g: "cg_api", t: "agents", c: "always_on", p: "UPDATE" },
     ]);
+    // SPEC-039 §Operational §9's: ingest's alone, which never moves when the tries began.
+    expect(
+      before
+        .filter((r) => r.t === "ai_notice_sends" && (r.c === null || r.p === "UPDATE"))
+        .map((r) => `${r.g} ${r.p} ${r.c ?? "table"}`),
+    ).toEqual([
+      "cg_ingest UPDATE given_up_at",
+      "cg_ingest UPDATE last_error",
+      "cg_ingest UPDATE last_tried_at",
+      "cg_ingest UPDATE sent_at",
+      "cg_ingest INSERT table",
+      "cg_ingest SELECT table",
+    ]);
     const indexes = async () =>
       (
         await as("postgres").query<{ indexname: string; indexdef: string }>(
@@ -1415,9 +1448,9 @@ describe("deploy_ac_004 — the roles", () => {
     );
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel', '0016_agent_silences', '0017_ai_reader_rights')",
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel', '0016_agent_silences', '0017_ai_reader_rights', '0018_ai_notice_sends')",
     );
-    expect(removed.rowCount).toBe(5);
+    expect(removed.rowCount).toBe(6);
     const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
       runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
     };

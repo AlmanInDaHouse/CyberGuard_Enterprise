@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-07
-- Last updated: 2026-12-25
+- Last updated: 2026-12-27
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -217,6 +217,24 @@ operator.
 **Alternatives.** An incident for each silent workstation: rejected, it is what Manuel refused. A summary in the dashboard alone: rejected, it tells only who opens it. The summary by agent id, without the name: rejected, the reader would have to look each one up.
 
 **Effect on other sections.** §Compliance's third bullet reads "an incident's notification **MUST** fire only on incident creation". Status stays `Accepted`.
+
+## Amendment 2026-12-27 (SPEC-039): five notices about the AI
+
+**Status.** Written by Claude Code on 2026-12-27, with the code of SPEC-039's emails. ADR-0024, which Manuel ratified on 2026-12-26, asks for these emails and leaves this amendment to the SPEC (its *Effect on other documents*, and its Amendment 2026-12-26, point 6), and SPEC-039, accepted that day, states them (§Operational §9). What is new to this ADR is point 4, their tries for a day. Ratified by Manuel the same day ("sí a los cinco correos, intégralo").
+
+**What surfaced it.** §Compliance lets a notification fire on an incident's creation, and the Amendment 2026-12-25 added one email that no incident causes. The AI's triage has five things to say that no incident causes either, and that someone has to read when nobody opens the dashboard.
+
+**The amendment.**
+
+1. **Five more emails, tied to no incident:** the month's spending passed the amount an admin set; the key is refused, or the vendor's account has no credit; the model has changed; the operator's key was removed; what was kept is about to be deleted. The AI's own processes write each as a row of the schema `ai`, and ingest reads the rows and sends each once, from its time on, to the address that receives the incidents.
+2. **The email alone.** The webhook does not carry them.
+3. **Fixed texts.** Each holds the function's name and the time; the first also the month, the amount and the currency, and the last two the day of the deletion. None holds an event's data, a computer's name or the vendor's words. Ingest checks the form of each value it writes, since the process that writes the rows reads the events.
+4. **Tried again for a day.** §2's single attempt and A3 stand for an incident's notification, whose incident is in the dashboard. These five are few, and one of them says when something is deleted for good, so a send that fails is tried again for a day, at each minute's round. There is no queue: the row that says it is the AI's, and ingest records what became of it. When ingest dies between a send and that record, the next start may send the same email again: twice rather than never.
+5. **Never in the way of detection.** They have a timer of their own, and no detection cycle waits for them. A failure is logged by its code.
+
+**Alternatives.** An incident for each: rejected, they are no attack and would be counted as one. The dashboard alone: rejected, it tells only who opens it, and a key removed by mistake is noticed by nobody. Sending them from the AI's own container: rejected by ADR-0024 §7, since ingest has the relay.
+
+**Effect on other sections.** §Compliance's third bullet, as the Amendment 2026-12-25 reads it, stands: an incident's notification fires only on incident creation. §2's "No synchronous retry" and §Out of scope's "Delivery guarantees" read "of an incident's notification". Status stays `Accepted`.
 
 ## References
 

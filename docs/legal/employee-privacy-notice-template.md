@@ -123,11 +123,11 @@ and why, and nobody can delete that record in the current version.
   given to [legal advisers, insurers, law enforcement, courts] where needed.
 - Notifications of incidents sent by email to [recipient] and to [a messaging or ticketing
   service]: in their supplied form these carry the incident's title, severity and device identifier, not your name,
-  addresses or program paths (`docs/security/data-inventory.md:369-370`).
+  addresses or program paths (`docs/security/data-inventory.md:370-371`).
 - [Where [Customer] has set up email for the system:] a daily email to [recipient] that lists the
   devices that have stopped reporting, each with its name, which may include yours, since when, and
   whether it had said that it was shutting down, going to sleep or being stopped
-  (`docs/security/data-inventory.md:369`).
+  (`docs/security/data-inventory.md:370`).
 - [Service providers that operate or support the system for [Customer], under a data-processing
   agreement.]
 - [Keep only if [Customer] has turned on the AI triage, which is off as installed and which no version
@@ -191,7 +191,7 @@ You can ask for access to your data, its rectification or erasure, restriction o
 and object to processing based on legitimate interest, by writing to [contact]. Some rights may be
 limited where data is needed to investigate an incident or defend legal claims. [Internal note
 for the customer, delete before issuing: the product cannot export or delete one person's events;
-the only lever is a shorter period for a whole class (`docs/operations/data-protection.md:377-379`).
+the only lever is a shorter period for a whole class (`docs/operations/data-protection.md:378-380`).
 Decide how requests are answered before issuing this notice.]
 
 You may complain to the Agencia Española de Protección de Datos (<https://www.aepd.es>) [or the authority

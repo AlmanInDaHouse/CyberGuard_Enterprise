@@ -499,6 +499,51 @@ passes as the send's trusted roots, and the spy mailer of notify_ac_001; nothing
   **Settled:** Manuel approved it on 2026-12-16 ("sí a los dos, ratifico ADR-0022 y la variable"); §3's shapes and
   notify_ac_010 stand.
 
+## Amendment 2026-12-27: five emails about the AI, tied to no incident
+
+**What surfaced it.** SPEC-039 §Operational §9 has ingest send five emails with this SPEC's mailer, and names this amendment among its *Effect on other documents*. ADR-0017's Amendment 2026-12-27 admits them. It is additive: the incident's email and webhook, and every criterion here, stay as they are. The SPEC's status stays **Accepted**.
+
+**The amendment.**
+
+*1. What is sent.* The rows of `ai.notices`, of the kinds `amount_passed`, `key_refused`, `model_changed`, `key_removed` and `deletion_near`. Each is one email from `INGEST_SMTP_FROM` to `INGEST_NOTIFY_RECIPIENT`, through the bounded send of the incident's, within the same 15 s. The webhook gets none.
+
+*2. When.*
+
+- Ingest reads the notices at its start and every minute, on a timer of its own, apart from detection's and from the deletion's (SPEC-039 §Data contracts §5). A round sends them one after another, 10 at most, first those never tried and then those tried longest ago, and reads each again just before its send.
+- A notice is sent from its `send_from` on, once. One with `withdrawn_at` is not sent. One whose `send_from` is a week back or more is not sent either: a relay configured months later sends no old news.
+- With no SMTP block, nothing is read and nothing fails.
+
+*3. The record.* `ai_notice_sends`, a table of ingest's schema (migration `0018_ai_notice_sends`): `notice_id`, `first_tried_at`, `last_tried_at`, `last_error`, and `sent_at` or `given_up_at`. Ingest's runtime role may read, insert, and change what it learns of a try. It has no key to `ai.notices`, whose schema is another role's and may be missing.
+
+*4. A failure.*
+
+- A send that fails is tried again at each minute's round, in its turn when more than 10 are due, until 24 hours have passed since the first try. Then it is given up. One that was withdrawn meanwhile is not tried again, and nothing more is said of it.
+- The log has one line, `AI notice send failed`, with `channel: "email"`, the code and the notice's id, when a try fails with another code than the try before, and not one for each try; and one line when the notice is given up.
+- When the notices cannot be read, that is one line, `ai_notices_failed`, with the error's code, and another when they can.
+
+*5. Once, and what happens when ingest stops.* The try's row is written before the send and its outcome after it. When ingest dies after the relay took the email and before the outcome is written, nobody knows whether it left, and the next start sends it again, when it comes within the day of tries. When ingest goes on and only the record failed, the record is written later and the email is not repeated.
+
+*6. The texts.* The subject is `[CyberGuard] AI triage: …`. The body holds what happened, the function's name, the time in UTC, and what to do or what goes on; `amount_passed` adds the month, the amount and the currency; `key_removed` and `deletion_near` add the day of the deletion, and say that putting the key back before it keeps what was kept. These values come from the notice's `numbers`:
+
+| Kind | `numbers` |
+|---|---|
+| `amount_passed` | `{ "month": "2026-12", "amount": "50.00", "currency": "EUR" }`: the month in UTC, at most two decimals, `EUR` or `USD` |
+| `key_removed`, `deletion_near` | `{ "deletion_day": "2027-01-26" }`, in UTC |
+| `key_refused`, `model_changed` | nothing |
+
+A notice whose kind, function or numbers are of another form is not sent. It is one line, `AI notice cannot be read, not sent`, and holds back no other. The AI's reader writes these rows and sees the events, so nothing of a row is copied to an email without its form being checked. What else `numbers` holds is ignored.
+
+**Decisions.**
+
+1. *Twice rather than never,* when ingest dies between a send and its record, and starts again within the day of tries. *Discarded:* the daily summary's order (SPEC-036 Amendment 2026-12-25 §4), which records first and so may send nothing. A summary comes again the next day; the notice of a deletion does not.
+2. *A week, for old news.* *Discarded:* sending all that was ever written once a relay exists; and marking them as passed over while there is none, which needs a round with no relay.
+3. *Each minute, with no growing wait.* *Discarded:* a schedule of tries, for a relay that ingest already calls at each incident.
+4. *No org in the text.* SPEC-039 lists what each text holds, and the org is not in it. *Reopen* with the first installation of more than one org.
+
+**Acceptance criteria.** SPEC-039's triage_ac_018 and, for the two emails of a removed key, triage_ac_023: `services/ingest/test/triage-ac-018-emails.test.ts`.
+
+**Effect.** §Compliance's first bullet and §Out of scope's *Delivery guarantees* read of an incident's notification. §Data contracts §3's variables are unchanged, and none is added.
+
 ## References
 
 - [ADR-0017](../adr/0017-incident-email-notification.md) — the two load-bearing decisions this SPEC implements (generic SMTP; fire-and-forget first side-effect).

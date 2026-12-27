@@ -37,8 +37,8 @@ behalf:
 
 - **Support with access**: the vendor sees the dashboard, a host's shell, or files the customer
   sends: container logs, which hold client IP addresses and request lines
-  (`docs/security/data-inventory.md:402`), the audit log, a backup, which holds every record
-  (`docs/security/data-inventory.md:413-420`), or a forensic export, which holds the events it
+  (`docs/security/data-inventory.md:403`), the audit log, a backup, which holds every record
+  (`docs/security/data-inventory.md:414-421`), or a forensic export, which holds the events it
   seals, user names included (`docs/security/threat-model.md:326`).
 - **A managed service** [not offered at this commit]: the vendor operates the server for the
   customer.
@@ -113,9 +113,9 @@ supervisory authority and the people concerned (Arts. 33, 34;
 
 - The processor assists the controller with data subjects' requests (Art. 28(3)(e)) and with
   Arts. 32 to 36 (Art. 28(3)(f)). [Product fact for the controller: the bundle has no command or
-  route that exports or deletes one person's data (`docs/operations/data-protection.md:377`);
+  route that exports or deletes one person's data (`docs/operations/data-protection.md:378`);
   the one lever is a shorter period for a whole class, at least 7 days
-  (`docs/operations/data-protection.md:379`).]
+  (`docs/operations/data-protection.md:380`).]
 - At the end of the services, the processor [deletes / returns and deletes] the data it holds,
   within [30] days, and certifies it, unless law requires storage (Art. 28(3)(g)).
 
@@ -155,11 +155,11 @@ is handled.]
 | People whose name a host name carries | The endpoint's host name, platform and agent version (`docs/security/data-inventory.md:235-247`) | Postgres, no period; when the operator has set up email, the daily summary of silent computers, each by its host name, with since when and what its agent said, to the operator's mailbox |
 | The above, through derived records | Alerts' matched attributes (image paths, addresses, a logon's SID and source address), suppressions' conditions, explorer searches' audit rows, and the image path of a process an operator ordered ended (R19, `docs/security/threat-model.md:1221-1229`, `:1400-1401`) | Postgres, no period |
 | People who use the controller's Windows endpoints, in an installation that turned the AI triage on | The names, SIDs, addresses, host names and pieces of command lines that the placeholders of each text sent stand for, kept on the controller's server; the mark of each event (`docs/security/data-inventory.md`, *What leaves for the AI*) | Postgres, 365 days when rated medium or high, 30 otherwise, or the class's period if shorter |
-| The controller's CyberGuard users (operators) | Email, role, status, times; Argon2id password hash; sealed TOTP secret; audit log rows with client IP address; sessions; sign-in counters by email and IP (`docs/security/data-inventory.md:387-408`); the orders each gave to an endpoint's agent, with their reason (`docs/security/data-inventory.md`, *Orders to the agents*) | Postgres, no period; Valkey, minutes to 24 hours |
-| The notification recipient | Email address (`docs/security/data-inventory.md:401`) | `.env`, as set |
-| Anyone whose address reaches the server | Client IP addresses in the container logs (`docs/security/data-inventory.md:402`) | Five files of 10 MB per container |
+| The controller's CyberGuard users (operators) | Email, role, status, times; Argon2id password hash; sealed TOTP secret; audit log rows with client IP address; sessions; sign-in counters by email and IP (`docs/security/data-inventory.md:388-409`); the orders each gave to an endpoint's agent, with their reason (`docs/security/data-inventory.md`, *Orders to the agents*) | Postgres, no period; Valkey, minutes to 24 hours |
+| The notification recipient | Email address (`docs/security/data-inventory.md:402`) | `.env`, as set |
+| Anyone whose address reaches the server | Client IP addresses in the container logs (`docs/security/data-inventory.md:403`) | Five files of 10 MB per container |
 
-Backups hold every Postgres record and every event (`docs/security/data-inventory.md:413-420`).
+Backups hold every Postgres record and every event (`docs/security/data-inventory.md:414-421`).
 
 ## Annex 2. The processor's technical and organisational measures
 
