@@ -3,6 +3,7 @@ import { IncidentDetailView, hostsOf, isSilenceIncident } from "@/components/inc
 import { type IncidentTab, IncidentTabs, IncidentTimeline } from "@/components/incident-timeline";
 import { IncidentHost } from "@/components/response-state";
 import { canReadAgents, getAgent } from "@/lib/api/agents";
+import { canReadAi } from "@/lib/api/ai";
 import { getAgentTimeline, incidentWindow } from "@/lib/api/events";
 import {
   getIncidentDetail,
@@ -116,6 +117,7 @@ export default async function IncidentDetailPage({
         <IncidentTimeline
           {...timeline}
           canOrder={canOrder(user.role)}
+          canCopy={canReadAi(user.role)}
           host={knownHost(agent, readAt)}
         />
       </AppShell>
@@ -145,6 +147,7 @@ export default async function IncidentDetailPage({
         executions={part(executions)}
         assignable={assignable === undefined ? undefined : part(assignable)}
         canOrder={canOrder(user.role)}
+        canCopy={canReadAi(user.role)}
         host={agent}
         eventsHost={knownHost(agent, readAt)}
         silences={silences === undefined ? undefined : agentsPart(silences)}

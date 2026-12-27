@@ -52,6 +52,7 @@ export function IncidentTimeline({
   read,
   evidence,
   canOrder = false,
+  canCopy = false,
   host,
 }: {
   incidentId: string;
@@ -60,6 +61,7 @@ export function IncidentTimeline({
   read: ExplorerRead | null;
   evidence: ReadonlySet<string>;
   canOrder?: boolean;
+  canCopy?: boolean;
   host?: KnownHost;
 }) {
   return (
@@ -97,6 +99,7 @@ export function IncidentTimeline({
             range={window}
             evidence={evidence}
             canOrder={canOrder}
+            canCopy={canCopy}
             hosts={host === undefined ? undefined : { [agentId]: host }}
           />
           {read.data.next_cursor !== null && (

@@ -41,6 +41,8 @@ const ALERT = {
   event_time: "2026-06-01T00:00:00.000Z",
   final_score: 0.9,
   revision: "1780000000000002",
+  agent_id: "22222222-2222-2222-2222-222222222222",
+  source_events: [],
 };
 
 const INCIDENT = {
@@ -112,17 +114,20 @@ test("the entries by role: the agents' page for an admin and an analyst, the tok
     "Rules /rules",
   ];
   expect(labels("viewer")).toEqual([...common, "Account /account"]);
-  // SPEC-037 §Operational §10: the orders, an admin's and an analyst's, after the agents.
+  // SPEC-037 §Operational §10: the orders, an admin's and an analyst's, after the agents. SPEC-039
+  // §Operational §11: the AI's page, theirs too, after the orders.
   expect(labels("analyst")).toEqual([
     ...common,
     "Agents /agents",
     "Response /response",
+    "AI /ai",
     "Account /account",
   ]);
   expect(labels("admin")).toEqual([
     ...common,
     "Agents /agents",
     "Response /response",
+    "AI /ai",
     "Tokens /tokens",
     "Users /users",
     "Audit /audit",
@@ -172,6 +177,7 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
             "/rules",
             "/agents",
             "/response",
+            "/ai",
             "/tokens",
             "/users",
             "/audit",
@@ -188,6 +194,7 @@ test.each(PAGES)("%s shows the navigation by role", async (_n, reads, page) => {
               "/rules",
               "/agents",
               "/response",
+              "/ai",
               "/account",
             ]
           : [

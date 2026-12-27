@@ -449,9 +449,9 @@ Each changes in the pull request that makes it true.
 - **With pull requests 3 and 5:** `docs/operations/install.md`, `upgrade.md` and `backup-and-restore.md`, and `deploy/docker/README.md`.
 - **`docs/security/release-checklist.md`**, with pull request 5: one line, whether this version's AI has passed its evaluation (§Operational §13). When it has, the vendors' terms are read again before the release (ADR-0024, *Consequences*).
 
-## Amendment 2026-12-27: what the code of the sender, the schema, the reader, the image and the api had to decide
+## Amendment 2026-12-27: what the code of the sender, the schema, the reader, the image, the api and the dashboard had to decide
 
-**What surfaced it.** The code of the pull requests 2 to 6 of *Implementation*. Where two parts of the text met, or where it said less than the code must, it now says this.
+**What surfaced it.** The code of the pull requests 2 to 7 of *Implementation*. Where two parts of the text met, or where it said less than the code must, it now says this.
 
 **The amendment.**
 
@@ -487,6 +487,11 @@ Each changes in the pull request that makes it true.
 30. **§Data contracts §5, a key that comes back late.** A start with a key clears a date younger than 30 days at once, whatever the deletion then does. An older one is cleared only when what is past its end has been deleted, by the 30 days too. So a server that was down on that day, or an old backup, keeps nothing that had to go.
 31. **§Requirements F2 and §Operational §6, a change ends the confirmation.** ADR-0024 §3 has the function off "until an admin confirms again" when the address, the model or the kind of data changes. §Operational §6 defines it as on whenever the three are the confirmed ones, by which it would come back by itself when an old value returns. F2 stands and §6 yields: once the reader has seen the sender report another of the three, or the sender has answered `changed`, that switch is over, and only a new one turns the function on. The reader writes which in `cursors` (`ended_switch`), and `cg_api` may read that column and the org's (§Data contracts §3). That a version has not passed ends no confirmation by itself (§Operational §13). While no sender answers the function stays on and its texts wait. Turning it on is refused then, and when the reader has made no round in two minutes, since what the sender said last is nobody's word any more.
 32. **§Operational §10, `GET /v1/ai`** counts what was not rated in the last 7 days, as the computer's route does, and says so. It says when the function was last turned on or off, and to an admin by whom. To an admin it also says whether the month's cost is over the amount, compared before any rounding, as the reader compares it for the notice.
+33. **§Operational §5 and §10, a reader that is not there.** When the key was removed, or the reader has made no round since the server's last start, a reader that has stopped reads as *no sender*, and the function is on for nobody.
+34. **§Operational §6, the form.** An address is OVHcloud's when its host ends in `.endpoints.kepler.ai.cloud.ovh.net`, where its hosted models are: its customers' own servers have other names under the same domain. The evaluation's first call confirms it. A form that is refused has spent its code.
+35. **§Operational §8, since when** a model has changed is the first run that differs from the reference, also when that is the run after an admin's new key.
+36. **§Operational §10 and §11, the copy and the marks.** The route of a copy has no `HEAD`, which would record a copy that it does not show. A copy asked for a computer that the org does not have is a `404`. An open copy leaves the page at its end. A mark that is missing is asked for four times, and then when the page is loaded again. A computer's page speaks of an old agent when at least 10 of its events, and half of those not rated, read `unavailable`.
+37. **triage_ac_013, byte for byte,** but for the overview's `generated_at`, the time of its read, and the two PDFs, which carry the time they were made. For an alert's mark `GET /v1/alerts` gains two members (SPEC-009's Amendment 2026-12-27).
 
 **Effect.** triage_ac_009 gains the case of point 8, triage_ac_011 those of points 11 and 12, triage_ac_023 those of points 22 and 30, and triage_ac_005 that of point 31. No criterion asks less. Status stays `Accepted`.
 

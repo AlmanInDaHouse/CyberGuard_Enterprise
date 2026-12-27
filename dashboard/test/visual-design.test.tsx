@@ -71,6 +71,8 @@ test("the alerts' rule ids are not translated", () => {
           event_time: "2026-06-01T00:00:00.000Z",
           final_score: 0.9,
           revision: "1780272000000000",
+          agent_id: "22222222-2222-2222-2222-222222222222",
+          source_events: [],
         },
       ]}
     />,

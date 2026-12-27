@@ -1,3 +1,4 @@
+import { AgentAiWarning } from "@/components/agent-ai";
 import {
   HostFacts,
   HostPresence,
@@ -25,7 +26,8 @@ export const dynamic = "force-dynamic";
  *  seconds while open, so that an order's outcome shows; whether its agent is there, its silences,
  *  and an admin's mark (SPEC-036 Amendment 2026-12-25 §5). A viewer's request is not found and reads
  *  neither; the api's checks decide (its 403 is not found too). Orders the api could not answer are
- *  a part of the page, which says so. */
+ *  a part of the page, which says so. The browser then asks for the AI's warning (SPEC-039 §Operational
+ *  §11), for which the page does not wait. */
 export default async function AgentPage({
   params,
   searchParams,
@@ -72,6 +74,7 @@ export default async function AgentPage({
         }
         actions={<LiveMark />}
       />
+      <AgentAiWarning agentId={agent.data.agent_id} />
       <HostPresence agent={agent.data} canMark={canMarkAgents(user.role)} />
       <HostResponse agent={agent.data} readAt={readAt} />
       <HostFacts agent={agent.data} />
