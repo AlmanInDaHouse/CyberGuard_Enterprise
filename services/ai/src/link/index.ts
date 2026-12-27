@@ -36,12 +36,13 @@ export type RateRequest = z.infer<typeof rateRequestSchema>;
  * Why there is no answer, in one word:
  *
  * - `changed`: the address, the model or the data version is not the sender's own; nothing was sent;
- * - `refused`: the text, its set or its class did not pass; nothing was sent;
+ * - `refused`: the text, its set or its class did not pass, or the request had another form or size;
+ *   nothing was sent;
  * - `rate`: the sender's own limit of a minute or an hour; `busy`: 8 are in flight. Nothing was sent;
  * - `key`: the vendor answered 401, 402 or 403;
- * - `not_found`: 404 or a redirect;
+ * - `not_found`: 404 or a redirect, any status of 3xx;
  * - `vendor_refused`: 400, 413 or 422;
- * - `bad_answer`: an answer that SPEC-038 §Data contracts §7 refuses;
+ * - `bad_answer`: an answer that SPEC-038 §Data contracts §7 refuses, a 2xx that is not 200 too;
  * - `unavailable`: no answer in time, no connection, a certificate not trusted, any other status.
  */
 export const RATE_WORDS = [
@@ -68,7 +69,10 @@ export const rateReplySchema = z.union([
   }),
   z.strictObject({
     word: z.enum(RATE_WORDS),
-    /** The seconds to wait, when the vendor said them or the sender's own limit does. */
+    /**
+     * The seconds to wait: what the vendor said, up to 300, with any of its refusals; or, with `rate`,
+     * those until the minute or the hour has room, up to 3,600. `null` when nobody said any.
+     */
     wait_seconds: z.number().int().min(0).nullable(),
   }),
 ]);

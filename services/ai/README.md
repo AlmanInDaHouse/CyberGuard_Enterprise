@@ -12,4 +12,8 @@ What leaves for a hosted model is [SPEC-038](../../docs/specs/SPEC-038-ai-filter
 
 The triage, a reader and a sender, is [SPEC-039](../../docs/specs/SPEC-039-ai-triage.md)'s. `src/link/` holds what the two say to each other.
 
+- `src/sender/`: the sender, `ai-out` in the bundle. It has a way out and sees no event. `index.js` is its program, on port 8080, with `GET /config` and `POST /rate` for the reader and `GET /health` for the container. `config.ts` holds the operator's variables and their refusals.
+
+The tests' vendor is `test/helpers/vendor.ts`, an HTTPS server on the loopback that fails when it is told to, and `test/helpers/sender.ts` starts a sender against it. No test calls a real one.
+
 `ts-ci`'s `ai` job runs the tests of `test/`. A test prints its case's name and never its line.
