@@ -2,6 +2,7 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Server as TlsServer } from "node:tls";
 import { pino } from "pino";
 import { startAiExpiry } from "./ai/expiry.js";
+import { startAiNotices } from "./ai/notices.js";
 import { buildEnrollApp, buildHeartbeatApp } from "./app.js";
 import {
   SERVER_CHECK_INTERVAL_MS,
@@ -237,6 +238,14 @@ export async function startIngest(
     // SPEC-039 §Data contracts §5 — what the AI kept past its end goes, whatever runs of the AI and
     // with detection off too: on a timer of its own.
     const aiExpiry = startAiExpiry(services.pool, enrollApp.log, options.aiIntervalMs);
+    // SPEC-039 §Operational §9 — the emails about the AI, on another: a relay that is down delays none
+    // of the above.
+    const aiNotices = startAiNotices(
+      services.pool,
+      services.notify,
+      enrollApp.log,
+      options.aiIntervalMs,
+    );
 
     // SPEC-004 Amendment 2026-10-15 item 4 — the running check of the certificate
     // the listener serves; after a reissue each new handshake gets the new pair.
@@ -283,7 +292,12 @@ export async function startIngest(
       async close() {
         // Stop what runs on a timer first: each stop() cancels the pending tick and awaits
         // what is in flight (bounded), so services.close() below never races them.
-        await Promise.all([silenceScanner.stop(), detectionDriver.stop(), aiExpiry.stop()]);
+        await Promise.all([
+          silenceScanner.stop(),
+          detectionDriver.stop(),
+          aiExpiry.stop(),
+          aiNotices.stop(),
+        ]);
         await serverCertCheck.stop();
         await Promise.allSettled([enrollApp.close(), heartbeatApp.close()]);
         await services.close();

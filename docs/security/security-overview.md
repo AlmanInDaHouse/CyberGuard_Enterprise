@@ -75,8 +75,8 @@ test of the repository reads the proxy's outbound traffic.
 
 - The TLS listeners and the agent both restrict TLS to version 1.3 and the two suites
   `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` (`agent/cg-agent/src/tls.rs:30-50`,
-  `:75-76`; `services/ingest/src/server.ts:22`, `:144-145`). The heartbeat listener requires and
-  verifies a client certificate (`services/ingest/src/server.ts:170-171`).
+  `:75-76`; `services/ingest/src/server.ts:23`, `:145-146`). The heartbeat listener requires and
+  verifies a client certificate (`services/ingest/src/server.ts:171-172`).
 - A signature is verified and not stored, and the sequence number is informational only, so a
   stored event is not evidence non-repudiable against the agent's key
   (`docs/security/threat-model.md:295`).
@@ -155,7 +155,7 @@ test of the repository reads the proxy's outbound traffic.
   common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
   are the operator's to change (`docs/operations/configuration.md:458-511`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
-  Disk encryption is the operator's (`docs/operations/data-protection.md:318-324`). The threat
+  Disk encryption is the operator's (`docs/operations/data-protection.md:319-325`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
@@ -173,11 +173,11 @@ test of the repository reads the proxy's outbound traffic.
 | Agent identity, envelope signatures, renewal proofs | Ed25519 | `agent/cg-agent/src/crypto.rs:1-5`; `agent/cg-agent/src/signing.rs:3`, `:10` |
 | Orders to an agent | Ed25519 by the api's command key, over the order's JCS form, against the public key the endpoint's administrator gave the agent | `services/api/src/response/command.ts`; `agent/cg-agent/src/response/command.rs` |
 | Internal CA, agent certificates, ingest's own server certificate | Ed25519 X.509, the CA a 10-year root with no intermediate and no scheduled rotation | `services/ingest/src/ca.ts:20-23`; `docs/adr/0004-agent-server-protocol.md:213` |
-| Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:30-50`; `services/ingest/src/server.ts:22` |
+| Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:30-50`; `services/ingest/src/server.ts:23` |
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
-| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:209` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:210` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
 | Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-50`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |

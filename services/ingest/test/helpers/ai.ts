@@ -143,3 +143,21 @@ export async function keptRows(pool: pg.Pool): Promise<Record<string, number>> {
   );
   return r.rows[0] ?? {};
 }
+
+/** A notice as its writer leaves it, due from `sendFrom`; returns its id. */
+export async function insertNotice(
+  pool: pg.Pool,
+  notice: { kind: string; numbers?: unknown; sendFrom: string; onceKey?: string },
+): Promise<string> {
+  const r = await pool.query<{ notice_id: string }>(
+    `INSERT INTO ai.notices (kind, function, once_key, numbers, send_from)
+     VALUES ($1, 'triage', $2, $3, $4) RETURNING notice_id::text`,
+    [
+      notice.kind,
+      notice.onceKey ?? randomUUID(),
+      JSON.stringify(notice.numbers ?? {}),
+      notice.sendFrom,
+    ],
+  );
+  return r.rows[0]?.notice_id as string;
+}
