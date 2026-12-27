@@ -49,7 +49,12 @@ export interface IncidentDetail {
   alerts: ResolvedAlert[];
 }
 
-export type AlertListItem = ResolvedAlert;
+/** SPEC-009 Amendment 2026-12-27: an item of the alerts' list also names its computer and the
+ *  events it cites, by which a page asks for their marks (SPEC-039 §Operational §11). */
+export interface AlertListItem extends ResolvedAlert {
+  agent_id: string;
+  source_events: string[];
+}
 
 export interface Page<T> {
   items: T[];

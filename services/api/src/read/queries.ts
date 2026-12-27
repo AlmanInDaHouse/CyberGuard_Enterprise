@@ -221,7 +221,8 @@ export interface AlertRow {
   final_score: number;
   // SPEC-010 — the alert's raw cges_events.event_id list (uuid[] → string[], the
   // node-postgres convention, like IncidentDetailRow.alert_ids). The forensic drill
-  // consumes it; mapAlert does NOT expose it (ResolvedAlert/IncidentDetail unchanged).
+  // consumes it; mapAlert does NOT expose it (ResolvedAlert/IncidentDetail unchanged), and
+  // the alerts' list adds it beside (SPEC-009 Amendment 2026-12-27).
   source_events: string[];
   revision: string;
   // SPEC-031 §Data contracts §4: the suppression that marked the alert, or null.
@@ -311,8 +312,8 @@ export async function getIncidentDetail(
   return read && detailOf(read.inc, read.alerts);
 }
 
-/** One alert of the org, as the lists answer it, or null (SPEC-026 §Data contracts §3: an
- *  alert's status change answers the alert). */
+/** One alert of the org, as an incident's detail answers it, or null (SPEC-026 §Data contracts
+ *  §3: an alert's status change answers the alert). */
 export async function readAlert(db: Db, orgId: string, id: string): Promise<ResolvedAlert | null> {
   const r = await fromStore(() =>
     db.query<AlertRow>(
@@ -533,15 +534,19 @@ export async function listAlerts(
   }
   args.push(limit + 1);
   const r = await fromStore(() =>
-    pool.query<AlertRow>(
-      `SELECT ${ALERT_COLS} FROM ingest.alerts WHERE ${where.join(" AND ")}
+    pool.query<AlertRow & { agent_id: string }>(
+      `SELECT ${ALERT_COLS}, agent_id FROM ingest.alerts WHERE ${where.join(" AND ")}
      ORDER BY event_time DESC, alert_id DESC LIMIT $${args.length}`,
       args,
     ),
   );
   const hasMore = r.rows.length > limit;
   const page = r.rows.slice(0, limit);
-  const items = page.map(mapAlert);
+  const items: AlertListItem[] = page.map((row) => ({
+    ...mapAlert(row),
+    agent_id: row.agent_id,
+    source_events: row.source_events,
+  }));
   const last = page[page.length - 1];
   const next_cursor =
     hasMore && last ? encodeCursor({ t: last.event_time.toISOString(), id: last.alert_id }) : null;

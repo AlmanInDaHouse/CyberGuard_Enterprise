@@ -67,9 +67,13 @@ export class BadRequestError extends Error {
 }
 
 /** A store that could not answer — mapped to 503 (SPEC-009 Amendment 2026-10-14 §3).
- *  The store client's error is the `cause`, logged and never sent. */
+ *  The store client's error is the `cause`, logged and never sent. Its `code` is the body's
+ *  `error`: `unavailable`, or `ai_unavailable` for the AI's schema (SPEC-039 §Operational §10). */
 export class StoreUnavailableError extends Error {
-  constructor(cause: unknown) {
+  constructor(
+    cause: unknown,
+    readonly code: "unavailable" | "ai_unavailable" = "unavailable",
+  ) {
     super("store unavailable", { cause });
     this.name = "StoreUnavailableError";
   }

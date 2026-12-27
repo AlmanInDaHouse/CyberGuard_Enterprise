@@ -2,7 +2,7 @@ import { GenericContainer, type StartedTestContainer, Wait } from "testcontainer
 import type { Config } from "../../src/config.js";
 import { runMigrations } from "../../src/db/migrate.js";
 import { bootstrapIngestClickHouse } from "./events-schema.js";
-import { applyReadSchema } from "./read-schema.js";
+import { applyAiSchema, applyReadSchema } from "./read-schema.js";
 
 export interface Backends {
   config: Config;
@@ -82,6 +82,8 @@ export async function startBackends(): Promise<Backends> {
     // SPEC-009 read-slice — materialise the ingest-owned read-target Postgres tables
     // (agents/alerts/incidents) by applying ingest's REAL migrations in-workspace.
     await applyReadSchema(config);
+    // SPEC-039 — the schema `ai`, which services/ai owns, by its own migrations.
+    await applyAiSchema(config);
     // SPEC-010 — materialise the ClickHouse cges_events read target the drill reads,
     // by running ingest's own ClickHouse bootstrap (debt #6). The api owns no
     // ClickHouse migration.

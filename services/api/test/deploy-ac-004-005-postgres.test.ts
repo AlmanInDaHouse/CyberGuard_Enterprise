@@ -10,7 +10,14 @@ import type { Config } from "../src/config.js";
 import { MIGRATION_LOCK_KEY as API_LOCK_KEY, runMigrations } from "../src/db/migrate.js";
 import { fingerprintOf } from "../src/forensic/fingerprint.js";
 import { buildServices } from "../src/services.js";
-import { DEFAULT_PASSWORD, currentTotp, insertUserDirect, seedSession } from "./helpers/db.js";
+import { RECIPIENT, seedCopy, seedFunction, seedMark, seedText } from "./helpers/ai.js";
+import {
+  DEFAULT_PASSWORD,
+  currentTotp,
+  freshCode,
+  insertUserDirect,
+  seedSession,
+} from "./helpers/db.js";
 import { insertCgesEvent } from "./helpers/events-schema.js";
 import { ensureAgent, insertAlertRow, insertIncidentRow } from "./helpers/read-schema.js";
 import {
@@ -2092,6 +2099,54 @@ describe("the api's code runs as cg_api", () => {
       [org],
     );
     expect(roles.rows).toEqual([{ created_by_role: "cg_api" }]);
+  });
+
+  test("the AI's routes read, write and record with the api's rights in the schema ai, as cg_api", async () => {
+    const org = "deploy-004-ai";
+    const owner = superuser();
+    await seedFunction(owner);
+    const admin = await signedIn(fixtures, org, "admin");
+    const agentId = await seedAgent(owner, { orgId: org });
+    const t = await seedText(owner, { orgId: org, agentId, rating: "high" });
+    await seedMark(owner, { orgId: org, agentId });
+    const on = await request(app, admin, "POST", "/v1/ai/triage/switch", {
+      on: true,
+      ...RECIPIENT,
+      form_version: 1,
+      time_zone: "UTC",
+      totp_code: await freshCode(runtime, admin.userId),
+    });
+    expect(on.statusCode, on.body).toBe(200);
+    const price = await request(app, admin, "POST", "/v1/ai/triage/price", {
+      input_per_million: "0.04",
+      output_per_million: "0",
+      currency: "EUR",
+      notice_amount: null,
+    });
+    expect(price.statusCode, price.body).toBe(200);
+    const status = await request(app, admin, "GET", "/v1/ai");
+    expect(status.statusCode, status.body).toBe(200);
+    expect(status.json()).toMatchObject({ on: true, not_rated: { cut: 1 } });
+    const pair = `${agentId}.${t.eventId}`;
+    const marks = await request(app, admin, "GET", `/v1/ai/marks?pairs=${pair}`);
+    expect(marks.statusCode, marks.body).toBe(200);
+    const asked = await request(app, admin, "POST", "/v1/ai/copies", {
+      agent_id: agentId,
+      event_id: t.eventId,
+    });
+    expect(asked.statusCode, asked.body).toBe(202);
+    const requestId = (asked.json() as { request_id: string }).request_id;
+    await seedCopy(owner, {
+      requestId,
+      orgId: org,
+      from: { agentId, eventId: t.eventId, computer: "PC-1", time: "2026-12-20T10:00:00.000Z" },
+    });
+    const copy = await request(app, admin, "GET", `/v1/ai/copies/${requestId}`);
+    expect(copy.statusCode, copy.body).toBe(200);
+    const counts = await request(app, admin, "GET", `/v1/agents/${agentId}/ai`);
+    expect(counts.statusCode, counts.body).toBe(200);
+    const off = await request(app, admin, "POST", "/v1/ai/triage/switch", { on: false });
+    expect(off.statusCode, off.body).toBe(200);
   });
 
   test("the token routes issue, list and withdraw, as cg_api", async () => {

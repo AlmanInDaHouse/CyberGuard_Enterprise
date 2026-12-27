@@ -6,8 +6,9 @@ widened to connections and logons (SPEC-032 §Data contracts §7), its lines on 
 alerts, the suppressions, the explorer, the period report and the webhook restated with v1's code
 (SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15), its lines on a process's name and
 image restated for an end (SPEC-017's second Amendment 2026-12-24), its lines on the orders to
-an agent written with SPEC-037's code, its lines on the silent agents with SPEC-036's, and its
-lines on the command line and the user of a process with SPEC-021's; a later commit can make a line
+an agent written with SPEC-037's code, its lines on the silent agents with SPEC-036's, its
+lines on the command line and the user of a process with SPEC-021's, and its lines on the AI triage
+with SPEC-038's and SPEC-039's; a later commit can make a line
 untrue, and the commit that changes what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
 advice, and nothing here is a contractual commitment until counsel has turned it into one.
@@ -31,15 +32,16 @@ be corrected.
   webhook's receiver the operator configures
   ([data-protection.md](../operations/data-protection.md#notifications)), and the proxy, whose Caddy may fetch an OCSP response from the issuer of a
   certificate the operator provides (`docs/adr/0022-single-node-production-deployment.md:42-43`;
-  `deploy/docker/docker-compose.yml:427-444`;
+  `deploy/docker/docker-compose.yml:429-446`;
   [security-overview.md](security-overview.md#trust-boundaries)). A third, the AI's sender, exists
-  only once the operator has written a key for it
-  ([ai-triage.md](../operations/ai-triage.md)). The bundle sets no firewall
+  only once the operator has written a key for it ([What leaves for the AI](#what-leaves-for-the-ai)).
+  The bundle sets no firewall
   rule, so limiting that egress is the host's firewall (`docs/operations/install.md:54`). The
   dashboard's image turns Next.js's telemetry off (`dashboard/Dockerfile:22`, `:77`), and the
   product writes, collects and sends no crash dump (`docs/security/threat-model.md:355`; the
   host's own dump policy is another matter, below). The sources of ingest, the api, the
-  dashboard, `cg-agent` and `cg-setup` name no address outside the installation but in a comment.
+  dashboard, the AI's two programs, `cg-agent` and `cg-setup` name no address outside the installation that
+  they connect to: the AI's address is the operator's to write.
   On that reading of the sources and the networks, not a measurement of a host's traffic, nothing
   reports to the vendor, the client organisation is expected to be the controller of everything
   listed below, and the product gives the vendor no access to it.
@@ -142,13 +144,18 @@ Every row of `cges_events` carries, beside its class's fields:
     forms, and SPEC-021 §Data contracts §1 gives an example of each.
   - **Both are emptied 365 days after their arrival**, whatever `CG_RETENTION_PROCESS_DAYS` says. The
     encrypted backups can hold them longer ([Retention](#retention-as-implemented)).
-  - **Only detection reads them**, in memory, and no rule uses them yet. No alert, incident, order,
-    notification, audit row or log line holds either, no route returns them, and the api's ClickHouse
-    user cannot read their columns.
+  - **Detection reads them**, in memory, and no rule uses them yet. The AI's triage reads them too in an
+    installation where it is on, which it cannot be in this version
+    ([What leaves for the AI](#what-leaves-for-the-ai)). No alert, incident, order,
+    notification, audit row or log line holds either, no route returns an event's, and the api's ClickHouse
+    user cannot read their columns. A copy of what the AI sent can show a piece of a line, to an analyst
+    or an admin.
   - **They are kept for** detection's rules over them (roadmap §B3) and for the triage of alerts with
-    an AI model. Neither exists yet, and no release that captures them ships before one of the two
-    reads them (`docs/security/release-protection.md`). Nothing sends either to an AI model or to any
-    service outside the server.
+    an AI model. No rule reads them yet. The triage is built and off, and it does not count as their
+    reader until its evaluation has passed (SPEC-039 §Operational §13). No release that captures them
+    ships before one of the two reads them (`docs/security/release-protection.md`). Neither leaves the
+    server as it is: with the triage on, what leaves is a filtered text made from the event
+    ([below](#what-leaves-for-the-ai)).
 
 ### Network activity (class 4001)
 
@@ -262,26 +269,26 @@ days at the most; only the server's administrator reads it.
 | Logons (3002) | 365 days after arrival | `CG_RETENTION_LOGON_DAYS` |
 | Events kept apart | As their class; class 1007, 365 days at the most | Those of the three classes above |
 | Heartbeats | 30 days after arrival | `CG_RETENTION_HEARTBEAT_DAYS` |
+| What the AI's triage keeps: each text it asked about, its answer, its names and the marks | 365 days from the arrival of the text's event when the rating was medium or high, 30 otherwise; the period of the event's class, if shorter ([below](#what-leaves-for-the-ai)) | Those of the three classes above |
 
 - The defaults and the bounds, 7 to 3650 days, are
   `services/ingest/src/db/clickhouse-bootstrap.ts:12-21`; the rules are ClickHouse time-to-live
   rules per class (`:249-270`), applied to rows already stored when a period changes
   (`:280-299`).
 - ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
-  (`docs/operations/data-protection.md:211`).
+  (`docs/operations/data-protection.md:261`).
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
   incidents, the triage history, playbook records, agents, enrollment tokens, the rule catalog,
   the rules' states, the suppressions, the detection controls' history and the orders to the
   agents), but for an agent's silence that raised no alert, 30 days after it ended, and what the AI's
-  triage keeps of an event (SPEC-039 §Data contracts §5); nothing in the product deletes any other
-  Postgres row (`docs/operations/data-protection.md:200`, `:214`). An alert keeps
+  triage keeps of an event (above); nothing in the product deletes any other Postgres row (`docs/operations/data-protection.md:249`, `:264`). An alert keeps
   the ids of the events it cites and its matched attributes, a logon's SID and source address or a
   connection's addresses among them, after the events are deleted; a suppression keeps its
   conditions, an explorer search's audit row the values searched for, and an order its reason and,
   for the end of a process, the image path (threat model R19).
 - Nothing in the product deletes a backup. The operator keeps each one 365 days at the most, whatever
   the periods set, and no longer than the longest of them where every one is shorter
-  (`docs/operations/data-protection.md:297`). A line can so stay in an encrypted archive up to about
+  (`docs/operations/data-protection.md:348`). A line can so stay in an encrypted archive up to about
   730 days after its arrival, and whoever holds the archive and its passphrase can read it.
 - **[Owner] [Counsel]** Whether 365 days is the right default for each class, and whether Postgres
   records about people (the audit log, users) need a period, is the buyer's decision with counsel;
@@ -292,14 +299,15 @@ days at the most; only the server's administrator reads it.
 | Reader | What it reads | Basis |
 |---|---|---|
 | Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions; of a process's start, also its command line and its user's SID, which no rule reads yet | `services/ingest/src/detect/read-model.ts:163-172` |
-| A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:186` |
+| A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:235` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
-| The api's ClickHouse user | A view of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:44-77` |
 | The AI's reader, where the triage is on, which it cannot be in this version | A view of `cges_events` of its own: the rows of classes 1007, 4001 and 3002, with a process's command line and its user's SID, and a logon's SID, user name and domain; each query within 60 s; and each agent's host name. It writes in the schema `ai` alone, and has no route to the internet | SPEC-039 §Data contracts §3; `deploy/docker/clickhouse/initdb/10-users.sh:89-127` |
+| An analyst or an admin, of what the AI sent | One copy at a time, for an hour, with two audit rows: the text that left, and the same with its names back, which can hold a user's name and pieces of a command line. A viewer sees the mark alone | `services/api/src/ai/routes.ts` |
+| The api's ClickHouse user | A view of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:44-77` |
 | Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:43`, `:78` |
-| The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:188` |
-| Whoever holds a backup and its passphrase | Every record and every event the backup holds, the command lines and the users of processes among them | `docs/operations/data-protection.md:284-301` |
+| The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:237` |
+| Whoever holds a backup and its passphrase | Every record and every event the backup holds, the command lines and the users of processes among them | `docs/operations/data-protection.md:335-352` |
 
 No product role reads heartbeats or events kept apart.
 
@@ -375,7 +383,7 @@ What a person orders an endpoint's agent (SPEC-037), and what the agent answers:
 An analyst or an admin reads the orders, on the dashboard's **Response** page and on a host's; a viewer
 reads none (`services/api/src/response/routes.ts:28`, `:57-67`).
 
-Sources: `docs/operations/data-protection.md:144-149`, `:152`, `:186`, `:240-257`.
+Sources: `docs/operations/data-protection.md:193-198`, `:201`, `:235`, `:290-307`.
 
 ## Data about CyberGuard's own users and the people who reach it
 
@@ -385,7 +393,7 @@ Sources: `docs/operations/data-protection.md:144-149`, `:152`, `:186`, `:240-257
 | Password | `api.users`, as an Argon2id hash (`services/api/src/auth/password.ts:9-11`) | As the user | No route returns it |
 | TOTP secret | `api.users`, sealed by the api with AES-256-GCM (SPEC-028) | As the user | No route returns it |
 | Invitations and resets | `api.invitations`: the token's SHA-256 only, at most 72 hours valid, and the pending TOTP secret sealed | No period | The api |
-| The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters, an explorer search's range and filters, which can hold an address, a path or a logon's user name and domain, a suppression's rule and the names of its conditions, an order's id, a period report's dates and SHA-256...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
+| The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters, an explorer search's range and filters, which can hold an address, a path or a logon's user name and domain, a suppression's rule and the names of its conditions, an order's id, a period report's dates and SHA-256, the AI's recipient, model and time zone as an admin confirmed them, a price, the ids of a copy of what the AI sent...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
 | Sessions: user id, org, role, CSRF token, sign-in and last-use times | Valkey `cgsess:*` | 480 minutes idle and 24 hours at most, both configurable lower | The api |
 | Sign-in counters by email address and by client IP address; each user's counters of TOTP confirmations, password changes and refused codes, by user id | Valkey `rl:*` | 15 minutes, restarted by each failure | The api |
 | Accepted TOTP codes | Valkey `totp:replay:*` | 90 seconds | The api |
@@ -396,38 +404,91 @@ Sources: `docs/operations/data-protection.md:144-149`, `:152`, `:186`, `:240-257
 | An email address quoted by a Postgres error (a duplicate user) | The Postgres container log | As the container logs | Root on the host |
 | Two cookies, `__Host-cgsess` and `__Host-cgcsrf` | The user's browser | Until the browser session ends or the user signs out | The browser |
 
-Sources: `docs/operations/data-protection.md:21`, `:135-165`, `:216-238`. The audit log holds no
+Sources: `docs/operations/data-protection.md:21`, `:184-214`, `:266-288`. The audit log holds no
 email address, password, TOTP code, invitation link or enrollment token
-(`docs/operations/data-protection.md:142`).
+(`docs/operations/data-protection.md:191`).
 
 ## Backups
 
 `backup.sh` writes two files, both encrypted with `gpg` (AES256) under `CG_BACKUP_PASSPHRASE`
-(`deploy/docker/backup.sh:58-59`): a dump of Postgres, with every record above, and an archive of
+(`deploy/docker/backup.sh:58-59`): a dump of Postgres, with every record above and what the AI's triage
+keeps, and an archive of
 ClickHouse's database, with every event of every class, the command lines and the users of processes
 included. They do not hold Valkey, the logs or `.env`
-(`docs/operations/data-protection.md:284-301`). Keeping and deleting them is the operator's, 365 days
+(`docs/operations/data-protection.md:335-352`). Keeping and deleting them is the operator's, 365 days
 each at the most ([Retention](#retention-as-implemented)). A restore applies the retention periods to
 the events it brings back before any service starts.
 
 ## Erasure and data-subject requests
 
 - The bundle has no command or route that exports or deletes one person's data
-  (`docs/operations/data-protection.md:326`). A user of CyberGuard is disabled, which ends their
+  (`docs/operations/data-protection.md:377`). A user of CyberGuard is disabled, which ends their
   sessions and keeps their rows.
 - An endpoint's events leave ClickHouse at the end of their period, and a process's command line and
   user 365 days after their arrival at the latest. The one lever that removes
   them sooner is a shorter period for the whole class, 7 days at the least, which applies to every
-  person alike (`docs/operations/data-protection.md:328`). What Postgres keeps of an endpoint's
+  person alike (`docs/operations/data-protection.md:379`). What Postgres keeps of an endpoint's
   people, an alert's matched attributes, a suppression's `user_name` condition, an explorer
   search's audit row and the image path of a process ordered ended, stays without a period (above).
 - The whole installation is erased with `docker compose down -v` and the removal of the backups,
-  `.env` and shipped logs (`docs/operations/data-protection.md:305-320`); that is logical
+  `.env` and shipped logs (`docs/operations/data-protection.md:356-371`); that is logical
   deletion, not a secure erasure of the media.
 - **[Owner] [Counsel]** How a client answers a request of access or erasure by an employee whose
   logons or processes are stored, given that the product can neither export nor delete one
   person's events, needs a documented position before the sale (roadmap step 9,
   `docs/product/roadmap.md:803-806`).
+
+## What leaves for the AI
+
+**The AI triage is off as installed, and in this version it cannot be turned on:** its evaluation has not
+passed, and until one has the program that sends ends at its start and the api refuses the switch
+(SPEC-039 §Operational §13). This section says what it does in a version whose evaluation has passed.
+
+**Two people turn it on.** The operator writes the vendor's address, the model and the client's own key in
+`.env`; with no key, neither of the AI's two containers runs and the network with their way out does not
+exist. Then an admin of the organisation turns it on in the dashboard, with a fresh code, on a form that
+names the recipient, the model and what leaves. Another address, another model or a new kind of data turns
+it off until an admin confirms again, even if what they had confirmed comes back. The vendor is one the
+client chooses and pays; CyberGuard receives nothing. **[Counsel]** The vendor is then the client's processor, and the client will very probably need an
+impact assessment (ADR-0024 §Context 6).
+
+**What leaves** is one text for each different act of the processes, connections and logons that arrive while
+it is on: the same act is not sent again for 30 days, or for the period of its class when that is shorter.
+The text is made of the words of a public list that ships with the product, of placeholders and of short
+numbers, and of nothing else
+(SPEC-038 §Data contracts §1 to §3).
+
+- **The filter does not look for secrets or names.** It lets through what the list knows and describes the
+  rest: a user is `<user-1>`, a computer `<host-1>`, an address its kind, an unknown program or text its
+  length in steps and its kind of characters.
+- **An event leaves whole through the filter or not at all.** One whose command line was cut or not read, is
+  too long, or gives a text that the checker refuses is not sent, and reads *not rated* with why. A second
+  program, which knows only the list and the form of the placeholders, checks each text again before it sends it.
+- **What it can still say** (R22 of the [threat model](threat-model.md)): the kind of programs in use, how many
+  and at what hours, and the shape of an unknown text, under the client's own account with the vendor. A word of
+  the list, or a short number, that is part of a password can leave where nothing in the line says that it is one
+  (SPEC-038, F5).
+- **With it go** whether the act was seen before in the organisation (never, here, few, many) and the part of
+  the day. No event, no original line and no id of an organisation, an agent or an event goes.
+
+**What comes back** is a probability for each of a few questions, from which the product works out a mark: low,
+medium or high. It judges acts and not people, and may not be used to evaluate workers. It changes no alert,
+closes nothing and orders nothing, and a low mark hides nothing.
+
+**What the server keeps**, in Postgres's schema `ai`:
+
+| Record | What can be personal in it | Kept |
+|---|---|---|
+| Each text asked about, with its recipient, its model, its answer and its rating | The computer and the time of the event it was made from; the text itself holds no name | Rated medium or high, 365 days from the arrival of the oldest event it holds; else 30; or the period of the event's class, if shorter |
+| The map of a text, from its placeholders to what they stand for | Users' names, SIDs, addresses, host names and pieces of command lines. The AI's reader alone reads it | As its text |
+| The mark of each event read, or why it has none | The agent and the event, by id | As its text; 30 days, or the class's period, with none |
+| When each act was last seen, and on which computers, at most six | The agent, by id; the act is a hash | The class's period, 365 days at most |
+| A copy of what was sent, asked for by an analyst or an admin | The text with the names back | One hour |
+| Each switch, price and request for a copy, each day's spending, the notices and the daily checks | The person who acted, by user id | No period, as the audit log |
+
+What is past its end is in no answer of the api, and is deleted within minutes, with the AI on or off. When the
+operator removes the key, what was kept goes 30 days later, and a key put back before then keeps it. A backup can
+hold it longer, as it holds the events ([Backups](#backups)).
 
 ## Open points
 

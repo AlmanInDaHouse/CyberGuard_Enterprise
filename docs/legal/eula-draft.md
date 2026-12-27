@@ -3,7 +3,7 @@
 **Status:** DRAFT for counsel. Not legal advice, not a decision of the owner and not an offer.
 Written at commit `63cab32` (`main`, 2026-12-18); each statement about the product cites the
 repository at that commit, and a later commit can make one untrue; what it says of the response on
-an endpoint is restated with SPEC-037's code. Bracketed text `[...]` is a
+an endpoint is restated with SPEC-037's code, and of the AI triage with SPEC-039's. Bracketed text `[...]` is a
 placeholder; where options are listed, none is chosen. The repository is licensed under
 Apache-2.0 today (`LICENSE`), and the commercial licence is the owner's open decision
 (`docs/specs/SPEC-029-third-party-notices-and-sources.md:52`; `docs/product/roadmap.md:873-888`).
@@ -27,6 +27,9 @@ Apache-2.0 today (`LICENSE`), and the commercial licence is the owner's open dec
 9. Counsel's reading of the third-party licences, MS-RL and the GPL sources among them, before the
    first sale (`docs/security/release-checklist.md:40`, RC-12), and whether any export-control
    classification applies to the product's cryptography (to confirm; not assessed here).
+10. The AI triage (§6): who is its provider and who its deployer under the AI Act (Regulation (EU)
+    2024/1689), what the Vendor must state of it, and the wording of the ban on evaluating workers with
+    it. To settle before a version whose evaluation has passed is offered.
 
 ## 1. Parties and definitions
 
@@ -40,7 +43,7 @@ Apache-2.0 today (`LICENSE`), and the commercial licence is the owner's open dec
     the `api` and `ingest` services and three data stores;
   - the **Agent**, `cg-agent`, which runs on Windows endpoints as the service `CyberGuardAgent`
     under LocalSystem, installed by the setup `cyberguard-agent-<version>-x64-setup.exe`
-    (`docs/security/security-overview.md:18-21`).
+    (`docs/security/security-overview.md:19-22`).
 - **Endpoint**: one Windows device on which an Agent is enrolled. [Counsel: define whether a
   re-enrolled or re-imaged device counts once; the product gives each enrollment a new identity
   (`docs/security/product-incident-response.md:125-130`).]
@@ -56,7 +59,7 @@ security operations, on infrastructure it controls, within the scope below.
 
 - **Option A, per Endpoint**: up to [N] Endpoints enrolled at any time. [Counsel: how a count is
   evidenced. The dashboard's agents page lists the enrolled agents and their revocations
-  (`docs/security/security-overview.md:234-236`); the product sends no count to the Vendor.]
+  (`docs/security/security-overview.md:238-243`); the product sends no count to the Vendor.]
 - **Option B, per organisation**: unlimited Endpoints of the Customer and [its affiliates].
 - **Option C, per installation**: [N] Server installations, any number of Endpoints.
 - **Term**: [perpetual / [12] months renewable / subscription].
@@ -84,7 +87,9 @@ Except as this agreement or a licence named in §5 allows, the Customer shall no
 - remove or alter copyright, licence or third-party notices;
 - circumvent licence checks [none exists in the product at this commit; counsel to say whether
   the clause is kept];
-- use the Software to monitor persons in breach of applicable law (see §6).
+- use the Software to monitor persons in breach of applicable law (see §6);
+- use the AI triage's marks to evaluate, rank or score workers: they judge acts and not people
+  (`docs/adr/0024-ai-analyst-on-hosted-models.md`, §5).
 
 [Reverse engineering: within Directive 2009/24/EC Art. 6 and the Spanish Intellectual Property
 Act, which cannot be excluded by contract; counsel to word.]
@@ -108,9 +113,16 @@ Act, which cannot be excluded by contract; counsel to word.]
 - The Software is self-hosted. The Agent sends only to the Server it is configured for
   (`docs/adr/0004-agent-server-protocol.md:98`); on the Server, only `ingest` (to the SMTP relay
   and webhook receiver the Customer configures) and the proxy (an OCSP request to a certificate's
-  issuer) have a route off the host (`docs/security/data-inventory.md:24-45`). The Software
+  issuer) have a route off the host as installed (`docs/security/data-inventory.md:25-47`). The Software
   sends nothing to the Vendor and gives the Vendor no access to the installation
-  (`docs/security/data-inventory.md:43-45`).
+  (`docs/security/data-inventory.md:45-47`).
+- **The AI triage** is off as installed, and [at this commit it cannot be turned on: its evaluation has
+  not passed (`docs/specs/SPEC-039-ai-triage.md`, §Operational §13); update this line when one has]. If
+  the Customer turns it on, the Server sends filtered texts to a model vendor that the Customer chooses
+  and pays, under the Customer's own account and contract, and not to the Vendor
+  (`docs/security/data-inventory.md`, *What leaves for the AI*). The Customer answers for that choice, for
+  that vendor's terms, for its cost, which has no ceiling in the Software, and for any impact assessment.
+  [Counsel to word.]
 - The Customer is the controller of Customer Data and decides the purposes, legal basis,
   retention and information given to the people concerned
   (`docs/operations/data-protection.md:3`). The Vendor does not process Customer Data under this
@@ -145,11 +157,11 @@ decide which become obligations]:
 - the host, its firewall and egress rules: the bundle sets no firewall rule
   (`docs/operations/install.md:54`);
 - encryption at rest of the stores' volumes, logs and `.env`
-  (`docs/security/security-overview.md:154-157`), and of endpoints' system volumes (R18,
+  (`docs/security/security-overview.md:157-160`), and of endpoints' system volumes (R18,
   `docs/security/threat-model.md:643-653`);
 - backups and their custody, `.env` apart (`docs/operations/backup-and-restore.md:24-30`);
 - the Windows audit policy that decides whether logons are logged
-  (`docs/security/data-inventory.md:86-88`);
+  (`docs/security/data-inventory.md:88-90`);
 - which endpoints take orders, who may give them, and what an order does to the Customer's work:
   the Software does not know which host others depend on, nor which process holds unsaved work
   (`docs/security/threat-model.md:1438-1439`; `docs/operations/response.md`, *Before you isolate*);
@@ -162,7 +174,8 @@ decide which become obligations]:
 repair or replacement or refund. Option B: provided "as is" to the extent the law permits.]
 [Counsel: statutory guarantees that cannot be excluded; Directive (EU) 2019/770 if any customer
 is a consumer, which is not the expected market.] The Vendor does not warrant that the Software
-detects every threat. [Product fact to keep accurate: the Software stops no attack by itself. An
+detects every threat. [Product fact to keep accurate: the Software stops no attack by itself. A
+mark of the AI triage can be wrong, a low one included, and no rule, alert or order follows from it. An
 admin or an analyst of the Customer orders the isolation of a host, its release or the end of a
 process, on the endpoints whose administrator gave the Agent the Server's command key
 (`docs/security/threat-model.md:1426-1427`; `docs/operations/response.md`). An isolation is not a
@@ -184,8 +197,8 @@ physical disconnection, and does not cut every virtual machine (`docs/security/t
 - On termination the Customer stops using the Software [and uninstalls it]. Customer Data stays
   with the Customer: the Vendor holds none. The Documentation describes removal of the Agent
   (`docs/operations/install.md:861-965`) and erasure of a whole installation
-  (`docs/operations/data-protection.md:305-320`), which is logical deletion, not a secure erasure
-  of media (`docs/security/data-inventory.md:424-426`).
+  (`docs/operations/data-protection.md:356-371`), which is logical deletion, not a secure erasure
+  of media (`docs/security/data-inventory.md:433-435`).
 - Surviving clauses: [§5, §6, §9-§12].
 
 ## 12. General

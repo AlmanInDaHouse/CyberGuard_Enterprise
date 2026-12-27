@@ -41,11 +41,11 @@ The product raises no alert about its own compromise. These are the records an o
 | `response.isolate`, `response.release` or `response.kill` with the outcome `denied`, or an order nobody admits to | The dashboard's audit view (admin); its **Response** page (admin, analyst) | A session in the wrong hands, guessing the code; with the order given, the user's authenticator too, or a compromised api |
 | A change of an incident's status or assignee with no matching audit row | The triage history beside the audit log | The api's credential used outside the api: the history keeps each change whether or not the api writes its audit row (`docs/adr/0022-single-node-production-deployment.md:203`) |
 | A user who cannot sign in, or whose authenticator stopped working | The user | Someone completed their invitation or reset first (R14, `docs/security/threat-model.md:329`) |
-| `server_cert_expiring`, `server_cert_expired` | Ingest's log | An operator-provided server certificate near its end (`docs/operations/configuration.md:474`) |
+| `server_cert_expiring`, `server_cert_expired` | Ingest's log | An operator-provided server certificate near its end (`docs/operations/configuration.md:480`) |
 
 Read ingest's lines with the command of `docs/operations/agent-identity.md:31-35`. The container
 logs keep five files of 10 MB per container; anything older is only in the installation's log
-shipping, if the operator set one up (`docs/operations/configuration.md:550-556`). **[Owner]** A
+shipping, if the operator set one up (`docs/operations/configuration.md:557-563`). **[Owner]** A
 forwarding of the audit log and of these lines to the client's SIEM is not built.
 
 ## First steps in any incident
@@ -55,7 +55,7 @@ forwarding of the audit log and of these lines to the client's SIEM is not built
 2. **Preserve before you change anything** (next section). A `docker compose down`, a container
    recreated by `docker compose up`, or an upgrade removes evidence: Docker deletes a container's
    logs with the container, and the ClickHouse server's own log lives only in its container
-   (`docs/operations/data-protection.md:238`).
+   (`docs/operations/data-protection.md:288`).
 3. **Scope**: which of the scenarios below applies. When in doubt between a compromised process
    and a compromised host, treat it as the host.
 4. **Contain** with the steps the scenario gives.
@@ -136,7 +136,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 ### A stolen operator account or session
 
 - **Contain**: another admin disables the user on the users page; that deletes the user's
-  sessions and withdraws the open invitation (`docs/operations/data-protection.md:326`). A role
+  sessions and withdraws the open invitation (`docs/operations/data-protection.md:377`). A role
   change or a reset deletes the sessions too (`services/api/src/auth/service.ts:351-377`).
 - **Recover the account**: an admin resets it, which issues a new invitation; hand the link over
   a private channel (`docs/operations/install.md`, *Later users*).
@@ -144,7 +144,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
   (`docs/operations/install.md:301-314`).
 - **Limits**: the product cannot list sessions or end every session at once. Lowering
   `CG_SESSION_MAX_HOURS` to 1 ends, at their next request, the sessions older than an hour
-  (`docs/operations/configuration.md:217-224`). **[Owner]** A global session revocation.
+  (`docs/operations/configuration.md:222-229`). **[Owner]** A global session revocation.
 - **Review** the account's rows in the audit view, filtered by its user id.
 
 ### A malicious insider
@@ -159,7 +159,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
   and every key, can read every store and change the audit log. The threat model accepts this
   insider (`docs/security/threat-model.md:220`). The controls are the client's: separate the
   host's administrators from the dashboard's, ship the container logs off the host
-  (`docs/operations/configuration.md:550-556`), and keep `.env` and the backups under separate
+  (`docs/operations/configuration.md:557-563`), and keep `.env` and the backups under separate
   custody. If such an insider acted, treat it as a compromised host.
 
 ### A compromised api process
@@ -212,8 +212,8 @@ been rewritten before any export (`docs/operations/forensic-verification.md:177`
 ### A compromised server host, or a leaked `.env`
 
 `.env` holds every store's password and the passphrases that open the CA's key, the forensic key,
-the command key and the TOTP secrets (`docs/operations/configuration.md:275`). The bundle cannot rotate a
-generated secret (`docs/operations/configuration.md:269-274`), so the response is that of a leaked
+the command key and the TOTP secrets (`docs/operations/configuration.md:280`). The bundle cannot rotate a
+generated secret (`docs/operations/configuration.md:274-279`), so the response is that of a leaked
 CA key, above, with these additions:
 
 - the users' TOTP secrets, the forensic key and the command key open for whoever holds `.env` with the
@@ -222,12 +222,12 @@ CA key, above, with these additions:
   (`docs/operations/forensic-verification.md:178`);
 - the secrets that come from outside: change the SMTP password at the relay, and replace the
   dashboard's TLS pair and any operator-provided ingest pair, revoking the old certificates at
-  their issuer (`docs/operations/configuration.md:452-505`);
+  their issuer (`docs/operations/configuration.md:458-511`);
 - a backup with its `.env` is readable by whoever holds both: treat backups copied elsewhere as
   exposed (`docs/operations/backup-and-restore.md:24-30`).
 
 A backup stolen without `.env` is encrypted with `gpg` AES256 under a 256-bit generated passphrase
-(`deploy/docker/backup.sh:58-59`; `docs/operations/configuration.md:267`).
+(`deploy/docker/backup.sh:58-59`; `docs/operations/configuration.md:272`).
 
 ### A vulnerability reported in the product
 

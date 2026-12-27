@@ -439,6 +439,40 @@ runbooks' branch that the item names for the rest, which stays before the releas
 
 **Effect on other sections.** The column, its clearing and its grant are unchanged.
 
+## Amendment 2026-12-27 (SPEC-039): the roles and the audit rows of the AI
+
+**What surfaced it.** SPEC-039's api adds seven routes, which this SPEC's role table and vocabulary do not have. SPEC-039 amends this SPEC by scope (its *Depends on*).
+
+**The amendment.** It is additive: no row of §Operational §1 or §Data contracts §4 changes.
+
+§Operational §1 gains:
+
+| Capability | admin | analyst | viewer |
+|---|---|---|---|
+| See the AI's mark on an event (`GET /v1/ai/marks`) | ✅ | ✅ | ✅ |
+| The AI's state, its evaluation and its counts of events not rated (`GET /v1/ai`, `GET /v1/agents/:id/ai`) | ✅ | ✅ | ❌ |
+| Ask for a copy of what was sent, and read one's own (`POST /v1/ai/copies`, `GET /v1/ai/copies/:id`) | ✅ | ✅ | ❌ |
+| The `admin` member of `GET /v1/ai`: the recipient in force, the price and the spending; turn the AI on or off; write its price (`POST /v1/ai/triage/switch`, `POST /v1/ai/triage/price`) | ✅ | ❌ | ❌ |
+
+An analyst reads the address and the model that one text went to, in the copy of that text. `GET /v1/ai` says when the AI was turned on or off to both roles, and by whom, with their email, to an admin alone.
+
+§Data contracts §4 gains:
+
+| Action | Written by | `target_id` | `detail` |
+|---|---|---|---|
+| `ai.switch.on` | `POST /v1/ai/triage/switch` with `on` true | none | `{ function, address, model, data_version, form_version, time_zone }`, as the admin confirmed them; none for a refused code, whose outcome is `denied` |
+| `ai.switch.off` | the same with `on` false | none | `{ function }`, with the `model` and the `form_version` of the last switch that turned it on, when there was one |
+| `ai.price.set` | `POST /v1/ai/triage/price` | none | `{ function, input_per_million, output_per_million, currency }`, and `notice_amount` when there is one |
+| `ai.copy.request` | `POST /v1/ai/copies` | the event | `{ agent_id, request_id }` |
+| `ai.copy.read` | `GET /v1/ai/copies/:id`, when it gives a text | the event | the same |
+
+- The first four are written in the transaction of the row they record. `ai.copy.read` is committed before the copy is sent; when it cannot be, the answer is `503` and nothing is given. That route has no `HEAD` form, which would record a copy that it does not send.
+- §4's "never an address" is of a person's or a client's. `ai.switch.on` holds the address of the AI's vendor, which names who receives what leaves.
+- The order of the checks is §Data contracts §3's. Turning the function on takes a fresh code after the body, as SPEC-037's orders do.
+- The menu's entry and the audit view's words for these actions come with the dashboard's code (SPEC-039, pull request 7).
+
+**Effect on other sections.** None. No acceptance criterion of this SPEC changes: the routes' own are triage_ac_005, triage_ac_013, triage_ac_014, triage_ac_016 and triage_ac_020.
+
 ## References
 
 - [ADR-0014](../adr/0014-human-authentication-model.md), [ADR-0022](../adr/0022-single-node-production-deployment.md) — their Amendments 2026-11-20.
