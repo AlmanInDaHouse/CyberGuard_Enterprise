@@ -3,7 +3,7 @@
 The runbook the threat model names for its build dependencies
 ([threat-model.md](threat-model.md), *Scope* and *Dependency review*). It
 covers the third-party packages the repository locks: `pnpm-lock.yaml` for
-`services/ingest`, `services/api` and `dashboard`, `Cargo.lock` for
+`services/ingest`, `services/api`, `services/ai` and `dashboard`, `Cargo.lock` for
 `cg-agent`, and `deploy/windows/pins/pins.json` for the agent's Windows package
 (SPEC-024 Amendment 2026-11-01, point 1). It was written when debt #93 closed,
 in Session 41.
@@ -14,7 +14,7 @@ in Session 41.
 jobs:
 
 - `pnpm audit --prod --audit-level=moderate` reads `pnpm-lock.yaml`. It audits the
-  production dependencies of the three workspaces. A moderate, high or critical
+  production dependencies of the four workspaces. A moderate, high or critical
   advisory fails the run; a low one is counted in the summary line and passes.
   The threshold was high until Session 118, when debt #195's moderates had reached
   `main` unflagged. Manuel delegated the choice that day; it was taken for a

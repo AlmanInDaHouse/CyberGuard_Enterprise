@@ -1,0 +1,8 @@
+{
+  "edition": "Windows 11 Home",
+  "build": "26300",
+  "gathered_on": "2026-12-26",
+  "machine": "a development computer, with a person's account and other software on it",
+  "clean": false,
+  "note": "SPEC-038 §Operational §2: the first evaluation that passes waits for a gathering on a clean Windows."
+}

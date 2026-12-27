@@ -1,0 +1,415 @@
+{
+  "absorbed": [
+    {
+      "name": "a program among the words",
+      "lines": ["type C:\\Users\\qz hostname now\\q", "type C:\\Users\\qz tasklist then\\q"],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "a whole row of commands",
+      "lines": [
+        "cmd /c ver C:\\Users\\a whoami then net user qzx qzpw then ipconfig\\q",
+        "cmd /c ver C:\\Users\\a hostname then net user qzx qzpw then systeminfo\\q"
+      ],
+      "reads": ["whoami", "HOSTNAME"]
+    },
+    {
+      "name": "under the folder of temporary files",
+      "lines": [
+        "type C:\\Users\\qz hostname now\\AppData\\Local\\Temp\\q",
+        "type C:\\Users\\qz tasklist now\\AppData\\Local\\Temp\\q"
+      ],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "in another folder than a profile",
+      "lines": ["type C:\\qz hostname now\\q", "type C:\\qz tasklist now\\q"],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "after a folder of the list with a blank",
+      "lines": ["type C:\\Program Files hostname now\\q", "type C:\\Program Files tasklist now\\q"],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "on another computer's drive",
+      "lines": [
+        "type \\\\srv\\c$\\Users\\qz hostname now\\q",
+        "type \\\\srv\\c$\\Users\\qz tasklist now\\q"
+      ],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "in the quotes of a shell's own line",
+      "lines": [
+        "cmd /c \"C:\\Users\\qz hostname now\\q\"",
+        "cmd /c \"C:\\Users\\qz tasklist now\\q\""
+      ],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "in the quotes of a path",
+      "lines": ["type \"C:\\Users\\qz hostname now\\q\"", "type \"C:\\Users\\qz tasklist now\\q\""],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "after a quote nobody closes",
+      "lines": ["type \"C:\\Users\\qz hostname now\\q", "type \"C:\\Users\\qz tasklist now\\q"],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "in brackets a shell runs",
+      "lines": [
+        "powershell -c \"type C:\\Users\\$(hostname)\\q\"",
+        "powershell -c \"type C:\\Users\\$(tasklist)\\q\""
+      ],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "in brackets inside the name",
+      "lines": [
+        "powershell type C:\\Users\\a(hostname)b\\q",
+        "powershell type C:\\Users\\a(tasklist)b\\q"
+      ],
+      "reads": ["HOSTNAME", "tasklist"]
+    },
+    {
+      "name": "in an address",
+      "lines": ["curl http://h.example/$(hostname)", "curl http://h.example/$(tasklist)"],
+      "reads": ["HOSTNAME", "tasklist"]
+    }
+  ],
+  "spans": [
+    {
+      "name": "a quoted profile whose words are none of the list",
+      "lines": ["type \"C:\\Users\\qz alpha now\\q\"", "type \"C:\\Users\\qz bravo now\\q\""]
+    },
+    {
+      "name": "the same under the folder of temporary files",
+      "lines": [
+        "type \"C:\\Users\\qz alpha now\\AppData\\Local\\Temp\\q\"",
+        "type \"C:\\Users\\qz bravo now\\AppData\\Local\\Temp\\q\""
+      ]
+    }
+  ],
+  "whole": [
+    {
+      "name": "a person with a blank in the profile, in quotes",
+      "line": "tool.exe \"C:\\Users\\Qz Parker\\Downloads\\a.txt\"",
+      "reads": "\"%PROFILE%\\<user-1>\\Downloads\\"
+    },
+    {
+      "name": "a script in quotes, for PowerShell",
+      "line": "powershell -File \"C:\\Users\\Qz Parker\\Downloads\\a.ps1\"",
+      "reads": "-File \"%PROFILE%\\<user-1>\\Downloads\\"
+    },
+    {
+      "name": "the event's own user, with no quotes",
+      "user": "Qz Parker",
+      "line": "tool.exe C:\\Users\\Qz Parker\\Downloads\\a.txt",
+      "reads": " %PROFILE%\\<user-1>\\Downloads\\"
+    },
+    {
+      "name": "where the program runs from, with no quotes",
+      "image": "C:\\Users\\Qz Parker\\qz.exe",
+      "line": "C:\\Users\\Qz Parker\\qz.exe /s",
+      "reads": "%PROFILE%\\<user-1>\\<name-1 length=1-4 kind=letters random=no>.exe /s"
+    },
+    {
+      "name": "a quoted path that PowerShell calls",
+      "line": "powershell -c \"& 'C:\\Users\\Qz Parker\\Downloads\\a.ps1'\"",
+      "reads": "& '%PROFILE%\\<user-1>\\Downloads\\"
+    },
+    {
+      "name": "a folder of the list with a blank, with no quotes",
+      "line": "tool.exe C:\\Program Files (x86)\\Windows Defender\\a.txt",
+      "reads": " %PROGRAMFILES%\\Windows Defender\\"
+    },
+    {
+      "name": "a variable at the place of the profile",
+      "line": "tool.exe C:\\Users\\%USERNAME%\\Downloads\\a.txt",
+      "reads": " %PROFILE%\\%USERNAME%\\Downloads\\"
+    }
+  ],
+  "decoys": [
+    {
+      "name": "one word",
+      "line": "dir C:\\Users\\shadows\\a & vssadmin list shadows",
+      "reads": "vssadmin list shadows"
+    },
+    {
+      "name": "several words",
+      "line": "dir C:\\Users\\list\\a & dir C:\\Users\\hostname\\a & dir C:\\Users\\stop\\a & net stop x & hostname & vssadmin list shadows",
+      "reads": "HOSTNAME & vssadmin list shadows"
+    },
+    {
+      "name": "in a remark",
+      "line": "rem \\users\\net\\ \\users\\user\\ \\users\\add\\ & net user qzx qzpw /add",
+      "reads": "& net user <user-"
+    },
+    {
+      "name": "where the program runs from",
+      "image": "C:\\Users\\cmd\\a.exe",
+      "line": "a.exe cmd powershell",
+      "reads": " cmd powershell"
+    },
+    {
+      "name": "where its parent runs from",
+      "parent": "C:\\Users\\whoami\\a.exe",
+      "line": "whoami /all",
+      "reads": "whoami /all"
+    },
+    {
+      "name": "a folder of Windows, in a path",
+      "image": "C:\\Users\\System32\\a.exe",
+      "line": "type C:\\Windows\\System32\\config\\SAM",
+      "reads": "%WINDIR%\\System32\\config\\SAM"
+    }
+  ],
+  "decoyActs": [
+    {
+      "name": "a word that is not of the list",
+      "lines": [
+        "dir C:\\Users\\qzalpha\\a & tool.exe qzalpha",
+        "dir C:\\Users\\qzalpha\\a & tool.exe qzbravo"
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "a module",
+      "lines": ["python -u evilmodule", "python -u goodmodule"]
+    },
+    {
+      "name": "after a program nobody knows",
+      "lines": ["tool.exe -u alpha", "tool.exe -u bravo"]
+    },
+    {
+      "name": "after a long switch",
+      "lines": ["tool.exe --user alpha", "tool.exe --user bravo"]
+    },
+    {
+      "name": "with a slash",
+      "lines": ["tool.exe /u alpha", "tool.exe /u bravo"]
+    },
+    {
+      "name": "after a program that takes an account there",
+      "lines": ["runas /user:alpha", "runas /user:bravo"]
+    },
+    {
+      "name": "after net user",
+      "lines": ["net user alpha /delete", "net user bravo /delete"]
+    },
+    {
+      "name": "an account's domain",
+      "lines": ["runas /user:alpha\\qz", "runas /user:bravo\\qz"]
+    }
+  ],
+  "accountsRead": [
+    {
+      "name": "a module is no user",
+      "line": "python -u evilmodule",
+      "never": "<user-"
+    },
+    {
+      "name": "after a renamed program neither",
+      "line": "tool.exe -u alpha",
+      "never": "<user-"
+    },
+    {
+      "name": "a program of the list is named",
+      "line": "python -u whoami",
+      "reads": "-u whoami"
+    },
+    {
+      "name": "after a program that takes one it is",
+      "line": "runas /user:alpha",
+      "reads": "/user:<user-1>"
+    },
+    {
+      "name": "a password after the name goes, whatever the program",
+      "line": "tool.exe -u alpha:lsass",
+      "reads": ":<redacted>"
+    }
+  ],
+  "client": [
+    {
+      "name": "a computer's name in full",
+      "event": {
+        "computer": "WS7.dropbox-qz.local",
+        "user_domain": "DBQZ"
+      },
+      "line": "dir \\\\nas.dropbox-qz.local\\q"
+    },
+    {
+      "name": "an address inside",
+      "event": {
+        "computer": "WS7",
+        "user_domain": "NETFLIXQZ"
+      },
+      "line": "curl https://intranet.netflix-qz.lan/a"
+    },
+    {
+      "name": "an address inside, and nothing in the event says whose",
+      "event": {
+        "computer": "WS7",
+        "user_domain": "QZ"
+      },
+      "line": "curl https://intranet.netflix-qz.corp/a"
+    },
+    {
+      "name": "the name outside, told by the computer's",
+      "event": {
+        "computer": "WS7.dropbox-qz.local",
+        "user_domain": "DBQZ"
+      },
+      "line": "curl https://portal.dropbox-qz.es/a"
+    },
+    {
+      "name": "the name outside, told by the user's domain",
+      "event": {
+        "computer": "WS7",
+        "user_domain": "NETFLIXQZ"
+      },
+      "line": "curl https://portal.netflix-qz.es/a"
+    },
+    {
+      "name": "a domain under the client's",
+      "event": {
+        "computer": "WS7.corp.dropbox-qz.com",
+        "user_domain": "DBQZ"
+      },
+      "line": "curl https://portal.dropbox-qz.com/a"
+    }
+  ],
+  "likes": [
+    {
+      "name": "a folder with a surname",
+      "line": "tool.exe C:\\work\\Parker\\a C:\\work\\Jones\\a C:\\work\\Mango\\a C:\\work\\Medina\\a"
+    },
+    {
+      "name": "a document with a surname",
+      "line": "tool.exe C:\\work\\Parker.docx C:\\work\\White.pdf"
+    },
+    {
+      "name": "a document near a folder of Windows'",
+      "line": "tool.exe C:\\work\\Windovs.docx"
+    },
+    {
+      "name": "a program with a surname",
+      "line": "C:\\work\\Parker.exe C:\\work\\White.exe C:\\work\\Bravo.exe"
+    },
+    {
+      "name": "a profile written with two separators",
+      "line": "tool.exe {\"p\":\"C:\\\\Users\\\\Parker\\\\a.txt\"}"
+    }
+  ],
+  "whichActs": [
+    {
+      "name": "an address of mail",
+      "lines": ["tool.exe qzfirst@zz.com", "tool.exe qzsecond@zz.com"]
+    },
+    {
+      "name": "a host with no dot",
+      "lines": ["curl http://aaaa/x", "curl http://bbbb/x"]
+    },
+    {
+      "name": "another computer's share",
+      "lines": ["dir \\\\attacker-host\\q", "dir \\\\fileserver-ho\\q"]
+    }
+  ],
+  "secrets": [
+    {
+      "name": "after an at sign",
+      "line": "tool.exe --password @lsass",
+      "secret": "lsass"
+    },
+    {
+      "name": "after an at sign and a quote",
+      "line": "tool.exe --password @\"lsass\"",
+      "secret": "lsass"
+    },
+    {
+      "name": "in a brace",
+      "line": "tool.exe --password {lsass}",
+      "secret": "lsass"
+    },
+    {
+      "name": "in a brace with a blank",
+      "line": "tool.exe --password={lsass explorer.exe}",
+      "secret": "explorer"
+    },
+    {
+      "name": "in a square bracket",
+      "line": "tool.exe --password [lsass]",
+      "secret": "lsass"
+    },
+    {
+      "name": "a switch of the list after an equals sign",
+      "line": "tool.exe --password=-nop",
+      "secret": "nop"
+    },
+    {
+      "name": "a name with a letter outside ASCII",
+      "line": "tool.exe /contrase\u00f1a:lsass",
+      "secret": "lsass"
+    },
+    {
+      "name": "the same with a blank",
+      "line": "tool.exe --contrase\u00f1a lsass",
+      "secret": "lsass"
+    },
+    {
+      "name": "the same with no such letter",
+      "line": "tool.exe /contrasenia:mimikatz",
+      "secret": "mimikatz"
+    },
+    {
+      "name": "in a JSON inside the line",
+      "line": "tool.exe {\\\"password\\\":\\\"lsass explorer.exe\\\"}",
+      "secret": "lsass"
+    },
+    {
+      "name": "a number with a blank",
+      "line": "tool.exe --pin 482 913",
+      "secret": "913"
+    },
+    {
+      "name": "after an account, in a program nobody knows",
+      "line": "tool.exe -u qz -p lsass",
+      "secret": "lsass"
+    }
+  ],
+  "powershell": [
+    {
+      "name": "a command in a bracket",
+      "line": "powershell -c \"$p = ConvertTo-SecureString (Get-Content C:\\Temp\\x.txt)\"",
+      "reads": "(Get-Content "
+    },
+    {
+      "name": "another command's own switch",
+      "line": "curl -u qz http://h.example/ & tool.exe -p whoami",
+      "reads": "-p whoami"
+    },
+    {
+      "name": "a table",
+      "line": "powershell -c \"Get-Process -Token @{Name='lsass'}\"",
+      "reads": "lsass"
+    },
+    {
+      "name": "a block",
+      "line": "powershell -c \"Invoke-Command -Token { whoami }\"",
+      "reads": "{ whoami }"
+    }
+  ],
+  "cases": [
+    {
+      "name": "one letter",
+      "lines": ["tool.exe -k", "tool.exe -K"]
+    },
+    {
+      "name": "a program's own",
+      "lines": ["curl -X x", "curl -x x"]
+    }
+  ]
+}

@@ -35,7 +35,7 @@ The remaining MVP work — phases ordered by technical dependency, plus the owne
 |---|---|
 | [`docs/`](docs/) | Specifications (SPEC-XXX), architecture decisions (ADR-NNNN), threat model, runbook. |
 | [`schemas/`](schemas/) | CyberGuard Common Event Schema (CGES) and OpenAPI contracts. |
-| [`services/`](services/) | Server-side services. Built: `api`, `ingest` (TypeScript). Placeholders: `pipeline`, `ml`. Forensic ships inside `services/api` (SPEC-013) and SOAR inside `services/ingest` (SPEC-022); `services/soar/` holds only its README. |
+| [`services/`](services/) | Server-side services. Built: `api`, `ingest` (TypeScript). Being built: `ai`, the AI analyst (SPEC-038, SPEC-039). Placeholders: `pipeline`, `ml`. Forensic ships inside `services/api` (SPEC-013) and SOAR inside `services/ingest` (SPEC-022); `services/soar/` holds only its README. |
 | [`agent/`](agent/) | Rust workspace for the endpoint agent. |
 | [`dashboard/`](dashboard/) | Next.js 15 SOC dashboard. |
 | [`rules/`](rules/) | Sigma-compatible detection rules and per-rule tests. |
