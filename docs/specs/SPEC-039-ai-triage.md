@@ -449,6 +449,34 @@ Each changes in the pull request that makes it true.
 - **With pull requests 3 and 5:** `docs/operations/install.md`, `upgrade.md` and `backup-and-restore.md`, and `deploy/docker/README.md`.
 - **`docs/security/release-checklist.md`**, with pull request 5: one line, whether this version's AI has passed its evaluation (§Operational §13). When it has, the vendors' terms are read again before the release (ADR-0024, *Consequences*).
 
+## Amendment 2026-12-27: what the code of the sender, the schema and the reader had to decide
+
+**What surfaced it.** The code of the pull requests 2 to 4 of *Implementation*. Where two parts of the text met, or where it said less than the code must, it now says this.
+
+**The amendment.**
+
+1. **§Data contracts §1 and §6, one spelling of the address.** The host in small letters and without a final dot, and the usual port left out. It is what the sender says of itself, what the form shows and what each text names.
+2. **§Data contracts §2, the copies** also hold the address, the model asked and the time of the sending, from the text: the text can end, or the event take another, within the copy's hour. The computer's name is empty when its agent never said one.
+3. **§Data contracts §2 and §5, who writes an end.** The database works out the end of a text and of a mark each time it writes the row: from the arrival, the rating and the operator's period for the class. When a period changes, `ai-migrate` writes the ends again. A row that exists keeps its arrival and its class, and a copy the time it was made, whatever the reader writes. `delete_expired()` deletes in pieces and stops after 5 seconds, and the next minute's call goes on. The copies go first, then the maps, which hold the names.
+4. **§Data contracts §4, an alert's mark.** `high`, `medium`, `waiting` or `not_rated` is shown when one of its events has it, although another has no row. Only `low` asks a row of every one. The `model` of a mark is the one that answered.
+5. **§Operational §1, which events.** A start, an opened connection and a logon, each the first activity of its class. Any other activity is passed over as the end of a process is.
+6. **§Operational §1.7 and §5.** Of the events that arrived more than 24 hours ago, one that SPEC-038 would send takes the rating of its act or `waited_too_long`, and never the reason for which its act was refused.
+7. **§Operational §2, the 24 hours** of a text count from the arrival of the event it was made from, so that nothing older than a day is sent.
+8. **§Operational §3, the class.** The sender also refuses a text whose first line names another class than the request does: it would get another class's questions, and its rating would mean nothing.
+9. **§Operational §3, a stop.** When the sender is told to stop, the texts in flight have 7 seconds. Docker ends a container 10 seconds after its stop, and a text can take 20. What has not ended by then is given up, and the reader asks it again (F3).
+10. **§Operational §4, a tie.** The question that comes first in the set's file is the one that leads.
+11. **§Operational §5, the statuses it does not name.** A success other than 200 is an answer that SPEC-038 refuses. Every redirect is as a 404. Any other status is as no answer.
+12. **§Operational §5, 20 in a row.** A `bad_answer` counts with a `vendor_refused`: after 20 of the two in a row the reader does as for a 404. An address that answers 200 with a web page would else be paid for each text.
+13. **§Operational §5, a key that was refused.** The reader cannot tell that the operator wrote a new one, so its next try can take up to an hour. Starting the reader again makes it try at once, and the runbook says so.
+14. **§Operational §6, the same recipient again.** An admin who confirms the same address, model and data version, with another time zone for one, turns nothing off, and the cursor goes on.
+15. **§Operational §7, what counts.** A text whose answer was refused counts its tokens as estimated, since the vendor worked for it. One that the vendor refused counts as a text with no tokens, and one with no answer does not count. An estimate is of what was sent, with 0 tokens out. The notice is given when the cost is greater than the amount.
+16. **§Operational §8, the daily check.** Its texts are part of the spending, for one org, the first by its id of those that are on: the vendor bills one account. An event with no rating is asked again, after an hour when it was the answer that failed, and nothing is compared until the 12 have one. A new admin's key makes the next run the reference, and that run is still compared with the one before.
+17. **§Operational §10, a copy.** A text that never left answers that there is none. A request that nobody answered within an hour is a `404`.
+18. **§Requirements N3 and *Risks*, the disk.** A first measure, with 1.3 million marks on a development computer, gave 232 bytes for each with its indexes, where the estimate said 100. With the marks that N3 counts for 50 computers and *Risks* for 500, that is about 3.7 GB and 185 GB in 30 days. The volume test still gives the figure for the sizing note.
+19. **§Security considerations, a compromised reader** can also keep longer what it has read: by rating a text high, by writing it again as another, or by a lock that holds the deletion off while the reader runs. Ingest says in its log that the deletion fails, and it goes on when the reader ends.
+
+**Effect.** triage_ac_009 gains the case of point 8 and triage_ac_011 those of points 11 and 12. No criterion asks less. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0024](../adr/0024-ai-analyst-on-hosted-models.md), [ADR-0002](../adr/0002-language-per-component.md), [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md), [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md), [ADR-0017](../adr/0017-incident-email-notification.md), [ADR-0020](../adr/0020-process-command-line-and-user.md), [ADR-0022](../adr/0022-single-node-production-deployment.md)
