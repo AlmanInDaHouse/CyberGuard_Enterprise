@@ -14,9 +14,11 @@ passes. No vendor was called and no account opened.
   `40c31cf`. SPEC-038's and SPEC-039's Amendments 2026-12-27, of 14 and 38 points, say what the code had to
   decide.
 - **Open:** no branch and no pull request.
-- **From Session 126's window:** `77386e1`, an isolation turns WSL off while it lasts (#274), and `b45f1e5`,
-  which closed #211. Its worktree `cg-s125-batch` and the lab's server `cg-lab`, stopped, stay for one reading
-  on PE. The CI line's worktree `cg-ci-land`, as before.
+- **From Session 126's window:** `77386e1`, an isolation turns WSL off while it lasts (#274); `b45f1e5`, which
+  closed #211; and `0a62144` (#287), E15's step 6 read on PE with Manuel, every reading of WSL as expected
+  ([validation plan](product/validation-plan.md), *Results of 2026-12-27*). Its worktree `cg-s125-batch` and
+  the lab's server `cg-lab`, stopped, are that window's to remove, the server when Manuel says so. The CI
+  line's worktree `cg-ci-land`, as before.
 
 ## Decisions
 
@@ -73,8 +75,7 @@ with 7 in *Post-pilot*.
    of the list on a clean Windows, a new attack on the filter's last version, the tool that measures the bar,
    and accounts of ours at the vendors, which are Manuel's to open. Its first call confirms the address, the
    model's name and the form.
-2. **E15's step 6 on PE with Manuel,** some 30 minutes and two restarts, from `cg-lab`, by Session 126's window
-   (`C:\tmp\s126-wsl\ESTADO.md`); then `cg-lab` goes.
+2. **The lab's server `cg-lab`** goes when Manuel says so: E15's step 6, which kept it, was read on 2026-12-27.
 3. **Before a customer's release:** a rule of roadmap §B3, or an AI that passed, must read the command lines;
    #209 goes first. N2 and N3 on the sizing's machine (triage_ac_021).
 4. **Waits on others:** TypeSafe's answer to Manuel's letter. Jev stays refused until it comes.
