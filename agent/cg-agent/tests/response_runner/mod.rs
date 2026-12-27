@@ -18,7 +18,7 @@
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cg_agent::response::filters::{PROVIDER, SUBLAYER};
@@ -45,6 +45,19 @@ use crate::scm::{refuse_unless_disposable_runner, Scm};
 pub const LIMIT: Duration = Duration::from_secs(60);
 /// How long something that must not come is waited for.
 pub const SILENCE: Duration = Duration::from_secs(5);
+
+/// An isolation cuts GitHub's runner too. It renews its hold on the job each
+/// minute. When that fails it tries five times, 5 to 15 seconds apart, and
+/// after the fifth it cancels the job (probe pull request #281). So the tests
+/// give it its network back for longer than the longest of those waits...
+const REST: Duration = Duration::from_secs(16);
+/// ...each time that they have taken it for this long. The longest isolation of
+/// a test, some 12 seconds, may follow: together they are shorter than the
+/// five tries can be.
+const WITHOUT_REST: Duration = Duration::from_secs(8);
+/// How long this process's tests have isolated the host since the last rest.
+/// Its first one rests too: another process's tests may have ended just now.
+static SINCE_REST: Mutex<Duration> = Mutex::new(WITHOUT_REST);
 
 /// What the executable is run again as: [`WATCHDOG`] or [`PROGRAM`].
 const ROLE: &str = "CG_RESPONSE_TESTS_ROLE";
@@ -124,6 +137,7 @@ impl Isolation {
 
     pub fn bounded(bound: Duration) -> Self {
         refuse_unless_disposable_runner(&Scm::open());
+        rest();
         assert_eq!(wfp::read().expect("read the filters"), [], "none before");
         assert_eq!(wsl_record(), Record::None, "none before");
         let path = std::env::current_exe().expect("this executable");
@@ -160,8 +174,18 @@ impl Isolation {
     }
 }
 
+/// Leaves the runner its network when the tests have had it for long.
+fn rest() {
+    let mut isolated = SINCE_REST.lock().unwrap_or_else(|e| e.into_inner());
+    if *isolated >= WITHOUT_REST {
+        std::thread::sleep(REST);
+        *isolated = Duration::ZERO;
+    }
+}
+
 impl Drop for Isolation {
     fn drop(&mut self) {
+        *SINCE_REST.lock().unwrap_or_else(|e| e.into_inner()) += self.elapsed();
         // The filters first: a failure leaves the rest to the watchdog.
         match wfp::remove().and_then(|()| give_wsl_back()) {
             Ok(()) => {
