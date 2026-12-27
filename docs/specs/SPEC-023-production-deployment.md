@@ -772,6 +772,28 @@ The item's reasons, that no code captured the two fields and that SPEC-021 was n
 
 **Effect.** §Data contracts §3: no variable is added, and the bundle's `API_CH_DB` is `cyberguard_api`. deploy_ac_007: `cg_api` reads the view and is refused the table. §Operational §4, §9 and §10 are amended by scope in SPEC-021's *Effect on other documents*. Manuel decided the constants and the backups' rules on 2026-12-25 ("si a las cinco y si expreso ala 4 y 5").
 
+## Amendment 2026-12-27 (SPEC-039): the accounts and the schema of the AI
+
+**What surfaced it.** SPEC-039's pull request 3, inside ADR-0022's two Amendments of 2026-12-26 and ADR-0015's of that date, which Manuel ratified. The stores get the accounts of a service that this release does not have. Its image, its containers and its networks come with SPEC-039's pull request 5, which amends the sections they change.
+
+**The amendment.**
+
+1. **§Data contracts §3 and §Operational §3, the secrets.** `setup.sh` generates three more, as it does the others: `CG_PG_AI_OWNER_PASSWORD`, `CG_PG_AI_PASSWORD` and `CG_CH_AI_PASSWORD`. The first two reach `postgres` and the third `clickhouse`, for their initialisation, and no other service. An `.env` of before gets them at its upgrade.
+2. **§Operational §4, Postgres.** Seven roles in place of five, and three schemas in place of two. The new ones are the owner role `cg_ai_owner`, the runtime role `cg_ai` and the schema `ai`, each made as the other services' are. `cg_ai_owner` takes the advisory locks, as the other two owner roles do (Amendment 2026-10-25, item 2), and `cg_ai` does not. "No runtime role owns an object or can create one" holds for `cg_ai`, in the four schemas. The rights on the tables are in SPEC-039 §Data contracts §3. The migrations of the schema `ai` give those inside it, and ingest's gives `cg_ai` two columns of `agents`.
+3. **§Operational §4, ClickHouse.** The user `cg_ai`, the view `cyberguard_ai.cges_events` and the view's user `cg_ai_view`, with the columns, the classes and the time that SPEC-039 §Data contracts §3 gives. They are made by the statements that make the api's, with their own names. The api's and ingest's users do not change.
+4. **§Operational §10, the restore.** The check for an empty server counts the tables of the schemas `ingest`, `api` and `ai`. `backup.sh` dumps the whole database, so the schema is in the dump, and the restore puts it over the one the initialisation made. A dump of an installation without the schema leaves the new stack's as it is.
+5. **The upgrade's document.** An installation of before gets items 2 and 3 by a step that runs after the backup and before the migrations. The other steps run after them. Ingest's migration skips for good a grant to a role that does not exist, so the role has to be there first.
+
+**The criteria.** Each gains what follows.
+
+- deploy_ac_001: each of the three passwords is in the environment of its store alone, and required (`${CG_…:?}`).
+- deploy_ac_002: the three are filled, and added to an `.env` that lacks them, with every other line kept.
+- deploy_ac_004: the refusals of the runtime roles hold for `cg_ai`, and each right of SPEC-039 §Data contracts §3 is there with no other (triage_ac_004).
+- deploy_ac_007: triage_ac_004's ClickHouse part.
+- deploy_ac_012: a table in any of the three schemas is a server that is not empty.
+
+**Effect.** Additive: no service, network, volume, port or variable that an operator sets changes, and nothing connects with the new accounts. An older `.env` needs `setup.sh` once, as every upgrade runs it; without it the compose stops, naming the missing password. *Discarded:* making the accounts with the image that uses them. An operator would then set a key on an installation whose stores were made before, and find that it does nothing.
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.

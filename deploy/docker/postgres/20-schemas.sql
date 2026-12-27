@@ -1,21 +1,24 @@
 -- SPEC-023 §Operational §4 — in the database `cyberguard` (POSTGRES_DB), as the superuser,
--- once: the extensions in `public`, owned by the superuser; the schemas `ingest` and `api`,
--- owned by their services' owner roles; each runtime role's USAGE on its own schema and no
--- default privileges, so that a table its owner creates gives it no right until a migration
--- grants one; CONNECT for the login roles; and PUBLIC's CREATE on `public` and TEMPORARY on
--- the database revoked. No runtime role owns an object or can create one.
+-- once: the extensions in `public`, owned by the superuser; the schemas `ingest`, `api` and
+-- `ai` (SPEC-039), owned by their services' owner roles; each runtime role's USAGE on its own
+-- schema and no default privileges, so that a table its owner creates gives it no right until
+-- a migration grants one; CONNECT for the login roles; and PUBLIC's CREATE on `public` and
+-- TEMPORARY on the database revoked. No runtime role owns an object or can create one.
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 
 CREATE SCHEMA ingest AUTHORIZATION cg_ingest_owner;
 CREATE SCHEMA api AUTHORIZATION cg_api_owner;
+CREATE SCHEMA ai AUTHORIZATION cg_ai_owner;
 
 GRANT USAGE ON SCHEMA ingest TO cg_ingest;
 GRANT USAGE ON SCHEMA api TO cg_api;
+GRANT USAGE ON SCHEMA ai TO cg_ai;
 
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON DATABASE cyberguard FROM PUBLIC;
-GRANT CONNECT ON DATABASE cyberguard TO cg_ingest_owner, cg_ingest, cg_api_owner, cg_api;
+GRANT CONNECT ON DATABASE cyberguard TO cg_ingest_owner, cg_ingest, cg_api_owner, cg_api,
+  cg_ai_owner, cg_ai;
 -- The image's other databases too: the runtime roles connect to `cyberguard` alone, and so
 -- create nothing elsewhere, a temporary table or a large object in `postgres` or `template1`
 -- included.
@@ -49,4 +52,4 @@ GRANT EXECUTE ON FUNCTION
   pg_try_advisory_lock_shared(bigint), pg_try_advisory_lock_shared(integer, integer),
   pg_try_advisory_xact_lock(bigint), pg_try_advisory_xact_lock(integer, integer),
   pg_try_advisory_xact_lock_shared(bigint), pg_try_advisory_xact_lock_shared(integer, integer)
-TO cg_ingest_owner, cg_api_owner;
+TO cg_ingest_owner, cg_api_owner, cg_ai_owner;

@@ -228,9 +228,12 @@ The idle lifetime is not above the cap. The api reads both when it starts. From 
 | `CG_PG_INGEST_PASSWORD` | generated | Postgres's `cg_ingest`, which ingest connects as. |
 | `CG_PG_API_OWNER_PASSWORD` | generated | Postgres's `cg_api_owner`, which `api-migrate` runs the api's migrations as. |
 | `CG_PG_API_PASSWORD` | generated | Postgres's `cg_api`, which the api connects as. |
+| `CG_PG_AI_OWNER_PASSWORD` | generated | Postgres's `cg_ai_owner`, which owns the schema `ai`. No service of this release connects as it (SPEC-039). |
+| `CG_PG_AI_PASSWORD` | generated | Postgres's `cg_ai`, which reads and writes in that schema. No service of this release connects as it. |
 | `CG_CH_ADMIN_PASSWORD` | generated | ClickHouse's administrator, `cg_admin`: the initialisation, `ingest-migrate`, `backup.sh` and `restore.sh`. |
 | `CG_CH_INGEST_PASSWORD` | generated | ClickHouse's `cg_ingest`, which ingest connects as. |
 | `CG_CH_API_PASSWORD` | generated | ClickHouse's `cg_api`, which the api connects as. |
+| `CG_CH_AI_PASSWORD` | generated | ClickHouse's `cg_ai`, which reads the view `cyberguard_ai.cges_events` alone. No service of this release connects as it. |
 | `CG_REDIS_INGEST_PASSWORD` | generated | The key-value store's `cg_ingest`, which ingest and the store's health check connect as. |
 | `CG_REDIS_API_PASSWORD` | generated | The key-value store's `cg_api`, which the api connects as. |
 | `CG_INGEST_CA_PASSPHRASE` | generated | Ingest seals with it, in its own process, the private key of the CA that signs the agents' certificates and ingest's own. Postgres holds the key sealed and never receives the passphrase (SPEC-028). |
@@ -364,8 +367,8 @@ The `api-migrate` one-shot has `API_PG_URL` alone, as `cg_api_owner`, with `${CG
 
 - The dashboard: `API_BASE_URL` is `http://api:8081`. `PORT` and `HOSTNAME`, Next's, keep the image's `3000` and `0.0.0.0`.
 - The proxy: `CG_DASHBOARD_HOSTNAME`, `CG_TLS_MODE` and `CG_HTTPS_PORT`, which its configuration reads.
-- Postgres: the superuser `postgres` with `CG_PG_SUPERUSER_PASSWORD`, the database `cyberguard`, and the four `CG_PG_*` passwords of the services' roles, which its initialisation reads.
-- ClickHouse: the administrator `cg_admin` with `CG_CH_ADMIN_PASSWORD`, the database `cyberguard`, and `CG_CH_INGEST_PASSWORD` and `CG_CH_API_PASSWORD`, which its initialisation reads.
+- Postgres: the superuser `postgres` with `CG_PG_SUPERUSER_PASSWORD`, the database `cyberguard`, and the six `CG_PG_*` passwords of the other login roles, which its initialisation reads.
+- ClickHouse: the administrator `cg_admin` with `CG_CH_ADMIN_PASSWORD`, the database `cyberguard`, and `CG_CH_INGEST_PASSWORD`, `CG_CH_API_PASSWORD` and `CG_CH_AI_PASSWORD`, which its initialisation reads.
 - The key-value store: `CG_REDIS_INGEST_PASSWORD` and `CG_REDIS_API_PASSWORD`, from which its entrypoint writes its users at each start.
 
 ## Start-up checks

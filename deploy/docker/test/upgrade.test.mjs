@@ -33,14 +33,34 @@ const users = readFileSync(join(REPO, "deploy/docker/clickhouse/initdb/10-users.
 /** The statements of `text`, each with its semicolon. */
 const statementsOf = (text) => text.split(/(?<=;)\n/).filter(Boolean);
 /** The statements 10-users.sh gives clickhouse-client. */
-const initialisation = statementsOf(/<<SQL\n([\s\S]*?)SQL\n/.exec(users)[1]);
+const [initialisation, aiInitialisation] = [...users.matchAll(/<<SQL\n([\s\S]*?)SQL\n/g)].map((m) => statementsOf(m[1]));
 /** What every bundle before SPEC-021's gives the api's ClickHouse user, in place of the view and its user. */
 const OLDER_API = `CREATE USER IF NOT EXISTS cg_api IDENTIFIED WITH sha256_hash BY '$api_hash' DEFAULT DATABASE cyberguard SETTINGS readonly = 2;
 GRANT SELECT ON cyberguard.cges_events TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
 `;
+/** Writes over `dir`'s files what a bundle before SPEC-039's has: nothing of the AI's accounts. */
+function withoutAi(dir) {
+  const rewrite = (file, change) => {
+    const text = change(readFileSync(join(dir, file), "utf8").replaceAll("\r", ""));
+    assert.doesNotMatch(text, /cg_ai|_AI_|cyberguard_ai|SCHEMA ai/, file);
+    writeFileSync(join(dir, file), text);
+  };
+  const dropLines = (text) => text.split("\n").filter((line) => !/cg_ai|_AI_|SCHEMA ai/.test(line)).join("\n");
+  for (const file of [".env.example", "docker-compose.yml", "postgres/10-roles.sh"]) rewrite(file, dropLines);
+  rewrite("postgres/20-schemas.sql", (text) => dropLines(text.replaceAll(/,\s*cg_ai_owner(, cg_ai)?/g, "")));
+  rewrite("setup.sh", (text) => text.replaceAll(/ ?\bCG_(PG|CH)_AI_[A-Z_]+/g, ""));
+  rewrite("clickhouse/initdb/10-users.sh", (text) => dropLines(text.replace(/^  # The accounts of the AI's reader [\s\S]*?^SQL\n/m, "")));
+}
 const columnsOf = (list) => list.split(",").map((column) => column.trim());
+/** The columns of cg_ai's view, as SPEC-039 §Data contracts §3 lists them. Written here: no workflow runs on
+ *  a change to a SPEC alone. */
+const AI_COLUMNS = columnsOf(`org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at, process_pid, process_uid,
+  process_name, image_file_name, process_parent_pid, process_command_line, process_user_uid,
+  process_cmd_line_redacted, process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction, user_uid, user_name, user_domain,
+  logon_type_id, status_id, status_code, status_detail, auth_protocol, src_hostname`);
 
 const install = readFileSync(join(REPO, "docs/operations/install.md"), "utf8").replaceAll("\r", "");
 const configuration = readFileSync(join(REPO, "docs/operations/configuration.md"), "utf8").replaceAll("\r", "");
@@ -276,9 +296,54 @@ test("cmdline_ac_013: the upgrade's step takes the table from the api's user and
   assert.ok(document.replaceAll("\r", "").includes(`\nGRANT SELECT(${[...columns].sort().join(", ")}) ON cyberguard.cges_events TO cg_api_view\n`));
 });
 
+// SPEC-039 §Operational §12: ingest's migrations skip for good a grant to a role that is not there.
+test("triage_ac_019: the step of the AI's accounts comes after the backup and before the migrations, and makes what a new installation has", () => {
+  const text = document.replaceAll("\r", "");
+  const migrations = section(text, "### Run the migrations with the writers stopped");
+  const link = "(#the-accounts-of-the-schema-ai-before-the-migrations)";
+  assert.ok(migrations.indexOf(link) >= 0 && migrations.indexOf(link) < migrations.indexOf("<!-- upgrade: migrate -->"), "named before the migrations' block");
+  const step = section(text, "#### The accounts of the schema `ai`, before the migrations");
+  for (const id of ["ai-postgres", "ai-clickhouse", "ai-check"]) assert.ok(step.includes(`<!-- upgrade: ${id} -->`), id);
+
+  // Postgres: each statement of the initialisation that names the AI's roles or schema is in it.
+  const sql = /<<'SQL'\n([\s\S]*)SQL\n$/.exec(command("ai-postgres"))?.[1];
+  assert.ok(sql, "the step's statements");
+  const read = (file) => readFileSync(join(REPO, "deploy/docker/postgres", file), "utf8").replaceAll("\r", "");
+  for (const [, role, rights, secret] of read("10-roles.sh").matchAll(/^CREATE ROLE (cg_ai\w*) (.+) PASSWORD :'(\w+)';$/gm)) {
+    assert.ok(sql.includes(`SELECT format('CREATE ROLE ${role} ${rights} PASSWORD %L', :'${secret}')\n  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') \\gexec\n`), role);
+  }
+  assert.equal(sql.match(/\\gexec/g).length, 2);
+  const locks = (from) => /GRANT EXECUTE ON FUNCTION\n([\s\S]*?)\nTO [^;]*cg_ai_owner;/.exec(from)?.[1];
+  assert.ok(locks(sql));
+  assert.equal(locks(sql), locks(read("20-schemas.sql")));
+
+  // ClickHouse: the same statements, in the same order.
+  const statements = statementsOf(/<<SQL\n([\s\S]*)SQL\nSTEP\n$/.exec(command("ai-clickhouse"))[1]);
+  assert.ok(aiInitialisation.length > 0);
+  assert.deepEqual(statements, aiInitialisation);
+
+  // The two rights it says to give by hand are the ones of ingest's migration (the api's suite gives them so).
+  const migration = readFileSync(join(REPO, "services/ingest/src/db/migrations/0017_ai_reader_rights.ts"), "utf8");
+  const inMigration = [...migration.matchAll(/^ +(GRANT .+ TO cg_ai);$/gm)].map((m) => m[1].replace(" ON agents ", " ON ingest.agents "));
+  assert.equal(inMigration.length, 2);
+  assert.deepEqual([...step.matchAll(/`(GRANT [^`]+ TO cg_ai)`/g)].map((m) => m[1]), inMigration);
+});
+
+test("triage_ac_004: cg_ai's view has the columns of SPEC-039, and the statements of the api's are not its", () => {
+  assert.equal(AI_COLUMNS.length, 32);
+  const [granted] = aiInitialisation.flatMap((s) => /^GRANT SELECT\(([^)]*)\) ON cyberguard\.cges_events TO cg_ai_view;$/.exec(s)?.[1] ?? []);
+  assert.deepEqual(columnsOf(granted), AI_COLUMNS);
+  const view = aiInitialisation.map((s) => /^CREATE VIEW IF NOT EXISTS cyberguard_ai\.cges_events \(\n([\s\S]*)\n\) DEFINER = cg_ai_view SQL SECURITY DEFINER AS SELECT\n([\s\S]*)\nFROM cyberguard\.cges_events;$/.exec(s)).find(Boolean);
+  assert.ok(view, "the view, of its user's rights");
+  assert.deepEqual([...view[1].matchAll(/(?:^|, |,\n) *([a-z_]+) [A-Z]/g)].map((m) => m[1]), AI_COLUMNS, "the columns it writes out");
+  assert.deepEqual(columnsOf(view[2]), AI_COLUMNS, "the columns it selects");
+  assert.deepEqual(aiInitialisation.filter((s) => /cg_api|cyberguard_api|cg_ingest/.test(s)), []);
+  assert.deepEqual(initialisation.filter((s) => /cg_ai|cyberguard_ai/.test(s)), []);
+});
+
 test("upgrade: both migration commands finish before writers restart, and a failure stops the block (#127)", {
   skip: !(IS_ROOT && process.env.CG_TEST_STACK === "1") && "set CG_TEST_STACK=1 as POSIX root",
-  timeout: 5 * 60_000,
+  timeout: 7 * 60_000,
 }, async () => {
   const older = copyBundle();
   const newer = copyBundle();
@@ -288,12 +353,14 @@ test("upgrade: both migration commands finish before writers restart, and a fail
   }
   // The older bundle's api reads the table: no view, no user of a view, and the grant of the whole table.
   const olderUsers = users.replace(/^CREATE DATABASE IF NOT EXISTS cyberguard_api;\n[\s\S]*?(?=^CREATE ROW POLICY IF NOT EXISTS cg_every_row )/m, () => OLDER_API);
-  assert.doesNotMatch(olderUsers.slice(olderUsers.indexOf("<<SQL")), /cyberguard_api|cg_api_view/);
+  // The api's statements are the first of the file; the AI's, after them, go below.
+  assert.doesNotMatch(/<<SQL\n([\s\S]*?)\nSQL\n/.exec(olderUsers)[1], /cyberguard_api|cg_api_view/);
   writeFileSync(join(older, "clickhouse/initdb/10-users.sh"), olderUsers);
   const olderCompose = join(older, "docker-compose.yml");
   const composed = readFileSync(olderCompose, "utf8");
   assert.match(composed, /^ +API_CH_DB: cyberguard_api$/m);
   writeFileSync(olderCompose, composed.replace("API_CH_DB: cyberguard_api", "API_CH_DB: cyberguard"));
+  withoutAi(older);
   assert.equal(run("sh", ["setup.sh"], { cwd: older }).status, 1);
   setEnv(older, {
     COMPOSE_PROJECT_NAME: project, CG_DASHBOARD_HOSTNAME: "upgrade.example.test",
@@ -314,6 +381,10 @@ test("upgrade: both migration commands finish before writers restart, and a fail
   };
   try {
     compose(older, ["up", "-d", "--wait"]);
+    // The older release's ledger ends before the migration that gives cg_ai its rights in ingest.
+    const psql = (dir, sql) => compose(dir, ["exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "cyberguard", "-Atc", sql]);
+    psql(older, "DELETE FROM ingest.kysely_migration WHERE name >= '0017'");
+    assert.equal(psql(older, "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'cg_ai%'"), "0");
     const anchor = compose(older, ["exec", "-T", "api", "node", "dist/cli/forensic-key.js"]);
     const ca = compose(older, ["exec", "-T", "ingest", "node", "dist/cli/export-ca.js"]);
     cpSync(join(older, ".env"), join(newer, ".env"));
@@ -335,6 +406,17 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     ok("sh", ["-eu", "-c", command("backup")], { cwd: newer });
     const backups = readdirSync(join(newer, "backups"));
     assert.equal(backups.filter((f) => f.endsWith(".gpg")).length, 2);
+
+    // SPEC-039 §Operational §12: the AI's accounts, before the migrations. Twice: the second changes
+    // nothing. The passwords are the ones setup.sh has just made.
+    for (let i = 0; i < 2; i++) {
+      for (const id of ["ai-postgres", "ai-clickhouse"]) {
+        assert.equal(ok("sh", ["-c", command(id)], { cwd: newer }), "", id);
+      }
+      const made = ok("sh", ["-eu", "-c", command("ai-check")], { cwd: newer });
+      assert.ok(document.replaceAll("\r", "").includes(`\n${made}\n`), made);
+    }
+    assertStopped();
 
     // A real invalid configuration fails the first one-shot. The exact shell
     // block must not run api-migrate afterwards or restart either writer.
@@ -365,6 +447,13 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     }
     assert.notEqual(startTime("api-migrate"), apiBefore);
 
+    // triage_ac_019: the role was there, so ingest's migration gave it its two rights.
+    const asAi = (sql) => run("docker", ["compose", "exec", "-T", "-e", `PGPASSWORD=${readEnv(newer).get("CG_PG_AI_PASSWORD")}`, "postgres",
+      "psql", "-h", "127.0.0.1", "-U", "cg_ai", "-d", "cyberguard", "-Atc", sql], { cwd: newer });
+    const agents = asAi("SELECT count(agent_id), count(hostname) FROM ingest.agents");
+    assert.equal(agents.status, 0, agents.stderr);
+    assert.match(asAi("SELECT org_id FROM ingest.agents").stderr, /permission denied for table agents/);
+
     // cmdline_ac_013: the installed stack's cg_api reads every column of the table until the step has
     // run, and no database is there for the newer api. One event, for the settings to tell of.
     const clickhouse = (user, password, database, query) => clickhouseAnswer(run("docker", ["compose", "exec", "-T", "clickhouse", "clickhouse-client",
@@ -376,6 +465,8 @@ test("upgrade: both migration commands finish before writers restart, and a fail
       assert.equal(asApi("cyberguard")(`SELECT count(${column}) FROM cges_events`), "1", column);
     }
     assert.deepEqual(commandLineTold(asApi("cyberguard")), COMMAND_LINE_PLACES);
+    assert.equal(clickhouse("cg_ai", "CG_CH_AI_PASSWORD", "cyberguard_ai", "SELECT count(process_command_line) FROM cges_events"), "1");
+    assert.equal(clickhouse("cg_ai", "CG_CH_AI_PASSWORD", "cyberguard", "SELECT count() FROM cges_events"), "ACCESS_DENIED");
     assert.equal(asApi("cyberguard_api")("SELECT count() FROM cges_events"), "UNKNOWN_DATABASE");
     // Twice: a step changes nothing when it runs again. The step before it changes nothing after it.
     for (const before of [[], ["clickhouse-api"]]) {

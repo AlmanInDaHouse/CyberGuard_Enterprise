@@ -124,7 +124,7 @@ Act, which cannot be excluded by contract; counsel to word.]
 - **Updates.** The Vendor publishes releases as GitHub Releases with `SHA256SUMS` and
   build-provenance attestations (`.github/workflows/release.yml:331-338`;
   `docs/operations/install.md:92-107`). The Agent does not update itself: the Customer runs the
-  newer setup on each endpoint (`docs/operations/upgrade.md:225-227`), and upgrades the Server as
+  newer setup on each endpoint (`docs/operations/upgrade.md:354-356`), and upgrades the Server as
   `docs/operations/upgrade.md` says.
 - **Code signing.** [At this commit the setup and executables are not Authenticode-signed
   (`docs/adr/0022-single-node-production-deployment.md:67`); the owner has decided to buy signing
@@ -184,8 +184,8 @@ physical disconnection, and does not cut every virtual machine (`docs/security/t
 - On termination the Customer stops using the Software [and uninstalls it]. Customer Data stays
   with the Customer: the Vendor holds none. The Documentation describes removal of the Agent
   (`docs/operations/install.md:861-965`) and erasure of a whole installation
-  (`docs/operations/data-protection.md:303-318`), which is logical deletion, not a secure erasure
-  of media (`docs/security/data-inventory.md:420-422`).
+  (`docs/operations/data-protection.md:305-320`), which is logical deletion, not a secure erasure
+  of media (`docs/security/data-inventory.md:421-423`).
 - Surviving clauses: [§5, §6, §9-§12].
 
 ## 12. General

@@ -81,8 +81,8 @@ done
 say "starting the stores"
 docker compose up -d --wait postgres clickhouse redis || fail "the stores did not start"
 tables=$(docker compose exec -T postgres psql -U postgres -d cyberguard -Atc \
-  "SELECT count(*) FROM pg_tables WHERE schemaname IN ('ingest', 'api')")
-[ "$tables" = 0 ] || fail "Postgres is not empty ($tables tables in ingest and api): restore into a new stack"
+  "SELECT count(*) FROM pg_tables WHERE schemaname IN ('ingest', 'api', 'ai')")
+[ "$tables" = 0 ] || fail "Postgres is not empty ($tables tables in ingest, api and ai): restore into a new stack"
 ch_tables=$(docker compose exec -T clickhouse clickhouse-client \
   -q "SELECT count() FROM system.tables WHERE database = 'cyberguard'")
 [ "$ch_tables" = 0 ] || fail "ClickHouse is not empty ($ch_tables tables in cyberguard): restore into a new stack"

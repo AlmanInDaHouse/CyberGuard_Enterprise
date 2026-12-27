@@ -6,7 +6,7 @@ import type { Config } from "../../src/config.js";
 import { runPgMigrations } from "../../src/db/migrate.js";
 
 // A Postgres as the bundle starts one (SPEC-023 §Operational §4): its own initialisation, with the
-// five roles, and ingest's migrations run as `cg_ingest_owner`. For the tests whose subject is what
+// seven roles, and ingest's migrations run as `cg_ingest_owner`. For the tests whose subject is what
 // ingest's runtime role may do.
 
 const INIT = join(
@@ -25,6 +25,8 @@ const PASSWORDS = {
   cg_ingest: "runtime-ingest",
   cg_api_owner: "runtime-api-owner",
   cg_api: "runtime-api",
+  cg_ai_owner: "runtime-ai-owner",
+  cg_ai: "runtime-ai",
 } as const;
 
 export interface RuntimePostgres {
@@ -47,6 +49,8 @@ export async function startRuntimePostgres(suite: Config): Promise<RuntimePostgr
       CG_PG_INGEST_PASSWORD: PASSWORDS.cg_ingest,
       CG_PG_API_OWNER_PASSWORD: PASSWORDS.cg_api_owner,
       CG_PG_API_PASSWORD: PASSWORDS.cg_api,
+      CG_PG_AI_OWNER_PASSWORD: PASSWORDS.cg_ai_owner,
+      CG_PG_AI_PASSWORD: PASSWORDS.cg_ai,
     })
     .withCopyDirectoriesToContainer([{ source: INIT, target: "/docker-entrypoint-initdb.d" }])
     .withExposedPorts(5432)

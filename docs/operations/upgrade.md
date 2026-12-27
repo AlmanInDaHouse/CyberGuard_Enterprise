@@ -17,7 +17,7 @@ The steps, in order; stop on any nonzero command result:
 3. Run `setup.sh` there and review the added settings.
 4. Pull the newer images.
 5. Stop the dashboard, the api and ingest; take the pre-upgrade backup.
-6. Start the stores and run both migration one-shots, then the steps the newer release adds, with the writers still stopped.
+6. With the writers still stopped, run the step the newer release adds before the migrations, then both migration one-shots, then the other steps it adds.
 7. Start the services and check the installation.
 
 ### Unpack the newer bundle
@@ -106,7 +106,9 @@ Copy both encrypted files off-host and keep `.env` separately, as [backup-and-re
 
 ### Run the migrations with the writers stopped
 
-Start or replace only the stores, then run each one-shot in the foreground. `set -e` stops this block if a command fails. `--no-deps` prevents starting a writer as a dependency; `--force-recreate` runs the newer migration container even when an older one exited successfully.
+First, with the backup done, run the step that the newer release adds before the migrations: [The accounts of the schema `ai`](#the-accounts-of-the-schema-ai-before-the-migrations).
+
+Then start or replace only the stores, and run each one-shot in the foreground. `set -e` stops this block if a command fails. `--no-deps` prevents starting a writer as a dependency; `--force-recreate` runs the newer migration container even when an older one exited successfully.
 
 <!-- upgrade: migrate -->
 
@@ -183,7 +185,133 @@ The stores' initialisation, `postgres/` and `clickhouse/initdb/` in the bundle, 
 
 Two kinds of change need no step: the rights on each Postgres table, which the services' migrations grant and the one-shots run at every `docker compose up`, and the key-value store's ACL file, which its container writes from `.env` at each start. ClickHouse's rights are granted in its initialisation alone, which names their tables, so a ClickHouse right a release adds is a step.
 
-Run each step below after [the migrations](#run-the-migrations-with-the-writers-stopped), with the stores up and the writers still stopped, and before [the start](#start-and-check-the-newer-release). A step changes nothing when it runs again, or on an installation that already has what it sets.
+[The first step](#the-accounts-of-the-schema-ai-before-the-migrations) runs after the backup and before the migrations. Run each other step below after [the migrations](#run-the-migrations-with-the-writers-stopped), with the stores up and the writers still stopped, and before [the start](#start-and-check-the-newer-release). A step changes nothing when it runs again, or on an installation that already has what it sets.
+
+#### The accounts of the schema `ai`, before the migrations
+
+A bundle whose `postgres/20-schemas.sql` creates the schema `ai` makes, in each store, the accounts of SPEC-039 §Data contracts §3. In Postgres: the roles `cg_ai_owner` and `cg_ai`, the schema, which the first owns, and the rights the other services' pairs of roles have. In ClickHouse: the user `cg_ai`, and the view it reads, `cyberguard_ai.cges_events`, with the view's own user `cg_ai_view`, its row policy and the two users' settings profiles. An installation from before has none of them.
+
+This step runs before the migrations, and the others here after them. One of ingest's migrations gives `cg_ai` two rights in the schema `ingest`, and where the role does not exist it skips them for good: no later run gives them.
+
+`setup.sh` has added the three passwords to `.env` ([above](#run-setupsh-in-the-newer-directory)). The first command starts the stores of the newer bundle, which hands them to their containers. Postgres's own client then runs the statements as the superuser, and reads the two passwords from its container's environment, so that they are on no command line:
+
+<!-- upgrade: ai-postgres -->
+
+```sh
+set -e
+docker compose up -d --wait postgres clickhouse
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d cyberguard <<'SQL'
+\getenv ai_owner CG_PG_AI_OWNER_PASSWORD
+\getenv ai_runtime CG_PG_AI_PASSWORD
+SELECT format('CREATE ROLE cg_ai_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', :'ai_owner')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cg_ai_owner') \gexec
+SELECT format('CREATE ROLE cg_ai LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', :'ai_runtime')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cg_ai') \gexec
+SET client_min_messages = warning;
+CREATE SCHEMA IF NOT EXISTS ai AUTHORIZATION cg_ai_owner;
+GRANT USAGE ON SCHEMA ai TO cg_ai;
+GRANT CONNECT ON DATABASE cyberguard TO cg_ai_owner, cg_ai;
+GRANT EXECUTE ON FUNCTION
+  pg_advisory_lock(bigint), pg_advisory_lock(integer, integer),
+  pg_advisory_lock_shared(bigint), pg_advisory_lock_shared(integer, integer),
+  pg_advisory_xact_lock(bigint), pg_advisory_xact_lock(integer, integer),
+  pg_advisory_xact_lock_shared(bigint), pg_advisory_xact_lock_shared(integer, integer),
+  pg_try_advisory_lock(bigint), pg_try_advisory_lock(integer, integer),
+  pg_try_advisory_lock_shared(bigint), pg_try_advisory_lock_shared(integer, integer),
+  pg_try_advisory_xact_lock(bigint), pg_try_advisory_xact_lock(integer, integer),
+  pg_try_advisory_xact_lock_shared(bigint), pg_try_advisory_xact_lock_shared(integer, integer)
+TO cg_ai_owner;
+SQL
+```
+
+Then ClickHouse's, as the administrator, whose name and password its client reads from the container's environment. The container's shell writes the new user's password there as its SHA-256:
+
+<!-- upgrade: ai-clickhouse -->
+
+```sh
+docker compose exec -T clickhouse sh -eu <<'STEP'
+ai_hash=$(printf '%s' "${CG_CH_AI_PASSWORD:?}" | sha256sum | cut -d ' ' -f 1)
+clickhouse-client --multiquery <<SQL
+CREATE DATABASE IF NOT EXISTS cyberguard_ai;
+CREATE USER IF NOT EXISTS cg_ai_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_ai_view_limits SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_ai_view;
+CREATE ROW POLICY IF NOT EXISTS cg_ai_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_ai_view;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_command_line, process_user_uid, process_cmd_line_redacted,
+  process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, src_hostname
+) ON cyberguard.cges_events TO cg_ai_view;
+CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
+  org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
+  time DateTime64(9, 'UTC'), arrived_at DateTime64(3, 'UTC'),
+  process_pid UInt32, process_uid String, process_name String, image_file_name String,
+  process_parent_pid Nullable(UInt32), process_command_line String, process_user_uid String,
+  process_cmd_line_redacted Bool, process_cmd_line_possibly_truncated Bool,
+  process_kernel_record_unavailable Bool,
+  src_ip String, src_port UInt16, dst_ip String, dst_port UInt16,
+  net_protocol String, net_direction String,
+  user_uid String, user_name String, user_domain String, logon_type_id UInt8,
+  status_id UInt8, status_code String, status_detail String,
+  auth_protocol String, src_hostname String
+) DEFINER = cg_ai_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_command_line, process_user_uid, process_cmd_line_redacted,
+  process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, src_hostname
+FROM cyberguard.cges_events;
+CREATE USER IF NOT EXISTS cg_ai IDENTIFIED WITH sha256_hash BY '$ai_hash' DEFAULT DATABASE cyberguard_ai SETTINGS readonly = 2;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_ai_limits SETTINGS max_execution_time = 60 MAX 60 TO cg_ai;
+GRANT SELECT ON cyberguard_ai.cges_events TO cg_ai;
+SQL
+STEP
+```
+
+Besides the lines of `docker compose` about the containers, neither prints anything. Then check what the two stores hold:
+
+<!-- upgrade: ai-check -->
+
+```sh
+docker compose exec -T postgres psql -At -U postgres -d cyberguard <<'SQL'
+SELECT rolname, rolcanlogin, rolsuper OR rolcreatedb OR rolcreaterole,
+       has_database_privilege(oid, 'cyberguard', 'CONNECT'),
+       has_schema_privilege(oid, 'ai', 'USAGE'), has_schema_privilege(oid, 'ai', 'CREATE'),
+       has_function_privilege(oid, 'pg_try_advisory_lock(bigint)', 'EXECUTE')
+  FROM pg_roles WHERE rolname IN ('cg_ai', 'cg_ai_owner') ORDER BY rolname;
+SQL
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+SHOW CREATE USER cg_ai, cg_ai_view;
+SHOW GRANTS FOR cg_ai;
+SHOW GRANTS FOR cg_ai_view;
+SHOW CREATE SETTINGS PROFILE cg_ai_limits;
+SHOW CREATE SETTINGS PROFILE cg_ai_view_limits;
+SHOW CREATE ROW POLICY cg_ai_event_classes ON cyberguard.cges_events;
+EXISTS VIEW cyberguard_ai.cges_events;
+SQL
+```
+
+It prints the two roles, each with whether it signs in, whether it has a power of the superuser's, whether it connects to the database, uses the schema, creates in it and takes an advisory lock; then ClickHouse's two users, their rights with the columns in alphabetical order, their profiles, the row policy, and `1` for the view:
+
+```text
+cg_ai|t|f|t|t|f|f
+cg_ai_owner|t|f|t|t|t|t
+CREATE USER cg_ai IDENTIFIED WITH sha256_password DEFAULT DATABASE cyberguard_ai SETTINGS readonly = 2
+CREATE USER cg_ai_view IDENTIFIED WITH sha256_password HOST NONE
+GRANT SELECT ON cyberguard_ai.cges_events TO cg_ai
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, class_uid, dst_ip, dst_port, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_cmd_line_possibly_truncated, process_cmd_line_redacted, process_command_line, process_kernel_record_unavailable, process_name, process_parent_pid, process_pid, process_uid, process_user_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_ai_view
+CREATE SETTINGS PROFILE `cg_ai_limits` SETTINGS max_execution_time = 60. MAX 60. TO cg_ai
+CREATE SETTINGS PROFILE `cg_ai_view_limits` SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_ai_view
+CREATE ROW POLICY cg_ai_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_ai_view
+1
+```
+
+Stop if it prints anything else, and keep the writers stopped. If a block failed, remove the cause and run it again. When the migrations have already run without the role, this step still makes the rest, and `cg_ai` lacks its two rights in `ingest`. The superuser can give them by hand, `GRANT USAGE ON SCHEMA ingest TO cg_ai` and `GRANT SELECT (agent_id, hostname) ON ingest.agents TO cg_ai`; nothing else of the release needs them.
 
 #### The api's ClickHouse user reads connections and logons
 
@@ -211,9 +339,10 @@ SHOW CREATE SETTINGS PROFILE cg_api_limits;
 SQL
 ```
 
-It prints the table's two row policies, `cg_api_event_classes` and `cg_every_row`, which lets ingest and the administrator read every row, `cg_api_process_activity` no longer among them; then the policy and the profile as ClickHouse keeps them:
+It prints the table's row policies, [the first step](#the-accounts-of-the-schema-ai-before-the-migrations)'s `cg_ai_event_classes`, `cg_api_event_classes`, and `cg_every_row`, which lets ingest and the administrator read every row, `cg_api_process_activity` no longer among them; then the policy and the profile as ClickHouse keeps them:
 
 ```text
+cg_ai_event_classes
 cg_api_event_classes
 cg_every_row
 CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api

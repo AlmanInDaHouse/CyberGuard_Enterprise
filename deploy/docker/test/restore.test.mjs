@@ -29,7 +29,8 @@ case "$args" in
     [ "$reads" -le "$(wc -l < "$STUB/mutations")" ] || reads=$(wc -l < "$STUB/mutations")
     sed -n "\${reads}p" "$STUB/mutations"
     ;;
-  *"FROM pg_tables"* | *"FROM system.tables"*) echo 0 ;;
+  *"FROM pg_tables"*) cat "$STUB/tables" 2>/dev/null || echo 0 ;;
+  *"FROM system.tables"*) echo 0 ;;
   *pg_restore* | *"cat > /backups/"*) cat > /dev/null ;;
 esac
 `;
@@ -43,7 +44,7 @@ const SLOW = "2\t40\t";
 const FAILING = "1\t3\tcges_quarantine (ClickHouse error 6, CANNOT_PARSE_TEXT)";
 
 /** restore.sh in a copy of the bundle: its status, its own lines, and docker's calls. */
-function restore({ mutations = [DONE], fail = [] } = {}) {
+function restore({ mutations = [DONE], fail = [], tables = 0 } = {}) {
   const dir = copyBundle();
   const stub = join(dir, "stub");
   mkdirSync(stub);
@@ -52,6 +53,7 @@ function restore({ mutations = [DONE], fail = [] } = {}) {
     chmodSync(join(stub, name), 0o755);
   }
   writeFileSync(join(stub, "mutations"), mutations.map((line) => `${line}\n`).join(""));
+  if (tables > 0) writeFileSync(join(stub, "tables"), `${tables}\n`);
   if (fail.length > 0) writeFileSync(join(stub, "fail"), fail.map((line) => `${line}\n`).join(""));
   writeFileSync(join(dir, ".env"), "CG_BACKUP_PASSPHRASE=stand-in\n");
   for (const file of ["pg.gpg", "ch.gpg"]) writeFileSync(join(dir, file), "encrypted");
@@ -111,6 +113,20 @@ test("cmdline_ac_020: the one-shots, then both tables' time-to-live, then the st
   const expected = block[1].trimEnd().split("\n");
   assert.equal(r.lines.length, expected.length, r.lines.join("\n"));
   expected.forEach((line, i) => assert.match(r.lines[i], pattern(line)));
+});
+
+// SPEC-039 §Operational §12: the AI's schema counts too.
+test("deploy_ac_012: a table in ingest, api or ai is a server that is not empty: nothing is stopped or restored", { skip: !HAS_SH && "needs sh" }, () => {
+  const r = restore({ tables: 3 });
+  assert.equal(r.status, 1, r.output);
+  const last = r.lines.at(-1);
+  assert.equal(last, "restore.sh: Postgres is not empty (3 tables in ingest, api and ai): restore into a new stack");
+  assert.equal(documented(last).length, 1, last);
+  const counted = r.calls.filter((call) => call.includes("FROM pg_tables"));
+  assert.equal(counted.length, 1);
+  assert.match(counted[0], /schemaname IN \('ingest', 'api', 'ai'\)/);
+  for (const text of ["compose stop", "pg_restore", "RESTORE DATABASE"]) assert.equal(at(r.calls, text), -1, text);
+  assert.equal(started(r.calls), false);
 });
 
 test("cmdline_ac_020: a slow mutation is waited for, however long, with its progress on the output", { skip: !HAS_SH && "needs sh" }, () => {

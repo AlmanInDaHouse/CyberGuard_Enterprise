@@ -183,7 +183,7 @@ The second run fills each empty secret with 32 random bytes in lowercase hexadec
 <!-- deploy_ac_021: output-secrets -->
 
 ```text
-setup.sh: filled: CG_PG_SUPERUSER_PASSWORD CG_PG_INGEST_OWNER_PASSWORD CG_PG_INGEST_PASSWORD CG_PG_API_OWNER_PASSWORD CG_PG_API_PASSWORD CG_CH_ADMIN_PASSWORD CG_CH_INGEST_PASSWORD CG_CH_API_PASSWORD CG_REDIS_INGEST_PASSWORD CG_REDIS_API_PASSWORD CG_INGEST_CA_PASSPHRASE CG_API_DB_ENC_PASSPHRASE CG_API_FORENSIC_PASSPHRASE CG_BACKUP_PASSPHRASE
+setup.sh: filled: CG_PG_SUPERUSER_PASSWORD CG_PG_INGEST_OWNER_PASSWORD CG_PG_INGEST_PASSWORD CG_PG_API_OWNER_PASSWORD CG_PG_API_PASSWORD CG_PG_AI_OWNER_PASSWORD CG_PG_AI_PASSWORD CG_CH_ADMIN_PASSWORD CG_CH_INGEST_PASSWORD CG_CH_API_PASSWORD CG_CH_AI_PASSWORD CG_REDIS_INGEST_PASSWORD CG_REDIS_API_PASSWORD CG_INGEST_CA_PASSPHRASE CG_API_DB_ENC_PASSPHRASE CG_API_FORENSIC_PASSPHRASE CG_BACKUP_PASSPHRASE
 ```
 
 While a hostname is empty, or `provided` mode lacks a TLS file, it changes nothing, names what is missing (for instance `setup.sh: missing: tls/dashboard.crt tls/dashboard.key`) and exits with status 1. Once the secrets are filled, a further run changes nothing and prints `setup.sh: nothing to fill`. When you replace `tls/dashboard.key` later, run `sh setup.sh` again, which gives the new key to the proxy's user ([configuration](configuration.md)).
