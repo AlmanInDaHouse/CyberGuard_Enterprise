@@ -92,7 +92,16 @@ function poolOf(url: string, max = 4): pg.Pool {
   return pool;
 }
 
-export async function startStores(): Promise<{ stores: Stores; stop(): Promise<void> }> {
+export interface StartedStores {
+  stores: Stores;
+  postgres: StartedTestContainer;
+  clickhouse: StartedTestContainer;
+  stop(): Promise<void>;
+}
+
+/** `ports` are the host's, for a test that stops a store and starts it again: Docker gives another
+ *  port at each start to a container that asks for none. */
+export async function startStores(ports?: { pg: number; ch: number }): Promise<StartedStores> {
   const started: StartedTestContainer[] = [];
   const stop = async () => {
     await Promise.all(started.map((c) => c.stop()));
@@ -117,7 +126,7 @@ export async function startStores(): Promise<{ stores: Stores; stop(): Promise<v
             target: "/docker-entrypoint-initdb.d",
           },
         ])
-        .withExposedPorts(5432)
+        .withExposedPorts(ports ? { container: 5432, host: ports.pg } : 5432)
         .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
         .start()
         .then((c) => {
@@ -140,7 +149,7 @@ export async function startStores(): Promise<{ stores: Stores; stop(): Promise<v
             target: "/docker-entrypoint-initdb.d",
           },
         ])
-        .withExposedPorts(8123)
+        .withExposedPorts(ports ? { container: 8123, host: ports.ch } : 8123)
         .withWaitStrategy(Wait.forHttp("/ping", 8123).forStatusCode(200))
         .start()
         .then((c) => {
@@ -183,7 +192,7 @@ export async function startStores(): Promise<{ stores: Stores; stop(): Promise<v
     } finally {
       await admin.close();
     }
-    return { stores, stop };
+    return { stores, postgres, clickhouse, stop };
   } catch (err) {
     await stop();
     throw err;

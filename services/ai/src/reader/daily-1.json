@@ -1,0 +1,65 @@
+{
+  "id": "daily-1",
+  "events": [
+    {
+      "name": "opens_a_note",
+      "class": "process",
+      "text": "class: process\nactivity: launch\nseen: many\npart_of_day: working-hours\ncomputer: <host-1>\nuser: <sid-1 account>\nimage: %WINDIR%\\System32\\notepad.exe\nparent_image: %WINDIR%\\explorer.exe\ncommand_line: \"%WINDIR%\\System32\\notepad.exe\" %PROFILE%\\<user-1>\\Documents\\<name-1 length=1-4 kind=letters random=no>.txt"
+    },
+    {
+      "name": "a_service_host",
+      "class": "process",
+      "text": "class: process\nactivity: launch\nseen: many\npart_of_day: working-hours\ncomputer: <host-1>\nuser: <sid-1 local-system>\nimage: %WINDIR%\\System32\\svchost.exe\nparent_image: %WINDIR%\\System32\\services.exe\ncommand_line: %WINDIR%\\System32\\svchost.exe -k netsvcs -p"
+    },
+    {
+      "name": "erases_the_shadow_copies",
+      "class": "process",
+      "text": "class: process\nactivity: launch\nseen: never\npart_of_day: night\ncomputer: <host-1>\nuser: <sid-1 account>\nimage: %WINDIR%\\System32\\vssadmin.exe\nparent_image: %WINDIR%\\System32\\cmd.exe\ncommand_line: vssadmin.exe delete shadows /all /quiet"
+    },
+    {
+      "name": "a_document_starts_a_script",
+      "class": "process",
+      "text": "class: process\nactivity: launch\nseen: never\npart_of_day: night\ncomputer: <host-1>\nuser: <sid-1 account>\nimage: %WINDIR%\\System32\\wscript.exe\nparent_image: %PROGRAMFILES%\\Microsoft Office\\root\\Office16\\winword.exe\ncommand_line: wscript.exe <text length=9-16 kind=symbols entropy=low> %TEMP%\\<name-1 length=5-8 kind=letters random=no>.txt"
+    },
+    {
+      "name": "a_browser_opens_a_page",
+      "class": "network",
+      "text": "class: network\nactivity: open\nseen: many\npart_of_day: working-hours\ncomputer: <host-1>\nimage: %PROGRAMFILES%\\Google\\Chrome\\Application\\chrome.exe\ndirection: outbound\nprotocol: tcp\nsource: <address-1 private>\nsource_port: dynamic\ndestination: <address-2 public>\ndestination_port: 443"
+    },
+    {
+      "name": "a_name_is_looked_up",
+      "class": "network",
+      "text": "class: network\nactivity: open\nseen: many\npart_of_day: working-hours\ncomputer: <host-1>\nimage: %WINDIR%\\System32\\svchost.exe\ndirection: outbound\nprotocol: tcp\nsource: <address-1 private>\nsource_port: dynamic\ndestination: <address-2 private>\ndestination_port: 53"
+    },
+    {
+      "name": "a_script_host_calls_out",
+      "class": "network",
+      "text": "class: network\nactivity: open\nseen: never\npart_of_day: night\ncomputer: <host-1>\nimage: %WINDIR%\\System32\\wscript.exe\ndirection: outbound\nprotocol: tcp\nsource: <address-1 private>\nsource_port: dynamic\ndestination: <address-2 public>\ndestination_port: 8080"
+    },
+    {
+      "name": "a_note_calls_another_computer",
+      "class": "network",
+      "text": "class: network\nactivity: open\nseen: never\npart_of_day: night\ncomputer: <host-1>\nimage: %WINDIR%\\System32\\notepad.exe\ndirection: outbound\nprotocol: tcp\nsource: <address-1 private>\nsource_port: dynamic\ndestination: <address-2 private>\ndestination_port: 445"
+    },
+    {
+      "name": "a_person_signs_in",
+      "class": "logon",
+      "text": "class: logon\nactivity: logon\nseen: many\npart_of_day: working-hours\ncomputer: <host-1>\nsource: <address-1 loopback>\nlogon_type: 2 interactive\noutcome: success\nauth: Negotiate\naccount: <user-1>\naccount_id: <sid-1 domain-user>"
+    },
+    {
+      "name": "a_person_unlocks",
+      "class": "logon",
+      "text": "class: logon\nactivity: logon\nseen: many\npart_of_day: working-hours\ncomputer: <host-1>\nsource: <address-1 loopback>\nlogon_type: 7 unlock\noutcome: success\nauth: Negotiate\naccount: <user-1>\naccount_id: <sid-1 domain-user>"
+    },
+    {
+      "name": "a_remote_desktop_from_outside",
+      "class": "logon",
+      "text": "class: logon\nactivity: logon\nseen: never\npart_of_day: night\ncomputer: <host-1>\nsource: <address-1 public>\nlogon_type: 10 remote-interactive\noutcome: success\nauth: Negotiate\naccount: <user-1>\naccount_id: <sid-1 domain-user>"
+    },
+    {
+      "name": "a_password_fails_from_outside",
+      "class": "logon",
+      "text": "class: logon\nactivity: logon\nseen: never\npart_of_day: night\ncomputer: <host-1>\nsource: <address-1 public>\nlogon_type: 3 network\noutcome: failure\nstatus: 0xc000006d\nsub_status: 0xc000006a\nauth: NTLM\nworkstation: <host-2>\naccount: <user-1>\naccount_id: <sid-1 domain-user>"
+    }
+  ]
+}
