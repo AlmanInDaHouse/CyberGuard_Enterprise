@@ -1,0 +1,34 @@
+{
+  "id": "SC100",
+  "title": "PowerShell decodes base64 and runs it",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.powershell_runs_decoded_text",
+  "description": "Positive: powershell.exe turns the base64 of Get-Date back into text and gives it to iex. rule.powershell_runs_decoded_text matches, and exactly one alert is emitted with final_score 0.7; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 9200,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 9201,
+        "process_parent_pid": 9200,
+        "process_command_line": "powershell.exe -Command \"$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('R2V0LURhdGU=')); iex $t\""
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.powershell_runs_decoded_text",
+    "detection_source": "rule",
+    "final_score": 0.7
+  }
+}

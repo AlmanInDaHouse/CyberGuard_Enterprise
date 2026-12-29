@@ -1,0 +1,31 @@
+{
+  "id": "SC123",
+  "title": "Installed program registers its service (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.service_runs_shell_or_user_file",
+  "description": "False-positive: sc.exe creates a service whose program is under Program Files and whose settings are in ProgramData. rule.service_runs_shell_or_user_file must not fire, and no other rule of the 69 fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7230,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "sc.exe",
+        "image_file_name": "C:\\Windows\\System32\\sc.exe",
+        "process_pid": 7231,
+        "process_parent_pid": 7230,
+        "process_command_line": "sc create ExampleSync binPath= \"\\\"C:\\Program Files\\Example\\sync.exe\\\" --config C:\\ProgramData\\Example\\sync.json\" start= auto"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

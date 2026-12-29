@@ -139,6 +139,11 @@ impl Agent {
             self.fed.ring.enqueue_or_drop(connection(n));
         }
         self.fed.launch(WAITING);
+        self.behind(before, after);
+    }
+
+    /// `after` more events, behind the `before` ones and the Launch.
+    fn behind(&self, before: usize, after: usize) {
         for n in 0..after {
             match n % 3 {
                 0 => self.fed.ring.enqueue_or_drop(connection(before + n)),
@@ -152,6 +157,20 @@ impl Agent {
                 }
             };
         }
+    }
+
+    /// The identifiers of the events in the ring, the oldest first.
+    fn buffered(&self) -> Vec<Value> {
+        self.fed
+            .ring
+            .snapshot_events()
+            .iter()
+            .map(|event| match (event.as_process(), event.as_network()) {
+                (Some(event), _) => json!(event.event_id),
+                (_, Some(event)) => json!(event.event_id),
+                _ => json!(event.as_logon().expect("a logon").event_id),
+            })
+            .collect()
     }
 }
 
@@ -258,18 +277,18 @@ async fn cmdline_ac_004_with_the_loop_idle_it_goes_with_the_next_post_due() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cmdline_ac_004_no_later_event_leaves_before_it() {
     let agent = Agent::started(NO_TICK).await;
-    agent.around(5, MAX_BATCH_EVENTS + 100);
-    let buffered: Vec<Value> = agent
-        .fed
-        .ring
-        .snapshot_events()
-        .iter()
-        .map(|event| match (event.as_process(), event.as_network()) {
-            (Some(event), _) => json!(event.event_id),
-            (_, Some(event)) => json!(event.event_id),
-            _ => json!(event.as_logon().expect("a logon").event_id),
-        })
-        .collect();
+    // Six events make no POST due, so none has been taken when they are read.
+    // Once more than 1024 wait the loop takes the first five one by one, at
+    // its own pace: what is read then counts from the Launch on, which holds
+    // all that is behind it.
+    agent.around(5, 0);
+    let mut buffered = agent.buffered();
+    assert_eq!(buffered.len(), 6);
+    let launch = buffered.pop().expect("the Launch");
+    agent.behind(5, MAX_BATCH_EVENTS + 100);
+    let held = agent.buffered().into_iter().skip_while(|id| *id != launch);
+    buffered.extend(held);
+    assert_eq!(buffered.len(), 6 + MAX_BATCH_EVENTS + 100);
     let ids = |envelope: &Value| -> Vec<Value> {
         common::envelope_events(envelope)
             .iter()

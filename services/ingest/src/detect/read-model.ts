@@ -163,8 +163,8 @@ function minusSeconds(time: string, seconds: number): string {
  * src_ip, logon_type_id, …), NEVER the OCSF names (cmd_line / file / user /
  * parent_process), which are not columns. A process's command line, its user's SID and
  * their three markers are projected for class 1007 (SPEC-021 §Data contracts §6): they live
- * in the cycle's memory alone, no rule reads them (roadmap §B3), and no alert, incident,
- * notification, playbook record or log line takes them. Not projected: subject_user_sid,
+ * in the cycle's memory alone, a rule reads the line and no other of them (SPEC-040 §Data
+ * contracts §1), and no alert, incident, notification, playbook record or log line takes them. Not projected: subject_user_sid,
  * which holds nothing (ADR-0020 §3), and a logon's user_domain, elevated_token and
  * auth_protocol_id, which no rule field reads (SPEC-030 §Data contracts §1). A logon's
  * user_uid and user_name are projected for SPEC-031's suppressions and matched attributes
@@ -291,7 +291,7 @@ function normalize(
     imageFileName: row.image_file_name,
     parentPid: row.process_parent_pid,
     parentImage: parentImages.get(row) ?? null,
-    // SPEC-021's, outside the rule vocabulary (§Data contracts §6).
+    // SPEC-021's (§Data contracts §6): a rule reads the line alone (SPEC-040 §Data contracts §1).
     commandLine: orNull(row.process_command_line),
     processUserUid: orNull(row.process_user_uid),
     cmdLineRedacted: row.process_cmd_line_redacted,

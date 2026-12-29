@@ -9,14 +9,12 @@ import { rawRule } from "./helpers/eval.js";
 const rejects = (detection: unknown, over?: Record<string, unknown>) =>
   expect(() => parseRule(rawRule(detection, over))).toThrow(UnsupportedRuleError);
 
-// The message is SPEC-021 §Data contracts §6's (cmdline_ac_011).
-test("CommandLine and User fields are rejected with a §B3 pointer", () => {
-  expect(() =>
-    parseRule(rawRule({ selection: { "CommandLine|contains": ["-enc"] }, condition: "selection" })),
-  ).toThrow(/not in the rule vocabulary.*§B3/);
+// SPEC-040 §Data contracts §1: CommandLine is a field since, with modifiers of its own
+// (cmdrule_ac_002, cmdrule_ac_003); User stays out (its §Out of scope).
+test("a User field is rejected, naming SPEC-040", () => {
   expect(() =>
     parseRule(rawRule({ selection: { "User|endswith": ["x"] }, condition: "selection" })),
-  ).toThrow(/not in the rule vocabulary.*§B3/);
+  ).toThrow(/not in the rule vocabulary.*SPEC-040/);
 });
 
 test("any other field is rejected", () => {
@@ -24,7 +22,7 @@ test("any other field is rejected", () => {
   rejects({ selection: { CommandLineFoo: ["x"] }, condition: "selection" });
 });
 
-test("a modifier outside the four is rejected", () => {
+test("a modifier outside the subset is rejected", () => {
   expect(() =>
     parseRule(rawRule({ selection: { "Image|re": ["x"] }, condition: "selection" })),
   ).toThrow(/modifier/);

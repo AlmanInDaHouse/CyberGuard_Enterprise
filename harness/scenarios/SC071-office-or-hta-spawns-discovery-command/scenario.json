@@ -4,7 +4,7 @@
   "track": "rule",
   "expected_detection_source": "rule",
   "rule_id": "rule.office_or_hta_spawns_discovery_command",
-  "description": "Positive: EXCEL.EXE starts whoami.exe directly, a macro reading who runs it. rule.office_or_hta_spawns_discovery_command matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "description": "Positive: EXCEL.EXE starts whoami.exe directly, a macro reading who runs it. rule.office_or_hta_spawns_discovery_command matches, and exactly one alert is emitted with final_score 0.55; no other rule fires. Run in CI by rules_ac_003 against the whole rule set.",
   "input": {
     "cges_events": [
       {

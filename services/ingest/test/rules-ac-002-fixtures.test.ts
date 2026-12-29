@@ -5,8 +5,15 @@ import { z } from "zod";
 import { correlate, correlationEnds, timeNanos } from "../src/detect/correlate.js";
 import { correlationKey, evaluateRule, loadRules, ruleSelects } from "../src/detect/engine.js";
 import type { NormalizedEvent, SigmaCorrelation, SigmaRule } from "../src/detect/types.js";
-import { NEW_RULES, RULES_WINDOWS_DIR, WAVE2_RULES, WAVE_A_RULES } from "./helpers/detect.js";
+import {
+  NEW_RULES,
+  RULES_WINDOWS_DIR,
+  WAVE2_RULES,
+  WAVE_A_RULES,
+  readsLine,
+} from "./helpers/detect.js";
 import { evt, logonEvt, netEvt } from "./helpers/eval.js";
+import { lineFixtureGaps } from "./helpers/line-fixtures.js";
 
 // SPEC-016 rules_ac_002 — fixtures wired (§Data contracts §3), as SPEC-030
 // v1det_ac_009 amends it (§Data contracts §8): every rule has a
@@ -30,6 +37,11 @@ import { evt, logonEvt, netEvt } from "./helpers/eval.js";
 // first firing end, `short` falls one short, and each other tag's case meets the threshold once
 // what it tests is lifted (the timespan, the groups, the agents, distinct values, the order), or,
 // for `group-by absent`, falls one short and holds an event without a group-by value.
+//
+// SPEC-040 cmdrule_ac_008 amends it (§Data contracts §5): a process_creation case may hold
+// `CommandLine`, a string or null; null, or its absence, is a line not known. The fixture of a rule
+// that reads the line meets minimums of its own (helpers/line-fixtures.ts), beside those of its
+// category.
 
 const RULES_TESTS_DIR = join(RULES_WINDOWS_DIR, "..", "tests");
 
@@ -39,7 +51,12 @@ const DEVICE_FORM = /^\\Device\\HarddiskVolume\d+\\/i;
 // The `event` of a case, per category. A process_creation case keeps both of its keys
 // (SPEC-016); in the other two a field omitted or null is absent (SPEC-030 §8).
 const processCase = z
-  .object({ Image: z.string().min(1), ParentImage: z.string().min(1).nullable() })
+  .object({
+    Image: z.string().min(1),
+    ParentImage: z.string().min(1).nullable(),
+    // SPEC-040 §Data contracts §5.
+    CommandLine: z.string().min(1).nullable().optional(),
+  })
   .strict();
 const networkCase = z
   .object({
@@ -152,7 +169,14 @@ function categoryOf(rule: SigmaRule): Category {
 function caseEvent(category: Category, raw: Record<string, unknown>): NormalizedEvent {
   if (category === "process_creation") {
     const e = processCase.parse(raw);
-    return evt({ activityId: 1, imageFileName: e.Image, parentImage: e.ParentImage });
+    const commandLine = e.CommandLine ?? null;
+    return evt({
+      activityId: 1,
+      imageFileName: e.Image,
+      parentImage: e.ParentImage,
+      commandLine,
+      kernelRecordUnavailable: commandLine === null,
+    });
   }
   if (category === "network_connection") {
     const e = networkCase.parse(raw);
@@ -484,6 +508,11 @@ test.each(
         positives.some((p) => differingFields(n, p).length === 1),
       );
       expect(nearMiss, "a negative case one field away from a positive (a near miss)").toBe(true);
+    }
+
+    // SPEC-040 §Data contracts §5: what a fixture lacks, named; nothing is lacking.
+    if (readsLine(rule)) {
+      expect(lineFixtureGaps(cases)).toEqual([]);
     }
 
     if (category === "process_creation") {

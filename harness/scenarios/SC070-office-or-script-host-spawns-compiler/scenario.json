@@ -4,7 +4,7 @@
   "track": "rule",
   "expected_detection_source": "rule",
   "rule_id": "rule.office_or_script_host_spawns_compiler",
-  "description": "Positive: WINWORD.EXE starts csc.exe, a macro compiling a payload on the host. rule.office_or_script_host_spawns_compiler matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "description": "Positive: WINWORD.EXE starts csc.exe, a macro compiling a payload on the host. rule.office_or_script_host_spawns_compiler matches, and exactly one alert is emitted with final_score 0.5; no other rule fires. Run in CI by rules_ac_003 against the whole rule set.",
   "input": {
     "cges_events": [
       {

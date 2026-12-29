@@ -241,7 +241,7 @@ impl Pass<'_> {
             from
         };
         if has_scheme && start >= to {
-            if to == u.len() && !w.ends_command() {
+            if to == u.len() && !w.is_last() {
                 self.hide_word(words, next);
             }
             return to;

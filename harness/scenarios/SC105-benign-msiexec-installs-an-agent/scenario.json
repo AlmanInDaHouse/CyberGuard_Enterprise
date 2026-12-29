@@ -1,0 +1,31 @@
+{
+  "id": "SC105",
+  "title": "msiexec installs an agent and gives it its server (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.signed_tool_runs_remote_content",
+  "description": "False-positive: msiexec.exe installs a package of this computer whose property is its server's address. rule.signed_tool_runs_remote_content must not fire (the package itself comes from this computer), and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 9210,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "msiexec.exe",
+        "image_file_name": "C:\\Windows\\System32\\msiexec.exe",
+        "process_pid": 9211,
+        "process_parent_pid": 9210,
+        "process_command_line": "msiexec.exe /i \"C:\\Deploy\\agent.msi\" /qn SERVERURL=https://rmm.example.com/ SITE=madrid"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

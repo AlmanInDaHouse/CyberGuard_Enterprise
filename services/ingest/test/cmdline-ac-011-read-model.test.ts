@@ -1,7 +1,6 @@
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
-import { loadRules, parseRule } from "../src/detect/engine.js";
+import { parseRule } from "../src/detect/engine.js";
 import { UnsupportedRuleError } from "../src/detect/errors.js";
 import { runDetectionCycle } from "../src/detect/index.js";
 import { getCursor, readNewEvents } from "../src/detect/read-model.js";
@@ -13,7 +12,7 @@ import {
   insertLogonEvents,
   insertNetworkEvents,
 } from "./helpers/db.js";
-import { RULES_WINDOWS_DIR, detectConfig } from "./helpers/detect.js";
+import { detectConfig } from "./helpers/detect.js";
 import { rawCategoryRule } from "./helpers/eval.js";
 import { bothChannels } from "./helpers/silence.js";
 import {
@@ -24,11 +23,13 @@ import {
   shippedPlaybooks,
   soarHarness,
 } from "./helpers/soar.js";
+import { tablesHolding } from "./helpers/tables.js";
 
 // cmdline_ac_011 — SPEC-021 §Data contracts §6: the forward read carries a process event's line,
-// its user's SID and the three markers, on class 1007 alone; no rule reads them, and one that
-// names the line or the user is refused at load; and a cycle that raises an alert from such an
-// event, groups it, notifies and runs a playbook leaves neither text in Postgres.
+// its user's SID and the three markers, on class 1007 alone; and a cycle that raises an alert
+// from such an event, groups it, notifies and runs a playbook leaves neither text in Postgres.
+// Since SPEC-040 a process_creation rule reads the line (cmdrule_ac_001 to 006); one that names
+// the user, or the line in another category, is refused at load.
 
 const RUN = globalThis.crypto.randomUUID().slice(0, 8);
 const TIME = "2026-12-01 09:00:0";
@@ -157,59 +158,36 @@ describe("cmdline_ac_011 — the read", () => {
   });
 });
 
-describe("cmdline_ac_011 — no rule reads them", () => {
+describe("cmdline_ac_011 — no rule reads the user, nor the line outside process_creation", () => {
+  const load = (category: string, key: string) => () =>
+    parseRule(
+      rawCategoryRule(category, { selection: { [key]: ["alpha"] }, condition: "selection" }),
+    );
+
   test.each(["process_creation", "network_connection", "authentication"])(
-    "a %s rule over the line or the user is refused at load",
+    "a %s rule over the user is refused at load",
     (category) => {
-      for (const [key, field] of [
-        ["CommandLine|contains", "CommandLine"],
-        ["CommandLine", "CommandLine"],
-        ["User", "User"],
-        ["User|endswith", "User"],
-      ] as const) {
-        const load = () =>
-          parseRule(
-            rawCategoryRule(category, { selection: { [key]: ["x"] }, condition: "selection" }),
-          );
-        expect(load).toThrow(UnsupportedRuleError);
-        expect(load).toThrow(
-          `field "${field}" in block "selection" is not in the rule vocabulary; rules over the command line and the user are roadmap §B3`,
+      for (const key of ["User", "User|endswith"]) {
+        expect(load(category, key)).toThrow(UnsupportedRuleError);
+        expect(load(category, key)).toThrow(
+          'field "User" in block "selection" is not in the rule vocabulary: no rule reads the user a process runs as (SPEC-040 §Out of scope)',
         );
       }
     },
   );
 
-  test("the 46 rules load as before", () => {
-    expect(loadRules(RULES_WINDOWS_DIR)).toHaveLength(46);
-  });
+  test.each(["network_connection", "authentication"])(
+    "a %s rule over the line is refused at load",
+    (category) => {
+      for (const key of ["CommandLine", "CommandLine|contains"]) {
+        expect(load(category, key)).toThrow(UnsupportedRuleError);
+        expect(load(category, key)).toThrow(
+          `field "CommandLine" in block "selection" is a "process_creation" field, not a "${category}" one`,
+        );
+      }
+    },
+  );
 });
-
-/**
- * The tables of the shared Postgres one of whose rows holds `text`: every column, whatever its
- * type, is read as the row's text, where a `bytea` prints as hexadecimal.
- */
-async function tablesHolding(text: string): Promise<string[]> {
-  const pool = new pg.Pool({ connectionString: config.INGEST_PG_URL });
-  try {
-    const tables = await pool.query<{ name: string }>(
-      `SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
-        WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1`,
-    );
-    expect(tables.rows.length).toBeGreaterThan(10);
-    const found: string[] = [];
-    for (const { name } of tables.rows) {
-      const r = await pool.query<{ n: string }>(
-        `SELECT count(*) AS n FROM ${name} AS t
-          WHERE strpos(t::text, $1) > 0 OR strpos(t::text, $2) > 0`,
-        [text, Buffer.from(text, "utf8").toString("hex")],
-      );
-      if (Number(r.rows[0]?.n) > 0) found.push(name);
-    }
-    return found;
-  } finally {
-    await pool.end();
-  }
-}
 
 describe("cmdline_ac_011 — nothing kept in Postgres holds them", () => {
   test("an alert, its incident, its notices and its playbook leave neither the line nor the SID", async () => {
@@ -257,9 +235,9 @@ describe("cmdline_ac_011 — nothing kept in Postgres holds them", () => {
     const incidentId = String(channels.posts[0]?.incident_id);
     expect(await getExecutions(config, incidentId)).toHaveLength(1);
 
-    expect(await tablesHolding(folder)).toContain("ingest.alerts");
-    expect(await tablesHolding(line)).toEqual([]);
-    expect(await tablesHolding(sid)).toEqual([]);
+    expect(await tablesHolding(config, folder)).toContain("ingest.alerts");
+    expect(await tablesHolding(config, line)).toEqual([]);
+    expect(await tablesHolding(config, sid)).toEqual([]);
     for (const text of [channels.emails, channels.posts, harness.logs, alert]) {
       expect(JSON.stringify(text)).not.toContain(line);
       expect(JSON.stringify(text)).not.toContain(sid);

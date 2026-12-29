@@ -7,7 +7,9 @@
 //     2026-12-20, V-11 in H3's), citing the trigger's own process, with the rule's severity,
 //     held by an incident it opened or joined; the delay from the trigger's Launch to the
 //     alert's created_at, against the detection driver's interval; the other rules' alerts in the
-//     window; Microsoft Defender's detections of the trigger. Then each rule's verdict.
+//     window, and of them on the trigger's own processes those that a trigger with a command line
+//     does not name (its record's `also`, from lines.json: SPEC-040 §Data contracts §6), which
+//     changes no verdict; Microsoft Defender's detections of the trigger. Then each rule's verdict.
 //   - for the hour: each rule's alerts in the hour, each with its source event, every one a
 //     false positive by construction (E14 step 1), and the hour's events by class.
 //
@@ -415,6 +417,7 @@ function verifyTrigger(t, exp, ctx) {
     delay_over_interval: null,
     other_rules_in_window: [],
     also_fired: [],
+    unnamed_rules: [],
     defender: (t.defender ?? []).map(defenderSummary),
   };
   const blocked = out.defender.length > 0;
@@ -495,6 +498,10 @@ function verifyTrigger(t, exp, ctx) {
   out.also_fired = exp.alerts
     .filter((a) => a.rule_id !== t.rule_id && cites(a, tree))
     .map((a) => ({ alert_id: a.alert_id, rule_id: a.rule_id }));
+  if (Array.isArray(t.also)) {
+    const named = new Set(t.also);
+    out.unnamed_rules = [...new Set(out.also_fired.map((a) => a.rule_id))].filter((id) => !named.has(id));
+  }
   if (matched.length === 0) {
     if (subjects.length === 0) {
       let missing;
@@ -733,6 +740,9 @@ export function formatTriggers(report) {
     lines.push(`  other rules' alerts in the window: ${others || "none"}`);
     if (t.also_fired.length > 0) {
       lines.push(`  of them on its own processes: ${t.also_fired.map((a) => a.rule_id).join(", ")}`);
+    }
+    if (t.unnamed_rules.length > 0) {
+      lines.push(`  not named by the trigger: ${t.unnamed_rules.join(", ")}`);
     }
     lines.push(`  Defender: ${t.defender.length === 0 ? "none" : defenderText(t.defender)}`);
     if (t.reason) lines.push(`  ${t.reason}`);

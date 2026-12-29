@@ -8,9 +8,10 @@ description: >
   off to a shell. msbuild is not a parent here: a build's Exec task runs
   cmd.exe. mshta starting PowerShell is rule.script_host_spawns_powershell's.
   Keys on process image lineage: the DLL, file or script the parent ran is in
-  its command line, which is not visible, and a renamed binary escapes it. A
-  parent started before the agent, or more than 24 h before, does not resolve
-  (SPEC-016 §Operational §1).
+  its command line, which this rule does not read, and a renamed binary escapes
+  it. rule.signed_tool_runs_remote_content reads the line of a parent given an
+  address or script text. A parent started before the agent, or more than 24 h
+  before, does not resolve (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1218/011/
   - https://attack.mitre.org/techniques/T1218/010/

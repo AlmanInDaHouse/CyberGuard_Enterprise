@@ -1,0 +1,34 @@
+{
+  "id": "SC128",
+  "title": "Account added to the local administrators",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.account_added_to_administrators",
+  "description": "Positive: net.exe adds an account to the computer's administrators. rule.account_added_to_administrators matches, and exactly one alert is emitted with final_score 0.65; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7280,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "net.exe",
+        "image_file_name": "C:\\Windows\\System32\\net.exe",
+        "process_pid": 7281,
+        "process_parent_pid": 7280,
+        "process_command_line": "net localgroup Administrators bob /add"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.account_added_to_administrators",
+    "detection_source": "rule",
+    "final_score": 0.65
+  }
+}

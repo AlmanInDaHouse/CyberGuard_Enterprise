@@ -5,10 +5,10 @@ description: >
   A browser started a script host or a download tool, or a PDF reader started
   a shell: an exploit, or a drive-by download run. cmd.exe is not a browser's
   child here: Chromium browsers start an extension's native messaging host
-  through cmd.exe, and without the command line, which is not visible, the two
-  look alike. Keys on process image lineage; a browser left open more than
-  24 h, or started before the agent, no longer resolves as a parent (SPEC-016
-  §Operational §1).
+  through cmd.exe, and without the command line, which this rule does not read,
+  the two look alike. Keys on process image lineage; a browser left open more
+  than 24 h, or started before the agent, no longer resolves as a parent
+  (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1203/
   - https://attack.mitre.org/techniques/T1189/

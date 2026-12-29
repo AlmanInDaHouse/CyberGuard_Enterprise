@@ -1,0 +1,85 @@
+title: PowerShell Runs Text It Decodes
+id: rule.powershell_runs_decoded_text
+status: test
+description: >
+  One line of PowerShell turns base64 or compressed text back into a script
+  and runs it, or loads a .NET assembly from bytes, which leaves no file to
+  examine. The names it looks for are .NET's and PowerShell's own, so a
+  renamed PowerShell, and a cmd.exe or a task's command that starts it, match
+  too. Decoding alone does not match: scripts read a setting or write a file
+  so. Nor does an assembly loaded by its name or from its path. Ordinary use
+  is rare outside management agents, hence level high. What passes it by: a
+  text hidden in another way (characters by number, exclusive or, a secure
+  string, a string read backwards); names built from pieces; decoding in one
+  process and running in another; and a script in a file.
+references:
+  - https://attack.mitre.org/techniques/T1140/
+  - https://attack.mitre.org/techniques/T1620/
+  - https://learn.microsoft.com/en-us/dotnet/api/system.convert.frombase64string
+  - https://learn.microsoft.com/en-us/dotnet/api/system.reflection.assembly.load
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  decodes:
+    CommandLine|contains:
+      - 'frombase64string'
+      - 'gzipstream'
+      - 'deflatestream'
+      - 'brotlistream'
+  runs:
+    CommandLine|contains:
+      # iex and what can follow it: iexplore is another word.
+      - 'iex '
+      - 'iex('
+      - 'iex;'
+      - 'iex)'
+      - 'iex}'
+      - 'invoke-expression'
+      - 'invokescript'
+      - 'scriptblock]::create'
+      - '.invoke('
+      - 'start-process'
+      - 'process]::start'
+      - '| powershell'
+      - '|powershell'
+      - '| pwsh'
+      - '|pwsh'
+      - '| cmd'
+      - '|cmd'
+  loads_an_assembly:
+    CommandLine|contains:
+      - 'assembly]::load('
+      - 'currentdomain.load('
+  from_bytes:
+    CommandLine|contains:
+      - 'frombase64string'
+      - '[byte'
+      - 'readallbytes'
+      - 'downloaddata'
+      - 'getbytearrayasync'
+      - 'memorystream'
+      - '.toarray('
+  condition: (decodes and runs) or (loads_an_assembly and from_bytes)
+falsepositives:
+  - Management and deployment agents that send a script packed inside the line.
+  - A build or installation script that carries a small file as base64 and starts it.
+level: high
+tags:
+  - attack.defense-evasion
+  - attack.execution
+  - attack.t1140
+  - attack.t1620
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.7
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+      - execution
+    techniques:
+      - T1140
+      - T1620

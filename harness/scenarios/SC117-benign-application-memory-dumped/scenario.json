@@ -1,0 +1,31 @@
+{
+  "id": "SC117",
+  "title": "Memory of an application dumped (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.credential_memory_dump_command",
+  "description": "False-positive: the same dump tool writes the memory of an application to a file, as a developer does. rule.credential_memory_dump_command must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 11740,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "pd.exe",
+        "image_file_name": "C:\\Tools\\pd.exe",
+        "process_command_line": "pd.exe -accepteula -ma exampletool.exe C:\\Tools\\out",
+        "process_pid": 11741,
+        "process_parent_pid": 11740
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

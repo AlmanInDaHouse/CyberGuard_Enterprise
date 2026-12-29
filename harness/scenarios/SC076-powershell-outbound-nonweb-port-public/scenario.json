@@ -4,7 +4,7 @@
   "track": "rule",
   "expected_detection_source": "rule",
   "rule_id": "rule.powershell_outbound_nonweb_port_public",
-  "description": "Positive: powershell.exe, launched with its process_uid, opens a TCP connection to 203.0.113.50:8081, a public address off 80 and 443. rule.powershell_outbound_nonweb_port_public matches: exactly one alert with final_score 0.55; no other rule of the 46 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "description": "Positive: powershell.exe, launched with its process_uid, opens a TCP connection to 203.0.113.50:8081, a public address off 80 and 443. rule.powershell_outbound_nonweb_port_public matches: exactly one alert with final_score 0.55; no other rule fires. Run in CI by rules_ac_003 against the whole rule set.",
   "input": {
     "cges_events": [
       {

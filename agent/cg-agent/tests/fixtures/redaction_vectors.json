@@ -5864,7 +5864,7 @@
   {
     "group": "a line break: where PowerShell reads on, and where it does not",
     "line": "powershell -c \"$u.SetPassword( # her own\n 'Hunter2')\"",
-    "expected": "powershell -c \"$u.SetPassword( <redacted> <redacted> <redacted>\n '<redacted>')\"",
+    "expected": "powershell -c \"$u.SetPassword( # <redacted> <redacted>\n '<redacted>')\"",
     "redacted": true
   },
   {
@@ -5894,7 +5894,7 @@
   {
     "group": "a line break: where PowerShell reads on, and where it does not",
     "line": "powershell -c \"net user bob x, @'\ny\n'@\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <redacted>'\ny\n'@\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> @'\ny\n'@\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
@@ -5978,31 +5978,31 @@
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x # '\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <redacted> '\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> # '\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x # \\\"\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <redacted> \\\"\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> # \\\"\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x # (\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <redacted> (\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> # (\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x # a,\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <redacted> <redacted>\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> # <redacted>\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x # `\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <redacted> <redacted>\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> # <redacted>\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
@@ -6038,19 +6038,19 @@
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x 'a'# '\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> '<redacted>'<redacted> '\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> '<redacted>'# '\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x <# ' ( #>\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <# '<redacted>\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> <# <redacted> ( #>\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob x --% ' (\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted> <redacted> '<redacted>\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob <redacted> --% '<redacted>\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
@@ -6086,14 +6086,14 @@
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob '`' # it's 'so\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob '<redacted>' <redacted> <redacted> '<redacted>\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"net user bob '<redacted>' # <redacted> '<redacted>\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob @'\na' (\n'@\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"net user bob <redacted>'\na' (\n'@\nsecond.exe h.example run\"",
-    "redacted": true
+    "expected": "powershell -c \"net user bob @'\na' (\n'@\nsecond.exe h.example run\"",
+    "redacted": false
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
@@ -6122,7 +6122,7 @@
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"(net user bob $x#)\nsecond.exe h.example run\"",
-    "expected": "powershell -c \"(net user bob <redacted>\nsecond.exe h.example run\"",
+    "expected": "powershell -c \"(net user bob <redacted>)\nsecond.exe h.example run\"",
     "redacted": true
   },
   {
@@ -6170,13 +6170,13 @@
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"$u.SetPassword( {\nsecond.exe h.example run })\"",
-    "expected": "powershell -c \"$u.SetPassword( <redacted>\nsecond.exe h.example run })\"",
-    "redacted": true
+    "expected": "powershell -c \"$u.SetPassword( {\nsecond.exe h.example run })\"",
+    "redacted": false
   },
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c \"net user bob # -u 'a',\nsecond.exe -p run it\"",
-    "expected": "powershell -c \"net user bob <redacted> -u '<redacted>',\nsecond.exe -p run it\"",
+    "expected": "powershell -c \"net user bob # -u '<redacted>',\nsecond.exe -p run it\"",
     "redacted": true
   },
   {
@@ -6188,7 +6188,7 @@
   {
     "group": "a line break: a quote or a bracket that is none for the shell hides nothing after it",
     "line": "powershell -c net user bob x # '\nsecond.exe h.example run",
-    "expected": "powershell -c net user bob <redacted> <redacted> '\nsecond.exe h.example run",
+    "expected": "powershell -c net user bob <redacted> # '\nsecond.exe h.example run",
     "redacted": true
   },
   {
@@ -6314,7 +6314,7 @@
   {
     "group": "a line break: in quotes, a CR alone, and the rest",
     "line": "powershell -c \"$password = @'\nHunter2\n'@\"",
-    "expected": "powershell -c \"$password = @'<redacted>'<redacted>\"",
+    "expected": "powershell -c \"$password = @'<redacted>'@\"",
     "redacted": true
   },
   {
@@ -6326,8 +6326,8 @@
   {
     "group": "a line break: in quotes, a CR alone, and the rest",
     "line": "powershell -c \"tool.exe --password @'\nHunter2\n'@\"",
-    "expected": "powershell -c \"tool.exe --password <redacted>'\nHunter2\n'@\"",
-    "redacted": true
+    "expected": "powershell -c \"tool.exe --password @'\nHunter2\n'@\"",
+    "redacted": false
   },
   {
     "group": "a line break: in quotes, a CR alone, and the rest",
@@ -6482,7 +6482,7 @@
   {
     "group": "an operator ends the command",
     "line": "powershell -c \"net user bob Hunter2 <# ' #>; second.exe h.example/x run it now\"",
-    "expected": "powershell -c \"net user bob <redacted> <# '<redacted>; second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"net user bob <redacted> <# <redacted> #>; second.exe h.example/x run it now\"",
     "redacted": true
   },
   {
@@ -6506,25 +6506,1099 @@
   {
     "group": "an operator ends the command",
     "line": "powershell -c \"rabbitmqctl add_user bob Hunter2 --% it's |second.exe h.example/x run it now\"",
-    "expected": "powershell -c \"rabbitmqctl add_user bob <redacted> <redacted> <redacted> |second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"rabbitmqctl add_user bob <redacted> --% <redacted> |second.exe h.example/x run it now\"",
     "redacted": true
   },
   {
-    "group": "what still hides a second command",
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
     "line": "powershell -c \"if(1){net user bob Hunter2} second.exe h.example/x run it now\"",
-    "expected": "powershell -c \"if(1){net user bob <redacted> <redacted> <redacted> <redacted> <redacted> <redacted>\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted>} second.exe h.example/x run it now\"",
     "redacted": true
   },
   {
-    "group": "what still hides a second command",
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2}second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted>}second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){ net user bob Hunter2 } second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){ net user bob <redacted> } second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2}else{second.exe h.example/x run it now}\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted>}else{second.exe h.example/x run it now}\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2} net user carol Hunter3 /add\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted>} net user carol <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2}net user carol Hunter3 /add\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted>}net user carol <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2 /add}second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> /add}second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){if(1){net user bob Hunter2}} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){if(1){net user bob <redacted>}} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){foreach($i in 1){net user bob Hunter2}second.exe h.example/x run it now}third.exe a b\"",
+    "expected": "powershell -c \"if(1){foreach($i in 1){net user bob <redacted>}second.exe h.example/x run it now}third.exe a b\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2\n}second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted>\n}second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob 'Hunter2'}second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob '<redacted>'}second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob '}' Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob '}' <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2 # it's }\n} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> # <redacted> }\n} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"<# ' #>if(1){net user bob Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"<# ' #>if(1){net user bob <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2 $v#} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2 \\\"$('\\\"')\\\"} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> \\\"<redacted>\\\"} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2 <# } #>;rasdial vpn bob} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> <# } #>;rasdial vpn bob} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"switch(1){1{net user bob Hunter2}2{second.exe h.example/x run it now}}\"",
+    "expected": "powershell -c \"switch(1){1{net user bob <redacted>}2{second.exe h.example/x run it now}}\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"try{net user bob Hunter2}catch{second.exe a b}finally{third.exe c d}\"",
+    "expected": "powershell -c \"try{net user bob <redacted>}catch{second.exe a b}finally{third.exe c d}\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2 ${a(b}} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){tool --password Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){tool --password <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){tool --password Hunter2}second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){tool --password <redacted>}second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){tool --password=\\\"Hunter 2\\\"}second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){tool --password=\\\"<redacted>\\\"}second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){tool --password} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){tool --password} second.exe h.example/x run it now\"",
+    "redacted": false
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){rabbitmqctl add_user bob Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){rabbitmqctl add_user bob <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){npm config set _auth Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){npm config set _auth <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){echo Hunter2}second.exe h.example/x run|tool.exe --password-stdin\"",
+    "expected": "powershell -c \"if(1){echo <redacted>}second.exe h.example/x run|tool.exe --password-stdin\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(1){net user bob Hunter2 2>&1}second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> 2>&1}second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"if(net user bob Hunter2){second.exe h.example/x run it now}\"",
+    "expected": "powershell -c \"if(net user bob <redacted>){second.exe h.example/x run it now}\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"while(net user bob Hunter2) {second.exe h.example/x run it now}\"",
+    "expected": "powershell -c \"while(net user bob <redacted>) {second.exe h.example/x run it now}\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"& {net user bob Hunter2} h.example/x run it now\"",
+    "expected": "powershell -c \"& {net user bob <redacted>} h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"second.exe (net user bob Hunter2) h.example/x run it now\"",
+    "expected": "powershell -c \"second.exe (net user bob <redacted>) h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"second.exe $(net user bob Hunter2)h.example/x run it now\"",
+    "expected": "powershell -c \"second.exe $(net user bob <redacted>)h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"second.exe (net user bob Hunter2),h.example/x run it now\"",
+    "expected": "powershell -c \"second.exe (net user bob <redacted>),h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"foo {net user bob Hunter2} -End {second.exe h.example/x run it now}\"",
+    "expected": "powershell -c \"foo {net user bob <redacted>} -End {second.exe h.example/x run it now}\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"foo {net user bob Hunter2},{second.exe h.example/x run it now} -x\"",
+    "expected": "powershell -c \"foo {net user bob <redacted>},{second.exe h.example/x run it now} -x\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "powershell -c \"function rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"function rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "cmd /c \"if 1==2 (net user bob Hunter2) else second.exe h.example/x run it now\"",
+    "expected": "cmd /c \"if 1==2 (net user bob <redacted>) else second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "cmd /c \"if 1==2 (net user bob Hunter2) else (second.exe h.example/x run it now)\"",
+    "expected": "cmd /c \"if 1==2 (net user bob <redacted>) else (second.exe h.example/x run it now)\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes ends the command inside it, and the second command stays",
+    "line": "cmd /c \"for %i in (net user bob Hunter2) do second.exe h.example/x run it now\"",
+    "expected": "cmd /c \"for %i in (net user bob <redacted>) do second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user (gc u.txt) Hunter2 /add\"",
+    "expected": "powershell -c \"net user (gc <redacted>) <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user $(whoami) Hunter2 /add\"",
+    "expected": "powershell -c \"net user $(whoami) <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user @{a=1} Hunter2 /add\"",
+    "expected": "powershell -c \"net user @{a=1} <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user bob (echo Hunter2) /add\"",
+    "expected": "powershell -c \"net user bob (echo <redacted>) /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user bob (Hunter2) /add\"",
+    "expected": "powershell -c \"net user bob <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user bob ('Hunter2') /add\"",
+    "expected": "powershell -c \"net user bob ('<redacted>') /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user bob Hun(ter)2 /add\"",
+    "expected": "powershell -c \"net user bob <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"net user bob Hun{ter2 /add\"",
+    "expected": "powershell -c \"net user bob <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"& { net user bob Hun}ter2 }\"",
+    "expected": "powershell -c \"& { net user bob <redacted> }\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"(net user bob Hun)ter2)\"",
+    "expected": "powershell -c \"(net user bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"if(1){net user bob Hunter2} tool --password Hunter3 --x\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted>} tool --password <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"tool (foo a) --password Hunter2 --x\"",
+    "expected": "powershell -c \"tool (foo a) --password <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"tool $(foo a)--password Hunter2 --x\"",
+    "expected": "powershell -c \"tool $(foo a)--password <redacted> --x\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"(echo 'Hun ter2' | docker login --password-stdin)\"",
+    "expected": "powershell -c \"(echo '<redacted>' | docker login --password-stdin)\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"New-LocalUser bob -X {foo a} -Password 'Hunter2'\"",
+    "expected": "powershell -c \"New-LocalUser bob -X {foo a} -Password '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"(foo a).password = 'Hunter2'\"",
+    "expected": "powershell -c \"(foo a).password = '<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"(New-Object -Com X.Y).MapNetworkDrive('Z:','\\\\h\\s',$false,'bob','Hunter2')\"",
+    "expected": "powershell -c \"(New-Object -Com X.Y).MapNetworkDrive('Z:','\\\\h\\s',$false,'bob','<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"Start-Process net -Verb (foo a) -ArgumentList 'user','bob','Hunter2'\"",
+    "expected": "powershell -c \"Start-Process net -Verb (foo a) -ArgumentList 'user','bob','<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "a bracket that closes: the secret after it, or with one in it, still goes",
+    "line": "powershell -c \"& mysql.exe (foo a) @('-u','root','-pHunter2')\"",
+    "expected": "powershell -c \"& mysql.exe (foo a) @('-u','root','-p<redacted>')\"",
+    "redacted": true
+  },
+  {
+    "group": "what another command gives to a program that takes a secret: its name stays",
+    "line": "powershell -c \"net user bob $(second.exe h.example/x run it now) /add\"",
+    "expected": "powershell -c \"net user bob $(second.exe <redacted> <redacted> <redacted> <redacted>) /add\"",
+    "redacted": true
+  },
+  {
+    "group": "what another command gives to a program that takes a secret: its name stays",
+    "line": "powershell -c \"net user bob (second.exe run http://h.example/x)\"",
+    "expected": "powershell -c \"net user bob (second.exe <redacted> http://h.example/x)\"",
+    "redacted": true
+  },
+  {
+    "group": "what another command gives to a program that takes a secret: its name stays",
+    "line": "powershell -c \"tool --password $(second.exe h.example/x) --x\"",
+    "expected": "powershell -c \"tool --password $(second.exe h.example/x) --x\"",
+    "redacted": false
+  },
+  {
+    "group": "what another command gives to a program that takes a secret: its name stays",
+    "line": "powershell -c \"net user bob $(Hunter2) /add\"",
+    "expected": "powershell -c \"net user bob <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "what another command gives to a program that takes a secret: its name stays",
+    "line": "powershell -c \"net user bob $('Hunter2') /add\"",
+    "expected": "powershell -c \"net user bob $('<redacted>') /add\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
     "line": "powershell -c net user bob \"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>;second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2; second.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>; second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2 ; second.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted> ; second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell net user bob \"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "powershell net user bob \"<redacted>;second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"x;second.exe\"",
+    "expected": "powershell -c net user bob \"<redacted>;second.exe\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2|second.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>|second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2\nsecond.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>\nsecond.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2\r\nsecond.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>\r\nsecond.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2;second.exe a;third.exe b c\" d",
+    "expected": "powershell -c net user bob \"<redacted>;second.exe a;third.exe b c\" d",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2;net user carol Hunter3 /add\"",
+    "expected": "powershell -c net user bob \"<redacted>;net user carol <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2;tool --password \\\"Hunter 3\\\" --x\"",
+    "expected": "powershell -c net user bob \"<redacted>;tool --password \\\"<redacted>\\\" --x\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"Hunter2;if(1){net user carol Hunter3} second.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>;if(1){net user carol <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c if(1){net user bob \"Hunter2;if(1){net user carol Hunter3} second.exe a b} third.exe c d\"",
+    "expected": "powershell -c if(1){net user bob \"<redacted>;if(1){net user carol <redacted>} second.exe a b} third.exe c d\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c if(1){net user bob \"Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c if(1){net user bob \"<redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c if(1){net user bob \"Hunter2}\" second.exe h.example/x run it now",
+    "expected": "powershell -c if(1){net user bob \"<redacted>}\" second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c $password=\"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "powershell -c $password=\"<redacted>;second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c tool --password \"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "powershell -c tool --password \"<redacted>;second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c tool --password=\"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "powershell -c tool --password=\"<redacted>;second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c rabbitmqctl add_user bob \"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "powershell -c rabbitmqctl add_user bob \"<redacted>;second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"x \\\"it's\\\";second.exe h.example/x run it now\"",
+    "expected": "powershell -c net user bob \"<redacted>\\\"<redacted>\\\";second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "powershell -c net user bob \"x \"\"it's\"\" \nsecond.exe h.example/x run it now\" \"\"'\"\"",
+    "expected": "powershell -c net user bob \"<redacted>\"\"<redacted>\"\" \nsecond.exe h.example/x run it now\" \"\"'\"\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "pwsh -c net user bob \"Hunter2&second.exe h.example/x run it now\"",
+    "expected": "pwsh -c net user bob \"<redacted>&second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "cmd /c powershell -c net user bob Hunter2;second.exe h.example/x run it now",
+    "expected": "cmd /c powershell -c net user bob <redacted>;second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "cmd /c powershell -c net user bob \"Hunter2;second.exe h.example/x run it now\"",
+    "expected": "cmd /c powershell -c net user bob \"<redacted>;second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "cmd /c \"powershell -c net user bob \"Hunter2;second.exe h.example/x run it now\" & third.exe a b\"",
+    "expected": "cmd /c \"powershell -c net user bob \"<redacted>;second.exe h.example/x run it now\" & third.exe a b\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away hide no second command",
+    "line": "schtasks /create /tn x /tr \"powershell -c net user bob \\\"Hunter2;second.exe h.example/x run it now\\\"\" /sc once",
+    "expected": "schtasks /create /tn x /tr \"powershell -c net user bob \\\"<redacted>;second.exe h.example/x run it now\\\"\" /sc once",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -c net user bob 'Hunter2;x y' /add",
+    "expected": "powershell -c net user bob '<redacted>' /add",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -c net user bob \"Hun ter2\" /add",
+    "expected": "powershell -c net user bob \"<redacted>\" /add",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -c net user bob \"'Hun;ter2'\" /add",
+    "expected": "powershell -c net user bob \"'<redacted>'\" /add",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -c foo \"a;b\" --password \"Hun ter2\"",
+    "expected": "powershell -c foo \"a;b\" --password \"<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -c foo \"a;tool --password Hunter2\" --token Hunter3",
+    "expected": "powershell -c foo \"a;tool --password <redacted>\" --token <redacted>",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell .\\a.ps1 -Password \"Hun&ter2\"",
+    "expected": "powershell .\\a.ps1 -Password \"<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -File a.ps1 -Password \"Hun;ter 2\"",
+    "expected": "powershell -File a.ps1 -Password \"<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -c \"$password='Hunter2;x y'\"",
+    "expected": "powershell -c \"$password='<redacted>'\"",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "powershell -c \"net user bob 'Hunter2;x y'\" foo",
+    "expected": "powershell -c \"net user bob '<redacted>'\" foo",
+    "redacted": true
+  },
+  {
+    "group": "quotes that PowerShell's own command line takes away: the secret still goes",
+    "line": "cmd /c powershell -c foo & tool --password \"Hun;ter2\"",
+    "expected": "cmd /c powershell -c foo & tool --password \"<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell -c net user bob \"Hun;ter2\"",
     "expected": "powershell -c net user bob \"<redacted>\"",
     "redacted": true
   },
   {
-    "group": "what still hides a second command",
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell -c tool --password \"Hun|ter2!\" --x",
+    "expected": "powershell -c tool --password \"<redacted>\" --x",
+    "redacted": true
+  },
+  {
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell anytool -p \"Hun;ter2\" -u bob",
+    "expected": "powershell anytool -p \"<redacted>\" -u bob",
+    "redacted": true
+  },
+  {
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell -c net user bob \"Hunter2;second1\" h.example/x run it now",
+    "expected": "powershell -c net user bob \"<redacted>\" h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell -c net user bob \"Hun;ter\"",
+    "expected": "powershell -c net user bob \"<redacted>;ter\"",
+    "redacted": true
+  },
+  {
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell -c tool --password \"Hun|ter 2\"",
+    "expected": "powershell -c tool --password \"<redacted>|ter 2\"",
+    "redacted": true
+  },
+  {
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell -c net user bob \"Hun;a1(x)\"",
+    "expected": "powershell -c net user bob \"<redacted>;a1(x)\"",
+    "redacted": true
+  },
+  {
+    "group": "in quotes that are taken away, one word with a digit after an operator may be the rest of the secret",
+    "line": "powershell -c net user bob \"Hun;a1\"(x) b",
+    "expected": "powershell -c net user bob \"<redacted>;a1\"(x) b",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
     "line": "powershell -c \"net user bob Hunter2 2>&1# ,\nsecond.exe run\"",
-    "expected": "powershell -c \"net user bob <redacted> 2>&1# ,\n<redacted> <redacted>\"",
+    "expected": "powershell -c \"net user bob <redacted> 2>&1# ,\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"net user bob Hunter2 2>&1#,\nsecond.exe run\"",
+    "expected": "powershell -c \"net user bob <redacted> 2>&1#,\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"net user bob Hunter2 2>&1# (\nsecond.exe run\"",
+    "expected": "powershell -c \"net user bob <redacted> 2>&1# (\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"net user bob Hunter2 2>&1#(\r\nsecond.exe run\"",
+    "expected": "powershell -c \"net user bob <redacted> 2>&1#(\r\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"net user bob Hunter2 *>&1#x (\nsecond.exe run\"",
+    "expected": "powershell -c \"net user bob <redacted> *>&1#x (\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"net user bob Hunter2 3>&1#it's (\nsecond.exe run\"",
+    "expected": "powershell -c \"net user bob <redacted> 3>&1#it's (\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"net user bob Hunter2 2>&1 # (\nsecond.exe run\"",
+    "expected": "powershell -c \"net user bob <redacted> 2>&1 # (\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"if(1){net user bob Hunter2 2>&1# (\nsecond.exe run}\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> 2>&1# (\nsecond.exe run}\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"if(1){net user bob Hunter2 2>&1# }\n}second.exe run it\"",
+    "expected": "powershell -c \"if(1){net user bob <redacted> 2>&1# }\n}second.exe run it\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c \"net user bob Hunter2 2>&1# ,\nnet user carol Hunter3 /add\"",
+    "expected": "powershell -c \"net user bob <redacted> 2>&1# ,\nnet user carol <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment right after a redirection is one, and the next line is another command",
+    "line": "powershell -c net user bob Hunter2 \"2>&1# (\nsecond.exe run\"",
+    "expected": "powershell -c net user bob <redacted> \"<redacted>#<redacted>\nsecond.exe run\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"docker.exe exec function net user bob Hunter2 /add\"",
+    "expected": "powershell -c \"docker.exe exec function net user bob <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"docker.exe exec filter net user bob Hunter2 /add\"",
+    "expected": "powershell -c \"docker.exe exec filter net user bob <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"docker.exe exec workflow net user bob Hunter2 /add\"",
+    "expected": "powershell -c \"docker.exe exec workflow net user bob <redacted> /add\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"docker.exe exec filter mysql -u root -pHunter2\"",
+    "expected": "powershell -c \"docker.exe exec filter mysql -u root -p<redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"tool.exe -filter rasdial vpn bob Hunter2\"",
+    "expected": "powershell -c \"tool.exe -filter rasdial vpn bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"tool.exe C:\\x\\function rasdial vpn bob Hunter2\"",
+    "expected": "powershell -c \"tool.exe C:\\x\\function rasdial vpn bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"tool.exe a|filter net user bob Hunter2\"",
+    "expected": "powershell -c \"tool.exe a|filter net user bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"tool.exe a|\nworkflow net user bob Hunter2\"",
+    "expected": "powershell -c \"tool.exe a|\nworkflow net user bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"tool.exe (filter net user bob Hunter2)\"",
+    "expected": "powershell -c \"tool.exe (filter net user bob <redacted>)\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"& function net user bob Hunter2\"",
+    "expected": "powershell -c \"& function net user bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"return filter net user bob Hunter2\"",
+    "expected": "powershell -c \"return filter net user bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c docker.exe exec filter net user bob Hunter2",
+    "expected": "powershell -c docker.exe exec filter net user bob <redacted>",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c docker.exe exec filter \"net user bob Hunter2;x y\"",
+    "expected": "powershell -c docker.exe exec filter \"net user bob <redacted>;x y\"",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "docker.exe exec filter net user bob Hunter2",
+    "expected": "docker.exe exec filter net user bob <redacted>",
+    "redacted": true
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"x;filter rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"x;filter rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"x\nworkflow rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"x\nworkflow rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"function\nrasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"function\nrasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"if(1){x}filter rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"if(1){x}filter rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"$x = function rasdial {second.exe h.example/x run it now}\"",
+    "expected": "powershell -c \"$x = function rasdial {second.exe h.example/x run it now}\"",
+    "redacted": false
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"$(filter rasdial {second.exe h.example/x run it now})\"",
+    "expected": "powershell -c \"$(filter rasdial {second.exe h.example/x run it now})\"",
+    "redacted": false
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c x;filter \"rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c x;filter \"rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "the name of a function starts nothing where PowerShell reads a statement, and is a word like any other elsewhere",
+    "line": "powershell -c \"x;filter\" rasdial \"{second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"x;filter\" rasdial \"{second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a variable before a bracket in a text runs nothing",
+    "line": "powershell -c \"if(1){net user bob \\\"$$(x\\\"} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob \\\"<redacted>\\\"} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a variable before a bracket in a text runs nothing",
+    "line": "powershell -c \"if(1){net user bob \\\"$?(x\\\"} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob \\\"<redacted>\\\"} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a variable before a bracket in a text runs nothing",
+    "line": "powershell -c \"if(1){net user bob \\\"$^(x\\\"} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob \\\"<redacted>\\\"} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a variable before a bracket in a text runs nothing",
+    "line": "powershell -c \"if(1){net user bob \\\"${a$(b}\\\"} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob \\\"<redacted>\\\"} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a variable before a bracket in a text runs nothing",
+    "line": "powershell -c \"if(1){net user bob \\\"$$$('\\\"')\\\"} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){net user bob \\\"<redacted>\\\"} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "powershell -c tool.exe --password \"Hun;ter2\"|second.exe h.example/x run it now",
+    "expected": "powershell -c tool.exe --password \"<redacted>\"|second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "powershell -c net user bob \"Hun;ter2\"|second.exe h.example/x run it now",
+    "expected": "powershell -c net user bob \"<redacted>\"|second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "pwsh -c tool.exe --password \"Hun;ter2\"&second.exe h.example/x run it now",
+    "expected": "pwsh -c tool.exe --password \"<redacted>\"&second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "pwsh -c tool.exe --password \"Hun;ter2\"&&second.exe h.example/x run it now",
+    "expected": "pwsh -c tool.exe --password \"<redacted>\"&&second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "powershell -c tool.exe --password \"Hun;ter2\">a.txt",
+    "expected": "powershell -c tool.exe --password \"<redacted>\">a.txt",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "powershell -c tool.exe --password \"Hun;ter2\"<a.txt",
+    "expected": "powershell -c tool.exe --password \"<redacted>\"<a.txt",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "cmd /c powershell -c tool.exe --password \"Hun;ter2\"&second.exe h.example/x run it now",
+    "expected": "cmd /c powershell -c tool.exe --password \"<redacted>\"&second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "a word with a digit after a sign goes whole before an operator or a redirection too",
+    "line": "cmd /c powershell -c tool.exe --password \"Hun;ter2\">a.txt",
+    "expected": "cmd /c powershell -c tool.exe --password \"<redacted>\">a.txt",
+    "redacted": true
+  },
+  {
+    "group": "signs alone, and a program whose name begins with a digit",
+    "line": "net user bob $@(){} /add",
+    "expected": "net user bob <redacted> /add",
+    "redacted": true
+  },
+  {
+    "group": "signs alone, and a program whose name begins with a digit",
+    "line": "net user bob \"$@\" /add",
+    "expected": "net user bob \"<redacted>\" /add",
+    "redacted": true
+  },
+  {
+    "group": "signs alone, and a program whose name begins with a digit",
+    "line": "powershell -c \"net user bob '$@()[]' /add\"",
+    "expected": "powershell -c \"net user bob '<redacted>' /add\"",
+    "redacted": true
+  },
+  {
+    "group": "signs alone, and a program whose name begins with a digit",
+    "line": "powershell -c set password=Hun ter \";second.exe a b\"",
+    "expected": "powershell -c set password=<redacted> \";second.exe a b\"",
+    "redacted": true
+  },
+  {
+    "group": "signs alone, and a program whose name begins with a digit",
+    "line": "powershell -c set password=Hunter2 \";second.exe a b\"",
+    "expected": "powershell -c set password=<redacted> \";second.exe a b\"",
+    "redacted": true
+  },
+  {
+    "group": "signs alone, and a program whose name begins with a digit",
+    "line": "powershell -c \"if(1){7z.exe net user bob Hunter2 $v#} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){7z.exe net user bob <redacted> <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "signs alone, and a program whose name begins with a digit",
+    "line": "powershell -c \"if(1){2fast net user bob Hunter2 $v#} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"if(1){2fast net user bob <redacted> <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "the block of a function in the word of its name, and a script quoted six times",
+    "line": "powershell -c \"function f{net user bob Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"function f{net user bob <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "the block of a function in the word of its name, and a script quoted six times",
+    "line": "powershell -c \"filter f{rasdial vpn bob Hunter2} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"filter f{rasdial vpn bob <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "the block of a function in the word of its name, and a script quoted six times",
+    "line": "powershell -c workflow f{net user bob \"Hunter2;x y\"} second.exe h.example/x run it now",
+    "expected": "powershell -c workflow f{net user bob \"<redacted>;x y\"} second.exe h.example/x run it now",
+    "redacted": true
+  },
+  {
+    "group": "the block of a function in the word of its name, and a script quoted six times",
+    "line": "tool.exe x \"tool.exe x \\\"tool.exe x \\\\\\\"tool.exe x \\\\\\\\\\\\\\\"tool.exe x \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"tool.exe x \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"powershell -c set password=Hunter2 hunter3 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\";second.exe a b\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\"\\\\\\\"\\\"\"",
+    "expected": "tool.exe x \"tool.exe x \\\"tool.exe x \\\\\\\"tool.exe x \\\\\\\\\\\\\\\"tool.exe x \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"tool.exe x \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"powershell -c set password=<redacted> \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\";second.exe a b\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\"\\\\\\\"\\\"\"",
+    "redacted": true
+  },
+  {
+    "group": "a password that breaks the script goes whole",
+    "line": "powershell -c \"$p = \\\"Hun$(ter2\\\" | ConvertTo-SecureString -AsPlainText -Force\"",
+    "expected": "powershell -c \"$p = \\\"<redacted>\\\" | ConvertTo-SecureString -AsPlainText -Force\"",
+    "redacted": true
+  },
+  {
+    "group": "a password that breaks the script goes whole",
+    "line": "powershell -c \"New-Object Net.NetworkCredential('u', \\\"Hunter2`\\\")\"",
+    "expected": "powershell -c \"New-Object Net.NetworkCredential('u', \\\"<redacted>\\\")\"",
+    "redacted": true
+  },
+  {
+    "group": "a password that breaks the script goes whole",
+    "line": "powershell -c \"net user bob \\\"Hun$(ter2\\\" /add\"",
+    "expected": "powershell -c \"net user bob \\\"<redacted>\\\" /add\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"<# c #>function rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"<# c #>function rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"<# c #> filter rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"<# c #> filter rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"# c\nfunction rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"# c\nfunction rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"x; <# c #> workflow rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"x; <# c #> workflow rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"if(1){x}<# c #>function rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"if(1){x}<# c #>function rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"& {<# c #>function rasdial {second.exe h.example/x run it now} rasdial}\"",
+    "expected": "powershell -c \"& {<# c #>function rasdial {second.exe h.example/x run it now} rasdial}\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"function <# c #> rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"function <# c #> rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"function # c\nrasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"function # c\nrasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"function<# c #>rasdial {second.exe h.example/x run it now} rasdial\"",
+    "expected": "powershell -c \"function<# c #>rasdial {second.exe h.example/x run it now} rasdial\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"function\nrasdial {second.exe h.example/x run it now} filter cmdkey {third.exe a b c} cmdkey\"",
+    "expected": "powershell -c \"function\nrasdial {second.exe h.example/x run it now} filter cmdkey {third.exe a b c} cmdkey\"",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"<# c #>if(1){net user bob Hunter2 $v#} second.exe h.example/x run it now\"",
+    "expected": "powershell -c \"<# c #>if(1){net user bob <redacted> <redacted>} second.exe h.example/x run it now\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c x \"; <# c #>function\" rasdial {second.exe h.example/x run it now} rasdial",
+    "expected": "powershell -c x \"; <# c #>function\" rasdial {second.exe h.example/x run it now} rasdial",
+    "redacted": false
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"tool.exe <# c #> function net user bob Hunter2\"",
+    "expected": "powershell -c \"tool.exe <# c #> function net user bob <redacted>\"",
+    "redacted": true
+  },
+  {
+    "group": "a comment before a statement, or before the name of a function, is none of it",
+    "line": "powershell -c \"tool.exe a| <# c #> filter net user bob Hunter2\"",
+    "expected": "powershell -c \"tool.exe a| <# c #> filter net user bob <redacted>\"",
     "redacted": true
   },
   {

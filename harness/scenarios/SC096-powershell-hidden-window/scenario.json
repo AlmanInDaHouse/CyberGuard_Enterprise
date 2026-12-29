@@ -1,0 +1,34 @@
+{
+  "id": "SC096",
+  "title": "PowerShell with a hidden window and no policy",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.powershell_hidden_window",
+  "description": "Positive: powershell.exe runs a script with its window hidden and the execution policy bypassed. rule.powershell_hidden_window matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 9192,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 9193,
+        "process_parent_pid": 9192,
+        "process_command_line": "powershell.exe -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\\ProgramData\\Example\\refresh.ps1"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.powershell_hidden_window",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

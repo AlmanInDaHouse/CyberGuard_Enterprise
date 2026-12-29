@@ -1,0 +1,141 @@
+{
+  "rule": "rule.admin_share_used",
+  "description": "A disk's administrative share or ADMIN$ in a line that connects, copies or runs matches; looking at the share, IPC$, another share, a PowerShell variable after a folder and an unknown line do not.",
+  "cases": [
+    {
+      "name": "net use of C$, the password hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net use \\\\10.20.0.7\\C$ <redacted> /user:CORP\\svc_ops"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: robocopy to a server's C$ -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\Robocopy.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "robocopy C:\\Tools \\\\FILESRV01\\C$\\Windows\\Temp tool.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: two blanks, a caret and quotes inside the share, a slash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\xcopy.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "xco^py  \"/y\"  C:\\Tools\\tool.exe  \\\\FILESRV01\\\"ADMIN$\"\\Te^mp"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the command prompt copies to D$ -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "cmd /c copy /y C:\\Tools\\tool.exe \\\\FILESRV01\\d$\\Tools\\ "
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PowerShell maps the share -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"New-PSDrive -Name X -PSProvider FileSystem -Root '\\\\FILESRV01\\C$' -Credential $c\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a batch file is run from the share -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "cmd.exe /c \\\\FILESRV01\\C$\\Temp\\run.bat"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "rundll32 loads a library from the share -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\rundll32.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "rundll32.exe \\\\FILESRV01\\ADMIN$\\Temp\\example.dll,Start"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a command whose output goes to a file of two underscores in ADMIN$, as Impacket's -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
+        "CommandLine": "cmd.exe /Q /c cd \\ 1> \\\\127.0.0.1\\ADMIN$\\__1767000000.12 2>&1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: IPC$ alone, by the same command -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net use \\\\10.20.0.7\\IPC$ <redacted> /user:CORP\\svc_ops"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a department's share is mapped -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net use S: \\\\FILESRV01\\Sales /persistent:yes"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: File Explorer opens a server's disk -> no match",
+      "event": {
+        "Image": "C:\\Windows\\explorer.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Windows\\explorer.exe\" \\\\FILESRV01\\C$"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a log on a server's disk is opened in Notepad -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\notepad.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "\"C:\\Windows\\system32\\notepad.exe\" \\\\FILESRV01\\c$\\Logs\\example.log"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: robocopy between shares that are not administrative -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\Robocopy.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "robocopy \\\\FILESRV01\\Projects \\\\NAS01\\Backup\\Projects /MIR /R:3 /W:5"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a variable after a folder in PowerShell -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Copy-Item C:\\Logs\\e$n.log D:\\Backup\\d$date.log\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: net with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

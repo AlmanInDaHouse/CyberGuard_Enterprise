@@ -318,7 +318,7 @@ impl Pass<'_> {
             (w, from)
         } else {
             match words.get(k + 1) {
-                Some(next) if !w.ends_command() && !is_switch(&next.u) => (next, 0),
+                Some(next) if !w.is_last() && !is_switch(&next.u) => (next, 0),
                 _ => return,
             }
         };

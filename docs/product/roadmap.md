@@ -329,23 +329,28 @@ This dependency-ordered document supersedes both for planning.
 
 ### B3 — Rules over the command line and the user
 
+- **Status: the command line's half is built** (S128, SPEC-040): the
+  evaluator reads the line, and 23 rules cover Manuel's ten threats
+  (Part (b) §9), each with a fixture and two scenarios, which makes the
+  set 69 rules. How often each raises an alert in real use is not
+  measured yet (SPEC-040 §Operational §4). **The user's half stays
+  open:** the evaluator refuses `User`, until a rule needs to tell
+  SYSTEM from a person (SPEC-040 §Out of scope). Parked with B2 from S38
+  (2026-10-14) to S125.
 - Does: the detection rules that read a process's command line or its
-  user, once B2 carries both fields to the detection read-model. The
-  evaluator admits the command line and the user, which SPEC-015
-  refuses today, and each rule lands with a wired test, as C's ten did.
-  B2 carries the user as a SID, not the account name Sigma's `User`
-  holds, so B3's SPEC states what a user selection matches.
+  user, which B2 carries to the detection read-model. B2 carries the
+  user as a SID, not the account name Sigma's `User` holds, so the SPEC
+  of the user's half states what a user selection matches.
 - Unblocks: detection of what only the command line or the user shows.
   The blueprint's suspicious-PowerShell case was re-planted on process
   lineage because the command line was empty (SPEC-006 §Operational §4).
-- Owner-STOP before its SPEC is accepted: which rules, that is which
-  threats they cover (Part (b) §9).
-- **Status:** parked with B2 from S38 (2026-10-14) to S125; since SPEC-021's
-  code, which carries both fields to the read-model, it waits for the rule set.
-- Blocked by: the owner-STOP above, and no longer by B2.
+- Owner-STOP before the SPEC of the user's half is accepted: which
+  threats its rules cover (Part (b) §9).
 - Sequencing: right after B2, as a phase of its own — owner decision,
   S36 (2026-10-12). B2 delivers the fields and no rule, as D delivered
-  its classes and no rule.
+  its classes and no rule. The line's rules go before the evaluation of
+  the AI's triage, since a new rule makes it be run again — owner
+  decision, S128 (2026-12-29).
 - Gate (own): the rules' tests in CI, and the elevated gate with
   `detect_ac_001`, since the rule set it evaluates changes.
 
@@ -863,7 +868,7 @@ since it works on the data the product already has.
 3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
    was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
    the same day (§B2): without it the triage sees no link a program is given. **It landed in Session
-   125** (SPEC-021's code); no rule and no model reads it yet. Sending one to a model is the AI's ADR
+   125** (SPEC-021's code). SPEC-040's rules read it (§B3), and no model does yet. Sending one to a model is the AI's ADR
    to allow, not SPEC-021's.
 4. **UEBA:** baselines per user, host and process (Blueprint §11), with its 14-day warm-up.
 5. **XDR and SOAR complete:** endpoint, network, identity and mail correlated; live playbooks; the AI
@@ -976,10 +981,15 @@ A new ADR, ADR-0002's amendment and the threat model's still need his "sí" befo
 8. RESOLVED (S36, 2026-10-12) — the rules over the command line and the
    user are a phase of their own right after B2 (§B3), not part of B2.
    Owner decision.
-9. B3's rule set: which threats the rules over the command line and the
-   user cover. Owner decision before B3's SPEC is accepted; Claude Code
-   proposes the candidates in its draft. Open since B2 was reopened
-   (S125, 2026-12-25).
+9. RESOLVED for the command line (S128, 2026-12-29) — B3's rule set
+   covers ten threats: commands a deception has the user paste; hidden
+   or encoded PowerShell; downloads with Windows' own tools; backups
+   deleted; the antivirus, the firewall or the logs turned off; theft of
+   the system's passwords; persistence by tasks, services or start-up;
+   users or administrators created; movement to other computers; and
+   data taken out, or tunnels. Owner decision (SPEC-040 *Decision
+   record* 1). **Open for the user:** which threats a rule over the SID
+   covers, before the SPEC of that half is accepted.
 10. RESOLVED (S51, 2026-11-01) — F2's packaging tool (SPEC-024 Open
     question 3): WiX v7, under Manuel's delegation, with his acceptance of
     its EULA and fee, and its toolchain rows (SPEC-024 Amendment 2026-11-01,

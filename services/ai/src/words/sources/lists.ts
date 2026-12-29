@@ -567,5 +567,5 @@ tcp udp dns dhcp ldap ntlm kerberos lsass sam ntds uac amsi etw wsman psremoting
 export const RULE_PROGRAMS = w(`
 eraser diskshadow sqldumper createdump ntdsutil dumpit mimikatz safetykatz sharpkatz nanodump dumpert outflank-dumpert rubeus
 kekeo lazagne sharpdpapi sharpchrome chisel frpc sharphound adfind seatbelt sharpview masscan nbtscan netscan advanced_ip_scanner
-dsquery remcomsvc csexecsvc client32 rutserv rfusclient meshagent aa_v3 supremo`);
+dsquery remcomsvc csexecsvc client32 rutserv rfusclient meshagent aa_v3 supremo ieexec imewdbld`);
 export const RULE_FOLDERS = w("systemroot");

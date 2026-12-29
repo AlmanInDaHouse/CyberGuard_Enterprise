@@ -1,0 +1,34 @@
+{
+  "id": "SC106",
+  "title": "Shadow copies deleted",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.recovery_deleted_or_disabled",
+  "description": "Positive: wmic.exe deletes every shadow copy from a console, as ransomware does before it encrypts. rule.recovery_deleted_or_disabled matches, and exactly one alert is emitted with final_score 0.85; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 10640,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "WMIC.exe",
+        "image_file_name": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "process_command_line": "wmic.exe shadowcopy delete /nointeractive",
+        "process_pid": 10641,
+        "process_parent_pid": 10640
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.recovery_deleted_or_disabled",
+    "detection_source": "rule",
+    "final_score": 0.85
+  }
+}

@@ -1,0 +1,240 @@
+{
+  "rule": "rule.firewall_turned_off",
+  "description": "The firewall turned off for a profile with netsh, in both syntaxes and cut short, with the cmdlet and in the registry; what comes in allowed by default; the service stopped or disabled. Turning it on, reading its state, adding or deleting a rule, and a line that is not known do not match.",
+  "cases": [
+    {
+      "name": "every profile turned off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh advfirewall set allprofiles state off"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: the public profile turned off -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\netsh.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh.exe advfirewall set publicprofile state off"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "written with blanks, carets and quotes, under cmd's switch -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null,
+        "CommandLine": "cmd  /c  \"net^sh   advfirewall set  \"\"allprofiles\"\"  st^ate   off\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "every profile of another computer turned off, the password hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh -r WS-TEST-02 -u EXAMPLE\\alice -p <redacted> advfirewall set allprofiles state off"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "netsh's words cut short -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh adv set allp state off"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "netsh's word for the state cut short too -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh advfirewall set allprofiles st off"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed copy of netsh -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\n.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "n.exe advfirewall set currentprofile state off"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the older syntax -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh firewall set opmode mode=disable profile=ALL"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "what comes in allowed by default -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh advfirewall set allprofiles firewallpolicy allowinbound,allowoutbound"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the cmdlet turns the profiles off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the cmdlet's value as a boolean, through a pipe -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"Get-NetFirewallProfile | Set-NetFirewallProfile -Enabled:$false\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the cmdlet allows what comes in -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-NetFirewallProfile -All -DefaultInboundAction Allow\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the registry's value written with 0 -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile /v EnableFirewall /t REG_DWORD /d 0 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the registry's value written by PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-ItemProperty -Path HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile -Name EnableFirewall -Value 0\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service stopped -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net stop MpsSvc /y"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the filtering engine set to start disabled -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc config BFE start= disabled"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service disabled by PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-Service -Name mpssvc -StartupType Disabled\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service's key set to 4 -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc /v Start /t REG_DWORD /d 4 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: every profile turned on -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh advfirewall set allprofiles state on"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the command line is not known -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "one rule added by an installer -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "netsh advfirewall firewall add rule name=\"Example Tool\" dir=in action=allow program=\"C:\\Program Files\\Example Tool\\exampletool.exe\" enable=yes profile=domain"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "one rule deleted, with the firewall's name in it -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh advfirewall firewall delete rule name=\"Windows Defender Firewall Remote Management (RPC)\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the state read -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh advfirewall show allprofiles state"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the profiles that are off looked for -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-NetFirewallProfile | Where-Object Enabled -eq False\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the service's state read, with -ErrorAction Stop -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-Service mpssvc -ErrorAction Stop\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the registry's value written with 1 -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile /v EnableFirewall /t REG_DWORD /d 1 /f"
+      },
+      "expected_match": false
+    }
+  ]
+}

@@ -5,10 +5,11 @@ description: >
   A secure-deletion tool (SDelete, Eraser) ran, or wevtutil started under WMI,
   PsExec's service, a remoting session, a script host or an Office
   application. Log clearing normally happens at a console; the cl verb is in
-  the command line, which is not visible, so querying a log looks the same.
-  IT's secure-erase workflows raise the first branch. Keys on process image
-  and lineage; the parent is resolved per child with a 24 h look-back
-  (SPEC-016 §Operational §1).
+  the command line, which this rule does not read, so querying a log looks the
+  same to it. rule.event_logs_cleared_or_disabled reads the line. IT's
+  secure-erase workflows raise the first branch. Keys on process image and
+  lineage; the parent is resolved per child with a 24 h look-back (SPEC-016
+  §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1070/001/
   - https://attack.mitre.org/techniques/T1070/004/

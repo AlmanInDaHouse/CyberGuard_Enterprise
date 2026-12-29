@@ -1,0 +1,247 @@
+title: Port Forwarded or Tunnel Opened from a Command Line
+id: rule.tunnel_opened_from_command_line
+status: test
+description: >
+  A line sent a port on or opened a tunnel: ssh or plink with a forward (-L,
+  -R, -D or the option that says it in words), netsh with a port proxy, by its
+  command or its registry key, or the words of the tunnel tools themselves
+  (ngrok, chisel, cloudflared, Visual Studio Code's and Microsoft's dev
+  tunnels, frp, ligolo-ng, socat, gost, bore), read whatever the program's
+  name where they are its own. The lower case that a line is read in makes
+  ssh's -L and its -l, a user's name, the same: so the port's first digit is
+  read with the switch. netsh takes short forms of its words, and these are
+  read. What passes it by: a tunnel set in ssh's or the tool's configuration
+  file; a forward to another computer whose switch ends a word of several
+  letters that is not listed; a renamed ngrok with a port and none of its own
+  switches; a VPN client; a tool with words of its own that is not named here;
+  a proxy inside another program. Level medium and 0.6: developers forward
+  ports, and editors that work on another computer do it for them at each
+  start.
+references:
+  - https://attack.mitre.org/techniques/T1572/
+  - https://attack.mitre.org/techniques/T1090/001/
+  - https://man.openbsd.org/ssh
+  - https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy
+  - https://code.visualstudio.com/docs/remote/tunnels
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  port_proxy:
+    CommandLine|contains:
+      - ' add v4to'
+      - ' add v6to'
+      - ' ad v4to'
+      - ' ad v6to'
+      - ' a v4to'
+      - ' a v6to'
+      - ' set v4to'
+      - ' set v6to'
+  port_proxy_key:
+    CommandLine|contains:
+      - 'services\portproxy\'
+  key_written:
+    CommandLine|contains:
+      - ' add '
+      - 'set-itemproperty'
+      - 'new-itemproperty'
+  ssh_client:
+    CommandLine|contains:
+      - 'ssh '
+      - 'ssh.exe'
+      - 'plink'
+  forward_switch:
+    CommandLine|contains:
+      - ' -r 1'
+      - ' -r1'
+      - ' -r 2'
+      - ' -r2'
+      - ' -r 3'
+      - ' -r3'
+      - ' -r 4'
+      - ' -r4'
+      - ' -r 5'
+      - ' -r5'
+      - ' -r 6'
+      - ' -r6'
+      - ' -r 7'
+      - ' -r7'
+      - ' -r 8'
+      - ' -r8'
+      - ' -r 9'
+      - ' -r9'
+      - ' -l 1'
+      - ' -l1'
+      - ' -l 2'
+      - ' -l2'
+      - ' -l 3'
+      - ' -l3'
+      - ' -l 4'
+      - ' -l4'
+      - ' -l 5'
+      - ' -l5'
+      - ' -l 6'
+      - ' -l6'
+      - ' -l 7'
+      - ' -l7'
+      - ' -l 8'
+      - ' -l8'
+      - ' -l 9'
+      - ' -l9'
+      - ' -d 1'
+      - ' -d1'
+      - ' -d 2'
+      - ' -d2'
+      - ' -d 3'
+      - ' -d3'
+      - ' -d 4'
+      - ' -d4'
+      - ' -d 5'
+      - ' -d5'
+      - ' -d 6'
+      - ' -d6'
+      - ' -d 7'
+      - ' -d7'
+      - ' -d 8'
+      - ' -d8'
+      - ' -d 9'
+      - ' -d9'
+      - ' -r localhost:'
+      - ' -l localhost:'
+      - ' -d localhost:'
+      - ' -r 0.0.0.0:'
+      - ' -l 0.0.0.0:'
+      - ' -d 0.0.0.0:'
+      - ' -nr '
+      - ' -nl '
+      - ' -nd '
+      - ' -nfr '
+      - ' -fnr '
+      - ' -fnd '
+      - ' -fnl '
+      - ' -ntr '
+      - ' -ntd '
+      - ' -ntl '
+  forward_option:
+    CommandLine|contains:
+      - 'remoteforward'
+      - 'localforward'
+      - 'dynamicforward'
+  # plink is often renamed: the forward's own form, a port, this computer and a port.
+  any_forward_switch:
+    CommandLine|contains:
+      - ' -r '
+      - ' -l '
+      - ' -nr '
+      - ' -nl '
+  this_computer:
+    CommandLine|contains:
+      - ':127.0.0.1:'
+      - ':localhost:'
+  ngrok:
+    CommandLine|contains:
+      - 'ngrok '
+      - 'ngrok.exe'
+  ngrok_tunnel:
+    CommandLine|contains:
+      - ' tcp '
+      - ' http '
+      - ' tls '
+      - ' start '
+      - ' tunnel '
+  # A renamed ngrok: the port alone stands in firewall commands too, so one of ngrok's
+  # own switches is asked beside it.
+  remote_admin_port:
+    CommandLine|contains:
+      - ' tcp 3389 '
+      - ' tcp 22 '
+      - ' tcp 445 '
+      - ' tcp 5985 '
+      - ' tcp 5900 '
+  ngrok_switch:
+    CommandLine|contains:
+      - ' --authtoken'
+      - ' --remote-addr'
+      - ' --region'
+      - ' --config'
+      - ' --log'
+  chisel_client:
+    CommandLine|contains:
+      - ' client '
+  chisel_forward:
+    CommandLine|contains:
+      - ' r:socks'
+      - ' r:0'
+      - ' r:1'
+      - ' r:2'
+      - ' r:3'
+      - ' r:4'
+      - ' r:5'
+      - ' r:6'
+      - ' r:7'
+      - ' r:8'
+      - ' r:9'
+  chisel_server:
+    CommandLine|contains|all:
+      - ' server '
+      - ' --reverse '
+  cloudflared:
+    CommandLine|contains:
+      - ' tunnel run '
+      - ' tunnel --url '
+      - ' tunnel --no-autoupdate '
+      - ' tunnel --config '
+      - ' access tcp '
+      - ' access rdp '
+      - ' access ssh '
+  developer_tunnel:
+    CommandLine|contains:
+      - 'code tunnel '
+      - 'code.exe tunnel '
+      - 'code-tunnel.exe tunnel '
+      - 'devtunnel host '
+      - 'devtunnel.exe host '
+  # The licence's switch alone also starts the server of Remote SSH, which opens no tunnel.
+  code_server_tunnel:
+    CommandLine|contains|all:
+      - ' tunnel '
+      - ' --accept-server-license-terms'
+  ligolo_agent:
+    CommandLine|contains|all:
+      - ' -connect '
+      - ' -ignore-cert '
+  other_tool:
+    CommandLine|contains:
+      - 'frpc.toml'
+      - 'frpc.ini'
+      - 'tcp-listen:'
+      - 'tcp4-listen:'
+      - ' -l=socks5'
+      - ' -f=socks5'
+      - ' -l=rtcp'
+      - ' -f=relay'
+      - 'bore local '
+      - 'bore.exe local '
+  condition: port_proxy or (port_proxy_key and key_written) or (ssh_client and forward_switch) or (ssh_client and this_computer) or forward_option or (any_forward_switch and this_computer) or (ngrok and ngrok_tunnel) or (remote_admin_port and ngrok_switch) or (chisel_client and chisel_forward) or chisel_server or cloudflared or developer_tunnel or code_server_tunnel or ligolo_agent or other_tool
+falsepositives:
+  - A developer who reaches a database or a web page through ssh, and Visual Studio Code's Remote
+    SSH, which opens a forward (-D) at each connection.
+  - A port proxy set to reach a service inside WSL, a container or a virtual machine.
+  - A company that publishes a service with cloudflared, or uses dev tunnels.
+level: medium
+tags:
+  - attack.command-and-control
+  - attack.t1572
+  - attack.t1090.001
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - command-and-control
+    techniques:
+      - T1572
+      - T1090.001

@@ -93,8 +93,54 @@ End-to-end scenarios driving the harness.
 | [SC089](SC089-benign-notepad-reaches-a-public-address/) | Notepad reaches a public address (false positive) | rule |
 | [SC090](SC090-benign-smb-to-an-internal-file-server/) | SMB to an internal file server (false positive) | rule |
 | [SC091](SC091-benign-logon-fails-on-an-expired-password/) | Logon fails on an expired password (false positive) | rule |
+| [SC092](SC092-pasted-command-from-explorer/) | PowerShell pasted into the Run dialog reads an address | rule |
+| [SC093](SC093-benign-script-run-with-powershell/) | Script file opened with Run with PowerShell (false positive) | rule |
+| [SC094](SC094-powershell-encoded-command/) | PowerShell started with an encoded command | rule |
+| [SC095](SC095-benign-powershell-script-with-encoding/) | PowerShell script given an encoding (false positive) | rule |
+| [SC096](SC096-powershell-hidden-window/) | PowerShell with a hidden window and no policy | rule |
+| [SC097](SC097-benign-powershell-hides-its-window/) | PowerShell hides its window and keeps the policy (false positive) | rule |
+| [SC098](SC098-powershell-downloads-and-runs/) | PowerShell downloads a script and runs it | rule |
+| [SC099](SC099-benign-powershell-downloads-a-file/) | PowerShell downloads a file of data (false positive) | rule |
+| [SC100](SC100-powershell-runs-decoded-text/) | PowerShell decodes base64 and runs it | rule |
+| [SC101](SC101-benign-powershell-writes-a-certificate-from-base64/) | PowerShell writes a certificate from base64 (false positive) | rule |
+| [SC102](SC102-windows-tool-downloads-file/) | certutil downloads a program | rule |
+| [SC103](SC103-benign-certutil-fetches-a-revocation-list/) | certutil fetches a revocation list (false positive) | rule |
+| [SC104](SC104-signed-tool-runs-remote-content/) | regsvr32 runs a scriptlet from an address | rule |
+| [SC105](SC105-benign-msiexec-installs-an-agent/) | msiexec installs an agent and gives it its server (false positive) | rule |
+| [SC106](SC106-shadow-copies-deleted/) | Shadow copies deleted | rule |
+| [SC107](SC107-benign-shadow-copies-listed/) | Shadow copies listed (false positive) | rule |
+| [SC108](SC108-antivirus-turned-off/) | Real-time protection turned off | rule |
+| [SC109](SC109-benign-antivirus-turned-on/) | Real-time protection turned on (false positive) | rule |
+| [SC110](SC110-antivirus-exclusion-added/) | Folder excluded from the antivirus | rule |
+| [SC111](SC111-benign-antivirus-exclusion-removed/) | Antivirus exclusion removed (false positive) | rule |
+| [SC112](SC112-firewall-turned-off/) | Firewall turned off | rule |
+| [SC113](SC113-benign-firewall-turned-on/) | Firewall turned on (false positive) | rule |
+| [SC114](SC114-security-log-cleared/) | Security log cleared | rule |
+| [SC115](SC115-benign-security-log-exported/) | Security log exported (false positive) | rule |
+| [SC116](SC116-logon-process-memory-dumped/) | Memory of the logon process dumped | rule |
+| [SC117](SC117-benign-application-memory-dumped/) | Memory of an application dumped (false positive) | rule |
+| [SC118](SC118-password-hive-saved/) | Password hive saved | rule |
+| [SC119](SC119-benign-service-key-exported/) | Service's key exported (false positive) | rule |
+| [SC120](SC120-scheduled-task-runs-script/) | Task scheduled to run a script at logon | rule |
+| [SC121](SC121-benign-scheduled-task-of-an-installed-updater/) | Installed program schedules its updater (false positive) | rule |
+| [SC122](SC122-service-runs-shell-or-user-file/) | Service created to run the command prompt | rule |
+| [SC123](SC123-benign-service-of-an-installed-program/) | Installed program registers its service (false positive) | rule |
+| [SC124](SC124-autostart-registry-value-set/) | Value written in the Run key | rule |
+| [SC125](SC125-benign-run-key-queried/) | Run key queried (false positive) | rule |
+| [SC126](SC126-account-created-from-command-line/) | Local account created with net user | rule |
+| [SC127](SC127-benign-account-queried-with-net-user/) | Account queried with net user (false positive) | rule |
+| [SC128](SC128-account-added-to-administrators/) | Account added to the local administrators | rule |
+| [SC129](SC129-benign-account-added-to-remote-desktop-users/) | Account added to Remote Desktop's users (false positive) | rule |
+| [SC130](SC130-command-run-on-another-computer/) | Process started on another computer with WMI | rule |
+| [SC131](SC131-benign-wmic-reads-another-computer/) | Another computer's version read with WMI (false positive) | rule |
+| [SC132](SC132-admin-share-used/) | Program copied to another computer's C$ | rule |
+| [SC133](SC133-benign-robocopy-to-a-file-share/) | Folder copied to a file share (false positive) | rule |
+| [SC134](SC134-data-sent-from-command-line/) | File uploaded with curl | rule |
+| [SC135](SC135-benign-curl-calls-a-web-service/) | Web service called with curl (false positive) | rule |
+| [SC136](SC136-tunnel-opened-from-command-line/) | Port proxy added with netsh | rule |
+| [SC137](SC137-benign-port-proxies-listed/) | Port proxies listed with netsh (false positive) | rule |
 
-Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1); SC020–SC051 land with SPEC-030, which makes the set 26 rules: a positive scenario for each of its sixteen rules (SC020–SC035) and a false-positive one, its nearest benign case (SC036–SC051). SC052–SC067 land with SPEC-034, which makes it 34: a positive scenario for each of its eight rules (SC052–SC059) and a false-positive one (SC060–SC067). SC068–SC091 land with SPEC-035, which makes it 46: a positive scenario for each of its twelve rules (SC068–SC079) and a false-positive one (SC080–SC091). SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4, as SPEC-030 §Data contracts §9 and SPEC-034 §Data contracts §7 amend it): a positive scenario raises its rule alone, and a false-positive one no alert of any rule.
+Populated by the SPECs of the detectors each scenario validates. SC001 / SC010 land with SPEC-006 (Detection MVP); SC011–SC019 land with SPEC-016 (rule set v1); SC020–SC051 land with SPEC-030, which makes the set 26 rules: a positive scenario for each of its sixteen rules (SC020–SC035) and a false-positive one, its nearest benign case (SC036–SC051). SC052–SC067 land with SPEC-034, which makes it 34: a positive scenario for each of its eight rules (SC052–SC059) and a false-positive one (SC060–SC067). SC068–SC091 land with SPEC-035, which makes it 46: a positive scenario for each of its twelve rules (SC068–SC079) and a false-positive one (SC080–SC091). SC092–SC137 land with SPEC-040, which makes it 69: for each of its 23 rules over the command line, a positive scenario and, right after it, its nearest benign case. SC002–SC009 stay reserved for the blueprint §14 scenarios. Every scenario runs in CI through `rules_ac_003` (`services/ingest/test/rules-ac-003-scenarios.test.ts`), against the whole of `rules/windows/` (SPEC-016 §Data contracts §4, as SPEC-030 §Data contracts §9, SPEC-034 §Data contracts §7 and SPEC-040 §Data contracts §5 amend it): a positive scenario raises its rule alone, and a false-positive one no alert of any rule.
 
 ## Scenario format
 
@@ -168,4 +214,8 @@ A row of class 3002, Authentication, lists the columns of SPEC-020 §Data contra
 
 The runner inserts each row as the heartbeat route would write one of its class, the process columns of a 4001 or 3002 row set as the route sets them, and derives the org, the agent, the event ids and the times: each row in an insert of its own, in the listed order, its time a fixed base plus its position in seconds.
 
-Two optional keys serve SPEC-034's rules (§Data contracts §7). A row of any class may carry its `time`, a DateTime64(9) literal in UTC (`"2026-09-27 10:00:01.600000000"`), in place of the derived one: a burst or a sweep sets its own pace. A connection whose process a rule reads (`Image`) carries the `process_uid` of the Launch it joins, and that Launch, a row of class 1007 before it, carries the same `process_uid`: the detection joins a connection to the Launch of its agent, pid and uid (SPEC-034 §Data contracts §1). A row without a `process_uid` stores `''`, as the route does for a connection whose Launch the agent did not dispatch first. A false-positive scenario sets `expected.alert: false` with `expected.alert_count: 0` and `expected_detection_source: null`. Per ADR-0005 §Harness obligation, every scenario declares its `expected_detection_source`.
+Two optional keys serve SPEC-034's rules (§Data contracts §7). A row of any class may carry its `time`, a DateTime64(9) literal in UTC (`"2026-09-27 10:00:01.600000000"`), in place of the derived one: a burst or a sweep sets its own pace. A connection whose process a rule reads (`Image`) carries the `process_uid` of the Launch it joins, and that Launch, a row of class 1007 before it, carries the same `process_uid`: the detection joins a connection to the Launch of its agent, pid and uid (SPEC-034 §Data contracts §1). A row without a `process_uid` stores `''`, as the route does for a connection whose Launch the agent did not dispatch first.
+
+A third optional key serves SPEC-040's rules (§Data contracts §5): a row of class 1007 may carry `process_command_line`, the line its process was started with, as the agent sends it. Without it the line is not known, and no rule that reads the line fires on the row.
+
+A false-positive scenario sets `expected.alert: false` with `expected.alert_count: 0` and `expected_detection_source: null`. Per ADR-0005 §Harness obligation, every scenario declares its `expected_detection_source`.

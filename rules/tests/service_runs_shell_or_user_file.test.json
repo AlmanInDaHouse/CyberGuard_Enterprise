@@ -1,0 +1,240 @@
+{
+  "rule": "rule.service_runs_shell_or_user_file",
+  "description": "A service created or changed to run a shell, a script host or a program in a user's folder matches, by sc under any name, wmic, nssm, the registry or PowerShell; a service of an installed program, a query of the services' paths, the console that starts sc and an unknown line do not.",
+  "cases": [
+    {
+      "name": "sc creates a service that runs the command prompt -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc create ExampleSync binPath= \"cmd.exe /c start C:\\ProgramData\\Example\\sync.exe\" start= auto"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: a service whose program is in a user's Temp folder -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\sc.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Windows\\system32\\sc.exe\" create ExampleDrv type= kernel binPath= C:\\Users\\ana\\AppData\\Local\\Temp\\example.sys"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: two blanks, quotes and a caret inside the words, a slash and a tab -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "s^c  create\tExample  \"binPath= \"%COMSPEC%  /c  whoami\"\" start= demand"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed sc changes a service that was there -> match",
+      "event": {
+        "Image": "C:\\Users\\Public\\s.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\Users\\Public\\s.exe config ExampleSvc binPath= \"C:\\ProgramData\\Example\\e.exe -k\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a service that runs a command when it fails -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc failure ExampleSvc reset= 0 actions= run/1000 command= \"powershell -File C:\\Scripts\\f.ps1\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "sc with the account's password, which arrives hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc create ExampleSync binPath= \"C:\\Users\\Public\\e.exe -k\" obj= CORP\\svc_ops password= <redacted>"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "reg add writes a service's ImagePath -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\ExampleSvc /v ImagePath /t REG_EXPAND_SZ /d \"%SystemRoot%\\System32\\cmd.exe /c e.bat\" /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "reg add writes a ServiceDll in a user's folder -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "reg.exe add \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\ExampleSvc\\Parameters\" /v ServiceDll /t REG_EXPAND_SZ /d C:\\Users\\Public\\e.dll /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "wmic changes a service's program -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic service where name=\"ExampleSvc\" call change PathName=\"cmd /c C:\\Scripts\\e.bat\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "nssm wraps a script as a service -> match",
+      "event": {
+        "Image": "C:\\Tools\\nssm.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\Tools\\nssm.exe install ExampleSvc powershell.exe -File C:\\Scripts\\svc.ps1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "nssm changes the program of a service that was there -> match",
+      "event": {
+        "Image": "C:\\Tools\\nssm.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\Tools\\nssm.exe set ExampleSvc Application C:\\Users\\Public\\e.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "nssm changes it to a program in ProgramData -> match",
+      "event": {
+        "Image": "C:\\Tools\\nssm64.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Tools\\nssm64.exe\" set ExampleSvc Application \"C:\\ProgramData\\Example\\e.exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "New-Service with a program in a user's folder -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"New-Service -Name Example -BinaryPathName 'C:\\Users\\Public\\e.exe' -StartupType Automatic\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "New-Service in nested quotes runs PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"New-Service Example -BinaryPathName \\\"powershell -File C:\\Scripts\\s.ps1\\\"\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Win32_Service created by CIM with the command prompt -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Invoke-CimMethod Win32_Service -MethodName Create -Arguments @{Name='Example';PathName='cmd /c e.bat'}\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Set-ItemProperty writes a service's ImagePath -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Set-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Example -Name ImagePath -Value 'C:\\Users\\Public\\e.exe'\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the same service runs a program under Program Files -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc create ExampleSync binPath= \"\\\"C:\\Program Files\\Example\\sync.exe\\\" --config C:\\ProgramData\\Example\\sync.json\" start= auto"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a service's configuration is asked for -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc qc ExampleSync"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a service is set to start by hand -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc config ExampleSync start= demand"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: nssm sets where a service writes its output, in a user's folder -> no match",
+      "event": {
+        "Image": "C:\\Tools\\nssm.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\Tools\\nssm.exe set ExampleSvc AppStdout C:\\Users\\ana\\Logs\\example.log"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: nssm sets a service to start by hand -> no match",
+      "event": {
+        "Image": "C:\\Tools\\nssm.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\Tools\\nssm.exe set ExampleSvc Start SERVICE_DEMAND_START"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: an audit of the services' paths names PowerShell and a user's folder -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"Get-CimInstance Win32_Service | Where-Object PathName -like '*\\Users\\*' | Select-Object Name, PathName\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the console that starts sc for a program under Program Files -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "C:\\Windows\\system32\\cmd.exe /c sc create ExampleSync binPath= \"C:\\Program Files\\Example\\sync.exe\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the console that starts PowerShell for the same -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "C:\\Windows\\system32\\cmd.exe /c powershell -c \"New-Service Example -BinaryPathName 'C:\\Program Files\\Example\\e.exe'\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "New-Service with a program under Program Files -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -c \"New-Service -Name Example -BinaryPathName 'C:\\Program Files\\Example\\e.exe'\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: sc with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

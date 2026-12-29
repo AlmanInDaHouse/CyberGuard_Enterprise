@@ -1,0 +1,31 @@
+{
+  "id": "SC095",
+  "title": "PowerShell script given an encoding (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.powershell_encoded_command",
+  "description": "False-positive: powershell.exe runs a script file whose own parameter is -Encoding. rule.powershell_encoded_command must not fire (-Encoding is no form of -EncodedCommand), and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 9190,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 9191,
+        "process_parent_pid": 9190,
+        "process_command_line": "powershell.exe -NoProfile -File C:\\Scripts\\Export-Report.ps1 -Encoding utf8"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

@@ -2,7 +2,7 @@
 //! a short switch (SPEC-021 §Data contracts §1), as the tables of `programs`
 //! list them.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use super::names::is_secret;
 use super::pass::Pass;
@@ -20,7 +20,7 @@ use super::units::{
 };
 use super::words::{arguments_stop, command_end, next_word, previous_word, Word};
 
-/// A table's row, which counts once for each command.
+/// A table's row, which counts once for the words it covers.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Row {
     Listed(usize),
@@ -31,12 +31,26 @@ enum Row {
     Sql,
 }
 
+/// Where each row ends that was applied last.
+#[derive(Default)]
+struct Covered(HashMap<Row, usize>);
+
+impl Covered {
+    /// Whether the row is to be applied at word `k`, to the words up to `stop`.
+    fn is_new(&mut self, k: usize, stop: usize, row: Row) -> bool {
+        let is_new = self.0.get(&row).is_none_or(|&end| k >= end);
+        if is_new {
+            self.0.insert(row, stop);
+        }
+        is_new
+    }
+}
+
 impl Pass<'_> {
     pub fn programs(&mut self, words: &[Word]) {
-        let mut applied = HashSet::new();
+        let mut covered = Covered::default();
         for (k, w) in words.iter().enumerate() {
             let program = w.program.as_str();
-            let mut is_new = |row: Row| applied.insert((row, w.next_command));
             let stop = arguments_stop(words, k);
             let arguments = &words[k + 1..stop];
             self.calls(words, k);
@@ -49,27 +63,33 @@ impl Pass<'_> {
                 let Some(from) = is_named.then(|| after_first(row, arguments)).flatten() else {
                     continue;
                 };
-                if is_new(Row::Listed(r)) {
-                    self.listed(row, words, k + 1 + from, stop);
+                if covered.is_new(k, stop, Row::Listed(r)) {
+                    let end = self.listed(row, words, k + 1 + from, stop);
+                    covered.0.insert(Row::Listed(r), end);
                 }
             }
             for (r, row) in SHORT.iter().enumerate() {
-                if is_named_by(row, program) && has_word(row, arguments) && is_new(Row::Short(r)) {
+                if is_named_by(row, program)
+                    && has_word(row, arguments)
+                    && covered.is_new(k, stop, Row::Short(r))
+                {
                     self.short(row, words, k + 1, stop);
                 }
             }
             for (r, row) in AFTER.iter().enumerate() {
-                if row.programs.contains(&program) && is_new(Row::After(r)) {
+                if row.programs.contains(&program) && covered.is_new(k, stop, Row::After(r)) {
                     self.after(row, words, k + 1, stop);
                 }
             }
-            if let Some(part) = part_of(program).filter(|&part| is_new(Row::Part(part))) {
+            if let Some(part) =
+                part_of(program).filter(|&part| covered.is_new(k, stop, Row::Part(part)))
+            {
                 self.part_of_words(part, words, k + 1, stop);
             }
-            if program == "setx" && is_new(Row::Setx) {
+            if program == "setx" && covered.is_new(k, stop, Row::Setx) {
                 self.setx(words, k + 1, stop);
             }
-            if program == "identified" && is_new(Row::Sql) {
+            if program == "identified" && covered.is_new(k, stop, Row::Sql) {
                 // SQL: IDENTIFIED BY 'X'.
                 let arguments = if w.is_data {
                     &words[k + 1..]
@@ -83,9 +103,9 @@ impl Pass<'_> {
         }
     }
 
-    /// Keep what the row lists, and hide the rest of the words from `k` to
-    /// `stop`.
-    fn listed(&mut self, row: &Listed, words: &[Word], from: usize, stop: usize) {
+    /// Keep what the row lists, and hide the rest of the words from `from` to
+    /// `stop`. Returns where the rule ended.
+    fn listed(&mut self, row: &Listed, words: &[Word], from: usize, stop: usize) -> usize {
         let mut kept = 0;
         let mut k = from;
         while k < stop {
@@ -110,7 +130,7 @@ impl Pass<'_> {
                 if let Some(next) = next {
                     if w.operator().is_none() && argument.is_in(row.next_words) {
                         if next.operator().is_some() {
-                            return;
+                            return k + 1;
                         }
                         k += 2;
                         continue;
@@ -120,7 +140,7 @@ impl Pass<'_> {
                 let has_shape = row.shapes.iter().any(|shape| shape(u));
                 let is_first = kept < row.words || is_address(u);
                 if w.is_open || !(has_shape || is_first) {
-                    if !is_harmless(u) {
+                    if !is_harmless(u) && !w.begins_call() {
                         self.hide(w.text(), argument.from, argument.to);
                     }
                 } else if !has_shape {
@@ -128,10 +148,11 @@ impl Pass<'_> {
                 }
             }
             if closes || w.ends_rule() {
-                return;
+                return k + 1;
             }
             k += 1;
         }
+        stop
     }
 
     fn short(&mut self, row: &Short, words: &[Word], from: usize, stop: usize) {
@@ -432,7 +453,17 @@ struct Argument<'w> {
 impl<'w> Argument<'w> {
     fn of(w: &'w Word, in_brackets: bool) -> Argument<'w> {
         let (from, mut to) = w.core();
-        while in_brackets && to > from && is(&w.u, to - 1, b')') && !w.held(to - 1) {
+        // A bracket that closes one of the word's own is a part of it: $().
+        let count = |to: usize, c: u8| {
+            let is_bracket = |&i: &usize| is(&w.u, i, c) && !w.held(i);
+            (from..to).filter(is_bracket).count()
+        };
+        while in_brackets
+            && to > from
+            && is(&w.u, to - 1, b')')
+            && !w.held(to - 1)
+            && count(to, b')') > count(to, b'(')
+        {
             to -= 1;
         }
         let u = part(&w.u, from, w.operator().unwrap_or(to));

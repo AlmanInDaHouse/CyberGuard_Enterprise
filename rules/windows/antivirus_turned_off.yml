@@ -1,0 +1,236 @@
+title: Microsoft Defender Turned Off from a Command Line
+id: rule.antivirus_turned_off
+status: test
+description: >
+  A command line that turns Microsoft Defender Antivirus off: one of its
+  protections set to off with Set-MpPreference, with WMI or as a registry
+  policy, the default action for a threat set to allow it, tamper protection
+  written off, all its definitions removed with MpCmdRun, its service or driver
+  stopped, unloaded, deleted or set to start disabled, its process killed, or
+  its Windows feature removed. The words are read with their value, so turning
+  a protection on again does not match. Tamper protection may refuse the
+  command, and the alert says that it was tried. What passes by: a .reg file or
+  a group policy, a value given by a variable or an expression, a parameter's
+  name cut short but for the real-time one's, MpCmdRun's removal without -All,
+  Defender's scheduled tasks, controlled folder access and attack surface
+  rules, a program that calls Windows' own interfaces, and other vendors'
+  antivirus. An exclusion is rule.antivirus_exclusion_added's.
+references:
+  - https://attack.mitre.org/techniques/T1562/001/
+  - https://learn.microsoft.com/powershell/module/defender/set-mppreference
+  - https://learn.microsoft.com/defender-endpoint/command-line-arguments-microsoft-defender-antivirus
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  # The name with its value, for Set-MpPreference, a table of parameters and WMI's class.
+  protection_off:
+    CommandLine|contains:
+      - 'disablerealtimemonitoring $true'
+      - 'disablerealtimemonitoring:$true'
+      - 'disablerealtimemonitoring=$true'
+      - 'disablerealtimemonitoring = $true'
+      - 'disablerealtimemonitoring=true'
+      - 'disablerealtimemonitoring 1'
+      - 'disablerealtimemonitoring:1'
+      - 'disablerealtimemonitoring=1'
+      - 'disablebehaviormonitoring $true'
+      - 'disablebehaviormonitoring:$true'
+      - 'disablebehaviormonitoring=$true'
+      - 'disablebehaviormonitoring 1'
+      - 'disableioavprotection $true'
+      - 'disableioavprotection:$true'
+      - 'disableioavprotection=$true'
+      - 'disableioavprotection 1'
+      - 'disablescriptscanning $true'
+      - 'disablescriptscanning:$true'
+      - 'disablescriptscanning=$true'
+      - 'disablescriptscanning 1'
+      - 'disableintrusionpreventionsystem $true'
+      - 'disableintrusionpreventionsystem 1'
+      - 'disableblockatfirstseen $true'
+      - 'disableblockatfirstseen 1'
+      - 'mapsreporting disable'
+      - 'mapsreporting 0'
+      - 'threatdefaultaction allow'
+      - 'threatdefaultaction 6'
+      - 'threatdefaultaction noaction'
+      - 'threatdefaultaction 9'
+  # The aliases the module gives these parameters, and the forms PowerShell takes for the
+  # real-time one cut short, which no other parameter begins with.
+  protection_off_short_name:
+    CommandLine|contains|all:
+      - 'set-mppreference'
+      - 'preference -'
+    CommandLine|contains:
+      - ' -drtm $t'
+      - ' -drtm 1'
+      - ' -dbm $t'
+      - ' -dbm 1'
+      - ' -dioavp $t'
+      - ' -dioavp 1'
+      - ' -dscrptsc $t'
+      - ' -dscrptsc 1'
+      - ' -dips $t'
+      - ' -dips 1'
+      - ' -dbaf $t'
+      - ' -dbaf 1'
+      - ' -disablerea $t'
+      - ' -disablerea 1'
+      - ' -disablereal $t'
+      - ' -disablereal 1'
+      - ' -disablerealt $t'
+      - ' -disablerealt 1'
+      - ' -disablerealti $t'
+      - ' -disablerealti 1'
+      - ' -disablerealtim $t'
+      - ' -disablerealtim 1'
+      - ' -disablerealtime $t'
+      - ' -disablerealtime 1'
+      - ' -disablerealtimem $t'
+      - ' -disablerealtimem 1'
+      - ' -disablerealtimemo $t'
+      - ' -disablerealtimemo 1'
+      - ' -disablerealtimemon $t'
+      - ' -disablerealtimemon 1'
+      - ' -disablerealtimemoni $t'
+      - ' -disablerealtimemoni 1'
+      - ' -disablerealtimemonit $t'
+      - ' -disablerealtimemonit 1'
+      - ' -disablerealtimemonito $t'
+      - ' -disablerealtimemonito 1'
+      - ' -disablerealtimemonitor $t'
+      - ' -disablerealtimemonitor 1'
+      - ' -disablerealtimemonitori $t'
+      - ' -disablerealtimemonitori 1'
+      - ' -disablerealtimemonitorin $t'
+      - ' -disablerealtimemonitorin 1'
+  # The registry's values, written with 1 by reg add or by PowerShell.
+  policy_name:
+    CommandLine|contains:
+      - 'disableantispyware'
+      - 'disableantivirus'
+      - 'disablerealtimemonitoring'
+      - 'disablebehaviormonitoring'
+      - 'disableonaccessprotection'
+      - 'disablescanonrealtimeenable'
+      - 'disableioavprotection'
+      - 'disablescriptscanning'
+  policy_value_one:
+    CommandLine|contains:
+      - ' -d 1'
+      - ' -d 0x1'
+      - ' -d 0x00000001'
+      - ' -value 1'
+      - ' -value:1'
+      - ' -value 0x1'
+      - 'disableantispyware 1'
+      - 'disableantivirus 1'
+      - 'disableantispyware,1'
+      - 'disableantispyware, 1'
+  # 5 is tamper protection turned on; 0 and 4 are off.
+  tamper_protection_off:
+    CommandLine|contains|all:
+      - 'windows defender'
+      - 'tamperprotection'
+    CommandLine|contains:
+      - ' -d 0 '
+      - ' -d 4 '
+      - ' -value 0 '
+      - ' -value 4 '
+      - 'tamperprotection 0 '
+      - 'tamperprotection 4 '
+  definitions_removed:
+    CommandLine|contains|all:
+      - ' -removedefinitions'
+      - ' -all'
+  # The verb beside the name: a "stop" elsewhere in the line is PowerShell's -ErrorAction Stop.
+  service_stopped:
+    CommandLine|contains:
+      - ' stop windefend'
+      - ' stop wdnissvc'
+      - ' stop wdfilter'
+      - ' stop wdnisdrv'
+      - ' stop wdboot'
+      - ' stop sense '
+      - ' stop windows defender service'
+      - ' stop windows defender antivirus'
+      - ' stop microsoft defender antivirus'
+      - ' delete sense '
+      - ' config sense start= disabled'
+      - 'stop-service sense '
+      - 'stop-service -name sense '
+  defender_service:
+    CommandLine|contains:
+      - 'windefend'
+      - 'wdnissvc'
+      - 'wdfilter'
+      - 'wdnisdrv'
+      - 'wdboot'
+      - 'msmpeng'
+      - 'mssense'
+  service_verb:
+    CommandLine|contains:
+      - 'stop-service'
+      - ' spsv '
+      - 'remove-service'
+      - '.stop('
+      - 'stopservice'
+      - 'status stopped'
+      - 'start= disabled'
+      - 'start=disabled'
+      - 'changestartmode disabled'
+      - 'changestartmode(disabled'
+      - ' delete '
+      - '.delete('
+      - ' unload '
+      - 'taskkill'
+      - 'tskill'
+      - 'stop-process'
+      - ' kill '
+      - 'terminate'
+  service_set_disabled:
+    CommandLine|contains|all:
+      - 'set-service'
+      - 'disabled'
+  service_key_disabled:
+    CommandLine|contains|all:
+      - 'services\'
+      - ' start '
+    CommandLine|contains:
+      - ' -d 4'
+      - ' -d 0x4'
+      - ' -d 0x00000004'
+      - ' -value 4'
+      - ' -value:4'
+      - ' -value 0x4'
+      - ' start 4'
+  feature_removed:
+    CommandLine|contains|all:
+      - 'windows-defender'
+      - 'feature'
+    CommandLine|contains:
+      - 'uninstall-windowsfeature'
+      - 'remove-windowsfeature'
+      - 'disable-windowsoptionalfeature'
+      - '-disable-feature'
+  condition: protection_off or protection_off_short_name or (policy_name and policy_value_one) or tamper_protection_off or definitions_removed or service_stopped or (defender_service and (service_verb or service_set_disabled or service_key_disabled)) or feature_removed
+falsepositives:
+  - A technician who turns a protection off for a moment to find out why a program fails.
+  - A server where another antivirus replaces Defender, whose guide removes the Windows feature by a command.
+  - A script that prepares an image or a privacy script, which turns off cloud protection or writes the policy.
+level: high
+tags:
+  - attack.defense-evasion
+  - attack.t1562.001
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.75
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+    techniques:
+      - T1562.001

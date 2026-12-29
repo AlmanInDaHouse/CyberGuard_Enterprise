@@ -7,7 +7,7 @@ alerts, the suppressions, the explorer, the period report and the webhook restat
 (SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15), its lines on a process's name and
 image restated for an end (SPEC-017's second Amendment 2026-12-24), its lines on the orders to
 an agent written with SPEC-037's code, its lines on the silent agents with SPEC-036's, its
-lines on the command line and the user of a process with SPEC-021's, and its lines on the AI triage
+lines on the command line and the user of a process with SPEC-021's, SPEC-040's and SPEC-041's, and its lines on the AI triage
 with SPEC-038's and SPEC-039's; a later commit can make a line
 untrue, and the commit that changes what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
@@ -130,8 +130,8 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.cg_cmd_line_redacted`, `process.cg_cmd_line_possibly_truncated`, `process.cg_kernel_record_unavailable` | `process_cmd_line_redacted`, `process_cmd_line_possibly_truncated`, `process_kernel_record_unavailable` | Set by the agent | Whether something in the line was replaced; whether its end may be missing; whether the start was sent without its line and its user, which are then unknown, as they are for an agent older than SPEC-021's code |
 | `process.subject_user_sid` | `subject_user_sid` | None | **Always empty.** Only an older agent sends it, and the server stores nothing of it |
 
-- **Purpose.** Detection: 35 of the 46 rules read a process's image path, its parent's or both
-  (`services/ingest/src/detect/read-model.ts:163-172`; `rules/windows/`), and an alert
+- **Purpose.** Detection: 44 of the 69 rules read a process's image path, its parent's or both, and
+  23 its command line (`services/ingest/src/detect/read-model.ts:163-172`; `rules/windows/`); an alert
   one raises keeps the process's image path and its parent's (below); the incident's timeline,
   forensic export and report, which show the events an incident's alerts cite; and the explorer,
   which searches the org's events for every role, each search recorded in the audit log
@@ -144,18 +144,18 @@ Every row of `cges_events` carries, beside its class's fields:
     forms, and SPEC-021 §Data contracts §1 gives an example of each.
   - **Both are emptied 365 days after their arrival**, whatever `CG_RETENTION_PROCESS_DAYS` says. The
     encrypted backups can hold them longer ([Retention](#retention-as-implemented)).
-  - **Detection reads them**, in memory, and no rule uses them yet. The AI's triage reads them too in an
-    installation where it is on, which it cannot be in this version
+  - **Detection reads them**, in memory: 23 rules look for words in the line (SPEC-040), and none reads
+    the SID. The AI's triage reads both in an installation where it is on, which it cannot be in this version
     ([What leaves for the AI](#what-leaves-for-the-ai)). No alert, incident, order,
     notification, audit row or log line holds either. An analyst or an admin who asks reads a line, each
     reading recorded before it is sent (SPEC-041), and nobody the SID, which the api's ClickHouse user
     cannot read. A copy of what the AI sent can show them a piece of a line too.
-  - **They are kept for** detection's rules over them (roadmap §B3), for the triage of alerts with an AI
-    model and, the line alone, for an analyst's investigation (SPEC-041). No rule reads them yet. The triage
-    is built and off, and it does not count as their reader until its evaluation has passed (SPEC-039
-    §Operational §13). No release that captures them ships before one of the first two reads them
-    (`docs/security/release-protection.md`). Neither leaves the server as it is, but for a line shown in the browser
-    of who asks: with the triage on, what leaves is a filtered text made from the event ([below](#what-leaves-for-the-ai)).
+  - **They are kept for** detection's rules over the line (SPEC-040 §Data contracts §4), for an analyst's
+    investigation, the line alone (SPEC-041), and for the triage of events with an AI model, the one use of
+    the SID. The triage is built and off, and does not count as a reader until its evaluation has passed
+    (SPEC-039 §Operational §13). No release ships the two before something reads each: met for the line, open
+    for the SID (`docs/security/release-protection.md`). Neither leaves the server as it is, but for a line shown to
+    who asks: with the triage on, a filtered text made from the event leaves ([below](#what-leaves-for-the-ai)).
 
 ### Network activity (class 4001)
 
@@ -180,7 +180,7 @@ Every row of `cges_events` carries, beside its class's fields:
   4001 and 3002 (`deploy/docker/clickhouse/initdb/10-users.sh:47`), and the api returns a
   connection, to every role, where an incident's alert cites it and to the explorer's searches;
   the server's administrator reads it with `clickhouse-client`.
-- **[Owner] [Counsel]** Collecting every connection's addresses, which one rule and the explorer
+- **[Owner] [Counsel]** Collecting every connection's addresses, which nine rules and the explorer
   read, is a data-minimisation question for the buyer's DPO. The threat model records it as open
   risk R11 (`docs/security/threat-model.md:326`).
 
@@ -219,9 +219,9 @@ What the agent leaves out before anything leaves the endpoint
   the values it maps (`agent/cg-agent/src/logon/mod.rs:59-74`).
 
 - **Purpose.** Detection of attacks against accounts and investigation
-  (`docs/adr/0019-cges-authentication-v0-1.md:40`). Four detection rules read it: a Remote Desktop
-  or a network logon from a public address, a logon attempt on a locked-out account, and a logon
-  with new credentials (`rules/windows/`). No rule reads the account; an alert one raises keeps
+  (`docs/adr/0019-cges-authentication-v0-1.md:40`). Eight detection rules read it: logons from
+  a public address, on a locked-out or restricted account or with new credentials, and bursts of
+  failures (`rules/windows/`). Two of them count by the account's name; an alert one raises keeps
   the logon's SID and source address, never its user name (below). Detection also reads the
   account's SID and name, outside the rules, to compare them with a suppression's conditions, and
   keeps the name in memory alone (`services/ingest/src/detect/read-model.ts:169`). The api
@@ -298,7 +298,7 @@ days at the most; only the server's administrator reads it.
 
 | Reader | What it reads | Basis |
 |---|---|---|
-| Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions; of a process's start, also its command line and its user's SID, which no rule reads yet | `services/ingest/src/detect/read-model.ts:163-172` |
+| Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, for the suppressions' conditions and for the two rules that count by the name; of a process's start, also its command line, which 23 rules read, and its user's SID, which none does | `services/ingest/src/detect/read-model.ts:163-172` |
 | A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:236` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; on the page of an alert a logon raised, the user name of that logon; and, when they ask, the command lines of the process starts an alert or an incident cites, or of one event, never the user, each reading recorded in the audit log before it is sent | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103`; `services/api/src/command-lines/routes.ts` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
@@ -357,7 +357,7 @@ not*.
 
 | Record | What can be personal in it | Store and retention |
 |---|---|---|
-| Alerts | The ids of the events they cite, none for an alert of ingest's own that an agent stopped or went silent (SPEC-036), whose key names the agent and the time; a deduplication key that names a process, or a connection's direction and port, or a logon's type and status; the agent; the matched attributes: a process's image path and its parent's, which can hold a user name, a connection's two addresses, a logon's SID and source address, never a user name; the suppression that marked it, if any | Postgres `ingest.alerts`, no period |
+| Alerts | The ids of the events they cite, none for an alert of ingest's own that an agent stopped or went silent (SPEC-036), whose key names the agent and the time; a deduplication key that names a process, or a connection's direction and port, or a logon's type and status; the agent; the matched attributes: a process's image path and its parent's, which can hold a user name, a connection's two addresses, a logon's SID and source address, never a user name nor a word of a command line; the suppression that marked it, if any | Postgres `ingest.alerts`, no period |
 | Incidents | The agent; the assignee, as a user id | Postgres `ingest.incidents`, no period |
 | Triage history | Each change of an incident's status or assignee, or an alert's status, with old and new values and the Postgres role that made it | Postgres `ingest.triage_history`, no period; the database refuses to change or delete a row |
 | Suppressions | Their rule and conditions, each optional: an agent, an image path or its parent's, a source or destination address or network, a logon's user name, which a viewer never reads; a reason, free text every role reads; the admins who created and revoked them, as user ids | Postgres `ingest.alert_suppressions`, no period; each applies at most 90 days after its creation |

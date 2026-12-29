@@ -59,7 +59,7 @@ security operations, on infrastructure it controls, within the scope below.
 
 - **Option A, per Endpoint**: up to [N] Endpoints enrolled at any time. [Counsel: how a count is
   evidenced. The dashboard's agents page lists the enrolled agents and their revocations
-  (`docs/security/security-overview.md:238-243`); the product sends no count to the Vendor.]
+  (`docs/security/security-overview.md:239-244`); the product sends no count to the Vendor.]
 - **Option B, per organisation**: unlimited Endpoints of the Customer and [its affiliates].
 - **Option C, per installation**: [N] Server installations, any number of Endpoints.
 - **Term**: [perpetual / [12] months renewable / subscription].

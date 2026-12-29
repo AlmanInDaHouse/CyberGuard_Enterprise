@@ -100,10 +100,11 @@ test("a logon's account is refused: TargetUserName, TargetUserSid, TargetDomainN
   }
 });
 
-test("CommandLine is refused in every category", () => {
-  for (const category of [NET, AUTH, "process_creation"]) {
-    expect(refusal(oneBlock(category, { "CommandLine|contains": "-enc" })), category).toMatch(
-      /field "CommandLine" in block "probe" is not in the rule vocabulary/,
+// SPEC-040 §Data contracts §1: a process_creation rule reads it (cmdrule_ac_001 to 005).
+test("CommandLine is refused outside process_creation, whose field it is", () => {
+  for (const category of [NET, AUTH]) {
+    expect(refusal(oneBlock(category, { "CommandLine|contains": "alpha" })), category).toMatch(
+      /field "CommandLine" in block "probe" is a "process_creation" field/,
     );
   }
 });

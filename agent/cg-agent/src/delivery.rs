@@ -48,7 +48,10 @@
 //! (SPEC-037 §Data contracts §2 and §3); the loop hands them on and waits for
 //! none (`crate::response`). A report makes a POST due at once: it takes the
 //! events that wait, as any POST does, and leaves the heartbeat ticks where
-//! they were.
+//! they were. The end of the host's isolation, whichever it is, does not wait
+//! for a retry either (SPEC-037 Amendment 2026-12-29): it cuts the wait short
+//! once and starts the backoff again. The attempt counts as any other does. An
+//! end that an attempt's body told of only starts the backoff again.
 //!
 //! Every body on Windows says what the computer is and how long it and the
 //! agent have been running, and the last ones why the agent leaves (SPEC-036
@@ -126,6 +129,9 @@ pub(crate) struct Pending {
     transient_failures: u32,
     rejections: u32,
     backoff_ms: u64,
+    /// The isolations that had ended when it was formed, when its last body
+    /// was made, or when one last cut its wait short.
+    isolations_over: u64,
 }
 
 /// Which POST an attempt is.
@@ -473,6 +479,7 @@ impl<'a> Delivery<'a> {
                             transient_failures: 0,
                             rejections: 0,
                             backoff_ms: self.heartbeat.backoff_initial_ms,
+                            isolations_over: self.channel.isolations_over(),
                         });
                     }
                 }
@@ -504,6 +511,13 @@ impl<'a> Delivery<'a> {
                 }
             };
             power.attempt_ended();
+            // An end the reading before the body found is one this attempt told
+            // of: if it failed, the first wait follows.
+            let told = self.channel.isolations_told();
+            if told > pending.isolations_over {
+                pending.isolations_over = told;
+                pending.backoff_ms = self.heartbeat.backoff_initial_ms;
+            }
 
             let retry = match attempt? {
                 Attempt::Delivered => false,
@@ -567,6 +581,15 @@ impl<'a> Delivery<'a> {
             let stopped = tokio::select! {
                 _ = tokio::time::sleep(backoff) => false,
                 _ = power.suspending(0) => false,
+                over = self.channel.isolation_over(pending.isolations_over) => {
+                    pending.isolations_over = over;
+                    pending.backoff_ms = self.heartbeat.backoff_initial_ms;
+                    tracing::info!(
+                        sequence_number = pending.batch.sequence,
+                        "the host's isolation ended: the request is sent again at once"
+                    );
+                    false
+                }
                 _ = &mut shutdown => true,
             };
             if stopped {

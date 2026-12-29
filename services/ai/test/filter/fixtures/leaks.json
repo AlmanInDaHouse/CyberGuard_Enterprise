@@ -77,24 +77,17 @@
     "part_of_a_password": true
   },
   {
-    "line": "powershell -c \"if(1){net user bob Hunter2} second.exe h.example/x run it now\"",
-    "stretch": "second.exe",
-    "leaves": ["exe"],
+    "line": "powershell -c \"net user (gc u.txt) Hunter2 /add\"",
+    "stretch": "u.txt",
+    "leaves": ["txt"],
     "whole": false,
     "part_of_a_password": false
   },
   {
-    "line": "powershell -c net user bob \"Hunter2;second.exe h.example/x run it now\"",
-    "stretch": "Hunter2;second.exe h.example/x run it now",
-    "leaves": ["exe"],
-    "whole": false,
-    "part_of_a_password": false
-  },
-  {
-    "line": "powershell -c \"net user bob Hunter2 2>&1# ,\nsecond.exe run\"",
-    "stretch": "second.exe",
-    "leaves": ["exe"],
-    "whole": false,
+    "line": "powershell -c net user bob Hunter2 \"2>&1# (\nsecond.exe run\"",
+    "stretch": "2>&1",
+    "leaves": ["2", "1"],
+    "whole": true,
     "part_of_a_password": false
   }
 ]

@@ -1,0 +1,31 @@
+{
+  "id": "SC115",
+  "title": "Security log exported (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.event_logs_cleared_or_disabled",
+  "description": "False-positive: wevtutil.exe exports the Security log to a file from a console. rule.event_logs_cleared_or_disabled must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 11540,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "wevtutil.exe",
+        "image_file_name": "C:\\Windows\\System32\\wevtutil.exe",
+        "process_command_line": "wevtutil.exe epl Security C:\\Backup\\security.evtx",
+        "process_pid": 11541,
+        "process_parent_pid": 11540
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

@@ -204,10 +204,13 @@ fn finish(
     detail: Option<Detail>,
 ) -> Result<(), Halted> {
     let now = channel.now();
-    channel
-        .lock()
-        .document
-        .report(command_id, outcome, detail, now);
+    {
+        let mut inner = channel.lock();
+        inner.document.report(command_id, outcome, detail, now);
+        // The isolation a release ended is over once this can be told too.
+        let over = std::mem::take(&mut inner.released);
+        inner.isolations_over += u64::from(over);
+    }
     channel.hurry();
     let (outcome, detail) = (word(&outcome), detail.map(|detail| word(&detail)));
     tracing::info!(command_id, action, outcome, detail, "an order ended");
@@ -388,7 +391,7 @@ fn release(channel: &Channel) -> Acted {
     }
     {
         let mut inner = channel.lock();
-        inner.document.isolation = None;
+        inner.released = inner.document.isolation.take().is_some();
         inner.document.standing = Standing::NONE;
         inner.unknown = false;
         inner.first_answer.end();
@@ -444,6 +447,7 @@ fn undo(channel: &Channel) -> Result<(), Halted> {
                 inner.document.undo(now);
                 inner.unknown = false;
                 inner.first_answer.end();
+                inner.isolations_over += 1;
             }
             tracing::warn!(
                 isolation = word(&IsolationState::Undone),

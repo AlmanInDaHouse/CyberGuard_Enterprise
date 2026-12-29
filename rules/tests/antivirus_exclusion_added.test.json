@@ -1,0 +1,177 @@
+{
+  "rule": "rule.antivirus_exclusion_added",
+  "description": "An exclusion added to Defender with the cmdlets, in a cut form of the parameter too, with WMI and in the registry, and a threat allowed by its number. Reading or removing an exclusion, hiding the exclusions from the users, another preference, and a line that is not known do not match.",
+  "cases": [
+    {
+      "name": "a folder excluded -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Add-MpPreference -ExclusionPath 'C:\\ProgramData\\Example'\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: a process excluded -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe Add-MpPreference -ExclusionProcess example.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "written with blanks, a backtick, quotes and a long dash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": null,
+        "CommandLine": "powershell.exe  /c   \"Add-MpPref`erence  \u2014Exclusion'Path'   C:\\\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the parameter's name cut short -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"Add-MpPreference -ExclusionE .exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the whole list replaced -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -ExclusionPath C:\\Users\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a table of parameters -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"$p = @{ExclusionPath = 'C:\\ProgramData\\Example'}; Add-MpPreference @p\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "an exclusion from the attack surface rules -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Add-MpPreference -AttackSurfaceReductionOnlyExclusions C:\\ProgramData\\Example\\example.exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "added with wmic -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic /namespace:\\\\root\\microsoft\\windows\\defender class MSFT_MpPreference call Add ExclusionPath=\"C:\\ProgramData\\Example\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "added with wmic on another computer, the password hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic /node:WS-TEST-02 /user:EXAMPLE\\alice /password:<redacted> /namespace:\\\\root\\microsoft\\windows\\defender class MSFT_MpPreference call Add ExclusionPath=\"C:\\ProgramData\\Example\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "added with WMI's method -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Invoke-CimMethod -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpPreference -MethodName Add -Arguments @{ExclusionPath=[string[]]'C:\\ProgramData\\Example'}\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "written in the registry by reg -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Exclusions\\Paths\" /v C:\\ProgramData\\Example /t REG_SZ /d 0 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "written in the registry by PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Processes' -Name example.exe -Value 0\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a threat allowed by its number -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Add-MpPreference -ThreatIDDefaultAction_Ids 2147519003 -ThreatIDDefaultAction_Actions Allow\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the exclusion removed -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Remove-MpPreference -ExclusionPath 'C:\\ProgramData\\Example'\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the command line is not known -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the exclusions read by an inventory -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-MpPreference | Select-Object ExclusionPath, ExclusionProcess\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the exclusions hidden from the users -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -HideExclusionsFromLocalUsers $true\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "another preference set -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -ScanScheduleDay 1\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the registry's exclusions read -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths\""
+      },
+      "expected_match": false
+    }
+  ]
+}

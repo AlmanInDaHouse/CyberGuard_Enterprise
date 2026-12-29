@@ -8,7 +8,7 @@ use super::shapes::{
 use super::units::{
     before, every, is, is_blank, is_letter_or_digit, is_quote, is_slash, one_of, part, skip, within,
 };
-use super::words::{command_end, is_script, Place, Shell, Text, Word};
+use super::words::{arguments_stop, command_end, is_script, Brackets, Place, Shell, Text, Word};
 
 /// What a word holds in quotes, from where to where, when a blank or a quote is
 /// left in it; but for a path that is whole, unless it is a script.
@@ -19,7 +19,7 @@ pub(super) fn quoted_parts(words: &[Word], k: usize) -> Vec<(usize, usize)> {
     while w.has_quotes && from < w.len() {
         let to = w.held_end(from);
         let run = part(&w.u, from, to);
-        let is_line = !every(run, |x| !is_blank(x) && !is_quote(x));
+        let is_line = !every(run, |x| !is_blank(x) && !is_quote(x)) || w.stop(from, to) < to;
         if is_line && (!is_whole_path(run) || is_script(words, k)) {
             parts.push((from, to));
         }
@@ -39,12 +39,7 @@ pub(super) struct Line {
 
 impl Line {
     pub fn text(&self) -> Text<'_> {
-        Text {
-            u: &self.u,
-            places: &self.places,
-            shell: self.shell,
-            is_data: false,
-        }
+        Text::new(&self.u, &self.places, self.shell)
     }
 }
 
@@ -141,6 +136,11 @@ fn launch_of(words: &[Word], a: usize, b: usize) -> Option<Launch> {
             from = k + 1;
         }
     }
+    let b = if from > a {
+        b.min(arguments_stop(words, from - 1))
+    } else {
+        b
+    };
     let has_arguments = words[a..b].iter().any(|w| is_arguments_switch(&w.u));
     if !starts && !has_arguments {
         return lists(words, a, b);
@@ -244,6 +244,7 @@ fn last_segment(program: &Word) -> Word {
 /// The name, a blank and the arguments, as one text.
 fn joined(name: &Word, arguments: &Word) -> Option<Line> {
     let (from, to) = arguments.core();
+    let to = arguments.stop(from, to);
     let blank = arguments.places.get(from).filter(|_| to > from)?.from;
     let blank = Place {
         from: blank,
@@ -391,15 +392,21 @@ fn lists(words: &[Word], a: usize, b: usize) -> Option<Launch> {
 /// each a word.
 fn items(w: &Word) -> Vec<Word> {
     let is_between = |i: usize| one_of(&w.u, i, b",(@)") && !w.held(i);
-    let mut out = Vec::new();
+    let mut out: Vec<Word> = Vec::new();
     let mut from = 0;
     for i in 0..=w.len() {
         if i == w.len() || is_between(i) {
             if i > from {
-                out.push(w.plain_part(from, i));
+                out.push(Word {
+                    brackets: Brackets::level(w.brackets.before),
+                    ..w.plain_part(from, i)
+                });
             }
             from = i + 1;
         }
+    }
+    if let Some(last) = out.last_mut() {
+        last.brackets.fewest = w.brackets.fewest;
     }
     out
 }

@@ -1,0 +1,31 @@
+{
+  "id": "SC097",
+  "title": "PowerShell hides its window and keeps the policy (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.powershell_hidden_window",
+  "description": "False-positive: powershell.exe runs an updater's script with its window hidden, under the execution policy and with the profile. rule.powershell_hidden_window must not fire (a hidden window alone is not enough), and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 9194,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 9195,
+        "process_parent_pid": 9194,
+        "process_command_line": "powershell.exe -WindowStyle Hidden -File \"C:\\Program Files\\Example\\Updater\\check-version.ps1\""
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

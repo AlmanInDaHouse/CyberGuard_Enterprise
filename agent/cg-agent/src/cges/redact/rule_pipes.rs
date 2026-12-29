@@ -84,9 +84,10 @@ impl Pass<'_> {
             if m > 0 && w.command != command {
                 break;
             }
-            let word = w.lower();
-            let flag = lower(switch_name(&w.u));
-            if (!flag.is_empty() && word.ends_with("-stdin")) || is_secret_switch(w) {
+            // (echo X | docker login --password-stdin)
+            let u = part(&w.u, 0, w.plain_switch_end());
+            let flag = lower(switch_name(u));
+            if (!flag.is_empty() && lower(u).ends_with("-stdin")) || is_secret_switch(u) {
                 return Takes::Secret;
             }
             if READ_A_SECRET.contains(&w.program.as_str()) {
@@ -171,10 +172,10 @@ fn is_bar(w: &Word, i: usize) -> bool {
 }
 
 /// A whole switch with two dashes and a secret's name.
-fn is_secret_switch(w: &Word) -> bool {
-    let name = switch_name(&w.u);
-    let has_two = holds(&w.u, 0, is_dash) && holds(&w.u, 1, is_dash);
-    has_two && name.len() + 2 == w.len() && secret_kind(name) == Some(Kind::Name)
+fn is_secret_switch(u: &[u16]) -> bool {
+    let name = switch_name(u);
+    let has_two = holds(u, 0, is_dash) && holds(u, 1, is_dash);
+    has_two && name.len() + 2 == u.len() && secret_kind(name) == Some(Kind::Name)
 }
 
 /// The first word of the command that ends at `end`; or, when a bracket closes
@@ -220,7 +221,7 @@ fn echoes<'w>(words: &'w [Word], first_word: usize, end: (usize, usize)) -> Vec<
     for m in first_word..=last {
         let w = &words[m];
         let end_of = |m: usize| if m == last { last_end } else { words[m].len() };
-        if m > first_word && w.command != words[m - 1].command {
+        if m > first_word && (w.command != words[m - 1].command || words[m - 1].closes()) {
             is_echo = false;
         }
         if is_echo {

@@ -1,0 +1,34 @@
+{
+  "id": "SC122",
+  "title": "Service created to run the command prompt",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.service_runs_shell_or_user_file",
+  "description": "Positive: sc.exe creates a service that starts a program of ProgramData through cmd.exe. rule.service_runs_shell_or_user_file matches, and exactly one alert is emitted with final_score 0.65; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7220,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "sc.exe",
+        "image_file_name": "C:\\Windows\\System32\\sc.exe",
+        "process_pid": 7221,
+        "process_parent_pid": 7220,
+        "process_command_line": "sc create ExampleSync binPath= \"cmd.exe /c start C:\\ProgramData\\Example\\sync.exe\" start= auto"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.service_runs_shell_or_user_file",
+    "detection_source": "rule",
+    "final_score": 0.65
+  }
+}

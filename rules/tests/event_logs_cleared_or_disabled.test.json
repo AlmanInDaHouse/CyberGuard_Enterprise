@@ -1,0 +1,339 @@
+{
+  "rule": "rule.event_logs_cleared_or_disabled",
+  "description": "A log cleared with wevtutil, the cmdlet, .NET or WMI, disabled or shrunk; the log's service, sessions or keys turned off; the audit policy cleared or its successes turned off; the change journal deleted. Reading, exporting and enlarging a log, clearing an error list beside a log that is read, an audit turned on, and a line that is not known do not match.",
+  "cases": [
+    {
+      "name": "the Security log cleared -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wevtutil.exe cl Security"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: a log cleared by the long command -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\wevtutil.exe\" clear-log \"Windows PowerShell\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "written with blanks, carets and quotes, under cmd's switch -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null,
+        "CommandLine": "cmd.exe  /c  \"wevt^util   cl   \"\"Sec^urity\"\"\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a log of another computer cleared, the password hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wevtutil cl Security /r:WS-TEST-02 /u:EXAMPLE\\alice /p:<redacted>"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "every log cleared in a loop -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "cmd.exe /c for /F \"tokens=*\" %1 in ('wevtutil.exe el') DO wevtutil.exe cl \"%1\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed copy of wevtutil -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\w.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "w.exe cl System"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the cmdlet clears two logs -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Clear-EventLog -LogName Security, System\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "every log cleared through .NET -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-WinEvent -ListLog * | ForEach-Object { [System.Diagnostics.Eventing.Reader.EventLogSession]::GlobalSession.ClearLog($_.LogName) }\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "every log object cleared -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-EventLog -List | ForEach-Object { $_.Clear() }\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a log cleared through WMI -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic nteventlog where \"LogFileName='Security'\" call ClearEventLog"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a log disabled -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wevtutil sl Microsoft-Windows-TaskScheduler/Operational /e:false"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a log disabled through its object -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"$log = Get-WinEvent -ListLog Security; $log.IsEnabled = $false; $log.SaveChanges()\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a log's key written with 0 -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT\\Channels\\Microsoft-Windows-TaskScheduler/Operational\" /v Enabled /t REG_DWORD /d 0 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a log shrunk to 1 MB -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wevtutil sl Security /ms:1048576"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a log shrunk by the cmdlet -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Limit-EventLog -LogName Security -MaximumSize 64KB\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service stopped -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net stop EventLog /y"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a trace session stopped -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\logman.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "logman stop EventLog-Security -ets"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service disabled by PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-Service -Name EventLog -StartupType Disabled\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service set to start disabled by sc -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc config eventlog start= disabled"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service's key set to 4 -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog /v Start /t REG_DWORD /d 4 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a trace session's key set to 0 -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\EventLog-Security /v Start /t REG_DWORD /d 0 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the set-up key written -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\MiniNt /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the audit policy cleared -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\auditpol.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "auditpol /clear /y"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a category's audit turned off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\auditpol.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "auditpol /set /category:\"Logon/Logoff\" /success:disable /failure:disable"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the change journal deleted -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\fsutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "fsutil usn deletejournal /D C:"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the Security log exported -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wevtutil.exe epl Security C:\\Backup\\security.evtx"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the command line is not known -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a log's last events read -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "wevtutil qe System /c:20 /rd:true /f:text"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: a log enlarged -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wevtutil sl Security /ms:1073741824"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: a log turned on -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wevtutil sl Microsoft-Windows-TaskScheduler/Operational /e:true"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a provider's manifest installed -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "wevtutil im \"C:\\Program Files\\Example Tool\\events.man\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a log read, with the list of errors cleared -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"$Error.Clear(); Get-EventLog -LogName System -Newest 50 -ErrorAction Stop\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the audit policy read -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\auditpol.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "auditpol /get /category:*"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: a category's audit turned on -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\auditpol.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "auditpol /set /category:\"Logon/Logoff\" /success:enable /failure:enable"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the failures of a subcategory left out, its successes kept -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\auditpol.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "auditpol /set /subcategory:\"Process Creation\" /success:enable /failure:disable"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the change journal's state read -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\fsutil.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "fsutil usn queryjournal C:"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the compiler named cl, on a file named system.c -> no match",
+      "event": {
+        "Image": "C:\\BuildTools\\VC\\Tools\\MSVC\\14.40.33807\\bin\\Hostx64\\x64\\cl.exe",
+        "ParentImage": "C:\\BuildTools\\MSBuild\\Current\\Bin\\MSBuild.exe",
+        "CommandLine": "cl /nologo /c system.c"
+      },
+      "expected_match": false
+    }
+  ]
+}

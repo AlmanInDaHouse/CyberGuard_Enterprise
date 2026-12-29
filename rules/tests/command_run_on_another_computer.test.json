@@ -1,0 +1,240 @@
+{
+  "rule": "rule.command_run_on_another_computer",
+  "description": "A process, a service or a task started on another computer matches, by wmic, PsExec, winrs, PowerShell, schtasks or sc with its name; the same tools reading another computer, or used on this one, and an unknown line do not.",
+  "cases": [
+    {
+      "name": "wmic starts a process on a node -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic /node:10.20.0.7 /user:CORP\\svc_ops /password:<redacted> process call create \"cmd.exe /c ipconfig\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: PsExec with a computer's name -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Tools\\PsExec64.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "PsExec64.exe \\\\FILESRV01 -u CORP\\svc_ops -p <redacted> -s cmd.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: two blanks, a caret, quotes inside the words and dashes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "w^mic  \"/node\":\"FILESRV01\"  pro\"cess\"  call   create \"notepad.exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PsExec with a switch before the name -> match",
+      "event": {
+        "Image": "C:\\Tools\\PsExec.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Tools\\PsExec.exe\" -accepteula \\\\10.20.0.7 hostname"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PsExec with a list of computers -> match",
+      "event": {
+        "Image": "C:\\Tools\\PsExec64.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "psexec64 @hosts.txt -d C:\\Tools\\inventory.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "winrs -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\winrs.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "winrs /r:FILESRV01 /u:CORP\\svc_ops /p:<redacted> ipconfig"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "winrm's invoke, which cscript runs -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cscript.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "cscript //nologo C:\\Windows\\System32\\winrm.vbs invoke Create wmicimv2/Win32_Process @{CommandLine=\"notepad.exe\"} -r:http://FILESRV01:5985"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Invoke-Command with a computer's name -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -Command \"Invoke-Command -ComputerName FILESRV01 -Credential $c -ScriptBlock { hostname }\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Invoke-Command's alias and its short switch -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c icm -cn FILESRV01 { hostname }"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Enter-PSSession -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -NoExit -Command Enter-PSSession FILESRV01"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a WMI method on another computer -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Invoke-WmiMethod -ComputerName FILESRV01 -Class Win32_Process -Name Create -ArgumentList 'notepad.exe'\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a WMI class by another computer's path -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"([wmiclass]'\\\\FILESRV01\\root\\cimv2:Win32_Process').Create('notepad.exe')\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Register-ScheduledTask in another computer's session -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Register-ScheduledTask -CimSession FILESRV01 -TaskName Example -Action $a\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "schtasks makes a task on another computer, its name at the end -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn Example /tr C:\\Windows\\example.exe /sc once /st 00:00 /ru SYSTEM /s 10.20.0.7"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "schtasks runs a task on another computer -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /run /s \\\\FILESRV01 /tn Example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "schtasks with the name joined by a colon, which arrives hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /run /s:<redacted> /tn Example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "sc starts a service on another computer -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc \\\\FILESRV01 start ExampleSvc"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "sc creates a service there, its own path in quotes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Windows\\system32\\sc.exe\" \\\\FILESRV01 create ExampleSvc binPath= C:\\Windows\\example.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: wmic reads the same node -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic /node:10.20.0.7 /user:CORP\\svc_ops /password:<redacted> os get Caption,Version"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: wmic starts a process on this computer -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic process call create \"notepad.exe\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: PsExec opens a console as SYSTEM on this computer -> no match",
+      "event": {
+        "Image": "C:\\Tools\\PsExec64.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "PsExec64.exe -accepteula -i -s cmd.exe"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a daily shutdown is scheduled on this computer -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn \"Night shutdown\" /tr \"shutdown /s /f /t 60\" /sc daily /st 22:00"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: another computer's tasks are listed -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /query /s FILESRV01 /fo csv"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: another computer's service is asked for -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc \\\\FILESRV01 query Spooler"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a block run on this computer that compresses files -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"Invoke-Command -ScriptBlock { Compress-Archive -Path D:\\Logs -DestinationPath D:\\logs.zip -CompressionLevel Optimal }\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: wmic with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

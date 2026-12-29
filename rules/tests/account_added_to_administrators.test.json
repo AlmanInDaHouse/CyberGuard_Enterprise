@@ -1,0 +1,204 @@
+{
+  "rule": "rule.account_added_to_administrators",
+  "description": "An account added to the administrators, in the six languages or by the SID, or to Domain or Enterprise Admins matches, by net, PowerShell, ADSI or dsmod; the group's list, a removal, another group and an unknown line do not.",
+  "cases": [
+    {
+      "name": "net localgroup, English -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net localgroup Administrators bob /add"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: net1 with the group in Spanish -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\net1.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\net.exe",
+        "CommandLine": "C:\\Windows\\system32\\net1 localgroup Administradores CORP\\bob /add"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: two blanks, a caret, quotes inside the words and a quoted slash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net  local^group  \"Admin\"istrators  bob  \"/add\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the group in French, the switch before it -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net1.exe",
+        "ParentImage": "C:\\Windows\\System32\\net.exe",
+        "CommandLine": "net1 localgroup /add Administrateurs bob"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the group in German, the shortest form of the switch -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net localgroup Administratoren bob /a"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "one line makes the account, its password hidden, and adds it -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "cmd /c \"net user bob <redacted> /add & net localgroup Administrators bob /add\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "net group, Domain Admins -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "net group \"Domain Admins\" bob /add /domain"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "net group, Domain Admins in Portuguese -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net group \"Admins. do Dom\u00ednio\" bob /add /domain"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "net group, Domain Admins in German -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net group \"Dom\u00e4nen-Admins\" bob /add /domain"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "net group, Enterprise Admins in French, an apostrophe in its name -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net group \"Administrateurs de l'entreprise\" bob /add /domain"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Add-LocalGroupMember by the group's name -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"Add-LocalGroupMember -Group 'Administrators' -Member 'CORP\\bob'\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Add-LocalGroupMember by the group's SID -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"Add-LocalGroupMember -SID S-1-5-32-544 -Member bob\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Add-ADGroupMember -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Add-ADGroupMember -Identity \\\"Domain Admins\\\" -Members bob\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ADSI's WinNT provider -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"([ADSI]'WinNT://./Administrators,group').Add('WinNT://CORP/bob,user')\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "dsmod group -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\dsmod.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "dsmod group \"CN=Domain Admins,CN=Users,DC=corp,DC=example\" -addmbr \"CN=Bob,OU=Staff,DC=corp,DC=example\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the account is taken out of the group -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net localgroup Administrators bob /delete"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: the group's members are listed -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net localgroup Administrators"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a developer joins Hyper-V's administrators -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net localgroup \"Hyper-V Administrators\" CORP\\ana.prueba /add"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: Domain Admins may use Remote Desktop -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net localgroup \"Remote Desktop Users\" \"CORP\\Domain Admins\" /add"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a member added to another local group with PowerShell -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"Add-LocalGroupMember -Group 'Remote Desktop Users' -Member 'CORP\\ana.prueba'\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a domain group of an application gets a member -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Add-ADGroupMember -Identity App-Readers -Members ana.prueba\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: net with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

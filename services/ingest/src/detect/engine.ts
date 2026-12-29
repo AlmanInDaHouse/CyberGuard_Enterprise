@@ -11,6 +11,7 @@ import {
   isIpv4Mapped,
   parseAddress,
 } from "./address.js";
+import { FoldedLine, LineValue, commandLineValueRefusal } from "./command-line.js";
 import { IDENTIFIER_RE, RESERVED_WORDS, evaluateCondition, parseCondition } from "./condition.js";
 import { UnsupportedRuleError } from "./errors.js";
 import type {
@@ -37,16 +38,17 @@ import type {
 // §Data contracts §1 and SPEC-030 §5, and evaluates normalized events against them.
 // The subset:
 //   - three logsource categories, each with its class and its fields (SPEC-030 §3):
-//     process_creation (class 1007: Image, ParentImage), network_connection (class
-//     4001: Initiated, SourceIp, SourcePort, DestinationIp, DestinationPort,
-//     Protocol) and authentication (class 3002: EventID, LogonType, Status,
-//     SubStatus, IpAddress, WorkstationName, AuthenticationPackageName).
-//     CommandLine / User are rejected (rules over them are roadmap §B3), and so
-//     is a logon's account (TargetUserName, TargetUserSid, TargetDomainName).
+//     process_creation (class 1007: Image, ParentImage, CommandLine),
+//     network_connection (class 4001: Initiated, SourceIp, SourcePort, DestinationIp,
+//     DestinationPort, Protocol) and authentication (class 3002: EventID, LogonType,
+//     Status, SubStatus, IpAddress, WorkstationName, AuthenticationPackageName).
+//     User is rejected (SPEC-040 §Out of scope), and so is a logon's account
+//     (TargetUserName, TargetUserSid, TargetDomainName).
 //   - each field has a type, which sets its values and its modifiers (§4): a string
 //     takes exact match (no modifier), endswith, startswith and contains, all
 //     case-insensitive; a flag, a number, a port and a code exact match; an address
-//     exact match and cidr; every type `exists`. An explicit `|exact` is rejected
+//     exact match and cidr; every type `exists`, but the line, which takes contains and
+//     contains|all alone (SPEC-040 §Data contracts §2). An explicit `|exact` is rejected
 //     (Sigma has none).
 //   - one or more named detection blocks (a block is the AND of its fields; a
 //     field is the OR of its values) combined by a boolean `condition` over
@@ -75,6 +77,11 @@ import type {
 // from 2 to 1000, value_count's field, temporal_ordered's two-step sequence, no other
 // key. A correlation rule raises no alert per event: its `detection` selects what it
 // counts, and correlate.ts counts it.
+// SPEC-040 widens it: a process_creation rule reads `CommandLine`, the process's line folded
+// to one form (./command-line.js, §Data contracts §1). A line that is not known, or empty, is
+// absent, and the loader makes sure that no rule that reads the line fires on it (§3): with
+// every block that holds a CommandLine matcher false, the condition is false whatever the
+// other blocks are, at most eight of them.
 // Anything outside is REJECTED at load (UnsupportedRuleError naming the
 // construct): a security evaluator that silently accepts a rule it cannot
 // evaluate is worse than one that does not detect. The SPEC-006 MVP rule
@@ -90,12 +97,15 @@ import type {
 export { UnsupportedRuleError };
 
 /** What a field reads from an event: a string, a number, a parsed address, or null when absent. */
-type FieldValue = string | number | IpAddress | null;
+type PlainValue = string | number | IpAddress | null;
+
+/** The same, or a process's folded line (SPEC-040 §Data contracts §1). */
+type FieldValue = PlainValue | FoldedLine;
 
 /** A field of a category's vocabulary: its type, how it reads an event, and the integers it admits. */
-interface FieldSpec<E> {
+interface FieldSpec<E, V extends FieldValue = PlainValue> {
   type: SigmaFieldType;
-  read: (event: E) => FieldValue;
+  read: (event: E) => V;
   /** For a number field, the values a rule may test and how an error names them. */
   allowed?: { values: ReadonlySet<number>; describe: string };
 }
@@ -107,13 +117,30 @@ type FieldDef = Pick<FieldSpec<never>, "type" | "allowed">;
 const nonEmpty = (value: string | null): string | null =>
   value === null || value === "" ? null : value;
 
-/** SPEC-030 §Data contracts §3, `process_creation` (SPEC-015, unchanged). */
-const PROCESS_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedProcessEvent>> = new Map<
+/**
+ * Each event's folded line, made when the first matcher of a loaded rule reads it, once for the
+ * whole rule set, and dropped with the event (SPEC-040 §Data contracts §1, §Operational §2).
+ */
+const foldedLines = new WeakMap<NormalizedProcessEvent, FoldedLine | null>();
+
+function foldedLine(event: NormalizedProcessEvent): FoldedLine | null {
+  if (event.commandLine === null) return null;
+  let folded = foldedLines.get(event);
+  if (folded === undefined) {
+    folded = FoldedLine.of(event.commandLine);
+    foldedLines.set(event, folded);
+  }
+  return folded;
+}
+
+/** SPEC-030 §Data contracts §3, `process_creation`, and SPEC-040's CommandLine. */
+const PROCESS_FIELDS: ReadonlyMap<string, FieldSpec<NormalizedProcessEvent, FieldValue>> = new Map<
   string,
-  FieldSpec<NormalizedProcessEvent>
+  FieldSpec<NormalizedProcessEvent, FieldValue>
 >([
   ["Image", { type: "string", read: (e) => nonEmpty(e.imageFileName) }],
   ["ParentImage", { type: "string", read: (e) => nonEmpty(e.parentImage) }],
+  ["CommandLine", { type: "line", read: foldedLine }],
 ]);
 
 /** SPEC-030 §Data contracts §3, `network_connection`: the initiator is the source (ADR-0018 §4). */
@@ -274,6 +301,8 @@ const TYPE_MODIFIERS: Readonly<Record<SigmaFieldType, ReadonlySet<SigmaModifier>
   port: new Set(["exact", "exists"]),
   code: new Set(["exact", "exists"]),
   address: new Set(["exact", "cidr", "exists"]),
+  // SPEC-040 §Data contracts §2. Not `exists`: a rule that tests it could fire without a line.
+  line: new Set(["contains", "contains|all"]),
 };
 
 /** A status code as the agent writes it (SPEC-030 §Data contracts §4), compared ignoring case. */
@@ -284,6 +313,9 @@ const PREFIX_LENGTH_RE = /^(0|[1-9][0-9]{0,2})$/;
 
 /** The most blocks made only of `exists` matchers whose assignments the loader checks (§5). */
 const MAX_EXISTS_ONLY_BLOCKS = 8;
+
+/** The most blocks that do not read the line in a rule that does (SPEC-040 §Data contracts §3). */
+const MAX_BLOCKS_BESIDE_THE_LINE = 8;
 
 /** SPEC-016 §Data contracts §1 — a rule id. */
 const RULE_ID_RE = /^rule\.[a-z0-9_]+$/;
@@ -468,6 +500,34 @@ function stringValues(field: string, block: string, raw: unknown): string[] {
 }
 
 /**
+ * A line field's values: a string field's, each in the form the folded line has, so that a rule
+ * does not hold one that could never be found (SPEC-040 §Data contracts §1); at least two under
+ * `contains|all` (§2).
+ */
+function lineValues(
+  modifier: "contains" | "contains|all",
+  field: string,
+  block: string,
+  raw: unknown,
+): LineValue[] {
+  const values = stringValues(field, block, raw);
+  for (const v of valueList(field, block, raw) as string[]) {
+    const refusal = commandLineValueRefusal(v);
+    if (refusal !== null) {
+      throw new UnsupportedRuleError(
+        `field "${field}" in block "${block}" value "${v}" ${refusal}`,
+      );
+    }
+  }
+  if (modifier === "contains|all" && values.length < 2) {
+    throw new UnsupportedRuleError(
+      `contains|all on field "${field}" in block "${block}" has one value (it takes at least two)`,
+    );
+  }
+  return values.map((v) => new LineValue(v));
+}
+
+/**
  * A YAML float among a rule file's field values, held as its source text. `3389.0` and
  * `1e3` parse to the JS numbers 3389 and 1000, which a number or port field would take
  * for YAML integers; held apart, they are refused as any other YAML type is (SPEC-030
@@ -614,9 +674,9 @@ function resolveModifier(field: string, modifier: string, block: string): SigmaM
 
 /** A field outside `category`'s vocabulary, refused with the reason that applies (SPEC-030 §3). */
 function refuseField(field: string, block: string, category: SigmaCategory): never {
-  if (field === "CommandLine" || field === "User") {
+  if (field === "User") {
     throw new UnsupportedRuleError(
-      `field "${field}" in block "${block}" is not in the rule vocabulary; rules over the command line and the user are roadmap §B3`,
+      `field "${field}" in block "${block}" is not in the rule vocabulary: no rule reads the user a process runs as (SPEC-040 §Out of scope)`,
     );
   }
   if (ACCOUNT_FIELDS.has(field)) {
@@ -642,6 +702,9 @@ function refuseField(field: string, block: string, category: SigmaCategory): nev
   );
 }
 
+/** The one key with two modifiers (SPEC-040 §Data contracts §2). */
+const LINE_CONTAINS_ALL = "CommandLine|contains|all";
+
 /** Parse one `Field` / `Field|modifier` key + its values into a matcher of `category`. */
 function parseFieldMatcher(
   category: SigmaCategory,
@@ -650,7 +713,9 @@ function parseFieldMatcher(
   raw: unknown,
 ): SigmaFieldMatcher {
   const pipeCount = (key.match(/\|/g) ?? []).length;
-  if (pipeCount > 1) {
+  // SPEC-040 §Data contracts §2: `all` stands after `contains` on CommandLine alone.
+  const containsAll = key === LINE_CONTAINS_ALL;
+  if (pipeCount > 1 && !containsAll) {
     throw new UnsupportedRuleError(`field "${key}" in block "${block}" has more than one modifier`);
   }
   const sep = key.indexOf("|");
@@ -661,7 +726,11 @@ function parseFieldMatcher(
   // No `|` ⇒ exact (written without a modifier); an explicit `|modifier` must be one
   // of SUPPORTED_MODIFIERS (resolveModifier rejects an explicit exact), and one the
   // field's type takes.
-  const modifier = sep === -1 ? "exact" : resolveModifier(field, key.slice(sep + 1), block);
+  const modifier = containsAll
+    ? "contains|all"
+    : sep === -1
+      ? "exact"
+      : resolveModifier(field, key.slice(sep + 1), block);
   const type = spec.type;
   if (!TYPE_MODIFIERS[type].has(modifier)) {
     throw new UnsupportedRuleError(
@@ -694,6 +763,16 @@ function parseFieldMatcher(
       type,
       modifier: "exact",
       values: numberValues(spec, field, block, raw),
+    };
+  }
+  if (type === "line") {
+    const lineModifier = modifier === "contains|all" ? "contains|all" : "contains";
+    return {
+      kind: "line",
+      field,
+      type,
+      modifier: lineModifier,
+      values: lineValues(lineModifier, field, block, raw),
     };
   }
   // A string, flag or code: TYPE_MODIFIERS left only exact and the string modifiers.
@@ -750,19 +829,55 @@ function checkTestsAValue(
       `detection has ${existsOnly.length} blocks made only of exists matchers (more than eight)`,
     );
   }
-  for (let assignment = 0; assignment < 2 ** existsOnly.length; assignment += 1) {
+  if (trueForSome(blocks, existsOnly, condition)) {
+    throw new UnsupportedRuleError(
+      existsOnly.length === 0
+        ? `condition "${conditionRaw}" is true when no block matches (a rule must need at least one block to match)`
+        : `condition "${conditionRaw}" is true when no block that tests a value matches (a rule must test a value, not only that fields are present)`,
+    );
+  }
+}
+
+/**
+ * SPEC-040 §Data contracts §3: a rule that reads the line fires on no event whose line is not
+ * known, where each of its CommandLine matchers is false. With every block that holds one false,
+ * the condition must be false under every assignment of the other blocks, at most eight of them:
+ * `image or line`, or `image and not line`, would fire without having read a line. A rule that
+ * reads no line has nothing to check.
+ */
+function checkNeedsTheLine(
+  blocks: readonly SigmaBlock[],
+  condition: SigmaRule["condition"],
+  conditionRaw: string,
+): void {
+  const others = blocks.filter((b) => !b.fields.some((f) => f.kind === "line")).map((b) => b.name);
+  if (others.length === blocks.length) return;
+  if (others.length > MAX_BLOCKS_BESIDE_THE_LINE) {
+    throw new UnsupportedRuleError(
+      `detection has ${others.length} blocks that do not read CommandLine beside one that does (more than eight)`,
+    );
+  }
+  if (trueForSome(blocks, others, condition)) {
+    throw new UnsupportedRuleError(
+      `condition "${conditionRaw}" can be true when no block that reads CommandLine matches (a rule that reads the line fires on no event whose line is not known)`,
+    );
+  }
+}
+
+/** Whether `condition` is true for some assignment of the blocks `free`, every other one false. */
+function trueForSome(
+  blocks: readonly SigmaBlock[],
+  free: readonly string[],
+  condition: SigmaRule["condition"],
+): boolean {
+  for (let assignment = 0; assignment < 2 ** free.length; assignment += 1) {
     const results = new Map(blocks.map((b): [string, boolean] => [b.name, false]));
-    for (const [i, name] of existsOnly.entries()) {
+    for (const [i, name] of free.entries()) {
       results.set(name, ((assignment >> i) & 1) === 1);
     }
-    if (evaluateCondition(condition, results)) {
-      throw new UnsupportedRuleError(
-        existsOnly.length === 0
-          ? `condition "${conditionRaw}" is true when no block matches (a rule must need at least one block to match)`
-          : `condition "${conditionRaw}" is true when no block that tests a value matches (a rule must test a value, not only that fields are present)`,
-      );
-    }
+    if (evaluateCondition(condition, results)) return true;
   }
+  return false;
 }
 
 /** Whether `value` is a plain map, as YAML parses one. */
@@ -1012,6 +1127,7 @@ export function parseRule(raw: unknown): SigmaRule {
     }
   }
   checkTestsAValue(blocks, ast, conditionRaw);
+  checkNeedsTheLine(blocks, ast, conditionRaw);
 
   // SPEC-034 §Data contracts §2: a top-level `correlation` block, when the rule carries one.
   const correlationRaw: unknown = (r as Record<string, unknown>).correlation;
@@ -1162,13 +1278,24 @@ function matchOne(value: string, modifier: TextModifier, pattern: string): boole
 /**
  * A matcher over an absent (null) field is false, but `exists: false`; otherwise the
  * OR of its values: strings case-insensitively, numbers as integers, addresses by
- * their bytes in one family (SPEC-030 §Data contracts §4).
+ * their bytes in one family (SPEC-030 §Data contracts §4). A line matcher under
+ * `contains|all` is the AND of its values instead (SPEC-040 §Data contracts §2), both sides
+ * folded and lowercased already.
  */
 function matcherMatches(matcher: SigmaFieldMatcher, value: FieldValue): boolean {
   if (matcher.kind === "exists") {
     return (value !== null) === matcher.values[0];
   }
   if (value === null) {
+    return false;
+  }
+  if (matcher.kind === "line") {
+    if (!(value instanceof FoldedLine)) return false;
+    return matcher.modifier === "contains|all"
+      ? matcher.values.every((part) => value.holds(part))
+      : matcher.values.some((part) => value.holds(part));
+  }
+  if (value instanceof FoldedLine) {
     return false;
   }
   if (matcher.kind === "text") {
@@ -1240,7 +1367,7 @@ export function evaluateRule(rule: SigmaRule, event: NormalizedEvent): RuleMatch
 }
 
 /** A correlation field's value: a string, a number, an address, or null when absent. */
-export type CorrelationValue = FieldValue;
+export type CorrelationValue = PlainValue;
 
 /**
  * The value of correlation field `field` of `category` on `event` (SPEC-034 §Data contracts

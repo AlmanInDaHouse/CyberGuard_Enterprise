@@ -8,11 +8,13 @@ import { loadRules } from "../src/detect/engine.js";
 import { runDetectionCycle } from "../src/detect/index.js";
 import { enrollTestAgent, getAlerts, getCursor, insertCgesRows } from "./helpers/db.js";
 import {
+  COMMAND_LINE_RULES,
   NEW_RULES,
   RULES_WINDOWS_DIR,
   WAVE2_RULES,
   WAVE_A_RULES,
   detectConfig,
+  readsLine,
 } from "./helpers/detect.js";
 
 // SPEC-016 rules_ac_003 — scenarios wired (§Data contracts §4), as SPEC-030
@@ -27,7 +29,9 @@ import {
 // counted per agent, not from the cycle's result, so a driver tick that runs the
 // cycle first changes nothing. SPEC-034 corr_ac_010 amends it (§Data contracts §7): a
 // row may carry its `time`, and a Launch and the connection that joins it their
-// `process_uid`; each of its eight rules has a positive scenario and a benign one.
+// `process_uid`; each of its eight rules has a positive scenario and a benign one. SPEC-040
+// cmdrule_ac_010 amends it (§Data contracts §5): a process's row may carry its
+// `process_command_line`, and each of its rules has the two scenarios too.
 
 const SCENARIOS_DIR = join(RULES_WINDOWS_DIR, "..", "..", "harness", "scenarios");
 
@@ -45,7 +49,8 @@ const rowTime = z
 
 /**
  * A Process Activity row (SPEC-006 §Data contracts); `class_uid` 1007, or left out. SPEC-034
- * §7: a Launch a connection joins carries its `process_uid`.
+ * §7: a Launch a connection joins carries its `process_uid`. SPEC-040 §Data contracts §5: a
+ * Launch may carry its line; without one its line is not known.
  */
 const processRow = z
   .object({
@@ -56,6 +61,7 @@ const processRow = z
     process_pid: z.number().int().nonnegative(),
     process_parent_pid: z.number().int().nonnegative().nullable(),
     process_uid: z.string().min(1).optional(),
+    process_command_line: z.string().min(1).optional(),
     time: rowTime,
   })
   .strict();
@@ -186,6 +192,13 @@ function storedRow(
     process_name: row.process_name,
     process_parent_pid: row.process_parent_pid,
     image_file_name: row.image_file_name,
+    // The two columns the route sets together: a row without a line keeps the store's defaults.
+    ...(row.process_command_line === undefined
+      ? {}
+      : {
+          process_command_line: row.process_command_line,
+          process_kernel_record_unavailable: false,
+        }),
   };
 }
 
@@ -262,6 +275,30 @@ test("coverage: each of SPEC-035's twelve rules has a positive scenario raising 
     }
     const benign = scenarios.filter(([, s]) => !s.expected.alert && s.rule_id === id);
     expect(benign.length, `benign scenario for ${id}`).toBeGreaterThan(0);
+  }
+});
+
+// SPEC-040 cmdrule_ac_010 (§Data contracts §5): each of its rules has a positive scenario that
+// raises it alone, and its nearest benign case.
+test("cmdrule_ac_010: coverage: each rule over the command line has a positive scenario raising one alert, and a benign one, both with a line", () => {
+  const holdsLine = (s: Scenario) =>
+    s.input.cges_events.some((row) => "process_command_line" in row && row.process_command_line);
+  expect(
+    rules
+      .filter(readsLine)
+      .map((r) => r.id)
+      .sort(),
+  ).toEqual(COMMAND_LINE_RULES.map(([id]) => id).sort());
+  for (const [id] of COMMAND_LINE_RULES) {
+    const positives = scenarios.filter(([, s]) => s.expected.alert && s.rule_id === id);
+    expect(positives.length, `positive scenario for ${id}`).toBeGreaterThan(0);
+    for (const [dir, s] of positives) {
+      expect(s.expected.alert_count, `${dir} raises exactly one alert`).toBe(1);
+      expect(holdsLine(s), `${dir} holds a line`).toBe(true);
+    }
+    const benign = scenarios.filter(([, s]) => !s.expected.alert && s.rule_id === id);
+    expect(benign.length, `benign scenario for ${id}`).toBeGreaterThan(0);
+    for (const [dir, s] of benign) expect(holdsLine(s), `${dir} holds a line`).toBe(true);
   }
 });
 

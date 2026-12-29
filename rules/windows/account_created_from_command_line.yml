@@ -1,0 +1,73 @@
+title: Account Created from a Command Line
+id: rule.account_created_from_command_line
+status: test
+description: >
+  A line created a local or a domain account: net user with /add, or its short
+  form /ad, New-LocalUser, New-ADUser, dsadd, or a user created through ADSI's
+  WinNT provider. Windows' own net starts net1 with the same words, so one
+  command gives two processes and an alert for each. A renamed net is seen in
+  that second process. The password that follows the account's name arrives
+  hidden and the rule does not read it. What passes it by: an account made in
+  a window, by the Windows API or by a tool that calls it; one read from a
+  file (ldifde, csvde); an account that was there and is enabled, which is no
+  new account; a computer's account. Level medium and 0.55: administrators and
+  deployments create accounts so.
+references:
+  - https://attack.mitre.org/techniques/T1136/001/
+  - https://attack.mitre.org/techniques/T1136/002/
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.localaccounts/new-localuser
+  - https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-aduser
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  net_user:
+    CommandLine|contains:
+      - 'net user '
+      - 'net users '
+      - 'net1 user '
+      - 'net1 users '
+      - '.exe user '
+      - '.exe users '
+  added:
+    CommandLine|contains:
+      - ' -add '
+      - ' -ad '
+  user_cmdlet:
+    CommandLine|contains:
+      - 'new-localuser'
+      - ' nlu -n'
+      - ';nlu -n'
+      - 'new-aduser'
+      - 'dsadd user '
+      - 'dsadd.exe user '
+  winnt_provider:
+    CommandLine|contains:
+      - 'winnt://'
+  user_object:
+    CommandLine|contains:
+      - 'create(user'
+      - 'create( user'
+      - 'create(\user'
+  condition: (net_user and added) or user_cmdlet or (winnt_provider and user_object)
+falsepositives:
+  - An administrator, or a help desk, who creates an account by hand.
+  - A deployment that creates a local account for a service or for support on each computer.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1136.001
+  - attack.t1136.002
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - persistence
+    techniques:
+      - T1136.001
+      - T1136.002

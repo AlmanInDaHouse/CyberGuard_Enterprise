@@ -1,0 +1,34 @@
+{
+  "id": "SC130",
+  "title": "Process started on another computer with WMI",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.command_run_on_another_computer",
+  "description": "Positive: WMIC.exe creates a process on another computer. rule.command_run_on_another_computer matches, and exactly one alert is emitted with final_score 0.6; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7300,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "WMIC.exe",
+        "image_file_name": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "process_pid": 7301,
+        "process_parent_pid": 7300,
+        "process_command_line": "wmic /node:10.20.0.7 process call create \"notepad.exe\""
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.command_run_on_another_computer",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

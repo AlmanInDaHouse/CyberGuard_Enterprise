@@ -8,10 +8,12 @@ description: >
   binary that defences trust. The process is the connection's, joined to its
   Launch by pid and uid (SPEC-034 §Data contracts §1): a process started before
   the agent, or more than a day before the connection, has no image and is not
-  seen. bitsadmin is not listed: BITS transfers from its own service. The URL,
-  the command line and the bytes sent are not visible. An organisation that
-  numbers its networks from public space sees its own connections as public
-  (SPEC-030 §Data contracts §6).
+  seen. bitsadmin is not listed: BITS transfers from its own service. The bytes
+  sent are not visible, and this rule does not read the command line, where the
+  URL often is: rule.windows_tool_downloads_file and
+  rule.signed_tool_runs_remote_content do. An organisation that numbers its
+  networks from public space sees its own connections as public (SPEC-030 §Data
+  contracts §6).
 references:
   - https://attack.mitre.org/techniques/T1105/
   - https://attack.mitre.org/techniques/T1218/

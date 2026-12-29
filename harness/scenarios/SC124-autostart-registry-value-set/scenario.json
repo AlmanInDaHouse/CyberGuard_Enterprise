@@ -1,0 +1,34 @@
+{
+  "id": "SC124",
+  "title": "Value written in the Run key",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.autostart_registry_value_set",
+  "description": "Positive: reg.exe writes a program of the Public folder in the user's Run key. rule.autostart_registry_value_set matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7240,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "reg.exe",
+        "image_file_name": "C:\\Windows\\System32\\reg.exe",
+        "process_pid": 7241,
+        "process_parent_pid": 7240,
+        "process_command_line": "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v ExampleSync /t REG_SZ /d C:\\Users\\Public\\sync.exe /f"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.autostart_registry_value_set",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

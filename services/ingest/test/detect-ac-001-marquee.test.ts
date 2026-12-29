@@ -11,6 +11,7 @@ import { getCursor } from "../src/detect/read-model.js";
 import { type DetectCursor, SETTLE_MARGIN_MS } from "../src/detect/types.js";
 import { type IngestServer, startIngest } from "../src/server.js";
 import { getAlerts, issueToken } from "./helpers/db.js";
+import { LINE_PROBE, runLineProbe } from "./helpers/line-probe.js";
 import { prepareAgent } from "./helpers/marquee-agent.js";
 
 // SPEC-006 detect_ac_001 — SC001 marquee, polyglot end-to-end. DEVELOPER-LOCAL
@@ -41,6 +42,10 @@ import { prepareAgent } from "./helpers/marquee-agent.js";
 // the child's row before the alert criteria, so a drain that ended early is
 // not read as a detection failure; and the elapsed line is written once on
 // every run vitest ends, a timeout included.
+//
+// SPEC-040 cmdrule_ac_013: in the same window a second probe starts with a harmless line, read
+// from a file, that holds the words of one rule over the command line (helpers/line-probe.ts);
+// the agent captures the line itself, and the drain raises that rule's alert, once.
 //
 // IMPORTANT: a green run here does NOT imply production coverage of the
 // already-running-Office case — the probe spawns the parent AFTER the agent
@@ -73,6 +78,7 @@ interface LaunchRow {
   process_parent_pid: number | null;
   process_name: string;
   image_file_name: string;
+  process_command_line: string;
   time: string;
 }
 
@@ -92,7 +98,7 @@ async function capturedLaunches(config: Config, agentId: string): Promise<Launch
     const rs = await ch.query({
       query: `
         SELECT toString(event_id) AS event_id, process_pid, process_parent_pid, process_name,
-               image_file_name, toString(time) AS time
+               image_file_name, process_command_line, toString(time) AS time
         FROM cges_events FINAL
         WHERE agent_id = {agent_id:String} AND class_uid = 1007 AND activity_id = 1
         ORDER BY time ASC
@@ -239,6 +245,8 @@ test.skipIf(process.platform !== "win32")(
     const probe = spawn(winword, ["/c", "powershell -Command exit 0"], { stdio: "ignore" });
     const probePid = probe.pid;
     await new Promise<void>((resolve) => probe.on("exit", () => resolve()));
+    // SPEC-040 cmdrule_ac_013: the second probe, in the same window.
+    const lineProbe = await runLineProbe();
 
     const result = await runPromise;
     // (1) The agent ran its window; one that exited on its own captured nothing after.
@@ -284,7 +292,22 @@ test.skipIf(process.platform !== "win32")(
       child,
       `the probe's powershell.exe child in cges_events: ${CAPTURE_CAUSES}`,
     ).toBeDefined();
-    if (probeLaunch === undefined || child === undefined) return;
+    // SPEC-040 cmdrule_ac_013: the second probe's Launch, by its PID and its own image, and its
+    // line as the agent captured it; a line that is missing or another is a capture failure.
+    const lineLaunch = launches.find(
+      (l) =>
+        l.process_pid === lineProbe.pid &&
+        l.image_file_name.toLowerCase().endsWith(lineProbe.imageEnd),
+    );
+    expect(
+      lineLaunch !== undefined,
+      `the line probe's Launch (pid ${lineProbe.pid}) in cges_events: ${CAPTURE_CAUSES}`,
+    ).toBe(true);
+    if (probeLaunch === undefined || child === undefined || lineLaunch === undefined) return;
+    expect(
+      lineLaunch.process_command_line.endsWith(LINE_PROBE.arguments),
+      `the line probe's row holds its line (${lineLaunch.process_command_line.length} units captured): ${CAPTURE_CAUSES}`,
+    ).toBe(true);
     // SPEC-017 capture_ac_012: the captured image paths are in Win32 form.
     expect(probeLaunch.image_file_name, "probe image path").toMatch(WIN32_PATH);
     expect(child.image_file_name, "child image path").toMatch(WIN32_PATH);
@@ -321,6 +344,10 @@ test.skipIf(process.platform !== "win32")(
       await cursorPassed(config, child.event_id, cursor),
       `the drain ended before org default's cursor (${cursor.arrivedAt}, ${cursor.eventId}) passed the child's row: the drain ended early (a step back of ClickHouse's clock after the settle wait among its causes), not a detection failure`,
     ).toBe(true);
+    expect(
+      await cursorPassed(config, lineLaunch.event_id, cursor),
+      "the drain ended before org default's cursor passed the line probe's row: not a detection failure",
+    ).toBe(true);
 
     const alerts = await getAlerts(config, { agentId });
     const elapsedSeconds = seconds();
@@ -344,6 +371,9 @@ test.skipIf(process.platform !== "win32")(
     // built from the child's event.
     const bucket = Math.floor(eventUnixSeconds(child.time) / DEDUP_BUCKET_SECONDS);
     expect(alert?.dedup_key).toBe(`${agentId}::${OFFICE_RULE}::${child.process_name}::${bucket}`);
+    // SPEC-040 cmdrule_ac_013: the line rule's alert, once, from the second probe's own Launch.
+    const overTheLine = alerts.filter((a) => a.rule_id === LINE_PROBE.rule_id);
+    expect(overTheLine.map((a) => a.source_events)).toEqual([[lineLaunch.event_id]]);
     // NFR-006-005: probe spawn to alert readable in Postgres.
     expect(elapsedSeconds, "NFR-006-005 budget").toBeLessThanOrEqual(MARQUEE_BUDGET_SECONDS);
   },

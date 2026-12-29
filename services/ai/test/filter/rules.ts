@@ -37,14 +37,23 @@ export function conditions(yaml: string): Condition[] {
   if (from < 0) throw new Error("a rule with no detection block");
   const found: Condition[] = [];
   let current: Condition | null = null;
+  // A long condition is a folded text, which goes on in the lines under its key.
+  let inCondition = false;
   for (const l of yaml.slice(from + "\ndetection:\n".length).split("\n")) {
     if (/^\S/.test(l)) break;
-    if (l.trim() === "" || /^\s*#/.test(l) || /^ {2}condition: \S/.test(l)) continue;
+    if (l.trim() === "" || /^\s*#/.test(l)) continue;
+    if (/^ {2}condition: \S/.test(l)) {
+      inCondition = / >-?$/.test(l);
+      continue;
+    }
+    if (inCondition && /^ {4}/.test(l)) continue;
+    inCondition = false;
     if (/^ {2}[a-z_0-9]+:$/.test(l)) {
       current = null;
       continue;
     }
-    const head = /^ {4}([A-Z][A-Za-z]+)(?:\|([a-z]+))?:(?: (.*))?$/.exec(l);
+    // One modifier, or `contains|all`, which CommandLine alone takes (SPEC-040 §Data contracts §2).
+    const head = /^ {4}([A-Z][A-Za-z]+)(?:\|([a-z]+|contains\|all))?:(?: (.*))?$/.exec(l);
     if (head !== null) {
       const [, field = "", modifier = "equals", rest = ""] = head;
       current = { field, modifier, values: [] };
@@ -96,6 +105,10 @@ export function readRules(): Rule[] {
       };
     });
 }
+
+/** Whether a rule reads the command line (SPEC-040 §Data contracts §1). */
+export const readsLine = (rule: { conditions: Condition[] }): boolean =>
+  rule.conditions.some((c) => c.field === "CommandLine");
 
 /** What a rule names that the list must hold (§1): its programs, its folders and its ports. */
 export function namedBy(rules: { conditions: Condition[] }[]): {

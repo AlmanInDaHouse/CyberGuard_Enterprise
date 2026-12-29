@@ -4,10 +4,11 @@
 //!
 //! Nothing here derives `Debug`: a word holds the line.
 
+use super::breaks::{Break, Sign};
 use super::shapes::{is_address, is_redirected, is_script_switch, redirection, switch_end};
 use super::units::{
-    ascii, before, every, find, holds, is, is_backslash, is_blank, is_operator, is_quote, is_slash,
-    lower, one_of, part, skip, within, MARK,
+    ascii, before, every, find, holds, is, is_backslash, is_blank, is_letter, is_name_character,
+    is_operator, is_pair, is_quote, is_slash, lower, one_of, part, skip, within, MARK,
 };
 
 /// The shell that reads a text.
@@ -28,6 +29,17 @@ pub(super) struct Place {
     pub to: usize,
 }
 
+impl Place {
+    /// Whether the character ends at `end` of the line or past it. One that
+    /// nothing hides has no width.
+    pub fn reaches(self, end: usize) -> bool {
+        self.to.max(self.from + 1) >= end
+    }
+}
+
+/// What a shell's own reading of its script says of a unit.
+pub(super) type Known = (Sign, Break);
+
 /// A text to read: its units, the place of each, and whose script it is.
 #[derive(Clone, Copy)]
 pub(super) struct Text<'a> {
@@ -37,16 +49,42 @@ pub(super) struct Text<'a> {
     /// It stood in quotes and is no shell's script: SQL, JSON, a program of
     /// Python.
     pub is_data: bool,
+    /// What PowerShell says of each unit, when the text is a part of a script that
+    /// was read whole ([`Word::known`]).
+    pub known: &'a [Known],
+    /// It reaches the end of a line that may have been cut.
+    pub is_cut: bool,
+    /// Where a command ends in it that the quotes around it do not keep
+    /// ([`Word::stops`]): nothing is hidden past one.
+    pub stops: &'a [usize],
 }
 
 impl<'a> Text<'a> {
+    pub fn new(u: &'a [u16], places: &'a [Place], shell: Shell) -> Text<'a> {
+        Text {
+            u,
+            places,
+            shell,
+            is_data: false,
+            known: &[],
+            is_cut: false,
+            stops: &[],
+        }
+    }
+
     pub fn part(self, from: usize, to: usize, shell: Shell) -> Text<'a> {
         let to = to.min(self.u.len());
+        let u = self.u.get(from..to).unwrap_or_default();
+        let places = self.places.get(from..to).unwrap_or_default();
+        let known = if shell == Shell::Pwsh {
+            self.known.get(from..to).unwrap_or_default()
+        } else {
+            &[]
+        };
         Text {
-            u: self.u.get(from..to).unwrap_or_default(),
-            places: self.places.get(from..to).unwrap_or_default(),
-            shell,
             is_data: shell == Shell::None,
+            known,
+            ..Text::new(u, places, shell)
         }
     }
 }
@@ -79,8 +117,44 @@ pub(super) struct Word {
     pub next_command: usize,
     /// No shell reads the text it is of ([`Text::is_data`]).
     pub is_data: bool,
+    pub brackets: Brackets,
+    /// Where PowerShell ends a command in the word: at an operator, a line break
+    /// or a bracket in quotes that its command line takes away. The word stays
+    /// whole, since what it holds in quotes is read again.
+    pub stops: Vec<usize>,
+    /// PowerShell ends a command in it, or a secret with that sign goes on.
+    pub may_end: bool,
+    /// It is of a script that PowerShell's command line holds, and this is what
+    /// PowerShell says of each of its units.
+    pub is_passed: bool,
+    pub known: Vec<Known>,
     /// The program that it names, if it is one.
     pub program: String,
+}
+
+/// How many brackets of PowerShell are open around a word. The command that
+/// begins inside one ends where it closes.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Brackets {
+    /// Before the word.
+    pub before: usize,
+    /// Where the name of its program begins, after the last one that opens.
+    pub at_name: usize,
+    /// The fewest from there on, and in the whole word.
+    pub after_name: usize,
+    pub fewest: usize,
+}
+
+impl Brackets {
+    /// The same number all along the word.
+    pub fn level(open: usize) -> Brackets {
+        Brackets {
+            before: open,
+            at_name: open,
+            after_name: open,
+            fewest: open,
+        }
+    }
 }
 
 impl Word {
@@ -100,6 +174,11 @@ impl Word {
             command,
             next_command: command,
             is_data: false,
+            brackets: Brackets::default(),
+            stops: Vec::new(),
+            may_end: false,
+            is_passed: false,
+            known: Vec::new(),
             program: String::new(),
         }
     }
@@ -128,13 +207,57 @@ impl Word {
         self.next_command != self.command
     }
 
+    /// No word after it is of its command: an operator or a line break ends that,
+    /// or the bracket closes in which it began.
+    pub fn is_last(&self) -> bool {
+        self.ends_command() || self.closes()
+    }
+
+    /// It closes a bracket that an earlier word opened, and ends with it.
+    pub fn closes(&self) -> bool {
+        self.brackets.fewest < self.brackets.before
+    }
+
     pub fn text(&self) -> Text<'_> {
         Text {
-            u: &self.u,
-            places: &self.places,
-            shell: self.shell,
-            is_data: false,
+            stops: &self.stops,
+            known: &self.known,
+            ..Text::new(&self.u, &self.places, self.shell)
         }
+    }
+
+    /// Nothing hides the character at `i`: its place has no width.
+    pub fn leave_out(&mut self, i: usize) {
+        if let Some(place) = self.places.get_mut(i) {
+            place.to = place.from;
+        }
+    }
+
+    fn is_left_out(&self, i: usize) -> bool {
+        self.places.get(i).is_some_and(|x| x.from == x.to)
+    }
+
+    /// The first place from `from` on at which PowerShell ends a command in
+    /// quotes, or `to`.
+    pub fn stop(&self, from: usize, to: usize) -> usize {
+        let stop = self.stops.iter().find(|&&stop| stop >= from);
+        stop.map_or(to, |&stop| stop.min(to))
+    }
+
+    /// `(name` or `$(name` in PowerShell, with words after it in the brackets: a
+    /// command that gives a value, whose name is no secret.
+    pub fn begins_call(&self) -> bool {
+        let open = skip(&self.u, 0, |x| within(x, b"$@&("));
+        let is_open = self.brackets.at_name > self.brackets.before
+            && self.brackets.after_name == self.brackets.at_name;
+        self.shell == Shell::Pwsh
+            && !self.has_quotes
+            && is_open
+            && is(&self.u, before(open), b'(')
+            && holds(&self.u, open, is_letter)
+            && every(&self.u[open..], |x| {
+                is_name_character(x) || within(x, b":/\\")
+            })
     }
 
     pub fn has_mark(&self) -> bool {
@@ -189,7 +312,7 @@ impl Word {
     /// A rule that hides words by their position ends after this one: past an
     /// operator, or a mark that may stand for one.
     pub fn ends_rule(&self) -> bool {
-        self.operator().is_some() || self.has_mark()
+        self.operator().is_some() || self.has_mark() || self.may_end
     }
 
     /// Characters `from` to `to` as a word of their own; one with a blank
@@ -203,6 +326,7 @@ impl Word {
             quoted: vec![has_blank; text.u.len()],
             has_quotes: has_blank,
             is_closed: has_blank,
+            stops: self.stops_from(from),
             ..Word::new(0, self.shell, false)
         };
         word.program = program_of(&word);
@@ -216,10 +340,17 @@ impl Word {
             u: self.u[from..].to_vec(),
             places: self.places[from..].to_vec(),
             quoted: self.quoted[from..].to_vec(),
+            stops: self.stops_from(from),
+            known: self.known.get(from..).unwrap_or_default().to_vec(),
             ..self.clone()
         };
         word.is_item = word.begins_quoted();
         word
+    }
+
+    fn stops_from(&self, from: usize) -> Vec<usize> {
+        let stops = self.stops.iter();
+        stops.filter_map(|stop| stop.checked_sub(from)).collect()
     }
 
     pub fn begins_quoted(&self) -> bool {
@@ -247,13 +378,21 @@ impl Word {
             from = quote + 1;
         }
         let mut to = to;
-        if to > from + 1 && holds(u, to - 1, is_quote) {
+        if to > from + 1 && holds(u, to - 1, is_quote) && !self.closes_inside(from, to - 1) {
             to -= 1;
             while to > from + 1 && is(u, to - 1, b'\\') {
                 to -= 1;
             }
         }
         (from, to)
+    }
+
+    /// Whether the quote at `i` closes one that stands in the middle of a word of
+    /// PowerShell, as in `a'b'`. The two go together.
+    fn closes_inside(&self, from: usize, i: usize) -> bool {
+        let is_same = |&&x: &&u16| is_pair(x, self.u[i]);
+        let before = self.u[from..i].iter().filter(is_same).count();
+        self.shell == Shell::Pwsh && from == 0 && before % 2 == 1
     }
 
     fn core_end(&self) -> usize {
@@ -271,6 +410,10 @@ impl Word {
             }
         }
         while to > 0 && self.has_operator(to - 1) {
+            to -= 1;
+        }
+        // What parts two commands is no part of the word: \"X\"}.
+        while to > 0 && one_of(u, to - 1, b")}") && self.is_left_out(to - 1) {
             to -= 1;
         }
         while self.has_quotes && to > 0 && !self.held(to - 1) && one_of(u, to - 1, b")}],") {
@@ -338,7 +481,8 @@ pub(super) fn command_end(words: &[Word], a: usize) -> usize {
 /// text that no shell reads a line break ends no command, so a word in quotes,
 /// or a sign alone, is still the next one: it is no second command.
 pub(super) fn next_word(words: &[Word], k: usize) -> usize {
-    let goes_on = |next: &Word| next.command == words[k].next_command || is_value_below(words, k);
+    let is_same = |next: &Word| next.command == words[k].next_command && !words[k].closes();
+    let goes_on = |next: &Word| is_same(next) || is_value_below(words, k);
     if words.get(k + 1).is_some_and(goes_on) {
         k + 1
     } else {
@@ -356,14 +500,27 @@ pub(super) fn is_value_below(words: &[Word], k: usize) -> bool {
 
 /// The word before word `k` in its command.
 pub(super) fn previous_word(words: &[Word], k: usize) -> Option<&Word> {
-    words.get(before(k)).filter(|w| !w.ends_command())
+    words.get(before(k)).filter(|w| !w.is_last())
 }
 
-/// Where the words end that follow word `k` in its command.
+/// Where the words end that follow word `k` in its command: with it, or with
+/// the bracket that closes the ones in which the command began.
 pub(super) fn arguments_stop(words: &[Word], k: usize) -> usize {
-    let rest = words.get(k + 1..).unwrap_or_default();
-    let command = words[k].next_command;
-    k + 1 + rest.iter().take_while(|w| w.command == command).count()
+    let Brackets {
+        at_name,
+        after_name,
+        ..
+    } = words[k].brackets;
+    let mut stop = k + 1;
+    let mut fewest = after_name;
+    while let Some(next) = words.get(stop) {
+        if fewest < at_name || next.command != words[k].next_command {
+            break;
+        }
+        fewest = next.brackets.fewest;
+        stop += 1;
+    }
+    stop
 }
 
 /// Whether word `k` is what `python -c` or `psql -c` runs, whose switch is as

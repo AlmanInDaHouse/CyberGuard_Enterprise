@@ -1,0 +1,34 @@
+{
+  "id": "SC136",
+  "title": "Port proxy added with netsh",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.tunnel_opened_from_command_line",
+  "description": "Positive: netsh.exe sends a port of this computer on to the Remote Desktop port of another one. rule.tunnel_opened_from_command_line matches, and exactly one alert is emitted with final_score 0.6; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7360,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "netsh.exe",
+        "image_file_name": "C:\\Windows\\System32\\netsh.exe",
+        "process_pid": 7361,
+        "process_parent_pid": 7360,
+        "process_command_line": "netsh interface portproxy add v4tov4 listenport=8080 listenaddress=0.0.0.0 connectport=3389 connectaddress=10.20.0.9"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.tunnel_opened_from_command_line",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

@@ -15,7 +15,9 @@ use super::units::{
     starts_at, value_lines_end, within, MARK,
 };
 use super::values::{is_scheme, OpenQuotes, Value, Walked};
-use super::words::{is_script, is_value_below, next_word, previous_word, Place, Word};
+use super::words::{
+    arguments_stop, is_script, is_value_below, next_word, previous_word, Place, Word,
+};
 
 /// A `=` or a `:` that stands alone as a word, and what counts as one.
 const SIGNS: &[&str] = &["=", ":", ":=", "=>", "==", "+=", "??="];
@@ -311,7 +313,7 @@ impl Pass<'_> {
     /// The name ends its word: the value may stand in the words after it.
     fn in_next_word(&mut self, name: &Name<'_>, walked: &mut Walked) {
         let (words, k, kind) = (name.words, name.k, name.kind);
-        let goes_on = !name.w.ends_command() || is_value_below(words, k);
+        let goes_on = !name.w.is_last() || is_value_below(words, k);
         let Some(next) = words.get(k + 1).filter(|_| goes_on) else {
             return;
         };
@@ -388,12 +390,12 @@ impl Pass<'_> {
     /// names a secret: `set-password root --password=X`.
     fn words_after(&mut self, name: &Name<'_>, kept: usize) {
         let words = name.words;
-        let command = words[name.k].next_command;
+        let stop = arguments_stop(words, name.k);
         let mut plain_words = Vec::new();
         let mut is_named = false;
         let mut after_switch = false;
         let mut m = name.k + 1;
-        while let Some(w) = words.get(m).filter(|w| w.command == command) {
+        while let Some(w) = words[..stop].get(m) {
             if w.is_plain_switch() {
                 after_switch = true;
                 is_named |= tail_of(&plain(switch_name(&w.u))).is_some();
@@ -462,19 +464,20 @@ impl Pass<'_> {
         let value = skip(&w.u[..to], blank, is_blank);
         if value < to {
             self.hide(w.text(), value, to);
-        } else if !w.ends_command() {
+        } else if !w.is_last() {
             self.hide_word(words, m + 1);
         }
     }
 
     /// cmd's `set NAME=a value`, which runs to the end of the command.
     fn rest_of_set(&mut self, words: &[Word], k: usize, p: usize) {
-        let is_value = |w: &Word| w.core().1 > 0 && !w.is_plain_switch();
+        // Nothing of a word is one when PowerShell ends the command where it begins.
+        let is_value = |w: &Word| w.stop(0, w.core().1) > 0 && !w.is_plain_switch();
         let mut last = k;
-        while !words[last].ends_command() && words.get(last + 1).is_some_and(is_value) {
+        while !words[last].is_last() && words.get(last + 1).is_some_and(is_value) {
             last += 1;
         }
-        let end = words[last].core().1;
+        let end = words[last].stop(0, words[last].core().1);
         let places = (words[k].places.get(p), words[last].places.get(before(end)));
         let (Some(first), Some(end)) = places else {
             return;

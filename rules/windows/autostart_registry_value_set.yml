@@ -1,0 +1,91 @@
+title: Start-up Value Written in the Registry from a Command Line
+id: rule.autostart_registry_value_set
+status: test
+description: >
+  A line wrote a value that starts a program at logon or in another program's
+  place: in the Run, RunOnce or RunServices keys, or their policy form; in
+  Winlogon's Shell, Userinit or Taskman; or as the debugger, or the monitor of
+  the exit, of a program under Image File Execution Options. It reads the key
+  together with the word that writes (reg add, Set-ItemProperty and its alias,
+  New-ItemProperty, SetValue, WMI's SetStringValue), so a query or a deletion
+  of the same key does not raise it, nor does another value under Winlogon.
+  The words name the key and not reg.exe, so a renamed copy is seen. Task
+  Manager's own switch for a start-up program, StartupApproved, is another key
+  and is left out. What passes it by: a value written by the Windows API, as
+  installers do and malware can; a .reg file imported; a key given to
+  PowerShell with its backslashes doubled, or by a location set before; the
+  Startup folder (rule.exec_from_startup_folder); and start-up places that are
+  none of these, such as Load, AppInit_DLLs or Active Setup. Level medium and
+  0.55: deployment scripts write the Run key with reg add too.
+references:
+  - https://attack.mitre.org/techniques/T1547/001/
+  - https://attack.mitre.org/techniques/T1547/004/
+  - https://attack.mitre.org/techniques/T1546/012/
+  - https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-add
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  run_key:
+    CommandLine|contains:
+      - 'currentversion\run'
+      - 'currentversion/run'
+      - 'policies\explorer\run'
+      - 'policies/explorer/run'
+  winlogon_value:
+    CommandLine|contains|all:
+      - 'currentversion'
+      - 'winlogon'
+    CommandLine|contains:
+      - ' shell '
+      - ',shell,'
+      - ' userinit'
+      - ',userinit,'
+      - ' taskman '
+  debugger_value:
+    CommandLine|contains|all:
+      - 'image file execution options'
+      - 'debugger'
+  exit_monitor_value:
+    CommandLine|contains|all:
+      - 'silentprocessexit'
+      - 'monitorprocess'
+  written:
+    CommandLine|contains:
+      - ' add '
+      - 'reg copy '
+      - 'reg.exe copy '
+      - 'set-itemproperty'
+      - 'new-itemproperty'
+      - 'set-item '
+      - ' sp '
+      - ';sp '
+      - 'setvalue('
+      - 'setstringvalue'
+  condition: (run_key or winlogon_value or debugger_value or exit_monitor_value) and written
+falsepositives:
+  - A deployment or logon script that adds a company program to the Run key with reg add.
+  - An administrator who sets another shell for a kiosk, or puts Winlogon's Shell or Userinit
+    back to its own value.
+  - A developer who sets a debugger for a program, and hardening scripts that stop a program by
+    giving it a debugger that does nothing.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1547.001
+  - attack.t1547.004
+  - attack.t1546.012
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - persistence
+    techniques:
+      - T1547.001
+      - T1547.004
+      - T1546.012

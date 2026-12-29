@@ -1,0 +1,139 @@
+title: Windows Firewall Turned Off from a Command Line
+id: rule.firewall_turned_off
+status: test
+description: >
+  A command line that turns Windows' firewall off for a profile: netsh, in its
+  two syntaxes, Set-NetFirewallProfile, the registry's EnableFirewall value, or
+  the firewall's service, its driver or the filtering engine under it stopped,
+  deleted or set to start disabled. A profile whose default is changed to allow
+  what comes in is as good as off, and matches too. What passes by: a .reg file
+  or a group policy, the firewall's window, a netsh script file, a rule that
+  opens every port, which looks like any other rule added, a value given by a
+  variable, and a program that calls the firewall's own interfaces. Turning a
+  profile on, reading its state and adding or deleting a rule do not match.
+references:
+  - https://attack.mitre.org/techniques/T1562/004/
+  - https://learn.microsoft.com/windows-server/administration/windows-commands/netsh-advfirewall
+  - https://learn.microsoft.com/powershell/module/netsecurity/set-netfirewallprofile
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  state_off:
+    CommandLine|contains: 'state off'
+  # netsh takes "adv" for advfirewall and "allp" for allprofiles.
+  profile_of_netsh:
+    CommandLine|contains:
+      - ' adv'
+      - 'profile'
+      - ' allp'
+  # The word "state" cut short too.
+  profile_off_cut_short:
+    CommandLine|contains|all:
+      - ' adv'
+      - ' off '
+    CommandLine|contains:
+      - ' allp'
+      - ' currentp'
+      - ' domainp'
+      - ' privatep'
+      - ' publicp'
+  older_syntax_off:
+    CommandLine|contains:
+      - 'opmode disable'
+      - 'opmode mode=disable'
+  inbound_allowed:
+    CommandLine|contains:
+      - 'firewallpolicy allowinbound'
+      - 'defaultinboundaction allow'
+      - 'defaultinboundaction:allow'
+  cmdlet_off:
+    CommandLine|contains|all:
+      - 'netfirewallprofile'
+      - 'enabled'
+    CommandLine|contains:
+      - 'enabled false'
+      - 'enabled:false'
+      - 'enabled $false'
+      - 'enabled:$false'
+      - 'enabled=$false'
+      - 'enabled 0'
+      - 'enabled:0'
+      - 'enabled=0'
+  registry_off:
+    CommandLine|contains|all:
+      - 'enablefirewall'
+      - 'profile'
+    CommandLine|contains:
+      - ' -d 0 '
+      - ' -d 0x0 '
+      - ' -d 0x00000000 '
+      - ' -value 0 '
+      - ' -value:0 '
+      - ' -value 0x0 '
+      - 'enablefirewall 0 '
+  # The verb beside the name: a "stop" elsewhere in the line is PowerShell's -ErrorAction Stop.
+  service_stopped:
+    CommandLine|contains:
+      - ' stop mpssvc'
+      - ' stop mpsdrv'
+      - ' stop bfe '
+      - ' stop windows firewall'
+      - ' stop windows defender firewall'
+      - ' stop base filtering engine'
+  firewall_service:
+    CommandLine|contains:
+      - 'mpssvc'
+      - 'mpsdrv'
+      - ' bfe '
+      - '\bfe '
+      - '=bfe '
+  service_verb:
+    CommandLine|contains:
+      - 'stop-service'
+      - ' spsv '
+      - 'remove-service'
+      - '.stop('
+      - 'stopservice'
+      - 'status stopped'
+      - 'start= disabled'
+      - 'start=disabled'
+      - 'changestartmode disabled'
+      - 'changestartmode(disabled'
+      - ' delete '
+      - 'taskkill'
+  service_set_disabled:
+    CommandLine|contains|all:
+      - 'set-service'
+      - 'disabled'
+  service_key_disabled:
+    CommandLine|contains|all:
+      - 'services\'
+      - ' start '
+    CommandLine|contains:
+      - ' -d 4'
+      - ' -d 0x4'
+      - ' -d 0x00000004'
+      - ' -value 4'
+      - ' -value:4'
+      - ' -value 0x4'
+      - ' start 4'
+  condition: (state_off and profile_of_netsh) or profile_off_cut_short or older_syntax_off or inbound_allowed or cmdlet_off or registry_off or service_stopped or (firewall_service and (service_verb or service_set_disabled or service_key_disabled))
+falsepositives:
+  - An administrator who turns the firewall off to test a connection, and on again.
+  - A deployment script for servers or a laboratory behind another firewall.
+level: high
+tags:
+  - attack.defense-evasion
+  - attack.t1562.004
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.7
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+    techniques:
+      - T1562.004

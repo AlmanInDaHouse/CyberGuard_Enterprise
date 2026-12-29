@@ -40,6 +40,9 @@ pub(crate) const OBSERVE_BOUND: Duration = Duration::from_secs(2);
 const RESOLVE_BOUND: Duration = Duration::from_secs(2);
 /// How long an isolation waits for it.
 const RESOLVE_BOUND_TO_ISOLATE: Duration = Duration::from_secs(5);
+/// How often the filters are read again while a request waits for its retry
+/// on an isolated host (Amendment 2026-12-29).
+const READ_AGAIN: Duration = Duration::from_secs(5);
 /// Refusals make a POST due at once no more often than this: whoever answers
 /// the agent can send it bad orders without end, and each answer's would call
 /// for the next one, filling the log that is to keep them.
@@ -194,6 +197,13 @@ pub(super) struct Inner {
     pub(super) unknown: bool,
     /// A report no body carried yet.
     due: bool,
+    /// How many isolations ended since the start, by whichever end, and how
+    /// many had when the last body was made.
+    pub(super) isolations_over: u64,
+    isolations_told: u64,
+    /// An order's release ended one, and the order has no report yet: WSL's
+    /// part comes in between.
+    pub(super) released: bool,
     pub(super) stopping: bool,
     /// The last address that answered over verified TLS.
     last_address: Option<SocketAddr>,
@@ -310,6 +320,9 @@ impl Channel {
                 first_answer: FirstAnswer::new(setup.first_answer),
                 unknown: false,
                 due: false,
+                isolations_over: 0,
+                isolations_told: 0,
+                released: false,
                 stopping: false,
             }),
             work: Condvar::new(),
@@ -430,6 +443,7 @@ impl Channel {
     pub fn body(&self) -> (CommandState, Vec<CommandResult>) {
         let mut inner = self.lock();
         inner.due = false;
+        inner.isolations_told = inner.isolations_over;
         let Standing { state, since } = if inner.unknown {
             Standing {
                 state: IsolationState::Unknown,
@@ -488,6 +502,39 @@ impl Channel {
     /// Resolves when a report may have become due.
     pub async fn report_ready(&self) {
         self.report.notified().await;
+    }
+
+    /// How many isolations ended since the start.
+    pub fn isolations_over(&self) -> u64 {
+        self.lock().isolations_over
+    }
+
+    /// How many of them the last body made could tell of: one that ended later
+    /// found its request on its way.
+    pub(crate) fn isolations_told(&self) -> u64 {
+        self.lock().isolations_told
+    }
+
+    /// Resolves once more isolations ended than `seen`, with how many: the
+    /// network is back, and a request that waits for its retry has nothing
+    /// left to wait for (Amendment 2026-12-29). An end by the agent itself
+    /// makes a report due, which wakes this. A release on the host tells the
+    /// agent nothing, so an isolated one's filters are read again meanwhile.
+    pub async fn isolation_over(self: &Arc<Self>, seen: u64) -> u64 {
+        loop {
+            let (over, isolated) = {
+                let inner = self.lock();
+                let isolated = inner.document.followed().is_some();
+                (inner.isolations_over, isolated)
+            };
+            if over > seen {
+                return over;
+            }
+            let told = tokio::time::timeout(READ_AGAIN, self.report.notified()).await;
+            if told.is_err() && isolated {
+                self.observe(OBSERVE_BOUND).await;
+            }
+        }
     }
 
     /// A report is due at once.
@@ -606,11 +653,15 @@ impl Channel {
     /// the caller holds them.
     pub(super) fn settle(&self, filters: Filters, wsl_off: Option<bool>) {
         let now = self.now();
-        let (settled, changed, began) = {
+        let (settled, changed, began, over) = {
             let mut inner = self.lock();
             let before = inner.document.clone();
             inner.unknown = filters == Filters::Unknown;
             let settled = inner.document.settle(filters, wsl_off, self.installed, now);
+            // Someone released the host, or a stop cut the agent's own lift
+            // short (Amendment 2026-12-29).
+            let over = before.followed().is_some() && inner.document.isolation.is_none();
+            inner.isolations_over += u64::from(over);
             // An isolation nothing answered under yet waits, a start's from
             // the start (§Operational §6).
             let unconfirmed = inner
@@ -625,7 +676,7 @@ impl Channel {
             } else if !unconfirmed {
                 inner.first_answer.end();
             }
-            (settled, inner.document != before, began)
+            (settled, inner.document != before, began, over)
         };
         match settled {
             Some(Settled::To(state @ IsolationState::ReleasedLocally)) => tracing::warn!(
@@ -646,6 +697,9 @@ impl Channel {
         }
         if began {
             self.work.notify_all();
+        }
+        if over {
+            self.hurry();
         }
         if changed {
             self.persist_or_warn();

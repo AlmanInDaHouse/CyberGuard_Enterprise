@@ -8,7 +8,7 @@ description: >
   scanning. Outlook is not a parent here: it hosts most VSTO add-ins, whose
   XmlSerializer compiles at run time. PowerShell's Add-Type also runs csc.exe
   and is not a parent here. The source compiled is in the command line, which
-  is not visible. A parent started before the agent, or more than 24 h
+  this rule does not read. A parent started before the agent, or more than 24 h
   before, does not resolve (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1027/004/

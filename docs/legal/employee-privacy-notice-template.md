@@ -53,7 +53,7 @@ own infrastructure. The supplier of the software does not receive these events
 ### 2. Purposes
 
 - Detecting attacks and misuse: rules raise alerts on suspicious combinations of programs,
-  network connections and sign-ins.
+  of what a program was started with, of network connections and of sign-ins.
 - Investigating and responding to security incidents, including preserving evidence and, where it is
   enabled, cutting an attacked device off the network or ending a harmful program on it (§4).
 - [Complying with [legal or sector obligation].]
