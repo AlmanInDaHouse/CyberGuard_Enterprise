@@ -1,0 +1,45 @@
+name: probe-clean-windows
+
+# A probe, never to land: it gathers the names of the AI filter's list on a clean Windows (SPEC-038
+# Operational 1). It runs only in the pull request of its own branch.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/probe-clean-windows.yml"
+      - "probe/clean-windows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-clean-windows
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: What the runner has, and the medium's address
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: The runner
+        run: |
+          grep PRETTY_NAME /etc/os-release
+          nproc
+          free -g
+          df -h
+          ls -l /dev/kvm || true
+          grep -m1 'model name' /proc/cpuinfo
+          grep -cE 'vmx|svm' /proc/cpuinfo || true
+
+      - name: The packages
+        run: |
+          sudo apt-get update -qq
+          apt-cache policy qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools mtools dosfstools | grep -E '^[a-z]|Candidate|Installed'
+
+      - name: The medium's address
+        run: bash probe/clean-windows/iso-address.sh >/dev/null
