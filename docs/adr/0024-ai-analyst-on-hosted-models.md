@@ -2,7 +2,7 @@
 
 - Status: Accepted — ratified by Manuel on 2026-12-26 ("A la segunda respuesta, digo que sí")
 - Date: 2026-12-26
-- Last updated: 2026-12-26
+- Last updated: 2026-12-29
 - Deciders: Manuel (project owner; ratifies), Claude Code (proposal and implementation)
 
 **Owned by Manuel.** The whole ADR is on his list (CLAUDE.md, *Decision authority*): a new component, new trust boundaries, what data about people leaves the client's server, new secrets and configuration of the deployment, and the end of a rejection that ADR-0002 made. Its Open questions were his, and he answered them with the ADR.
@@ -241,6 +241,19 @@ Manuel answered the three with his "sí" of 2026-12-26, each as it was recommend
 6. **ADR-0017, in *Effect on other documents*.** "the new emails, of the spending, of a key refused and of a model that changed" gains "of a key removed and of a deletion that nears".
 
 **Effect.** The rest of §1, §2, §4 and §6 stands. *Evidence* is a record of the prototype and does not change. ADR-0022 and the threat model have an amendment each, of the same date. ADR-0015 needs none, since no right on ClickHouse changes. ADR-0017 needs none now: its amendment comes with the code of the emails, and covers the five. ADR-0020's Amendment 2026-12-26 stands: the map is deleted at the ends it states, or sooner. Status stays `Accepted`.
+
+## Amendment 2026-12-29 (SPEC-038): which of Windows' own groups a line names
+
+**Status.** Proposed by Claude Code and accepted by Manuel on 2026-12-29: "si a las 3", one of the three being that the filter may say which group of Windows a SID is.
+
+**What surfaced it.** The attack on the filter of that day. §1 leaves an event's users out of what makes two acts the same, and §4 gives a SID as `<sid-1 ...>` with its kind. SPEC-038 read both for every SID, a group's too. So to add a member to Users and to Administrators, by SID, was one act with one text, and a low rating of the first covered the second for 30 days: what §1 forbids for two unknown programs.
+
+**The amendment.**
+
+1. **§1.** What is left out of an act is who a user is. A SID that every Windows or every domain has alike, as those of Administrators, Everyone or Domain Admins, names a group and nobody, and the act keeps it as the event has it.
+2. **§4, the placeholders.** For such a SID the placeholder says which group it is, by a name of a fixed set that SPEC-038 lists. An account's SID says its kind alone, as before, the built-in accounts' too.
+
+**Effect.** It is a kind of text more in what leaves, so `data_version` goes up and an admin confirms again (§3). No text has left with the one before. SPEC-038's Amendment 2026-12-29, point 13, has the set. Nothing else changes. Status stays `Accepted`.
 
 ## References
 
