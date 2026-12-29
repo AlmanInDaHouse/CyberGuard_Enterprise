@@ -38,23 +38,23 @@ if grep -qw svm /proc/cpuinfo; then inner=svm; fi
 
 machine=(
   -name clean
-  -machine q35,smm=on,accel=kvm
-  -global driver=cfi.pflash01,property=secure,value=on
+  -machine "q35,smm=on,accel=kvm"
+  -global "driver=cfi.pflash01,property=secure,value=on"
   -cpu "host,-$inner,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_synic,hv_stimer,hv_time"
   -smp "$(nproc)" -m 8G
   -rtc base=utc
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$firmware/OVMF_CODE_4M.ms.fd"
   -drive "if=pflash,unit=1,format=raw,file=$work/vars.fd"
   -chardev "socket,id=tpm,path=$work/tpm.sock"
-  -tpmdev emulator,id=tpm0,chardev=tpm
-  -device tpm-crb,tpmdev=tpm0
+  -tpmdev "emulator,id=tpm0,chardev=tpm"
+  -device "tpm-crb,tpmdev=tpm0"
   -drive "id=system,if=none,format=qcow2,cache=unsafe,discard=unmap,file=$work/system.qcow2"
-  -device ide-hd,drive=system,bus=ide.0,bootindex=1
+  -device "ide-hd,drive=system,bus=ide.0,bootindex=1"
   -drive "id=medium,if=none,format=raw,media=cdrom,readonly=on,file=$iso"
-  -device ide-cd,drive=medium,bus=ide.1,bootindex=2
+  -device "ide-cd,drive=medium,bus=ide.1,bootindex=2"
   -device qemu-xhci
   -drive "id=exchange,if=none,format=raw,file=$exchange"
-  -device usb-storage,drive=exchange,removable=on
+  -device "usb-storage,drive=exchange,removable=on"
   -nic none
   -vga std -display none
   -qmp "unix:$work/control.sock,server=on,wait=off"
