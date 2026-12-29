@@ -75,6 +75,8 @@ interface State {
   run: { last: string; fell: boolean } | null;
   /** A number was seen, and no word of the list since. */
   number: boolean;
+  /** cmd was named, and none of its three switches came that say that a command follows. */
+  cmdsRun: boolean;
   lastKind: string;
 }
 
@@ -143,7 +145,12 @@ function legal(
     if (kind === "prefix" && text.startsWith("<name-", j)) return kind;
     if (kind.startsWith("after ")) {
       const tool = kind.slice(6);
-      if (named(state, tool) && (!WORDS.inOrder.includes(tool) || state.follows)) return kind;
+      // An entry of the list that begins by a parameter stands after a command that takes it, as the parameter.
+      const parameter = /^-\w+(?=[ :])/.exec(word)?.[0];
+      const isTaken =
+        parameter === undefined || state.cmdlets.some((c) => takesParameter(c, parameter));
+      if (named(state, tool) && isTaken && (!WORDS.inOrder.includes(tool) || state.follows))
+        return kind;
     }
   }
   return null;
@@ -155,6 +162,7 @@ function name(state: State, stem: string): void {
   if (WORDS.hosts.includes(tool)) {
     state.hosts.add(tool);
     if (tool === "powershell") state.fresh = true;
+    if (tool === "cmd") state.cmdsRun = true;
   } else if (WITH_WORDS.has(tool))
     state.tools = [...state.tools.filter((x) => x !== tool), tool].slice(-3);
 }
@@ -242,6 +250,7 @@ export function whyLineNotClosed(
     cmdlets: [],
     run: null,
     number: false,
+    cmdsRun: false,
     lastKind: "",
   };
   for (const tool of given) name(state, tool);
@@ -312,7 +321,12 @@ export function whyLineNotClosed(
       if (kinds === undefined) continue;
       let kind = legal(kinds, text, i, i + n, state);
       if (kind === null) continue;
-      if (/^[-/][a-z]$/.test(word)) kind = "letter"; // Whatever else it is, it is counted.
+      // Whatever else it is, it is counted, but for cmd's own that says that a command follows: one for each cmd.
+      if (/^[-/][a-z]$/.test(word)) {
+        const isCmds = state.cmdsRun && /^\/[ckr]$/.test(word);
+        kind = isCmds ? "switch" : "letter";
+        if (isCmds) state.cmdsRun = false;
+      }
       if (kind === "number") break; // Below, with the others.
       taken = n;
       if (kind === "letter") {

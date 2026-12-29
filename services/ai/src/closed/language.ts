@@ -106,6 +106,13 @@ const fields: Readonly<Record<TextClass, readonly Field[]>> = {
 
 const LENGTH = "length=(1-4|5-8|9-16|17-32|33-64|65-128|129+)";
 const KIND = "kind=(letters|digits|mixed|base64|hex|symbols)";
+/** Groups that every Windows or every domain has. */
+const GROUPS = [
+  "everyone|authenticated-users|anonymous|administrators|users|guests|power-users|remote-desktop-users",
+  "remote-management-users|hyper-v-administrators|account-operators|server-operators|print-operators",
+  "backup-operators|domain-admins|domain-users|domain-guests|domain-computers|domain-controllers",
+  "schema-admins|enterprise-admins|group-policy-owners|key-admins|enterprise-key-admins|other-group",
+].join("|");
 
 /**
  * Each placeholder of §3. `-n` is its number, `(a|b)` one of some values, `:kind` among them a word of the
@@ -116,7 +123,7 @@ const placeholders: readonly string[] = [
   "<host-n>",
   "<drive-n>",
   "<address-n (private|public|loopback|link-local|multicast|unspecified)>",
-  "<sid-n (local-system|service|built-in-group|built-in-account|local-user|domain-user|account|other)>",
+  `<sid-n (local-system|service|built-in-account|local-user|domain-user|account|other|${GROUPS})>`,
   `<name-n ${LENGTH} ${KIND} random=(yes|no)[ like=(:imitated)]>`,
   `<domain tld=(other|:tld) ${LENGTH} digits=(yes|no)[ looks-like=(:domain)]>`,
   `<text ${LENGTH} ${KIND} entropy=(low|high)>`,

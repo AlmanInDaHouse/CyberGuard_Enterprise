@@ -483,7 +483,7 @@ describe("aifilter_ac_001 (a secret's value): its end", () => {
         [
           "closed after an operator",
           "whoami --password 'a tasklist & x'",
-          "whoami --password '<redacted> & <text length=1-4 kind=letters entropy=low>'",
+          "whoami --password '<redacted>'",
         ],
       ]),
     ).toEqual([]);
@@ -739,7 +739,7 @@ describe("aifilter_ac_001 (a secret's value): its quotes", () => {
         [
           "up to an operator",
           'whoami "--password tasklist & ipconfig"',
-          'whoami "--password <redacted> & ipconfig"',
+          'whoami "--password <redacted>"',
         ],
         [
           "up to a line break",

@@ -181,6 +181,22 @@ describe("aifilter_ac_006 (not sent)", () => {
     expect(filterEvent(launch("whoami"), FACTS).sent).toBe(true);
   });
 
+  test("aifilter_ac_006 (not sent): a script that nobody can read whole is a reason, and a part of it no text", () => {
+    const script = Buffer.from("Get-Date; Get-Process", "utf16le").toString("base64");
+    const unread = {
+      "one character too few": script.slice(0, -1),
+      "a sign that base64 has not": `${script.slice(0, 20)}*${script.slice(20)}`,
+      "a variable": "$qz",
+      "a sum of two texts": `('${script.slice(0, 20)}'+'${script.slice(20)}')`,
+    };
+    for (const [name, typed] of Object.entries(unread)) {
+      const event = launch(`powershell -nop -enc ${typed}`);
+      expect(only(filterEvent(event, FACTS), "filter_failed"), name).toBe(true);
+      expect(only(readEvent(ORG, event), "filter_failed"), `${name}, read`).toBe(true);
+    }
+    expect(filterEvent(launch(`powershell -nop -enc ${script}`), FACTS).sent).toBe(true);
+  });
+
   test("aifilter_ac_006 (not sent): a text the checker refuses does not leave", async () => {
     // The filter writes no such text that anybody knows of, so its checker is changed for one that refuses.
     vi.resetModules();

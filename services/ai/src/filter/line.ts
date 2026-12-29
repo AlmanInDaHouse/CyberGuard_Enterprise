@@ -3,13 +3,16 @@
  * says of the value that follows it (SPEC-038 §Requirements F5).
  */
 import { clean, oddCase } from "./characters.js";
+import { Command, type Shell, namesRunKey } from "./command.js";
+import { Ends } from "./ends.js";
 import { MAX_READ, MAX_WRITTEN, NotSent } from "./not-sent.js";
 import { Place, isSwitch, stemOf, toolOf } from "./place.js";
-import { OpenQuotes } from "./quotes.js";
-import { type Names, afterName, secretValue } from "./secrets.js";
+import { RUNNABLE, VERBS } from "./programs.js";
+import { OpenQuotes, type Quote } from "./quotes.js";
+import { type Names, type Spared, afterName, secretValue, valueAfter } from "./secrets.js";
 import type { EventState } from "./state.js";
 import { MARK } from "./values.js";
-import { AFTER, PARAMS, T, TAKES, lower } from "./words.js";
+import { AFTER, PARAMS, T, TAKES, lower, programFile } from "./words.js";
 
 /** Writes a placeholder for an event, once it is known that it stays. */
 export type Make = (e: EventState) => string;
@@ -64,6 +67,19 @@ export interface LineOptions {
   image?: string | null;
 }
 
+/** The shell that a program is, by its path. */
+const shellOf = (image: string | null): Shell | null => {
+  const tool = toolOf(stemOf(image?.split(/[\\/]/).at(-1) ?? ""));
+  return tool === "powershell" || tool === "cmd" || tool === "bash" ? tool : null;
+};
+
+/** A reading to come back to, when what was tried is none. */
+interface Saved {
+  pieces: number;
+  place: Place;
+  last: Token | undefined;
+}
+
 export class Line {
   readonly s: string;
   readonly at: readonly number[];
@@ -75,22 +91,23 @@ export class Line {
   /** What may be written of it. */
   readonly limit: number;
   place: Place;
-  readonly programs: Set<string>;
+  readonly command: Command;
   readonly out: Token[] = [];
-  /** After a switch that takes an account: `known`, or `unknown` after any other program. */
-  wantsUser: "known" | "unknown" | null = null;
-  /** Such a switch had its account. */
-  named = false;
-  wantsEncoded = false;
+  /** The last piece that is no blank and no quote. */
+  private last: Token | undefined;
+  /** After a switch for an encoded script: the place past it, in how many quotes, and whether it is PowerShell's own. */
+  wantsEncoded: { from: number; depth: number; isOwn: boolean } | null = null;
   /** What the names read so far say of what follows them, in the order of the line. */
   private readonly told: Jump[] = [];
-  /** After cmd's `set`. */
-  setting = false;
+  /** Where the path begins that is read: a quote right before it holds what follows it too. */
+  pathFrom = 0;
+  /** Where something begins though it is glued to what stands before it: past cmd's `/c`. */
+  gluedAt = -1;
   /** A script of PowerShell's, and not a line that a program gets. */
   readonly isScript: boolean;
-  /** Its process is PowerShell. */
-  private readonly runsPowerShell: boolean;
   readonly quotes = new OpenQuotes(this);
+  /** Where a thing of the line ends. */
+  readonly ends: Ends;
   /** Where each bracket ends that was passed over whole, by where it opens. */
   readonly closers = new Map<number, number>();
   /** Where the variables end that stand in a secret's expression. */
@@ -114,34 +131,96 @@ export class Line {
         : 0;
     this.limit = whole ? MAX_WRITTEN.path : MAX_WRITTEN.line;
     this.place = new Place(tools);
-    this.programs = new Set(tools);
     this.isScript = tools.includes("powershell");
-    this.runsPowerShell = toolOf(stemOf(image?.split(/[\\/]/).at(-1) ?? "")) === "powershell";
+    this.command = new Command(tools, shellOf(image));
+    this.ends = new Ends(this);
   }
 
-  /** Whether PowerShell reads what stands here: a script, a line of its own, or one that has named it. */
+  /** Whether PowerShell reads what stands here: a script, a line of its own, or a command that has named it. */
   get isPowerShell(): boolean {
-    return this.runsPowerShell || this.place.hosts.has("powershell");
+    return this.isScript || this.command.reads("powershell");
+  }
+  get isCmd(): boolean {
+    return !this.isScript && this.command.reads("cmd");
+  }
+  get isBash(): boolean {
+    return this.command.reads("bash");
+  }
+
+  // ---- The reading.
+
+  /** It is at `i`. */
+  arrive(i: number): void {
+    this.command.depth = this.ends.depth(i);
+  }
+  /** At `i` stands a sign or a line break: when it ends the command that is read, what that one said goes. */
+  endCommand(i: number): void {
+    if (!this.ends.isCommands(i)) return;
+    const depth = this.ends.depth(i);
+    this.command.end(depth, this.s[i] as string);
+    // A break right after the switch for a script is a blank before it.
+    if (!this.ends.isBreak(i) && (this.wantsEncoded?.depth ?? -1) >= depth)
+      this.wantsEncoded = null;
+    this.ends.changed(i + 1);
+  }
+  /** After a switch that takes an account: `known`, or `unknown` after any other program. */
+  get wantsUser(): "known" | "unknown" | null {
+    if (this.command.says("known account next")) return "known";
+    return this.command.says("account next") ? "unknown" : null;
+  }
+  set wantsUser(user: "known" | "unknown" | null) {
+    this.command.unsay("known account next");
+    this.command.unsay("account next");
+    if (user !== null) this.command.say(user === "known" ? "known account next" : "account next");
+  }
+  save(): Saved {
+    return { pieces: this.out.length, place: this.place.copy(), last: this.last };
+  }
+  goBack({ pieces, place, last }: Saved): void {
+    this.out.length = pieces;
+    this.place = place;
+    this.last = last;
   }
 
   // ---- The pieces.
 
+  private put(t: Token): void {
+    this.out.push(t);
+    const isSwitched = t.piece === "<switch>" || (t.k === "w" && isSwitch(t.kind as string));
+    // An argument, whatever its first piece is: the sign of a path too.
+    const isPiece = t.k === "p" ? /^[^"'&|;<>,:=)\]}]$/.test(t.text ?? "") : t.k !== "b";
+    if (isPiece && !this.isAfter(t.a, /[^\s"']/)) this.command.argument(isSwitched);
+    if (t.k !== "b" && !(t.k === "p" && /["']/.test(t.text ?? ""))) this.last = t;
+  }
+
   word(listed: string, a: number, b: number, kind: string): void {
     if (oddCase(this.s.slice(a, b), listed)) this.e.flags.add("mixed_case");
-    this.out.push({ k: "w", text: listed, a, b, known: true, kind });
+    this.put({ k: "w", text: listed, a, b, known: true, kind });
     this.place.word(kind, listed);
+    const low = listed.toLowerCase();
     if (kind === "after net" && listed === "user") this.wantsUser = "known";
     if (kind === "files" || kind === "bare" || kind === "command") {
       const stem = stemOf(listed);
-      this.programs.add(stem);
-      this.setting = stem === "set";
+      // The quotes that close right after a program are its own.
+      const rest = this.s.slice(b, b + 80);
+      this.command.program(stem, rest, /^\\{0,3}["']/.test(rest));
+      this.ends.changed(b);
       if (stem === "convertto-securestring") this.secret(a, b, "command");
+    } else if (isSwitch(kind)) this.command.switched(low);
+    else if (kind === "member") this.command.member(low);
+    else {
+      this.command.word(low);
+      this.ends.changed(b);
     }
   }
 
   /** A word of a kind whose capitals say nothing. */
   part(listed: string, a: number, b: number, kind: string): void {
-    this.out.push({ k: "w", text: listed, a, b, known: true, kind });
+    if (listed === "%COMSPEC%") {
+      this.command.word("%comspec%");
+      this.ends.changed(b);
+    }
+    this.put({ k: "w", text: listed, a, b, known: true, kind });
     this.place.word(kind, listed);
   }
 
@@ -151,17 +230,17 @@ export class Line {
     b: number,
     more: { listed?: boolean; known?: boolean } = {},
   ): void {
-    this.out.push({ k: "n", text, a, b, known: false, ...more });
+    this.put({ k: "n", text, a, b, known: false, ...more });
     this.place.digits();
   }
 
   blank(a: number, b: number): void {
-    this.out.push({ k: "b", text: " ", a, b, known: false });
+    this.put({ k: "b", text: " ", a, b, known: false });
   }
 
   /** A fixed sign, whatever was typed for it. */
   mark(text: string, a: number, b: number): void {
-    this.out.push({ k: "p", text, a, b, known: false });
+    this.put({ k: "p", text, a, b, known: false });
     this.place.sign(text);
   }
 
@@ -174,12 +253,12 @@ export class Line {
   }
 
   redirect(text: string, a: number, b: number): void {
-    this.out.push({ k: "p", text: ` ${text} `, a, b, known: false, redirect: true });
+    this.put({ k: "p", text: ` ${text} `, a, b, known: false, redirect: true });
     this.place.redirect();
   }
 
   hole(make: Make, a: number, b: number, more: Partial<Token> = {}): void {
-    this.out.push({ k: "h", text: null, a, b, known: true, make, ...more });
+    this.put({ k: "h", text: null, a, b, known: true, make, ...more });
     this.place.hole(more.piece ?? "");
   }
 
@@ -198,7 +277,7 @@ export class Line {
   }
 
   unknown(a: number, b: number, more: Partial<Token> = {}): void {
-    this.out.push({ k: "x", text: null, a, b, known: false, ...more });
+    this.put({ k: "x", text: null, a, b, known: false, ...more });
     this.place.hole("");
   }
 
@@ -206,11 +285,15 @@ export class Line {
 
   /** Whether something may begin at `i`. */
   starts(i: number): boolean {
-    return i === 0 || /[\s"'=,;:(|&>@{[+!<]/.test(this.s[i - 1] as string);
+    return !this.isAfter(i, /[^\s"'=,;:(|&>@{[+!<]/);
+  }
+  /** Whether what begins at `i` stands right after one of these characters, and is not parted from it. */
+  isAfter(i: number, characters: RegExp): boolean {
+    return i > 0 && i !== this.gluedAt && characters.test(this.s[i - 1] as string);
   }
 
   /** Whether a word may end at `i`. */
-  ends(i: number): boolean {
+  endsWord(i: number): boolean {
     return i >= this.s.length || !/[A-Za-z0-9_-]/.test(this.s[i] as string);
   }
 
@@ -247,7 +330,7 @@ export class Line {
     const m = /^(?:--?|\/)[A-Za-z?][A-Za-z0-9_.*-]*/.exec(near);
     if (m === null) return null;
     const l = m[0].toLowerCase();
-    if (T.letter.has(l)) return ["letter", l];
+    if (T.letter.has(l)) return [this.place.isCmdsRun(l) ? "switch" : "letter", l];
     const operator = T.operator.get(l);
     if (operator !== undefined && this.place.allows("operator", operator))
       return ["operator", operator];
@@ -265,18 +348,40 @@ export class Line {
 
   /** Whether the last piece that is no blank and no quote is a switch, and which. */
   switchBefore(): string | null {
-    const before = this.out.findLast(
-      (t) => t.k !== "b" && !(t.k === "p" && /["']/.test(t.text ?? "")),
-    );
-    return before?.k === "w" && isSwitch(before.kind ?? "") ? before.text : null;
+    const { last } = this;
+    return last?.k === "w" && isSwitch(last.kind ?? "") ? last.text : null;
   }
 
   // ---- Values.
 
-  /** The value of the name between `i` and `b`, which says that it is a secret, goes whole. */
-  secret(i: number, b: number, names: Names): void {
-    for (const { v, end } of secretValue(this, i, b, names)) this.tell(v, end, MARK);
+  /**
+   * The value of the name between `i` and `b`, which says that it is a secret, goes whole, unless what
+   * begins at its first character is `spared`.
+   */
+  secret(i: number, b: number, names: Names, spared?: Spared): void {
+    for (const { v, end } of secretValue(this, i, b, names, spared)) this.tell(v, end, MARK);
   }
+  /** What begins at `from` goes, being a secret's value after its sign; `holder` is the quote at `at` that holds it. */
+  secretFrom(from: number, holder: Quote | null, at: number): void {
+    for (const { v, end } of valueAfter(this, from, holder, at)) this.tell(v, end, MARK);
+  }
+  /**
+   * Whether what cmd's `set` or its `for` holds from `v` on begins as a command does: by a program of the list, by
+   * a file that runs, or by a verb of cmd's with what it takes, whatever sign stands before.
+   */
+  runsAt(v: number): boolean {
+    const near = this.s.slice(v, v + 300).replace(/^[\s@("'\\]*(?:\/[ckr] *)?["']?/i, "");
+    const word = /^[^\s"'&|;<>(),=]+/.exec(near)?.[0] ?? "";
+    if (RUNNABLE.test(word) || programFile(word.split(/[\\/]/).at(-1) as string) !== undefined)
+      return true;
+    return VERBS.has(word.toLowerCase()) && /^[ /\\.]+[^\s&|;<>"']/.test(near.slice(word.length));
+  }
+  /** Whether Windows runs the values that the line names, whatever they are called: a key that it runs from is named. */
+  get runsValues(): boolean {
+    this.isRunKey ??= namesRunKey(this.s);
+    return this.isRunKey;
+  }
+  private isRunKey: boolean | null = null;
 
   /** Writes `text` for what stands between `v` and `end`, once the reading gets there. */
   tell(v: number, end: number, text: string): void {

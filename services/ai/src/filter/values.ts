@@ -1,6 +1,6 @@
 /**
- * Where the value of a secret ends (SPEC-038 §Requirements F5). What a line runs is never hidden: no value
- * goes on past an operator or a line break, quoted or not, nor past what bash or PowerShell would run in it.
+ * Where the value of a secret ends (SPEC-038 §Requirements F5). What a line runs is never hidden: no value goes on
+ * past what ends it for the shell, as `ends.ts` says, nor past what bash or PowerShell would run in it.
  */
 import type { Line } from "./line.js";
 import { NOTHING, type Quote, closes, pastBracket, quoteAt, twinOf } from "./quotes.js";
@@ -14,7 +14,6 @@ export interface Stretch {
   end: number;
 }
 
-export const ENDS = /[&|;<>\n]/;
 /** A number as PowerShell writes one, or several with a sign between. */
 export const NUMBER =
   /[-+]?(?:0x[0-9a-f]+|\.?\d(?:[\d.,-]*\d)?(?:e[-+]?\d+)?)[dl]?(?:[kmgtp]b)?(?!\w)/iy;
@@ -31,14 +30,15 @@ export function isCommand(s: string, p: number): boolean {
 
 /**
  * Where what a quote holds ends, from `v` on: at the quote that closes it, or a double one of `outer`,
- * which were open before; at an operator or a line break.
+ * which were open before; at what ends a value. An operator that stands in more than `base` quotes ends none: the
+ * value's own hold it.
  */
 export function quotedEnd(
   r: Line,
   v: number,
   open: Quote,
   outer: readonly Quote[],
-  isTwice = false,
+  { isTwice = false, base = 255 }: { isTwice?: boolean; base?: number } = {},
 ): number {
   const { s } = r;
   // Between double quotes PowerShell runs `$(...)`, and so does bash.
@@ -50,7 +50,8 @@ export function quotedEnd(
       p += MARK.length - 1;
       continue;
     }
-    if (ENDS.test(s[p] as string) || (isRead && s.startsWith("$(", p))) return p;
+    if (r.ends.isValues(p) && (r.ends.isBreak(p) || r.ends.depth(p) <= base)) return p;
+    if (isRead && s.startsWith("$(", p)) return p;
     const q = quoteAt(r, p);
     if (q === null || !ends.some((x) => closes(q, x))) continue;
     // `""x""`: twice is how the quotes of this value are written.
@@ -59,6 +60,28 @@ export function quotedEnd(
     p = twin;
   }
   return s.length;
+}
+
+/** Whether a quote like `open` closes at `to`. */
+const isClosedAt = (r: Line, to: number, open: Quote): boolean => {
+  const last = quoteAt(r, to);
+  return last !== null && last.sign === open.sign && last.depth === open.depth;
+};
+/**
+ * The same for the quote at `at`, a value's own or the one that holds it with its name: to where it closes, whatever
+ * operator it holds. One that nobody closes holds none.
+ */
+export function ownQuotedEnd(
+  r: Line,
+  v: number,
+  open: Quote,
+  outer: readonly Quote[],
+  at: number,
+  isTwice = false,
+): number {
+  const to = quotedEnd(r, v, open, outer, { isTwice, base: r.ends.depth(at) });
+  if (isClosedAt(r, to, open) || r.s.startsWith("$(", to)) return to;
+  return quotedEnd(r, v, open, outer, { isTwice });
 }
 
 /** The end of a value without the quotes and the blanks it ends with. */
@@ -101,15 +124,14 @@ export function quotedText(r: Line, at: number, outer: readonly Quote[], goesOn:
   let v = at + 1 + (line?.length ?? (isTwice ? 1 : 0));
   for (;;) {
     while (s[v] === " ") v += 1;
-    const to = quotedEnd(r, v, open, outer, isTwice);
+    const to = ownQuotedEnd(r, v, open, outer, at, isTwice);
     const end = withoutQuotes(s, v, to);
     if (end > v) found.push({ v, end });
     if (goesOn && s.startsWith("$(", to)) {
       v = pastBracket(r, to + 1, outer);
       continue;
     }
-    const last = quoteAt(r, to);
-    const isClosed = last !== null && last.sign === open.sign && last.depth === open.depth;
+    const isClosed = isClosedAt(r, to, open);
     return { found, next: isClosed ? to + (isTwice ? 2 : 1) : to, isClosed };
   }
 }
@@ -134,7 +156,7 @@ export function bareEnd(r: Line, v: number, outer: readonly Quote[], stop: RegEx
       p += MARK.length - 1;
       continue;
     }
-    if (stop.test(s[p] as string)) return p;
+    if (stop.test(s[p] as string) && !r.ends.isLetter(p)) return p;
     // What is run is no part of a text: `$(...)`, which bash runs too, and WSL and Git bring bash to any line;
     // and for PowerShell a bracket that begins with a command, `x(whoami)`.
     if (s.startsWith("$(", p)) return p;
@@ -149,7 +171,7 @@ export function bareEnd(r: Line, v: number, outer: readonly Quote[], stop: RegEx
     if (outer.some((x) => closes(q, x))) return p;
     // One that is deeper than the next that could open is a letter.
     if (q.depth > inside || !opens(r, p, q)) continue;
-    const to = quotedEnd(r, p + 1, q, outer);
+    const to = ownQuotedEnd(r, p + 1, q, outer, p);
     if (s[to] === q.sign) p = to;
     else if (q.sign === '"' || r.isPowerShell) return to;
   }

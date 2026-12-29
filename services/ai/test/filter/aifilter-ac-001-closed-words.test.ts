@@ -88,3 +88,23 @@ test("aifilter_ac_001 (closed): each word that passes by itself, between two of 
   expect(names).toEqual([]);
   expect(tried).toBeGreaterThan(15_000);
 });
+
+test("aifilter_ac_001 (closed): a tool's word of one letter, glued to what stands before it, is no switch", () => {
+  const W = readList();
+  // Each line as many times as the lines that are passed over, so that each is tried.
+  function* lines(): Generator<{ name: string; line: string }> {
+    for (const [tool, words] of Object.entries(W.after))
+      for (const w of Object.keys(words).filter((x) => x.length === 1))
+        for (const lead of ["/", "-", "\\", ":", "."])
+          for (const before of ["qzqz", "2222", "12", '"qz"', "", "a.exe", "%TEMP%"])
+            for (const after of ["", " -u /b", " -a -b"])
+              for (let k = 0; k < STEP; k += 1)
+                yield {
+                  name: `${tool} ${w} after ${lead}`,
+                  line: `${tool} x ${before}${lead}${w}${after}`,
+                };
+  }
+  const { names, tried } = refused(lines());
+  expect(names).toEqual([]);
+  expect(tried).toBeGreaterThan(500);
+});

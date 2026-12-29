@@ -5,9 +5,10 @@
 import { hashAt, host, sidAt } from "./hosts.js";
 import type { Line, Token } from "./line.js";
 import { PROFILE } from "./own-names.js";
-import { RUNS_NEXT } from "./place.js";
+import { RUNNABLE, namesSecret } from "./programs.js";
+import { ownQuote } from "./quotes.js";
 import type { EventState } from "./state.js";
-import { SPACED, T, find, isProgram, lower } from "./words.js";
+import { SPACED, T, find, isProgram, lower, programFile, tellsTool } from "./words.js";
 
 const ROOT_OF_VARIABLE: Readonly<Record<string, string>> = {
   windir: "WINDIR",
@@ -22,28 +23,34 @@ const ROOT_OF_VARIABLE: Readonly<Record<string, string>> = {
   tmp: "TEMP",
   public: "PUBLIC",
 };
-const RUNNABLE = /\.(?:exe|com|bat|cmd|ps1|vbs|js|scr|msi|dll|cpl|pif)$/i;
+/**
+ * What Windows takes before a path to pass it to the kernel as it is: `\\?\`, `\\.\`, `\??\`, and the root of
+ * the kernel's own names behind one of them, with the folder where it keeps the drives' letters.
+ */
+const SIGNS = String.raw`(?:[\\/]{2}[?.]|\\\?\?)[\\/]+`;
+const KERNEL = String.raw`${SIGNS}(?:GLOBALROOT[\\/]+(?:(?:\?\?|DosDevices|GLOBAL\?\?)[\\/])?)?`;
+/** A path's root, with what stands before it: a drive, a volume of the kernel's or by its number, Windows' folder. */
+const ROOTED = new RegExp(
+  String.raw`(?:${KERNEL})?(?:([A-Za-z]):[\\/]|\\?Device[\\/]HarddiskVolume\d{1,3}[\\/]|\\SystemRoot\\)|${KERNEL}(?:SystemRoot[\\/]|Volume\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}[\\/])`,
+  "iy",
+);
+/** A computer's name, and what may stand after one. */
+const COMPUTER = String.raw`([^\\/\s"'<>|&:;,=()]{1,255})(?=[\\/]|$|[\s"',;)&|])`;
+/**
+ * What stands before a computer's name in the kernel's own names for the network: `UNC`, or the driver that
+ * reaches it, with the mapped drive and the session it may have.
+ */
+const REMOTE = new RegExp(
+  String.raw`(?:${SIGNS}UNC[\\/]+|(?:${KERNEL})?\\?Device[\\/]+(?:Mup|LanmanRedirector|WebDavRedirector)[\\/]+(?:;[^\\/\s"'<>|&]{0,64}[\\/]+)*)${COMPUTER}`,
+  "iy",
+);
+const UNC = new RegExp(String.raw`\\\\(?:\\\\)?${COMPUTER}`, "y");
+/** Another name of the kernel's: a device. */
+const DEVICE = new RegExp(String.raw`${SIGNS}(?=[^\\/\s"'])`, "iy");
+const HIVE =
+  /(Registry::)?(HKLM|HKCU|HKCR|HKU|HKCC|HKEY_[A-Z_]{4,20})(?:(:?)[\\/]|(:)(?=[A-Za-z]))/iy;
 /** A part of a path: where it begins, where it ends, and where the separator before it is. */
 type Part = readonly [number, number, number];
-
-/**
- * The quote a path from `i` stands in, when the quote holds the path and nothing before it; "" when a
- * blank may end the path. A quote after `-c` or `/c` holds a command line, and one that nobody closes
- * holds nothing.
- */
-function quoteAt(r: Line, i: number): string {
-  const { s } = r;
-  const q = s[i - 1] ?? "";
-  if (r.whole || i === 0 || !(q === '"' || (q === "'" && r.place.hosts.has("powershell"))))
-    return "";
-  const close = s.slice(i, i + 300).indexOf(q);
-  if (close < 0 || s.slice(i, i + close).includes("\n")) return "";
-  if (s[i - 2] !== '"') {
-    const before = r.switchBefore();
-    if (before !== null ? RUNS_NEXT.has(before.toLowerCase()) : r.place.fresh) return "";
-  }
-  return q;
-}
 
 /** The end of a name of the list, or of the event's user, that begins at `i` and goes on after the blank at `p`. */
 function spacedName(r: Line, i: number, p: number): number {
@@ -102,7 +109,12 @@ function partEnd(r: Line, i: number, quote: string): number {
       break;
     const rest = s.slice(p + 1, p + 301);
     const inside = rest.slice(0, Math.max(0, rest.indexOf(quote)));
-    if (/[<>|=\n]/.test(inside) || isProgram(/^[^\s\\/:,;&()]*/.exec(inside)?.[0] ?? "")) break;
+    if (/[<>|=\n]/.test(inside)) break;
+    // A program of the list with no ending has what it takes after it; so has one that nobody knows, when a
+    // program or a tool's own word comes later in what would be its name.
+    if (programFile(soFar) !== undefined) break;
+    const words = (/^[^\\/]*/.exec(inside)?.[0] ?? "").split(/[^\w.+-]+/);
+    if (words.some((x) => isProgram(x) || tellsTool(x))) break;
   }
   return p;
 }
@@ -174,9 +186,32 @@ export function fileName(r: Line, text: string, a: number): boolean {
   return p === a + text.length;
 }
 
-export function pathPart(r: Line, a: number, b: number, ofComputer = false): void {
+/**
+ * One part of a path. The last one may name a secret, whose value stands right after a sign or, of a key of the
+ * registry, after a blank: whoever writes a line names its folders, and what follows one is another argument. And
+ * it may be a program of the list by its name alone. Of a computer the first part is a share, and a key holds no
+ * files.
+ */
+export function pathPart(
+  r: Line,
+  a: number,
+  b: number,
+  of: "path" | "computer" | "key" = "path",
+): void {
   const text = r.s.slice(a, b);
   if (text === "") return;
+  const isLast = !/[\\/]/.test(r.s[b] ?? "");
+  if (isLast && namesSecret(text)) {
+    if (of === "key")
+      r.secret(
+        r.pathFrom,
+        b,
+        "switch",
+        (v, hasSign) => r.runsValues || (!hasSign && /^[-/]/.test(r.s[v] ?? "")),
+      );
+    else if (/^(?:\\{0,3}["'])?[:=]{1,2}[^\s:=]/.test(r.s.slice(b, b + 8)))
+      r.secret(r.pathFrom, b, "key");
+  }
   if (/^\.{1,2}$/.test(text) || /^\*(?:\.\*)?$/.test(text)) {
     r.sign(a, b);
     return;
@@ -192,12 +227,17 @@ export function pathPart(r: Line, a: number, b: number, ofComputer = false): voi
   if (r.ownName(text, a, b, true)) return;
   if (l !== null)
     for (const kind of ["share", "path", "bare"] as const) {
-      const hit = kind === "share" && !ofComputer ? undefined : T[kind].get(l);
+      const hit = kind === "share" && of !== "computer" ? undefined : T[kind].get(l);
       if (hit !== undefined) {
         r.word(hit, a, b, kind);
         return;
       }
     }
+  const program = isLast && of === "path" ? programFile(text) : undefined;
+  if (program !== undefined) {
+    r.word(program, a, b, "files");
+    return;
+  }
   if (/^\{?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}?$/i.test(text)) {
     r.hole(() => "<guid>", a, b);
     return;
@@ -233,7 +273,12 @@ function variable(r: Line, text: string, a: number, b: number): boolean {
 }
 
 /** The parts of a path after its root. */
-function rest(r: Line, parts: readonly Part[], from: number, ofComputer = false): void {
+function rest(
+  r: Line,
+  parts: readonly Part[],
+  from: number,
+  of: "path" | "computer" | "key" = "path",
+): void {
   for (let k = from; k < parts.length; k += 1) {
     const [a, b, separator] = parts[k] as Part;
     r.separator(separator, a);
@@ -246,7 +291,7 @@ function rest(r: Line, parts: readonly Part[], from: number, ofComputer = false)
       !T.path.has(lower(r.s.slice(a, b)) ?? "")
     )
       profile(r, a, b);
-    else pathPart(r, a, b, ofComputer && k === 0);
+    else pathPart(r, a, b, of === "computer" && k > 0 ? "path" : of);
   }
 }
 
@@ -314,17 +359,17 @@ function rooted(
 }
 
 /** What comes after a root that ends at `at`: the parts, when a separator stands there. */
-function after(r: Line, at: number, quote: string, ofComputer = false): number {
+function after(r: Line, at: number, quote: string, of: "path" | "computer" = "path"): number {
   if (r.s[at] !== "\\" && r.s[at] !== "/") return at;
   const { parts, end } = partsFrom(r, at + 1, quote);
-  rest(r, parts, 0, ofComputer);
+  rest(r, parts, 0, of);
   return end;
 }
 
-/** A path of the network: `\\computer\share\...`. */
-function network(r: Line, i: number, server: string, quote: string): number {
-  const a = i + 2;
-  r.sign(i, a);
+/** A path of the network: `\\computer\share\...`, the computer's name from `a` on. */
+function network(r: Line, i: number, a: number, server: string, quote: string): number {
+  r.separator(i);
+  r.separator(i + 1, a);
   const [name = "", ...more] = server.split("@");
   host(r, name, a, a + name.length);
   let p = a + name.length;
@@ -336,28 +381,93 @@ function network(r: Line, i: number, server: string, quote: string): number {
     else if (x !== "") r.unknown(p, p + x.length);
     p += x.length;
   }
-  return after(r, p, quote, true);
+  return after(r, p, quote, "computer");
+}
+
+/**
+ * A key of the registry at `i`, as `reg` writes it or as PowerShell does, whose provider takes either
+ * separator, and none after the hive's colon; returns its end, or 0.
+ */
+export function registryKey(r: Line, i: number): number {
+  HIVE.lastIndex = i;
+  const m = HIVE.exec(r.s);
+  if (m === null) return 0;
+  const [, provider, typed = "", colonBefore, colonAlone] = m;
+  const hive = find("path", typed);
+  if (hive === undefined) return 0;
+  r.pathFrom = i;
+  const quote = ownQuote(r, i);
+  const from = i + m[0].length;
+  const colon = colonBefore ?? colonAlone ?? "";
+  const b = from - (colonAlone === undefined ? 1 : 0) - colon.length;
+  if (provider !== undefined) {
+    const at = i + "registry".length;
+    if (r.place.hosts.has("powershell")) r.word("Registry", i, at, "after powershell");
+    else r.unknown(i, at);
+    r.sign(at, at + 2);
+  }
+  r.word(hive, b - typed.length, b, "path");
+  if (colon !== "") r.mark(":", b, b + 1);
+  const { parts, end } = partsFrom(r, from, quote);
+  // With none after the colon one is written, at the colon's own place.
+  rest(r, parts, 0, "key");
+  return end;
+}
+
+/**
+ * A file after an `@`, from which a program reads a text or a list: `-d @C:\a.csv`, `@%TEMP%\a.txt`. The sign,
+ * and then the path; returns its end, or 0 when no path stands there.
+ */
+export function fileAfterMark(r: Line, i: number): number {
+  if (r.s[i] !== "@") return 0;
+  const before = r.save();
+  r.sign(i);
+  const end = path(r, i + 1);
+  if (end > 0) {
+    // It is what a switch before it waited for.
+    r.wantsUser = null;
+    r.wantsEncoded = null;
+    return end;
+  }
+  r.goBack(before);
+  return 0;
 }
 
 /** A path at `i`, with its root; returns its end, or 0. */
 export function path(r: Line, i: number): number {
   const { s } = r;
-  const quote = quoteAt(r, i);
+  r.pathFrom = i;
+  const quote = ownQuote(r, i);
   const at = (re: RegExp): RegExpExecArray | null => {
     re.lastIndex = i;
     return re.exec(s);
   };
-  const glued = i > 0 && /[A-Za-z0-9]/.test(s[i - 1] as string);
-  let m = at(
-    /(?:\\\\[?.]\\|\\\?\?\\)?(?:([A-Za-z]):[\\/]|\\?Device\\HarddiskVolume\d{1,3}\\|\\SystemRoot\\)/iy,
-  );
+  const glued = r.isAfter(i, /[A-Za-z0-9]/);
+  let m = at(REMOTE);
+  if (m !== null && !glued) {
+    const server = m[1] as string;
+    return network(r, i, i + m[0].length - server.length, server, quote);
+  }
+  m = at(ROOTED);
   if (m !== null && !glued) return rooted(r, i, m[0], m[1], quote);
+  m = at(DEVICE);
+  if (m !== null && !glued) {
+    const b = i + m[0].length;
+    // Its signs as the rest of the path has them, and each part by what the list holds.
+    for (let k = i; k < b - 1; k += 1) {
+      if (/[\\/]/.test(s[k] as string)) r.separator(k);
+      else r.sign(k);
+    }
+    const { parts, end } = partsFrom(r, b, quote);
+    rest(r, parts, 0);
+    return end;
+  }
   m = at(/([A-Za-z]):(?=$|[\s"',;)&|])/y);
   if (m !== null && !glued) {
     drive(r, m[1] as string, i, i + 2);
     return i + 2;
   }
-  m = at(/%([A-Za-z_()0-9]{2,30})%(?=[\\/]|$|[\s"',;)&|])/y);
+  m = at(/%([A-Za-z_()0-9]{2,30})%(?=[\\/]|$|[\s"',;)&|=])/y);
   if (m !== null) {
     const end = i + m[0].length;
     return variable(r, m[0], i, end) ? after(r, end, quote) : 0;
@@ -370,21 +480,13 @@ export function path(r: Line, i: number): number {
     r.word(v, i, end, "variable");
     return after(r, end, quote);
   }
-  m = at(/\\\\([^\\/\s"'<>|:;,=()]{1,255})(?=[\\/]|$|[\s"',;)])/y);
-  if (m !== null && m[1] !== "?" && m[1] !== ".") return network(r, i, m[1] as string, quote);
-  m = at(/(?:Registry::)?(HKLM|HKCU|HKCR|HKU|HKCC|HKEY_[A-Z_]{4,20})(:?)\\/iy);
-  if (m !== null) {
-    const typed = m[1] as string;
-    const colon = m[2] as string;
-    const hive = find("path", typed);
-    if (hive === undefined) return 0;
-    const a = i + m[0].length - 1 - colon.length - typed.length;
-    r.word(hive, a, a + typed.length, "path");
-    if (colon !== "") r.mark(":", a + typed.length, a + typed.length + 1);
-    const { parts, end } = partsFrom(r, i + m[0].length, quote);
-    rest(r, parts, 0);
-    return end;
+  m = at(UNC);
+  if (m !== null && m[1] !== "?" && m[1] !== ".") {
+    const server = m[1] as string;
+    return network(r, i, i + m[0].length - server.length, server, quote);
   }
+  const key = registryKey(r, i);
+  if (key > 0) return key;
   // A path with no root, told by its separator: `tools\x.exe`, `\Microsoft\Windows\Name`.
   m = at(/(?:~|\.{1,2})?[\\](?=[^\\\s"'])|[^\s"'\\/:=,;|&()<>\n[\]{}]{1,64}\\(?=[^\\\s"'])/y);
   if (m !== null && !/^%/.test(m[0])) {

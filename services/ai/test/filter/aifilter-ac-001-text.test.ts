@@ -395,8 +395,10 @@ describe("aifilter_ac_001 (the text)", () => {
       ),
     ).toBe(true);
     expect(text.includes(inner.slice(0, 12))).toBe(false);
-    // What is no script is not read as one.
-    expect(field(textOf(launch("powershell -enc QUJDREVGR0hJSktM")), "decoded")).toBe("");
+    // What is no script is not read as one after another program. After PowerShell's own switch it runs.
+    expect(field(textOf(launch("qz.exe -enc QUJDREVGR0hJSktM")), "decoded")).toBe("");
+    const run = field(textOf(launch("powershell -enc QUJDREVGR0hJSktM")), "decoded");
+    expect(/^<text length=5-8 kind=letters entropy=(?:low|high)>$/.test(run)).toBe(true);
   });
 
   test("aifilter_ac_001 (the text): the value of a secret goes up to its quote, its line or the next operator", () => {

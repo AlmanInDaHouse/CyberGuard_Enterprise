@@ -1,8 +1,15 @@
 {
-  "edition": "Windows 11 Home",
+  "edition": "Windows 11 Enterprise Evaluation",
+  "version": "26H2",
   "build": "26300",
-  "gathered_on": "2026-12-26",
-  "machine": "a development computer, with a person's account and other software on it",
-  "clean": false,
-  "note": "SPEC-038 §Operational §2: the first evaluation that passes waits for a gathering on a clean Windows."
+  "revision": "9457",
+  "language": "en-US",
+  "gathered_on": "2026-12-29",
+  "machine": "a disposable virtual machine installed from Microsoft's own medium, never on a network, with one local account made for the gathering and no other software",
+  "clean": true,
+  "medium": {
+    "file": "26300.9457.260913-1737.26h2_ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso",
+    "sha256": "bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38"
+  },
+  "note": "Made by gathering/clean-windows/. Names of optional features that the medium leaves off, as Hyper-V and the Windows Subsystem for Linux, are not in it."
 }

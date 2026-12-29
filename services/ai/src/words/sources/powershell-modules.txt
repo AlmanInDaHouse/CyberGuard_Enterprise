@@ -1,10 +1,13 @@
 AppBackgroundTask
+AppLocker
+AppvClient
 Appx
+AssignedAccess
 BitLocker
 BitsTransfer
+BranchCache
 CimCmdlets
-ConfigDefender
-ConfigDefenderPerformance
+ConfigCI
 Defender
 DefenderPerformance
 DeliveryOptimization
@@ -13,7 +16,6 @@ Dism
 DnsClient
 EventTracingManagement
 Get-NetView
-HostNetworkingService
 International
 iSCSI
 ISE
@@ -70,7 +72,7 @@ StorageBusCache
 TLS
 TroubleshootingPack
 TrustedPlatformModule
-UOPProviders
+UEV
 VMDirectStorage
 VpnClient
 Wdac

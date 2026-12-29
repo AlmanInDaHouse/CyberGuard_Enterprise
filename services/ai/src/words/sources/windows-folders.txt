@@ -4,6 +4,7 @@ af-ZA
 am-ET
 apppatch
 appraiser
+AppV
 ar-SA
 as-IN
 az-Latn-AZ
@@ -21,6 +22,7 @@ ca-ES-valencia
 chr-CHER-US
 CodeIntegrity
 Com
+Configuration
 cs-CZ
 Cursors
 cy-GB
@@ -92,6 +94,7 @@ mk-MK
 ml-IN
 mr-IN
 MSDRM
+MsDtc
 ms-MY
 mt-MT
 NarratorMCAT
@@ -153,7 +156,6 @@ tt-RU
 twain_32
 ug-CN
 uk-UA
-UOPProviders
 ur-PK
 UUS
 uz-Latn-UZ
@@ -166,5 +168,6 @@ WinBioDatabase
 WinBioPlugIns
 WinMetadata
 WinSxS
+WUModels
 zh-CN
 zh-TW

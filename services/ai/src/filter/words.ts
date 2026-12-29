@@ -72,16 +72,48 @@ export function isProgram(word: string): boolean {
   );
 }
 
+/** Whether a word names a program of the list's files, with its ending or without. */
+export function programFile(word: string): string | undefined {
+  const l = lower(word);
+  if (l === null || l === "") return undefined;
+  if (/\.(?:exe|com)$/.test(l)) return T.files.get(l);
+  return T.files.get(`${l}.exe`) ?? T.files.get(`${l}.com`);
+}
+
 export const SPELLED: ReadonlySet<string> = new Set(WORDS.spelled);
 
-/** The entries that hold a blank or a sign at which a piece of a line ends, by their tool. */
-export const PHRASES: ReadonlyMap<string, readonly (readonly [string, string])[]> = new Map(
+/** A word that one tool alone has: it tells that tool, whatever the program is named. */
+export function tellsTool(word: string): boolean {
+  const l = lower(word);
+  return l !== null && T.bare.has(l) && Object.hasOwn(WORDS.sameAfter, l);
+}
+
+const escaped = (s: string): string => s.replace(/[.+?*^$|\\{}()[\]/]/g, (c) => `\\${c}`);
+/**
+ * An entry of several words or signs as somebody may type it: with more blanks than one, and with its last word,
+ * the value of what stands before it, in quotes.
+ */
+function typedAs(entry: string): RegExp {
+  const words = entry.split(" ");
+  const last = words.pop() as string;
+  const [, name = "", value = last] = /^([^:=]+[:=])([^:=]+)$/.exec(last) ?? [];
+  const before = [...words.map((x) => `${escaped(x)} +`), escaped(name)].join("");
+  return new RegExp(
+    before === "" ? escaped(value) : `${before}(\\\\{0,3}["'])?${escaped(value)}\\1`,
+    "iy",
+  );
+}
+/** The entries that hold a blank or a sign at which a piece of a line ends, by their tool, the longest first. */
+export const PHRASES: ReadonlyMap<string, readonly { listed: string; typed: RegExp }[]> = new Map(
   [...AFTER]
     .map(
       ([tool, words]) =>
         [
           tool,
-          [...words].filter(([k]) => /[\s/\\:=]/.test(k)).sort((a, b) => b[0].length - a[0].length),
+          [...words.values()]
+            .filter((x) => /[\s/\\:=]/.test(x))
+            .sort((a, b) => b.length - a.length)
+            .map((listed) => ({ listed, typed: typedAs(listed) })),
         ] as const,
     )
     .filter(([, phrases]) => phrases.length > 0),

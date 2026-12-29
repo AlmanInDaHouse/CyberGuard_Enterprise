@@ -149,7 +149,7 @@ The vendor is one the organisation chooses and pays, under its own account and c
 
 One text for each different act of the processes, connections and logons that arrive while it is on. The same act is not sent again for 30 days, or for the period of its class when that is shorter. A text holds the words of a public list that ships with the product, placeholders and short numbers, and nothing else:
 
-- a user is `<user-1>`, a computer `<host-1>`, an address `<address-1 private>`, a SID its kind;
+- a user is `<user-1>`, a computer `<host-1>`, an address `<address-1 private>`, a SID its kind and, for one of the groups that every Windows or every domain has, which group it is;
 - a program, a domain or a text that the list does not hold is described: its length in steps, its kind of characters, whether it looks random and which known name it resembles;
 - two facts of the server's go with it: whether the act was seen before in the organisation (never, here, few, many), and the part of the day.
 

@@ -2,6 +2,7 @@ AarSvcGroup
 appmodel
 appmodelRedirectionGuard
 AppReadiness
+AssignedAccessManagerSvc
 autoTimeSvc
 AxInstSVGroup
 BcastDVRUserService
@@ -9,17 +10,19 @@ BthAppGroup
 Camera
 CameraMonitor
 ClipboardSvcGroup
+CloudIdServiceGroup
 DcomLaunch
 defragsvc
 DevicesFlow
 diagnostics
+DialogBlockingService
 GPSvcGroup
 GraphicsPerfSvcGroup
 ICService
 imgsvc
 InvSvcGroup
+IsoEnvBroker
 IsolationSession
-IsoSessionCore
 localService
 LocalService
 LocalServiceAndNoImpersonation
@@ -41,6 +44,7 @@ NetworkService
 NetworkServiceAndNoImpersonation
 NetworkServiceNetworkRestricted
 osprivacy
+PeerDist
 PenService
 PrintScanBrokerService
 PrintWorkflow
@@ -48,7 +52,6 @@ rdxgroup
 rpcss
 RPCSS
 SDRSVC
-SessionEnvSvc
 smphost
 swprv
 UdkSvcGroup
@@ -64,3 +67,4 @@ WSAIFabricSvcGroup
 wsappx
 WuqiSvcGroup
 wusvcs
+zthelper

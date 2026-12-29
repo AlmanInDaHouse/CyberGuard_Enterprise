@@ -43,7 +43,7 @@ const ACCOUNT_OF: Readonly<Record<string, string>> = {
   dsget: "-u",
   dsadd: "-u",
   dsmod: "-u",
-  curl: "-u --user",
+  curl: "-u --user --proxy-user",
   wget: "--user",
   sqlcmd: "-u",
   osql: "-u",
@@ -61,6 +61,16 @@ const ACCOUNT_OF: Readonly<Record<string, string>> = {
 
 /** Programs whose own switch takes a secret under a name that does not say so. */
 const SECRET_OF: Readonly<Record<string, string>> = {
+  "7z": "-p",
+  "7za": "-p",
+  "7zg": "-p",
+  rar: "-p -hp",
+  winrar: "-p -hp",
+  certutil: "-p",
+  openssl: "-k",
+  chisel: "--auth",
+  frpc: "-t",
+  bore: "-s",
   psexec: "-p",
   psexec64: "-p",
   paexec: "-p",
@@ -76,7 +86,7 @@ const SECRET_OF: Readonly<Record<string, string>> = {
   getmac: "/p",
   eventcreate: "/p",
   gpresult: "/p",
-  netdom: "/pd /po",
+  netdom: "/pd /po /passwordd /passwordo",
   mysqldump: "-p",
   mongo: "-p",
   mongosh: "-p",
@@ -90,12 +100,37 @@ const SECRET_OF: Readonly<Record<string, string>> = {
   "convertto-securestring": "-st -str -stri -strin -string",
 };
 
+/** The endings of a file that Windows runs. */
+export const RUNNABLE = /\.(?:exe|com|bat|cmd|ps1|vbs|js|scr|msi|dll|cpl|pif)$/i;
+/** Verbs of cmd's that do something with what follows them. */
+export const VERBS: ReadonlySet<string> = new Set(
+  "start call del erase rd rmdir md mkdir copy move ren rename type echo mklink assoc ftype pushd for if".split(
+    " ",
+  ),
+);
+
+/** Tools for which a hyphen and a slash lead one switch: Windows' own and those of its administrators. */
+const TWO_LEADS: ReadonlySet<string> = new Set(
+  `net logman pspasswd psservice pskill pslist psinfo psloglist psshutdown pssuspend psgetsid runas cmdkey wmic nltest
+  wbadmin schtasks psexec psexec64 paexec winrs tasklist taskkill systeminfo driverquery getmac eventcreate gpresult
+  wevtutil repadmin dsquery dsget dsadd dsmod sqlcmd osql bcp netdom csvde ldifde certutil`.split(
+    /\s+/,
+  ),
+);
+const oneLead = (name: string): string => name.replace(/^\/(?=[a-z])/, "-");
+
 const switchesOf = (
   of: Readonly<Record<string, string>>,
 ): ((programs: Iterable<string>, name: string) => boolean) => {
-  const by = new Map(Object.entries(of).map(([tool, list]) => [tool, new Set(list.split(" "))]));
+  const by = new Map(
+    Object.entries(of).map(([tool, list]) => [
+      tool,
+      new Set(list.split(" ").map((x) => (TWO_LEADS.has(tool) ? oneLead(x) : x))),
+    ]),
+  );
   return (programs, name) => {
-    for (const p of programs) if (by.get(p)?.has(name) === true) return true;
+    for (const p of programs)
+      if (by.get(p)?.has(TWO_LEADS.has(p) ? oneLead(name) : name) === true) return true;
     return false;
   };
 };
@@ -140,6 +175,8 @@ const SECRET_LAST: ReadonlySet<string> = new Set([
   "contrasenia",
   "contrasenya",
   "senha",
+  "authorization",
+  "bearer",
   "passwort",
   "kennwort",
   "pin",

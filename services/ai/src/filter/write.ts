@@ -133,6 +133,22 @@ export class Written {
     return this.tokens.reduce((n, t) => n + (isShort(t) ? (t.text as string).length : 0), 0);
   }
 
+  /**
+   * Whether the number at `k` is the whole value of a switch of the list, or of a listed word with its sign: `/d 4`,
+   * `start= 4`. It stands by itself, whatever words somebody writes after it.
+   */
+  private isValue(k: number): boolean {
+    const { tokens } = this;
+    const last = (n: number): number => (tokens[n]?.k === "b" ? n - 1 : n);
+    let n = last(k - 1);
+    const sign = tokens[n]?.k === "p" ? tokens[n]?.text : undefined;
+    if (sign === ":" || sign === "=") n = last(n - 1);
+    const before = tokens[n];
+    if (tokens[k]?.k !== "n" || n === k - 1 || before?.k !== "w") return false;
+    const kind = before.kind as string;
+    return sign === "=" || (isSwitch(kind) && kind !== "operator");
+  }
+
   /** Settles what is written, once it is known whether the event's short numbers stay. */
   settle(hideNumbers: boolean): void {
     if (hideNumbers) for (const t of this.tokens) if (isShort(t)) t.k = "x";
@@ -140,6 +156,7 @@ export class Written {
     const joined: Token[] = [];
     const loose = (x: Token | undefined): x is Token =>
       x !== undefined && (x.k === "x" || (x.k === "n" && x.listed !== true)) && x.alone !== true;
+    for (const [k, t] of this.tokens.entries()) if (this.isValue(k)) t.alone = true;
     for (const t of this.tokens) {
       const blank = joined.at(-1);
       const before = joined.at(-2);
@@ -185,6 +202,8 @@ export class Written {
     const kind = t.kind as string;
     const word = t.text as string;
     if (isSwitch(kind) && !(before === "" || /[\s"'(=,;:[{|&>]/.test(before))) return false;
+    // One letter right after a slash or a hyphen reads as a switch.
+    if (!isSwitch(kind) && word.length === 1 && /[-/]/.test(before)) return false;
     if (kind === "member") return before === "." || tail.endsWith("::");
     if (kind === "domain") return before !== "." || tail.endsWith("<name>.");
     if (kind === "path")
@@ -193,7 +212,10 @@ export class Written {
     if (kind === "extension") return before === "*" || before === ">" || last === "extension";
     if (kind === "prefix") return next.startsWith("<name>");
     if (kind === "scheme") return next.startsWith("://");
-    if (kind === "letter") return this.spells(word[1] as string, place);
+    if (kind === "letter" || /^\/[ckr]$/.test(word)) {
+      t.kind = place.isCmdsRun(word) ? "switch" : "letter";
+      return t.kind === "switch" || this.spells(word[1] as string, place);
+    }
     return place.allows(kind, word);
   }
 

@@ -62,7 +62,40 @@ export function hostile(from: number): (k: number) => Hostile {
   const secret = (): string => `${random(4)}${int(10)}${pick(["x", "Q"])}${random(5)}`;
   let scripts: string[] = [];
   const encoded = (script: string): string =>
-    `-enc ${Buffer.from(script, "utf16le").toString("base64")}`;
+    `${pick(["-", "/", "--", "/-", "---", String.fromCodePoint(0x2013)])}${pick(["e", "enc", "encodedcommand", "encoding"])} ${Buffer.from(script, "utf16le").toString("base64")}`;
+  /** A path's separator, and what stands before a path or in the place of its root. */
+  const separator = (): string => pick(["\\", "\\", "/", "\\\\"]);
+  const LEADS = [
+    "\\\\?\\",
+    "\\\\.\\",
+    "\\??\\",
+    "//?/",
+    "\\\\?\\UNC\\",
+    "\\??\\unc\\",
+    "\\\\?\\GLOBALROOT\\",
+    "\\\\.\\GLOBALROOT\\??\\",
+    "\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy",
+    "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume",
+    "\\\\?\\GLOBALROOT\\SystemRoot\\",
+    "\\\\?\\GLOBALROOT\\Device\\Mup\\",
+    "\\Device\\LanmanRedirector\\;Z:0\\",
+    "\\\\?\\Volume{0a1b2c3d-1111-2222-3333-444455556666}\\",
+    "@",
+    "@@",
+    "=@",
+    '@"',
+    "-d @",
+  ];
+  const HIVES = [
+    "HKCU:",
+    "HKLM",
+    "hkcu:",
+    "HKEY_CURRENT_USER",
+    "Registry::HKEY_LOCAL_MACHINE",
+    "HKEY_USERS",
+    "HKU:",
+    "HKLMX",
+  ];
   const TYPED = [
     "user-1",
     "name",
@@ -148,6 +181,11 @@ export function hostile(from: number): (k: number) => Hostile {
     () => `{\\"${pick(["password", "token", random(4)])}\\":\\"${word()} ${word()}\\"}`,
     () =>
       `${pick(["--password", "-Token", "/pin", `--contrase${TILDE_N}a`, "pwd="])} ${pick(["@", "{", "[", "@'", "@{", '\\"', "-", "12 "])}${word()}${pick(["", "}", "]", "'@", " 34"])}`,
+    // What stands before a path: the kernel's signs, an `@`, a hive of the registry, with either separator.
+    () =>
+      `${pick(LEADS)}${pick(["", "", "@", String(int(1000)), "C:", "E:\\", "%TEMP%\\", "..\\", "\\\\", word(), random(4)])}${separator()}${pick(["Users", word(), random(4)])}${separator()}${pick([random(6), word(), `${random(3)} ${word()}`])}`,
+    () =>
+      `${pick(["", "", "@", "'", '"'])}${pick(HIVES)}${pick([separator(), separator(), ""])}${pick([word(), random(5), "Software"])}${separator()}${word()}${separator()}${pick([random(5), word()])}`,
     // Ports and numbers on both sides of what the list holds, and shares.
     () =>
       `${pick(["10.0.0.7", "h.example", "[::1]"])}:${pick(["443", "4444", "7391", "49151", "49152"])}`,
@@ -241,6 +279,28 @@ export interface Run {
   faults: Record<string, number[]>;
   sent: number;
   tooLong: number;
+  /** Events with a script that nobody can read, which give no text either. */
+  unread: number;
+}
+
+/**
+ * The same event with no switch for a script: every `e` after a dash or a slash is another letter. An event that
+ * gives none for its script gives one now, and one that the filter fails on still does not.
+ */
+function noScript(event: AiEvent): AiEvent {
+  const out = Object.entries(event).map(([field, x]) => [
+    field,
+    typeof x === "string"
+      ? x.normalize("NFKC").replace(/(?<=[/\p{Pd}\u2212][^\p{L}\p{N}]{0,9})e/giu, "x")
+      : x,
+  ]);
+  return Object.fromEntries(out) as AiEvent;
+}
+
+/** Whether an event gives no text for its script alone. */
+function isScripts(event: AiEvent, facts: Facts): boolean {
+  const r = filterEvent(noScript(event), facts);
+  return r.sent || r.reason === "too_long";
 }
 
 /** Events `from` to `from + count` of a seed through the filter, and their texts through the checker. */
@@ -253,6 +313,7 @@ export function run(seed: number, from: number, count: number): Run {
   };
   let sentCount = 0;
   let tooLong = 0;
+  let unread = 0;
   for (let k = from; k < from + count; k += 1) {
     const { event, facts, secrets } = next(k);
     let r: ReturnType<typeof filterEvent>;
@@ -264,6 +325,7 @@ export function run(seed: number, from: number, count: number): Run {
     }
     if (!r.sent) {
       if (r.reason === "too_long") tooLong += 1;
+      else if (r.reason === "filter_failed" && isScripts(event, facts)) unread += 1;
       else fault(`the reason ${r.reason}`, k);
       continue;
     }
@@ -274,7 +336,7 @@ export function run(seed: number, from: number, count: number): Run {
     const low = r.text.toLowerCase();
     if (secrets.some((s) => low.includes(s.toLowerCase()))) fault("a planted secret", k);
   }
-  return { seed, faults, sent: sentCount, tooLong };
+  return { seed, faults, sent: sentCount, tooLong, unread };
 }
 
 /** The faults of a run in words: how many of each, the seed and the first events' numbers. */
@@ -335,9 +397,31 @@ export function slowUnits(): Record<string, string> {
     redirections: "> ",
     members: ".a",
     "brackets and letters": "a (",
+    "files after the sign": "@a\\b ",
+    "signs before files": "=@@C:\\a",
+    "keys with slashes": "HKCU:/a/b ",
+    "hives alone": "HKCU:",
+    "the kernel's signs": "\\\\?\\a ",
+    "the kernel's signs alone": "\\\\?\\",
+    "shadow copies": "\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy77\\a ",
+    "scripts after two hyphens": "--e QQBBAEEA ",
     "names near a listed one": "\\svch0st",
     "names of nine letters": "\\abcdefghi",
     passwords: "password=a ",
+    "names of secrets apart from their values": "reg add a /v password /d b ",
+    "scripts in quotes that nobody closes": '-enc "QQBB AEEA ',
+    "scripts in brackets": "-enc ('QQBB'+'AEEA') ",
+    "an address and its operators": "http://a/?b&c ",
+    "commands after an operator": "sqlcmd&",
+    "accounts in quotes": '-u "a b:c d" ',
+    "variables of cmd's": "set token=reg&",
+    "names that are secrets, in keys": "HKCU:/a/token b ",
+    "shells one after another": "cmd & powershell & bash ; ",
+    "quotes after cmd's switch": 'cmd /c "a" ',
+    "quotes inside a switch": '-"e"nc ',
+    "names apart and signs in quotes": 'reg /d "a&b" /v token ',
+    "signs that are escaped": "a^&",
+    "accounts and signs": '-u "a&b:c" ',
     "every command": `${Object.keys(W.bare).slice(0, 300).join(" ")} `,
   };
 }
@@ -379,6 +463,7 @@ export function slowShapes(): Record<string, string> {
     "brackets inside names": fill((k) => `C:\\${word(k, 3)}(${word(k, 3)}`),
     "names with two separators": fill((k) => `\\\\${word(k, 4)}`),
     "a folder of the list and a word": fill((k) => `C:\\Program Files ${word(k, 2)}`),
+    "single quotes of PowerShell's": fill((k) => (k === 0 ? "powershell '" : "'")),
     "a table of secrets": fill((k) => `${k === 0 ? "powershell @{" : ""}password='a';`),
     "a secret of many sums": fill((k) => `${k === 0 ? "powershell $pw = " : ""}$pw + ([a]`),
     "secrets of many quotes": fill(() => 'password="a""b\\\\\\"'),

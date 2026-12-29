@@ -3,7 +3,7 @@
  * (SPEC-038 §Requirements F5). Two rules decide what its cases leave open: a value that is a secret goes, a
  * word of the list as well; and what a line runs is never hidden.
  */
-import { isCode, textsOf, typesBefore } from "./expression.js";
+import { isCall, isCode, textsOf, textsOfCall, typesBefore } from "./expression.js";
 import type { Line } from "./line.js";
 import {
   NOTHING,
@@ -15,11 +15,11 @@ import {
   quoteAt,
 } from "./quotes.js";
 import {
-  ENDS,
   type Stretch,
   bareEnd,
   isGlued,
   ownEnd,
+  ownQuotedEnd,
   quoteFrom,
   quotedEnd,
   quotedText,
@@ -31,6 +31,8 @@ import {
  * of PowerShell's, which takes what a command gives as well; a command, by the place of its argument.
  */
 export type Names = "switch" | "key" | "variable" | "command";
+/** Whether what begins at a place is no secret there, after a sign or without one. */
+export type Spared = (v: number, hasSign: boolean) => boolean;
 
 /** Whether the name at `i` is an entry of a table of PowerShell's, `@{Name = ...}`, and not a text's in it. */
 function isEntry(r: Line, i: number): boolean {
@@ -53,16 +55,35 @@ interface Start {
   comma: boolean;
   /** The quote right before the name, when it holds the value too. */
   holder: Quote | null;
+  /** Where it stands, when it holds one argument: the value goes to it, whatever operator comes before. */
+  holdsAt: number | null;
 }
+
+/** Whether the quote at `p` holds a command line: after a shell's switch for one, or among PowerShell's own. */
+const holdsLineAt = (r: Line, p: number): boolean =>
+  r.command.says("powershell's switches") ||
+  /(?:^|[\s"'])(?:\/[ckr]|-[a-z]?c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?)[ :]*\\{0,3}$/i.test(
+    r.s.slice(Math.max(0, p - 24), p),
+  );
 
 export function afterName(r: Line, i: number, b: number, names: Names): Start | null {
   const { s } = r;
   const before = quoteAt(r, i - 1);
   // The quote that closes the name, escaped or twice inside another text.
   const shut = /^(?:\\{0,3}["']){1,2}/.exec(s.slice(b, b + 8))?.[0] ?? "";
-  const alone = shut !== "" && before !== null && shut.endsWith(before.sign);
+  const last = b + shut.search(/["']/);
+  const shuts = shut === "" ? null : quoteAt(r, last);
+  // It closes the one right before the name or, of a name and its value, one that holds more than it: `"A;TOKEN" x`.
+  const isPair = names === "switch" && !/[-/]/.test(s[i] as string);
+  const alone =
+    shuts !== null &&
+    ((before !== null && shut.endsWith(before.sign)) ||
+      (isPair && r.ends.open(last).some((x) => closes(shuts, x))));
+  // `-p"a b"`: what a quote holds that is glued to a switch.
+  if (names === "switch" && shut !== "" && !alone)
+    return { p: b, sign: true, comma: false, holder: null, holdsAt: null };
   let p = b + shut.length;
-  while (s[p] === " ") p += 1;
+  while (r.ends.isBlank(p)) p += 1;
   // `${env:NAME} = `, and what is added to one.
   if (names === "variable") p += /^(?:\} *)?(?:\+(?==))?/.exec(s.slice(p, p + 20))?.[0].length ?? 0;
   // One sign or two: `=`, `:=`, `==`.
@@ -71,7 +92,7 @@ export function afterName(r: Line, i: number, b: number, names: Names): Start | 
   while (s[p] === ":" || s[p] === "=") {
     sign = s[p] as string;
     p += 1;
-    while (s[p] === " ") p += 1;
+    while (r.ends.isBlank(p)) p += 1;
   }
   if (sign === "") {
     if (names === "key" || names === "variable" || (shut !== "" && !alone)) return null;
@@ -79,12 +100,23 @@ export function afterName(r: Line, i: number, b: number, names: Names): Start | 
       comma = true;
       p += 1;
     } else if (p === b + shut.length) return null;
-    while (s[p] === " ") p += 1;
+    while (r.ends.isBlank(p)) p += 1;
   }
+  // `start /d C:\q pwd= x`: what follows a blank there is the program.
+  if (names === "key" && r.command.says("launches") && r.ends.isBlank(p - 1)) return null;
   // The value of a variable of PowerShell's may stand on the line after its `=`.
   if (sign === "=" && names === "variable") while (/[ \n]/.test(s[p] ?? "")) p += 1;
   const holds = shut === "" && (names === "switch" || names === "key");
-  return { p, sign: sign !== "", comma, holder: holds ? before : null };
+  // Of a key the quotes may hold more than its value, `"password=x&user=y"`, but for cmd's `set "x=a & b"`.
+  const isOne = names === "switch" || r.command.says("sets");
+  const isWhole = isOne && before !== null && !holdsLineAt(r, i - 1);
+  return {
+    p,
+    sign: sign !== "",
+    comma,
+    holder: holds ? before : null,
+    holdsAt: isWhole ? i - 1 : null,
+  };
 }
 
 /** The parameters of `ConvertTo-SecureString`, and of every command, that take a value; the rest are switches. */
@@ -119,14 +151,21 @@ function firstArgument(r: Line, b: number): number | null {
   return null;
 }
 
-/** What of the text that begins at a place, behind a name that says it is a secret, is its value. */
-function valueAt(r: Line, start: Start, names: Names): Stretch[] {
+/**
+ * What of the text that begins at a place, behind a name that says it is a secret, is its value. Nothing is,
+ * when what begins at its first character is `spared`.
+ */
+function valueAt(r: Line, start: Start, names: Names, spared?: Spared): Stretch[] {
   const { s } = r;
   let { p, holder } = start;
   const near = s.slice(p, p + 80);
   // After a blank a switch of the list is the next one; after a `=` or a `:` it is the value.
   if (!start.sign && /^(?:--?|\/)[A-Za-z?]/.test(near) && r.listedSwitch(near) !== null) return [];
+  if (spared?.(quoteFrom(s, p) < 0 ? p : quoteFrom(s, p) + 1, start.sign)) return [];
   let outer = r.quotes.at(p);
+  // `token=GetObject("x").Exec()` in a script of the browser's: what it calls is run, and its texts go.
+  if (names === "key" && start.sign && r.command.isScripted && isCall(near))
+    return textsOfCall(r, p, outer);
   if (r.isPowerShell && holder?.sign !== "'") {
     if (names === "variable") return textsOf(r, p, outer, false);
     // `Pwd={a b}` is a connection's text, and no block.
@@ -140,7 +179,8 @@ function valueAt(r: Line, start: Start, names: Names): Stretch[] {
 
   let v = p;
   // What cmd's `set` takes goes on to the end of the command, past its quotes.
-  const stop = r.setting ? ENDS : start.comma ? /[\s,&|;<>]/ : /[\s&|;<>]/;
+  const isSetting = r.command.says("sets");
+  const stop = isSetting ? /[&|;<>\n]/ : start.comma ? /[\s,&|;<>]/ : /[\s&|;<>]/;
   const one = (end: number): Stretch[] => {
     // `%NAME%`, and nothing beside it: cmd's own variable.
     const isVariable = /^(?:%[\w()]+%)+$/.test(s.slice(v, end));
@@ -163,7 +203,7 @@ function valueAt(r: Line, start: Start, names: Names): Stretch[] {
     holder = null;
     outer = r.quotes.at(v);
     // Of another program the quote before the name holds the whole argument, other quotes in it too.
-  } else if (q !== null && (holder === null ? !r.setting : r.isPowerShell)) {
+  } else if (q !== null && (holder === null ? !isSetting : r.isPowerShell)) {
     // It closes what holds the line, and nothing is said after the name.
     if (isLastQuote(r, quote, outer)) return [];
     // For another program a single quote that nobody closes is a letter.
@@ -174,7 +214,9 @@ function valueAt(r: Line, start: Start, names: Names): Stretch[] {
     }
   }
   if (holder !== null) {
-    const to = quotedEnd(r, v, holder, []);
+    const { holdsAt } = start;
+    const to =
+      holdsAt === null ? quotedEnd(r, v, holder, []) : ownQuotedEnd(r, v, holder, [], holdsAt);
     const last = quoteAt(r, to);
     const isClosed = last !== null && last.sign === holder.sign && last.depth === holder.depth;
     return withGlued(isClosed ? to + 1 : to, isClosed);
@@ -194,11 +236,35 @@ function valueAt(r: Line, start: Start, names: Names): Stretch[] {
   return one(end + (more ?? 0));
 }
 
-/** The value of the name between `i` and `b`: what of it is a secret, in the order of the line. */
-export function secretValue(r: Line, i: number, b: number, said: Names): Stretch[] {
+/** The value that begins at `from`, after a sign, held by the quote `holder` at `at` when one stands before its name. */
+export function valueAfter(r: Line, from: number, holder: Quote | null, at: number): Stretch[] {
+  let p = from;
+  if (holder !== null) while (r.s[p] === " ") p += 1;
+  const holdsAt = holder === null ? null : at;
+  return valueAt(r, { p, sign: true, comma: false, holder, holdsAt }, "key");
+}
+
+/** Whether the name at `i` is an element of the row of cmd's `for`: `for %i in (a b=c)`. */
+function isInFor(s: string, i: number): boolean {
+  const near = s.slice(Math.max(0, i - 300), i);
+  return /\bfor\b[^()]{0,120}\bin\s*\([^()]*$/i.test(near);
+}
+
+/**
+ * The value of the name between `i` and `b`: what of it is a secret, in the order of the line. cmd's variable
+ * and the row of its `for` hold what is then run: a program of the list there is told, whatever they are called.
+ */
+export function secretValue(
+  r: Line,
+  i: number,
+  b: number,
+  said: Names,
+  spared?: Spared,
+): Stretch[] {
   if (said === "command") {
     const p = firstArgument(r, b);
-    return p === null ? [] : valueAt(r, { p, sign: false, comma: false, holder: null }, said);
+    const start = { sign: false, comma: false, holder: null, holdsAt: null };
+    return p === null ? [] : valueAt(r, { p, ...start }, said);
   }
   let names = said;
   if (r.isPowerShell) {
@@ -209,5 +275,7 @@ export function secretValue(r: Line, i: number, b: number, said: Names): Stretch
     // Another program's `$` is a letter.
   } else if (said === "variable") names = "key";
   const start = afterName(r, i, b, names);
-  return start === null ? [] : valueAt(r, start, names);
+  if (start === null) return [];
+  const holds = names === "key" && (r.command.says("sets") || isInFor(r.s, i));
+  return valueAt(r, start, names, holds ? (v) => r.runsAt(v) : spared);
 }

@@ -63,6 +63,8 @@ export class Place {
   run: { last: string; fell: boolean } | null = null;
   /** A number, and no word of the list since. */
   number = false;
+  /** After `cmd`, before its switch that says that a command follows. */
+  private cmdsRun = false;
 
   constructor(given: readonly string[] = []) {
     for (const g of given) this.program(g);
@@ -82,6 +84,7 @@ export class Place {
     if (WORDS.hosts.includes(name)) {
       this.hosts.add(name);
       if (name === "powershell") this.fresh = true;
+      else this.cmdsRun = true;
     } else if (TOOLS.has(name))
       this.tools = [...this.tools.filter((x) => x !== name), name].slice(-3);
   }
@@ -94,8 +97,14 @@ export class Place {
     return this.hosts.has(tool) || this.tools.includes(tool);
   }
 
+  /** Whether `/c`, `/k` or `/r` is cmd's own here: the first after its name. It is no letter to spell with. */
+  isCmdsRun(low: string): boolean {
+    return this.cmdsRun && /^\/[ckr]$/.test(low);
+  }
+
   word(kind: string, listed: string): void {
     const low = listed.toLowerCase();
+    if (this.isCmdsRun(low)) this.cmdsRun = false;
     // By the word and not by the kind it was found under: the checker sees the word alone.
     const program =
       Object.hasOwn(WORDS.files, listed) ||
@@ -172,7 +181,12 @@ export class Place {
     if (kind.startsWith("takes ")) return this.has(kind.slice(6));
     if (kind.startsWith("after ")) {
       const tool = kind.slice(6);
-      return this.has(tool) && (this.follows || !WORDS.inOrder.includes(tool));
+      if (!this.has(tool) || !(this.follows || !WORDS.inOrder.includes(tool))) return false;
+      // An entry that begins by a parameter stands where the parameter does.
+      const parameter = /^-\w+(?=[ :])/.exec(listed)?.[0].toLowerCase();
+      return (
+        parameter === undefined || this.cmdlets.some((c) => PARAMS.get(c)?.has(parameter) === true)
+      );
     }
     return true;
   }
