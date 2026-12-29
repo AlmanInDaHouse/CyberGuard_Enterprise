@@ -43,6 +43,8 @@ services:
       CLICKHOUSE_DB: ${CG_CH_DB:-cyberguard}
     volumes:
       - cg_ch_data:/var/lib/clickhouse
+      # The api's view of the command lines (SPEC-041), on an empty volume alone.
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
     ulimits:
       nofile:
         soft: 262144

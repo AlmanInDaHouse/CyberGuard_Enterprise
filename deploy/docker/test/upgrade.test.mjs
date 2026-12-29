@@ -35,13 +35,20 @@ const users = readFileSync(join(REPO, "deploy/docker/clickhouse/initdb/10-users.
 /** The statements of `text`, each with its semicolon. */
 const statementsOf = (text) => text.split(/(?<=;)\n/).filter(Boolean);
 /** The statements 10-users.sh gives clickhouse-client. */
-const [initialisation, aiInitialisation] = [...users.matchAll(/<<SQL\n([\s\S]*?)SQL\n/g)].map((m) => statementsOf(m[1]));
+const [initialisation, aiInitialisation, linesInitialisation] = [...users.matchAll(/<<SQL\n([\s\S]*?)SQL\n/g)].map((m) => statementsOf(m[1]));
 /** What every bundle before SPEC-021's gives the api's ClickHouse user, in place of the view and its user. */
 const OLDER_API = `CREATE USER IF NOT EXISTS cg_api IDENTIFIED WITH sha256_hash BY '$api_hash' DEFAULT DATABASE cyberguard SETTINGS readonly = 2;
 GRANT SELECT ON cyberguard.cges_events TO cg_api;
 CREATE ROW POLICY IF NOT EXISTS cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;
 `;
+/** `text`, 10-users.sh, without the api's second view, which no bundle before SPEC-041's has. */
+function withoutLines(text) {
+  const older = text.replace(/^ {2}# The api's second view, [\s\S]*?^SQL\n/m, "");
+  assert.notEqual(older, text);
+  assert.doesNotMatch(older, /cg_api_line|process_command_lines/);
+  return older;
+}
 /** `text`, a compose file, without the entries of the AI's: its three services with the comments above
  *  each, its two networks, and the waits for its one-shot. */
 function composeWithoutAi(text) {
@@ -322,6 +329,35 @@ test("cmdline_ac_013: the upgrade's step takes the table from the api's user and
   assert.ok(document.replaceAll("\r", "").includes(`\nGRANT SELECT(${[...columns].sort().join(", ")}) ON cyberguard.cges_events TO cg_api_view\n`));
 });
 
+test("cmdview_ac_009: the step of the api's second view is what a new installation has, after the first view's and before the start", () => {
+  const text = document.replaceAll("\r", "");
+  const step = statementsOf(/<<'SQL'\n([\s\S]*)SQL\n$/.exec(command("clickhouse-api-lines"))[1]);
+  assert.ok(step.length > 0);
+  assert.deepEqual(step, linesInitialisation);
+  // It has nothing of the first view's, which stays as it is, and nothing names the line there.
+  assert.deepEqual(step.filter((s) => /cg_api_view\b|cyberguard_api\.cges_events/.test(s)), []);
+  assert.deepEqual(initialisation.filter((s) => /process_command_line|cg_api_line/.test(s)), []);
+
+  const steps = section(text, "### Steps a release adds");
+  const order = ["clickhouse-api", "clickhouse-api-columns", "clickhouse-api-lines", "clickhouse-api-lines-check"].map((id) => steps.indexOf(`<!-- upgrade: ${id} -->`));
+  assert.ok(order.every((at) => at > 0), JSON.stringify(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok(steps.includes("with the stores up and the writers still stopped, and before [the start](#start-and-check-the-newer-release)"));
+
+  // The columns of SPEC-041 §Data contracts §1, which the view writes out and selects; its user reads
+  // the two it filters by besides. Written here: no workflow runs on a change to a SPEC alone.
+  const columns = columnsOf(`org_id, agent_id, event_id, time, process_command_line, process_cmd_line_redacted,
+    process_cmd_line_possibly_truncated, process_kernel_record_unavailable`);
+  const [granted] = step.flatMap((s) => /^GRANT SELECT\(([^)]*)\) ON cyberguard\.cges_events TO cg_api_line_view;$/.exec(s)?.[1] ?? []);
+  assert.deepEqual(columnsOf(granted).sort(), [...columns, "class_uid", "activity_id"].sort());
+  const view = step.map((s) => /^CREATE VIEW IF NOT EXISTS cyberguard_api\.process_command_lines \(\n([\s\S]*)\n\) DEFINER = cg_api_line_view SQL SECURITY DEFINER AS SELECT\n([\s\S]*)\nFROM cyberguard\.cges_events WHERE class_uid = 1007 AND activity_id = 1;$/.exec(s)).find(Boolean);
+  assert.ok(view, "the view, of its user's rights");
+  assert.deepEqual([...view[1].matchAll(/(?:^|, |,\n) *([a-z_]+) [A-Z]/g)].map((m) => m[1]), columns, "the columns it writes out");
+  assert.deepEqual(columnsOf(view[2]), columns, "the columns it selects");
+  // What the check prints: ClickHouse sorts the columns.
+  assert.ok(text.includes(`\nGRANT SELECT(${columnsOf(granted).sort().join(", ")}) ON cyberguard.cges_events TO cg_api_line_view\n`));
+});
+
 // SPEC-039 §Operational §12: ingest's migrations skip for good a grant to a role that is not there.
 test("triage_ac_019: the step of the AI's accounts comes after the backup and before the migrations, and makes what a new installation has", () => {
   const text = document.replaceAll("\r", "");
@@ -397,7 +433,7 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     renameSync(join(dir, "docker-compose.test.yml"), join(dir, "docker-compose.override.yml"));
   }
   // The older bundle's api reads the table: no view, no user of a view, and the grant of the whole table.
-  const olderUsers = users.replace(/^CREATE DATABASE IF NOT EXISTS cyberguard_api;\n[\s\S]*?(?=^CREATE ROW POLICY IF NOT EXISTS cg_every_row )/m, () => OLDER_API);
+  const olderUsers = withoutLines(users).replace(/^CREATE DATABASE IF NOT EXISTS cyberguard_api;\n[\s\S]*?(?=^CREATE ROW POLICY IF NOT EXISTS cg_every_row )/m, () => OLDER_API);
   // The api's statements are the first of the file; the AI's, after them, go below.
   assert.doesNotMatch(/<<SQL\n([\s\S]*?)\nSQL\n/.exec(olderUsers)[1], /cyberguard_api|cg_api_view/);
   writeFileSync(join(older, "clickhouse/initdb/10-users.sh"), olderUsers);
@@ -536,6 +572,16 @@ test("upgrade: both migration commands finish before writers restart, and a fail
         assert.equal(asApi("cyberguard_api")(`SELECT ${column} FROM cges_events`), "UNKNOWN_IDENTIFIER", column);
       }
       assert.deepEqual(commandLineTold(asApi("cyberguard_api")), []);
+    }
+    // cmdview_ac_009: the second view, from its own step, which changes nothing when it runs again.
+    assert.equal(asApi("cyberguard_api")("SELECT count() FROM process_command_lines"), "UNKNOWN_TABLE");
+    for (let i = 0; i < 2; i++) {
+      assert.equal(ok("sh", ["-eu", "-c", command("clickhouse-api-lines")], { cwd: newer }), "");
+      const rights = ok("sh", ["-eu", "-c", command("clickhouse-api-lines-check")], { cwd: newer });
+      assert.ok(document.replaceAll("\r", "").includes(`\n${rights}\n`), rights);
+      assert.equal(asApi("cyberguard_api")("SELECT count(process_command_line) FROM process_command_lines"), "1");
+      assert.equal(asApi("cyberguard_api")("SELECT process_command_line FROM cges_events"), "UNKNOWN_IDENTIFIER");
+      assert.equal(asApi("cyberguard_api")("SELECT process_user_uid FROM process_command_lines"), "UNKNOWN_IDENTIFIER");
     }
     assertStopped();
     ok("sh", ["-c", command("start")], { cwd: newer });

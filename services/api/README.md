@@ -21,6 +21,10 @@ The event explorer, `GET /v1/events` and `GET /v1/events/timeline`, an org-scope
 audited search of `cges_events` under hard limits, is **SPEC-032** (`src/explore/`); its
 measurement on the sizing volume, explore_ac_013, is `bench/events-sizing.ts`
 ([bench/README.md](bench/README.md)).
+The command lines, `GET /v1/alerts/:id/command-lines`, `GET /v1/incidents/:id/command-lines` and
+`GET /v1/events/:id/command-line`, are **SPEC-041** (`src/command-lines/`): an admin or an analyst who
+asks reads them, and each reading is an audit row, written before its answer leaves. They come from a
+ClickHouse view of their own, `process_command_lines`, which no other query names.
 The response channel, `POST /v1/response/isolate`, `/release` and `/kill` and
 `GET /v1/response/orders` and `/v1/response/orders/:id`, is **SPEC-037** (`src/response/`): an
 admin or an analyst orders with a fresh TOTP code, the api signs the command with its command key

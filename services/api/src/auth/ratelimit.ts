@@ -192,8 +192,14 @@ function searchKey(userId: string): string {
   return `rl:search:${userId}`;
 }
 
-/** Count one search in the user's window, which the window's first search starts; every search
- *  that reaches the count is counted, one refused there included. KEYS[1] is the counter, ARGV[1]
+/** The command lines' per-user counter of reads, the three routes together (SPEC-041 §Operational
+ *  §3): the explorer's searches do not fill it. */
+function lineKey(userId: string): string {
+  return `rl:lines:${userId}`;
+}
+
+/** Count one request in the user's window, which the window's first one starts; every one that
+ *  reaches the count is counted, one refused there included. KEYS[1] is the counter, ARGV[1]
  *  the window. */
 const COUNT = `
 local n = redis.call('INCR', KEYS[1])
@@ -208,4 +214,13 @@ export async function countSearch(
   windowSeconds: number,
 ): Promise<number> {
   return Number(await redis.eval(COUNT, 1, searchKey(userId), windowSeconds));
+}
+
+/** Count a read of command lines: the user's reads in the window, this one included. */
+export async function countLineRead(
+  redis: Redis,
+  userId: string,
+  windowSeconds: number,
+): Promise<number> {
+  return Number(await redis.eval(COUNT, 1, lineKey(userId), windowSeconds));
 }

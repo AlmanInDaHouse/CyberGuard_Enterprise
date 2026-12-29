@@ -51,7 +51,7 @@ export const SECRETS = [
   "CG_BACKUP_PASSPHRASE",
 ];
 
-/** The columns of cges_events the api's ClickHouse user does not read (SPEC-021 §Data contracts §7). */
+/** The columns of cges_events that the view the api's queries read does not have (SPEC-021 §Data contracts §7). */
 export const API_EXCLUDED_COLUMNS = [
   "process_command_line",
   "process_user_uid",
@@ -70,21 +70,22 @@ export function clickhouseAnswer(r) {
 }
 
 /**
- * The places in which a setting tells what a process's command line holds, to the user whose
- * answers `ask` gives (`clickhouseAnswer`), on the `cges_events` of its database. Each of the two
+ * The places in which a setting tells what a process's command line holds, or `column`, to the user
+ * whose answers `ask` gives (`clickhouseAnswer`), on the `cges_events` of its database, or `from`.
+ * Each of the two
  * settings whose text ClickHouse adds to a query as a condition is sent with one that rows with no
  * line meet and one that none meets: it tells when the two answers differ. It is written in the
  * query, in a subquery, and in one under `= DEFAULT`, which brings back the new analyzer, whose
  * subqueries no profile constrains. explore-ac-010 (services/api) asks with every setting that
  * takes a text, in more places.
  */
-export function commandLineTold(ask) {
+export function commandLineTold(ask, { column = "process_command_line", from = "cges_events" } = {}) {
   const settings = {
     additional_table_filters: (condition) => `additional_table_filters = {'cyberguard.cges_events': ${condition}}`,
     parallel_replicas_custom_key: (condition) =>
       `parallel_replicas_custom_key = ${condition}, parallel_replicas_count = 2, parallel_replica_offset = 1, max_parallel_replicas = 2`,
   };
-  const count = (setting) => `SELECT count() FROM cges_events SETTINGS ${setting}`;
+  const count = (setting) => `SELECT count() FROM ${from} SETTINGS ${setting}`;
   const places = {
     "in the query": count,
     "in a subquery": (setting) => `SELECT * FROM (${count(setting)})`,
@@ -93,7 +94,7 @@ export function commandLineTold(ask) {
   const told = [];
   for (const [name, setting] of Object.entries(settings)) {
     for (const [place, query] of Object.entries(places)) {
-      const [held, other] = ["", "x"].map((line) => ask(query(setting(`'process_command_line = \\'${line}\\''`))));
+      const [held, other] = ["", "x"].map((value) => ask(query(setting(`'${column} = \\'${value}\\''`))));
       if (held !== other) told.push(`${name}, ${place}`);
     }
   }

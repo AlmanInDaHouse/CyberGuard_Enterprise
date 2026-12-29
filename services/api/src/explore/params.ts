@@ -89,7 +89,7 @@ const bad = (what: string): never => {
 
 /** The parameters given, by name: each a string, `class_uid` a list. A name outside `names`, or
  *  one given twice, is a 400; an empty value is absent. */
-function given(raw: unknown, names: readonly string[]): Map<string, string | string[]> {
+export function given(raw: unknown, names: readonly string[]): Map<string, string | string[]> {
   const out = new Map<string, string | string[]>();
   const query = (raw ?? {}) as Record<string, unknown>;
   for (const [name, value] of Object.entries(query)) {
@@ -115,7 +115,7 @@ function instant(name: string, value: string): number {
 }
 
 /** ClickHouse's literal of a time `toISOString()` wrote: `YYYY-MM-DD HH:MM:SS.nnnnnnnnn`. */
-function chLiteral(iso: string): string {
+export function chLiteral(iso: string): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 23)}000000`;
 }
 
@@ -139,8 +139,16 @@ function integer(name: string, value: string, min: number, max: number): number 
   return n;
 }
 
+/** A row's time in the form the answer writes it, within what a range may name. */
+export function eventTime(name: string, value: string): string {
+  const m = EVENT_TIME.exec(value);
+  if (!m) return bad(name);
+  instant(name, `${m[1]}T${m[2]}.${m[3]}Z`);
+  return value;
+}
+
 /** A UUID in canonical text form, either case, read in lower case. */
-function uuid(name: string, value: string): string {
+export function uuid(name: string, value: string): string {
   if (!UUID.test(value)) bad(name);
   return value.toLowerCase();
 }
@@ -212,10 +220,7 @@ function decodeCursor(raw: string): { t: string; id: string } {
   if (Object.keys(record).sort().join(",") !== "id,t") bad("cursor");
   const { t, id } = record;
   if (typeof t !== "string" || typeof id !== "string") return bad("cursor");
-  const m = EVENT_TIME.exec(t);
-  if (!m) return bad("cursor");
-  instant("cursor", `${m[1]}T${m[2]}.${m[3]}Z`);
-  return { t, id: uuid("cursor", id) };
+  return { t: eventTime("cursor", t), id: uuid("cursor", id) };
 }
 
 /** The cursor of the page that ends at a row: its time and its event id. */

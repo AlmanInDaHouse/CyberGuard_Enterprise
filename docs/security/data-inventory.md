@@ -147,15 +147,15 @@ Every row of `cges_events` carries, beside its class's fields:
   - **Detection reads them**, in memory, and no rule uses them yet. The AI's triage reads them too in an
     installation where it is on, which it cannot be in this version
     ([What leaves for the AI](#what-leaves-for-the-ai)). No alert, incident, order,
-    notification, audit row or log line holds either, no route returns an event's, and the api's ClickHouse
-    user cannot read their columns. A copy of what the AI sent can show a piece of a line, to an analyst
-    or an admin.
-  - **They are kept for** detection's rules over them (roadmap §B3) and for the triage of alerts with
-    an AI model. No rule reads them yet. The triage is built and off, and it does not count as their
-    reader until its evaluation has passed (SPEC-039 §Operational §13). No release that captures them
-    ships before one of the two reads them (`docs/security/release-protection.md`). Neither leaves the
-    server as it is: with the triage on, what leaves is a filtered text made from the event
-    ([below](#what-leaves-for-the-ai)).
+    notification, audit row or log line holds either. An analyst or an admin who asks reads a line, each
+    reading recorded before it is sent (SPEC-041), and nobody the SID, which the api's ClickHouse user
+    cannot read. A copy of what the AI sent can show them a piece of a line too.
+  - **They are kept for** detection's rules over them (roadmap §B3), for the triage of alerts with an AI
+    model and, the line alone, for an analyst's investigation (SPEC-041). No rule reads them yet. The triage
+    is built and off, and it does not count as their reader until its evaluation has passed (SPEC-039
+    §Operational §13). No release that captures them ships before one of the first two reads them
+    (`docs/security/release-protection.md`). Neither leaves the server as it is, but for a line shown in the browser
+    of who asks: with the triage on, what leaves is a filtered text made from the event ([below](#what-leaves-for-the-ai)).
 
 ### Network activity (class 4001)
 
@@ -300,11 +300,11 @@ days at the most; only the server's administrator reads it.
 |---|---|---|
 | Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, which no rule reads, for the suppressions' conditions; of a process's start, also its command line and its user's SID, which no rule reads yet | `services/ingest/src/detect/read-model.ts:163-172` |
 | A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:236` |
-| An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; and, on the page of an alert a logon raised, the user name of that logon | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103` |
+| An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; on the page of an alert a logon raised, the user name of that logon; and, when they ask, the command lines of the process starts an alert or an incident cites, or of one event, never the user, each reading recorded in the audit log before it is sent | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103`; `services/api/src/command-lines/routes.ts` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |
 | The AI's reader, where the triage is on, which it cannot be in this version | A view of `cges_events` of its own: the rows of classes 1007, 4001 and 3002, with a process's command line and its user's SID, and a logon's SID, user name and domain; each query within 60 s; and each agent's host name. It writes in the schema `ai` alone, and has no route to the internet | SPEC-039 §Data contracts §3; `deploy/docker/clickhouse/initdb/10-users.sh:89-127` |
 | An analyst or an admin, of what the AI sent | One copy at a time, for an hour, with two audit rows: the text that left, and the same with its names back, which can hold a user's name and pieces of a command line. A viewer sees the mark alone | `services/api/src/ai/routes.ts` |
-| The api's ClickHouse user | A view of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:44-77` |
+| The api's ClickHouse user | Two views of `cges_events`, and not the table: rows of classes 1007, 4001 and 3002 alone, and of them the columns the api's queries read, not a process's command line, its user's SID or the marks about them; and, of each process's start, its org, agent, id and time, its command line and those marks, not the SID; each query within 300 s; no heartbeat; no write | `deploy/docker/clickhouse/initdb/10-users.sh:44-77`, `:128-154` |
 | Ingest's ClickHouse user | Every row of its tables, read and insert | `deploy/docker/clickhouse/initdb/10-users.sh:43`, `:78` |
 | The server's administrator (root on the host, or anyone who can use its Docker daemon) | Everything, including every store's credentials in `.env` | `docs/operations/data-protection.md:238` |
 | Whoever holds a backup and its passphrase | Every record and every event the backup holds, the command lines and the users of processes among them | `docs/operations/data-protection.md:336-353` |
@@ -394,7 +394,7 @@ Sources: `docs/operations/data-protection.md:193-198`, `:202`, `:236`, `:291-308
 | Password | `api.users`, as an Argon2id hash (`services/api/src/auth/password.ts:9-11`) | As the user | No route returns it |
 | TOTP secret | `api.users`, sealed by the api with AES-256-GCM (SPEC-028) | As the user | No route returns it |
 | Invitations and resets | `api.invitations`: the token's SHA-256 only, at most 72 hours valid, and the pending TOTP secret sealed | No period | The api |
-| The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters, an explorer search's range and filters, which can hold an address, a path or a logon's user name and domain, a suppression's rule and the names of its conditions, an order's id, a period report's dates and SHA-256, the AI's recipient, model and time zone as an admin confirmed them, a price, the ids of a copy of what the AI sent...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
+| The audit log: time, acting user, action, target, outcome, request id, client address, and a detail (a role, a status change, a token's uses, an audit view's filters, an explorer search's range and filters, which can hold an address, a path or a logon's user name and domain, how many command lines a reading gave and of what, a suppression's rule and the names of its conditions, an order's id, a period report's dates and SHA-256, the AI's recipient, model and time zone as an admin confirmed them, a price, the ids of a copy of what the AI sent...) | Postgres `api.audit_log`, append-only to the api's runtime role | No period | An admin, through the audit view; each read is itself recorded |
 | Sessions: user id, org, role, CSRF token, sign-in and last-use times | Valkey `cgsess:*` | 480 minutes idle and 24 hours at most, both configurable lower | The api |
 | Sign-in counters by email address and by client IP address; each user's counters of TOTP confirmations, password changes and refused codes, by user id | Valkey `rl:*` | 15 minutes, restarted by each failure | The api |
 | Accepted TOTP codes | Valkey `totp:replay:*` | 90 seconds | The api |

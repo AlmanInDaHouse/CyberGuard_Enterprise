@@ -23,6 +23,8 @@ on:
       - "deploy/docker/postgres/**"
       # The api's suite takes the ClickHouse users' statements from the bundle's (SPEC-039).
       - "deploy/docker/clickhouse/**"
+      # It makes the dev stack's view of the command lines from the dev script (SPEC-041).
+      - "infra/dev/clickhouse/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -51,6 +53,8 @@ on:
       - "deploy/docker/postgres/**"
       # The api's suite takes the ClickHouse users' statements from the bundle's (SPEC-039).
       - "deploy/docker/clickhouse/**"
+      # It makes the dev stack's view of the command lines from the dev script (SPEC-041).
+      - "infra/dev/clickhouse/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"

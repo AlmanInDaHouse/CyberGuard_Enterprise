@@ -63,9 +63,9 @@ export interface Page<T> {
 
 // SPEC-010 — the forensic event drill (step 1). `TimelineEvent` is its projection
 // of `cges_events`. A process's command line and user, and the markers beside
-// them, are not in it: a surface that shows them first says who sees them
-// (ADR-0020 §4), and the bundle's ClickHouse user for the api cannot read them
-// (SPEC-021 §Data contracts §7). `EventTimeline` is the
+// them, are not in it, nor in the view the drill reads (SPEC-021 §Data contracts
+// §7): whoever may see a line asks for it by a route of its own (SPEC-041), and
+// the export and the report, which seal the drill's rows, hold none. `EventTimeline` is the
 // `GET /v1/incidents/:id/events` response. These are additive: the SPEC-009
 // `IncidentDetail` / `ResolvedAlert` contracts are unchanged by the drill.
 //

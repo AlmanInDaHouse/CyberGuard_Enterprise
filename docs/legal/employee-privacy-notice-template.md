@@ -3,8 +3,8 @@
 **Status:** DRAFT template for the customer and its counsel. Not legal advice and not a decision
 of the owner. Written at commit `63cab32` (`main`, 2026-12-18); the description of what CyberGuard
 collects cites the repository at that commit, and what it says of the orders to a device is restated
-with SPEC-037's code, of a device that stops reporting with SPEC-036's, of a program's command
-line and account with SPEC-021's, and of the AI triage with SPEC-039's; a later release can change it: the customer
+with SPEC-037's code, of a device that stops reporting with SPEC-036's, of a program's command line and
+account with SPEC-021's and SPEC-041's, and of the AI triage with SPEC-039's; a later release can change it: the customer
 re-reads [`docs/security/data-inventory.md`](../security/data-inventory.md) at the release it
 installs. The customer is the controller and issues this notice in its own name
 (`docs/operations/data-protection.md:3`); the vendor supplies the product facts only. Text in
@@ -116,9 +116,13 @@ and why, and nobody can delete that record in the current version.
 - [Customer]'s security staff with an account on the system, in three roles; a viewer does not see
   sign-in user names (`docs/security/data-inventory.md:296-311`). Each search is recorded in an
   audit log.
+- Of these, only the analysts and the administrators of the system can see what a program was started
+  with, its command line, when they ask for it while they look into an alert, an incident or an event.
+  Each time is recorded in the audit log, with who asked and when
+  (`docs/operations/data-protection.md`, *Who reads them*).
 - [Customer]'s server administrators, who can read all stored data. No page of the system shows the
-  command lines or the accounts programs ran as: only its automatic detection and these
-  administrators can read them (`docs/security/data-inventory.md:296-311`).
+  accounts programs ran as: only its automatic detection and these administrators can read them
+  (`docs/security/data-inventory.md:296-311`).
 - Evidence packages and reports that authorised staff export for an investigation, which may be
   given to [legal advisers, insurers, law enforcement, courts] where needed.
 - Notifications of incidents sent by email to [recipient] and to [a messaging or ticketing

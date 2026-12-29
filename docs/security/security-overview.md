@@ -4,8 +4,8 @@
 ADRs, SPECs and threat model at that commit, its lines on detection, the suppressions, the
 explorer, the overview and the webhook restated with v1's code (SPEC-030 to SPEC-033, SPEC-014's
 Amendment 2026-12-15), its lines on the orders to an agent with SPEC-037's, its lines on the
-command line and the user of a process with SPEC-021's, and its lines on the AI triage with
-SPEC-039's; a later commit can make a line untrue. No release has
+command line and the user of a process with SPEC-021's and SPEC-041's, and its lines on the AI triage
+with SPEC-039's; a later commit can make a line untrue. No release has
 been published: the release-tag freeze is active (`docs/security/release-protection.md:9-39`).
 Lines marked **[Owner]** wait for Manuel's decision, and lines marked **[Counsel]** for his
 lawyer's reading. It is a summary for a buyer's security lead: the authority is the
@@ -123,12 +123,12 @@ test of the repository reads the proxy's outbound traffic.
 - **The stores**: each service has its own credential in each store. In Postgres an owner role
   migrates and a runtime role holds, table by table and column by column, the rights its code
   uses; no runtime role may delete a row; the api's runtime role cannot change or delete an
-  audit row; in ClickHouse the api's user reads, in a view and not in the table, only the rows of process, connection and logon
-  events, and of them only the columns its queries name, not a process's command line or its user's
-  SID (SPEC-021 §Data contracts §7), each query the api sends within 300 s, and writes nothing; in Valkey each service reaches only its own
+  audit row; in ClickHouse the api's user reads two views and not the table: one of the rows of process, connection and logon
+  events, with only the columns its queries name, and one of the command lines of process starts, which the api
+  reads for an analyst or an admin who asks, each reading recorded (SPEC-041); neither has the SID of a process's user (SPEC-021 §Data contracts §7); each query the api sends runs within 300 s, and it writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
   (`docs/adr/0022-single-node-production-deployment.md:48-50`, `:189-196`;
-  `deploy/docker/clickhouse/initdb/10-users.sh:42-78`).
+  `deploy/docker/clickhouse/initdb/10-users.sh:42-78`, `:128-154`).
 
 ## Secrets custody
 
@@ -346,10 +346,11 @@ amendments). The main ones for a buyer:
 | One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:99-115` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
-| What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, but not a process's command line or its user's SID, suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1428-1431` |
+| What a compromised api can do through its rights: order every agent that was given its command key, to isolate its host or end its processes, with no user and no code; enroll agents within the tokens' caps, revoke agents, withdraw tokens, close or reassign incidents, read operators' activity; and, since v1, read every row of the three event classes outside the explorer's limits, and every command line the store keeps, a year of them, at once and with no record, but not the SID of a process's user; suppress every rule for 90 days at a time and disable every rule, each such change, and each order, kept in the owner's history | `docs/security/threat-model.md:740`, `:1246-1253`, `:1428-1431`, and its Amendment 2026-12-29 (SPEC-041) |
 | A secret in a form the agent's closed list does not know leaves the endpoint inside a process's command line, as typed, and is kept 365 days on the client's server; a line can stay in an encrypted backup up to about 730 days after its arrival | `docs/security/threat-model.md`, its third Amendment 2026-12-25; `docs/operations/data-protection.md`, *Which secrets are not* |
 | An admin silences detection within the record: a suppression keeps the alerts it applies to out of incidents, notifications and playbooks for up to 90 days, and a new one after it; a disabled rule evaluates nothing until enabled again; the alerts stay stored, listed and counted | `docs/security/threat-model.md:1234-1239` |
 | A user reads, within their role, every row the explorer reaches, page by page; each search is recorded after the fact | `docs/security/threat-model.md:1231-1233` |
+| An analyst or an admin reads what others ran without a case that calls for it, up to 60 readings a minute; the audit log shows it afterwards and nothing stops it | `docs/security/threat-model.md`, its Amendment 2026-12-29 (SPEC-041) |
 | The webhook's receiver is a third party: each post's incident fields reach the receiver the operator chose and its provider | `docs/security/threat-model.md:1254-1255` |
 | In an installation that turned the AI on, filtered events leave the client's server for the vendor the client chose; what they still say, what a flood of acts costs, a wrong rating and what a compromised reader could write in the list's words are accepted with it (R22, R24, R25, R27) | `docs/security/threat-model.md`, its Amendment 2026-12-26 (ADR-0024) |
 | The insider at server-administrator level | `docs/security/threat-model.md:220` |

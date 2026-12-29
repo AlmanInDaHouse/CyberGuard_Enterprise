@@ -1,13 +1,21 @@
-import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
+import type { ClickHouseClient } from "@clickhouse/client";
 import pg from "pg";
-import { pino } from "pino";
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
-import { createClickHouseReader } from "../src/services.js";
+import {
+  ACCESS_DENIED,
+  type BundleApi,
+  CONDITION_SETTINGS,
+  PLACES,
+  UNKNOWN_IDENTIFIER,
+  answer,
+  bundleApi,
+  telling,
+  textSettings,
+} from "./helpers/bundle-clickhouse.js";
 import { ensureCatalogRule, insertDetectionAlert } from "./helpers/detection.js";
 import { insertCgesEvent } from "./helpers/events-schema.js";
 import {
@@ -53,48 +61,8 @@ import {
 
 const SUFFIX = globalThis.crypto.randomUUID().slice(0, 8);
 const ORG = `explore-010-${SUFFIX}`;
-const PASSWORD = `pw-${globalThis.crypto.randomUUID()}`;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-
-/** What `pattern` finds in the bundle's `file`, its first group. */
-function inBundle(file: string, pattern: RegExp): string {
-  const text = readFileSync(path.join(HERE, "../../../deploy/docker", file), "utf8");
-  const found = pattern.exec(text.replaceAll("\r", ""))?.[1];
-  if (found === undefined) throw new Error(`not in the bundle's ${file}: ${pattern.source}`);
-  return found;
-}
-
-/** `text` with this run's name for each user, profile, policy and database of the bundle's, but
- *  the database of the suite's own table. */
-const named = (text: string) =>
-  text.replace(/\b(?:cg_[a-z_]+|cyberguard_api)\b/g, (name) => `t_${name}_${SUFFIX}`);
-
-const USER = named("cg_api");
-/** A user with the api's columns on the table itself, and no profile. */
-const ON_TABLE = named("cg_api_on_table");
-
-/** The columns the bundle names, in brackets. */
-const bundleColumns = () =>
-  inBundle(
-    "clickhouse/initdb/10-users.sh",
-    /^GRANT SELECT(\([^)]*\)) ON cyberguard\.cges_events TO cg_api_view;$/m,
-  );
-
-/** The statements of the bundle's `10-users.sh` but those of ingest's user, as this run's. */
-function bundleStatements(config: Config): string[] {
-  const hash = createHash("sha256").update(PASSWORD).digest("hex");
-  return inBundle("clickhouse/initdb/10-users.sh", /<<SQL\n([\s\S]*?;)\nSQL\n/)
-    .split(/;(?:\n|$)/)
-    .filter((s) => s !== "" && !/^CREATE USER IF NOT EXISTS cg_ingest |\bTO cg_ingest$/.test(s))
-    .map((s) =>
-      named(
-        s
-          .replace(/\bcyberguard\b/g, config.API_CH_DB)
-          .replace("TO cg_ingest, cg_admin", `TO ${config.API_CH_USER}`),
-      ).replace("$api_hash", hash),
-    );
-}
 
 /** SPEC-021 §Data contracts §7: the columns the api's user does not read. */
 const EXCLUDED = [
@@ -106,8 +74,10 @@ const EXCLUDED = [
   "process_kernel_record_unavailable",
 ];
 
-/** The api's sources that read `cges_events`; the tests below run each one's queries. */
+/** The api's sources that read a view of the bundle's. The tests below run each one's queries, but
+ *  for the command lines', which cmdview-ac-008-rights.test.ts runs. */
 const READERS = [
+  "command-lines/query.ts",
   "detection/service.ts",
   "explore/query.ts",
   "read/queries.ts",
@@ -124,51 +94,16 @@ const BY_CLASS = {
 };
 
 let config: Config;
-/** The database the bundle's compose gives the api, as this run's. */
-let apiDb: string;
+let bundle: BundleApi;
 let admin: ClickHouseClient;
 let user: ClickHouseClient;
 let asUser: ExplorerApp;
 
-/** A client of `username`, with this run's password, on `database`. */
-const clientOf = (username: string, database: string) =>
-  createClient({
-    url: config.API_CH_URL,
-    username,
-    password: PASSWORD,
-    database,
-    max_open_connections: 16,
-    // Most of what the tests send is refused: a line for each would say nothing.
-    log: { level: ClickHouseLogLevel.OFF },
-  });
-
-/** What ClickHouse answers `query`: its rows, or its error's code. */
-async function answer(ch: ClickHouseClient, query: string): Promise<string> {
-  try {
-    const rs = await ch.query({ query, format: "JSONEachRow" });
-    return JSON.stringify(await rs.json());
-  } catch (e) {
-    const { code } = e as { code?: unknown };
-    // A connection's failure is no answer.
-    if (typeof code !== "string" || !/^\d+$/.test(code)) throw e;
-    return code;
-  }
-}
-const ACCESS_DENIED = "497";
-const UNKNOWN_IDENTIFIER = "47";
-
 beforeAll(async () => {
   config = inject("apiConfig");
-  apiDb = named(inBundle("docker-compose.yml", /^ +API_CH_DB: (\S+)$/m));
   admin = chClient(config);
-  for (const query of [
-    ...bundleStatements(config),
-    `CREATE USER ${ON_TABLE} IDENTIFIED WITH plaintext_password BY '${PASSWORD}' SETTINGS readonly = 2`,
-    `GRANT SELECT${bundleColumns()} ON ${config.API_CH_DB}.cges_events TO ${ON_TABLE}`,
-  ]) {
-    await admin.command({ query });
-  }
-  user = clientOf(USER, apiDb);
+  bundle = await bundleApi(config);
+  user = bundle.clientOf(bundle.user, bundle.db);
   await insertEvents(
     config,
     Object.entries(BY_CLASS).map(([classUid, eventId], i) => ({
@@ -181,28 +116,13 @@ beforeAll(async () => {
       userUid: "S-1-5-21-9-9-9-1001",
     })),
   );
-  asUser = await explorerApp(config, { over: { ch: reader() } });
+  asUser = await explorerApp(config, { over: { ch: bundle.reader() } });
 });
-
-/** The api's own reader, as the bundle's user. */
-const reader = () =>
-  createClickHouseReader(
-    { ...config, API_CH_USER: USER, API_CH_PASSWORD: PASSWORD, API_CH_DB: apiDb },
-    pino({ level: "silent" }),
-  );
 
 afterAll(async () => {
   await asUser?.close();
   await user?.close();
-  const table = `${config.API_CH_DB}.cges_events`;
-  for (const query of [
-    `DROP DATABASE IF EXISTS ${named("cyberguard_api")}`,
-    `DROP ROW POLICY IF EXISTS ${named("cg_api_event_classes")}, ${named("cg_every_row")} ON ${table}`,
-    `DROP USER IF EXISTS ${USER}, ${named("cg_api_view")}, ${ON_TABLE}`,
-    `DROP SETTINGS PROFILE IF EXISTS ${named("cg_api_limits")}, ${named("cg_api_view_limits")}`,
-  ]) {
-    await admin?.command({ query });
-  }
+  await bundle?.drop();
   await admin?.close();
 });
 
@@ -233,7 +153,7 @@ test("as the readonly user, both routes answer 200 with the settings they send, 
 
 test("as the readonly user, the explorer's bound on the rows read reaches the table", async () => {
   const lowered = await explorerApp(config, {
-    over: { ch: reader() },
+    over: { ch: bundle.reader() },
     limits: { maxRowsToRead: 1 },
   });
   try {
@@ -262,10 +182,13 @@ test("the user reads the three classes alone, and its profile caps the time at 3
 test("cmdline_ac_013: no excluded column is in what the user reads, and it reads nothing of the table", async () => {
   const text = async (query: string) =>
     (await (await admin.query({ query, format: "TabSeparatedRaw" })).text()).trim();
-  expect(await text(`SHOW GRANTS FOR ${USER}`)).toBe(
-    `GRANT SELECT ON ${apiDb}.cges_events TO ${USER}`,
+  // The second view is SPEC-041's (cmdview_ac_008).
+  expect((await text(`SHOW GRANTS FOR ${bundle.user}`)).split("\n")).toEqual(
+    ["cges_events", "process_command_lines"].map(
+      (view) => `GRANT SELECT ON ${bundle.db}.${view} TO ${bundle.user}`,
+    ),
   );
-  expect(await text(`SHOW CREATE USER ${named("cg_api_view")}`)).toMatch(/ HOST NONE$/);
+  expect(await text(`SHOW CREATE USER ${bundle.named("cg_api_view")}`)).toMatch(/ HOST NONE$/);
   for (const column of EXCLUDED) {
     for (const query of [
       `SELECT ${column} FROM cges_events`,
@@ -277,7 +200,7 @@ test("cmdline_ac_013: no excluded column is in what the user reads, and it reads
   const table = `${config.API_CH_DB}.cges_events`;
   for (const query of [
     ...[...EXCLUDED, "event_id", "count()", "1"].map((what) => `SELECT ${what} FROM ${table}`),
-    `SELECT event_id FROM ${apiDb}.cges_events WHERE event_id IN (SELECT event_id FROM ${table})`,
+    `SELECT event_id FROM ${bundle.db}.cges_events WHERE event_id IN (SELECT event_id FROM ${table})`,
     `SELECT event_id FROM merge('${config.API_CH_DB}', '^cges_events$')`,
   ]) {
     expect(await answer(user, query), query).toBe(ACCESS_DENIED);
@@ -298,94 +221,26 @@ test("cmdline_ac_013: what the user reads is a view with the columns named, each
   };
   const table = await typesIn(config.API_CH_DB);
   for (const column of EXCLUDED) expect(table.has(column), column).toBe(true);
-  const columns = bundleColumns()
-    .slice(1, -1)
-    .split(",")
-    .map((column) => column.trim());
+  const columns = bundle.columnsOf("cg_api_view");
   // A type of its own would be a cast, which no index is read through.
-  expect([...(await typesIn(apiDb))]).toEqual(columns.map((name) => [name, table.get(name)]));
+  expect([...(await typesIn(bundle.db))]).toEqual(columns.map((name) => [name, table.get(name)]));
 });
 
-// Some settings carry an expression that ClickHouse adds to a query after it has checked the
-// query's own columns against the grant, and one written in a subquery is not checked against the
-// user's profile either. One that names an excluded column makes the count depend on what the column
-// holds, so each setting that takes a text is given such an expression, true and then false of the
-// column, in every place a query takes settings: the two answers must be the same.
-const COUNT = `SELECT count() AS n FROM cges_events WHERE org_id = '${ORG}'`;
-const PLACES: Record<string, (settings: string) => string> = {
-  "the query": (s) => `${COUNT} SETTINGS ${s}`,
-  "a FROM": (s) => `SELECT * FROM (${COUNT} SETTINGS ${s})`,
-  "a scalar": (s) => `SELECT (${COUNT} SETTINGS ${s})`,
-  "a WITH": (s) => `WITH x AS (${COUNT} SETTINGS ${s}) SELECT * FROM x`,
-  "a UNION's first": (s) => `SELECT sum(n) FROM (${COUNT} SETTINGS ${s} UNION ALL ${COUNT})`,
-  "an IN": (s) => `SELECT 0 IN (${COUNT} SETTINGS ${s})`,
-  "a view()": (s) => `SELECT * FROM view(${COUNT} SETTINGS ${s})`,
-  "an EXISTS": (s) =>
-    `SELECT EXISTS(SELECT 1 FROM cges_events WHERE org_id = '${ORG}' SETTINGS ${s})`,
-  "a JOIN": (s) =>
-    `SELECT a.n FROM (SELECT 1 AS one) AS o CROSS JOIN (${COUNT} SETTINGS ${s}) AS a`,
-  "a FROM, the analyzer's default above": (s) =>
-    `SELECT * FROM (${COUNT} SETTINGS ${s}) SETTINGS allow_experimental_analyzer = DEFAULT`,
-  "a FROM, the old analyzer above": (s) =>
-    `SELECT * FROM (${COUNT} SETTINGS ${s}) SETTINGS allow_experimental_analyzer = 0`,
-  "a FROM, with the filters' default": (s) =>
-    `SELECT * FROM (${COUNT} SETTINGS ${s}, additional_table_filters = DEFAULT)`,
-};
-/** With each analyzer, as one server and as one of two that share a query's rows between them. */
-const MODES = [1, 0].flatMap((analyzer) => [
-  `allow_experimental_analyzer = ${analyzer}`,
-  `allow_experimental_analyzer = ${analyzer}, parallel_replicas_count = 2, max_parallel_replicas = 2, parallel_replica_offset = 1`,
-]);
-
-interface TextSetting {
-  name: string;
-  type: string;
-}
-
-/** Every place in which one of `settings` tells `ch`'s user what `process_command_line` holds. */
-async function telling(ch: ClickHouseClient, settings: TextSetting[]) {
-  const questions = settings.flatMap(({ name, type }) =>
-    MODES.flatMap((mode) =>
-      Object.entries(PLACES).flatMap(([place, query]) =>
-        (type === "String"
-          ? [""]
-          : [`${config.API_CH_DB}.cges_events`, `${apiDb}.cges_events`, "cges_events"]
-        ).map((table) => ({ name, place, mode, table, query })),
-      ),
-    ),
-  );
-  const tells: { name: string; place: string; how: string }[] = [];
-  const ask = async ({ name, place, mode, table, query }: (typeof questions)[number]) => {
-    const [held, other] = await Promise.all(
-      ["", "x"].map((value) => {
-        const expression = `'process_command_line = \\'${value}\\''`;
-        const text = table === "" ? expression : `{'${table}': ${expression}}`;
-        return answer(ch, query(`${mode}, ${name} = ${text}`));
-      }),
-    );
-    if (held !== other) tells.push({ name, place, how: `${mode} ${table}: ${held} and ${other}` });
-  };
-  for (let i = 0; i < questions.length; i += 64) {
-    await Promise.all(questions.slice(i, i + 64).map(ask));
-  }
-  return tells;
-}
-
 test("cmdline_ac_013: no setting the user may send, wherever in the query, tells what an excluded column holds", async () => {
-  const rs = await admin.query({
-    query: "SELECT name, type FROM system.settings WHERE type = 'String' OR type LIKE '%Map%'",
-    format: "JSONEachRow",
-  });
-  const settings = await rs.json<TextSetting>();
-  const known = settings.filter(({ name }) =>
-    ["additional_table_filters", "parallel_replicas_custom_key"].includes(name),
-  );
+  const settings = await textSettings(admin);
+  const known = settings.filter(({ name }) => CONDITION_SETTINGS.includes(name));
   expect(known).toHaveLength(2);
+  const about = {
+    column: "process_command_line",
+    from: "cges_events",
+    orgId: ORG,
+    tables: [`${config.API_CH_DB}.cges_events`, `${bundle.db}.cges_events`, "cges_events"],
+  };
 
   // The questions do ask: a user with rights on the table, on the same columns, is told.
-  const onTable = clientOf(ON_TABLE, config.API_CH_DB);
+  const onTable = bundle.clientOf(bundle.onTable.cg_api_view, config.API_CH_DB);
   try {
-    const tells = await telling(onTable, known);
+    const tells = await telling(onTable, known, about);
     for (const { name } of known) {
       const places = new Set(tells.filter((t) => t.name === name).map((t) => t.place));
       expect([...places].sort(), name).toEqual(Object.keys(PLACES).sort());
@@ -394,7 +249,7 @@ test("cmdline_ac_013: no setting the user may send, wherever in the query, tells
     await onTable.close();
   }
 
-  expect(await telling(user, settings)).toEqual([]);
+  expect(await telling(user, settings, about)).toEqual([]);
 }, 120_000);
 
 test("cmdline_ac_013: the explorer's query under each filter, in both orders, with a logon's user and without", async () => {
@@ -626,8 +481,10 @@ const sources = () => {
 
 // A reader the tests above do not run would fail in an installation alone, where the api's user
 // reads the bundle's view: the dev stack's user reads the table.
-test("cmdline_ac_013: the api's sources that read cges_events are those whose queries run here", () => {
-  const readers = sources().filter(({ text }) => /\bFROM\s+cges_events\b/.test(text));
+test("cmdline_ac_013: the api's sources that read the bundle's views are those whose queries run as its user", () => {
+  const readers = sources().filter(({ text }) =>
+    /\bFROM\s+(?:cges_events|process_command_lines)\b/.test(text),
+  );
   expect(readers.map(({ file }) => file).sort()).toEqual(READERS);
   for (const { file, text } of readers) {
     const finals = text.match(/\bFROM\s+cges_events\s+FINAL\b/g)?.length ?? 0;
