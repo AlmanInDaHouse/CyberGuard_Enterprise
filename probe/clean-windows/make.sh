@@ -11,8 +11,8 @@ mkdir -p "$2"
 out=$(realpath "$2")
 minutes=${3:-90}
 here=$(cd "$(dirname "$0")" && pwd)
-gathering=${GATHERING:-$(dirname "$here")}
-firmware=${FIRMWARE:-/usr/share/OVMF}
+gathering=$(dirname "$here")
+firmware=/usr/share/OVMF
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 

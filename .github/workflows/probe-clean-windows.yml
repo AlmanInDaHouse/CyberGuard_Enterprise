@@ -1,7 +1,9 @@
 name: probe-clean-windows
 
-# A probe, never to land: it gathers the names of the AI filter's list on a clean Windows (SPEC-038
-# Operational 1). It runs only in the pull request of its own branch.
+# A probe, never to land. Its run on 189b2fdc installed the clean Windows and gathered the names: that
+# was the one use the owner accepted the licence for. From here on it installs nothing and downloads
+# no medium: it checks the folder's scripts in the place where they will land, with a stand-in for
+# the two programs that would.
 on:
   pull_request:
     paths:
@@ -16,64 +18,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gather:
-    name: Gather the names on a clean Windows
+  check:
+    name: The scripts, without a Windows
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      - name: The tools
+      - name: In their place
+        run: |
+          cp -r probe/clean-windows services/ai/src/words/gathering/
+          shellcheck services/ai/src/words/gathering/clean-windows/*.sh
+
+      - name: The medium's address and Microsoft's page of digests, without the medium
+        run: bash probe/clean-windows/stand-in/fetch.sh services/ai/src/words/gathering/clean-windows/fetch-iso.sh
+
+      - name: What the machine would be given
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools mtools dosfstools >/dev/null
-          qemu-system-x86_64 --version | head -1
-          ls -l /usr/share/OVMF
-          sudo chmod 666 /dev/kvm
-          df -h /
-
-      - name: The medium
-        run: |
-          address=$(bash probe/clean-windows/iso-address.sh)
-          mkdir -p "$RUNNER_TEMP/medium"
-          curl -fsS --proto '=https' --retry 3 -o "$RUNNER_TEMP/medium/windows.iso" \
-            -w 'downloaded %{size_download} bytes in %{time_total} s\n' "$address"
-          digest=$(sha256sum "$RUNNER_TEMP/medium/windows.iso" | cut -d' ' -f1)
-          mkdir -p "$RUNNER_TEMP/result"
-          {
-            echo "address: ${address%%\?*}"
-            echo "bytes: $(stat -c %s "$RUNNER_TEMP/medium/windows.iso")"
-            echo "sha256: $digest"
-          } | tee "$RUNNER_TEMP/result/medium.txt"
-          # Microsoft's page on how to verify a medium: does it give this digest?
-          curl -fsSL --proto '=https' 'https://go.microsoft.com/fwlink/?LinkId=2382606' -o "$RUNNER_TEMP/verify.html" \
-            -w 'its page: %{url_effective}\n' || true
-          grep -ciF "$digest" "$RUNNER_TEMP/verify.html" || echo 'the digest is not on that page'
-
-      - name: Install, gather, turn off
-        run: |
-          export TMPDIR="$RUNNER_TEMP" GATHERING="$PWD/services/ai/src/words/gathering"
-          bash probe/clean-windows/make.sh "$RUNNER_TEMP/medium/windows.iso" "$RUNNER_TEMP/result" 60
-
-      - name: What came out
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP/result"
-          wc -l sources/*.txt || true
-          for f in log/machine.json log/*.txt log/*.log; do
-            case "$f" in log/commands-by-module.txt) continue ;; esac
-            echo "--- $f"; cat "$f" || true
-          done
-
-      - name: Keep it
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: clean-windows
-          path: ${{ runner.temp }}/result
-          if-no-files-found: error
-          retention-days: 7
+            qemu-utils ovmf swtpm mtools dosfstools >/dev/null
+          bash probe/clean-windows/stand-in/make.sh services/ai/src/words/gathering/clean-windows/make.sh
