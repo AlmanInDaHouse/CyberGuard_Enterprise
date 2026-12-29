@@ -43,7 +43,8 @@ export function IncidentTabs({ incidentId, tab }: { incidentId: string; tab: Inc
  * minutes on each side, at most 7 days), oldest first, the events its alerts cite marked as
  * evidence; *Later* pages through, the cursor in the address; *Open in Events* opens the same
  * window in `/events`'s host timeline. `read` is null when the incident has no alert. With
- * `canOrder`, a process's start can be ended on `host`, the incident's (SPEC-037 §Operational §10).
+ * `canOrder`, a process's start can be ended on `host`, the incident's (SPEC-037 §Operational §10);
+ * with `canReadLines`, its command line can be shown (SPEC-041 §Operational §6).
  */
 export function IncidentTimeline({
   incidentId,
@@ -53,6 +54,7 @@ export function IncidentTimeline({
   evidence,
   canOrder = false,
   canCopy = false,
+  canReadLines = false,
   host,
 }: {
   incidentId: string;
@@ -62,6 +64,7 @@ export function IncidentTimeline({
   evidence: ReadonlySet<string>;
   canOrder?: boolean;
   canCopy?: boolean;
+  canReadLines?: boolean;
   host?: KnownHost;
 }) {
   return (
@@ -100,6 +103,8 @@ export function IncidentTimeline({
             evidence={evidence}
             canOrder={canOrder}
             canCopy={canCopy}
+            canReadLines={canReadLines}
+            ofIncident
             hosts={host === undefined ? undefined : { [agentId]: host }}
           />
           {read.data.next_cursor !== null && (

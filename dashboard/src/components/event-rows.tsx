@@ -1,4 +1,5 @@
 import { AiMarks, EventAiMark } from "@/components/ai-marks";
+import { EventCommandLine } from "@/components/command-lines";
 import { EndProcess } from "@/components/end-process";
 import { EmptyState } from "@/components/incidents-table";
 import {
@@ -134,7 +135,9 @@ function Pivots({ e, range }: { e: ExplorerEvent; range: { from: string; to: str
  * The rows of a page of events. `evidence` holds the event ids an incident's alerts cite, each
  * marked; `range` is the page's, for the process pivot. With `canOrder`, a process's start can be
  * ended, on the host that `hosts` names by its agent's id, when the page knows it. Each event the AI has read has its mark, and, with `canCopy`,
- * the way to what was sent for it (SPEC-039 §Operational §11).
+ * the way to what was sent for it (SPEC-039 §Operational §11). With `canReadLines`, a process's start
+ * has the button that shows its command line (SPEC-041 §Operational §6); `ofIncident` says that the rows
+ * are an incident's.
  */
 export function EventRows({
   items,
@@ -142,6 +145,8 @@ export function EventRows({
   evidence,
   canOrder = false,
   canCopy = false,
+  canReadLines = false,
+  ofIncident = false,
   hosts = {},
 }: {
   items: ExplorerEvent[];
@@ -149,6 +154,8 @@ export function EventRows({
   evidence?: ReadonlySet<string>;
   canOrder?: boolean;
   canCopy?: boolean;
+  canReadLines?: boolean;
+  ofIncident?: boolean;
   hosts?: Readonly<Record<string, KnownHost>>;
 }) {
   if (items.length === 0) {
@@ -197,6 +204,9 @@ export function EventRows({
                         event={{ agent_id: e.agent_id, event_id: e.event_id }}
                         canCopy={canCopy}
                       />
+                      {canReadLines && isStart(e) && (
+                        <EventCommandLine event={e} ofIncident={ofIncident} />
+                      )}
                       {canOrder && isStart(e) && <EndProcess event={e} host={hosts[e.agent_id]} />}
                     </div>
                   </td>

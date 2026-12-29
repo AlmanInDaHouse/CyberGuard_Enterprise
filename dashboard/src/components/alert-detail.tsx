@@ -1,4 +1,5 @@
 import { AiMarks, AlertAiMark, EventAiMark } from "@/components/ai-marks";
+import { CommandLineOf, CommandLines } from "@/components/command-lines";
 import { SuppressionForm, SuppressionRevoke } from "@/components/detection-controls";
 import { Tags } from "@/components/incidents-table";
 import { Conditions } from "@/components/suppressions-table";
@@ -10,6 +11,7 @@ import {
   Timestamp,
   railStyle,
 } from "@/components/ui/badges";
+import { mayHaveLines } from "@/lib/api/command-lines";
 import {
   type AlertDetail,
   CONDITION_KEYS,
@@ -30,6 +32,8 @@ import type { ReactNode } from "react";
 // (SPEC-036 Amendment 2026-12-25 §5) names its rule without a link, and says why it cites no event;
 // one that stands for a group says so, and leads to the incident that lists its agents. The AI's mark
 // of the alert is in its head, and, of several source events, each one's beside its id (SPEC-039 §Operational §11).
+// With `canReadLines`, one button asks for the command lines of the source events, but for an alert whose
+// rule is of another class than a process's or built in (SPEC-041 §Operational §6).
 
 /** Each matched attribute's label. */
 const ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
@@ -129,6 +133,7 @@ export function AlertDetailView({
   canManage,
   readsAgents = false,
   canCopy = false,
+  canReadLines = false,
   silenceIncidentId = null,
 }: {
   alert: AlertDetail;
@@ -141,6 +146,8 @@ export function AlertDetailView({
   readsAgents?: boolean;
   /** Whether the reader may see what was sent to the AI. */
   canCopy?: boolean;
+  /** Whether the reader may ask for the command lines. */
+  canReadLines?: boolean;
   /** The incident of a group's alert, when the page found it. */
   silenceIncidentId?: string | null;
 }) {
@@ -231,13 +238,20 @@ export function AlertDetailView({
                   )}
                 </span>
               ) : (
-                <div className="flex flex-col gap-0.5">
-                  {events.map((e) => (
-                    <div key={e.event_id}>
-                      {data(e.event_id)}
-                      <EventAiMark event={e} canCopy={canCopy} withMark={events.length > 1} />
-                    </div>
-                  ))}
+                <div className="flex flex-col gap-1.5">
+                  <CommandLines
+                    path={`/api/alerts/${alert.alert_id}/command-lines`}
+                    offered={canReadLines && mayHaveLines(rule)}
+                    events={events}
+                  >
+                    {events.map((e) => (
+                      <div key={e.event_id}>
+                        {data(e.event_id)}
+                        <EventAiMark event={e} canCopy={canCopy} withMark={events.length > 1} />
+                        <CommandLineOf event={e} />
+                      </div>
+                    ))}
+                  </CommandLines>
                 </div>
               )}
             </Row>

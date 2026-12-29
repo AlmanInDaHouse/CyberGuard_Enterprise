@@ -1,4 +1,5 @@
 import { AiMarks, EventAiMark } from "@/components/ai-marks";
+import { CommandLineOf, CommandLines } from "@/components/command-lines";
 import { EndProcess } from "@/components/end-process";
 import { Tags } from "@/components/incidents-table";
 import { IncidentHost } from "@/components/response-state";
@@ -200,7 +201,9 @@ function EventMembers({ e }: { e: TimelineEvent }) {
  * can be ended on the row of its start, on `eventsHost`, the same host as the form names it.
  *
  * Each event the AI has read has its mark, and, with `canCopy`, the way to what was sent for it
- * (SPEC-039 §Operational §11).
+ * (SPEC-039 §Operational §11). With `canReadLines`, one button over the events asks for the command
+ * lines of those that are the start of a process (SPEC-041 §Operational §6); a list with none has no
+ * button.
  *
  * `silences` are the agents of an incident that a silence raised, one or a group (SPEC-036 Amendment
  * 2026-12-25 §5), for those who read the agents; `null` when they could not be read.
@@ -213,6 +216,7 @@ export function IncidentDetailView({
   assignable,
   canOrder = false,
   canCopy = false,
+  canReadLines = false,
   host,
   eventsHost,
   silences,
@@ -224,6 +228,7 @@ export function IncidentDetailView({
   assignable?: AssignableUsers | null;
   canOrder?: boolean;
   canCopy?: boolean;
+  canReadLines?: boolean;
   host?: AgentItem | null;
   eventsHost?: KnownHost;
   silences?: IncidentSilences | null;
@@ -233,6 +238,9 @@ export function IncidentDetailView({
   const id = incident.incident_id;
   const ofSilence = isSilenceIncident(incident);
   const hosts = hostsOf(incident);
+  const starts = (events?.events ?? [])
+    .filter(isStart)
+    .map(({ agent_id, event_id }) => ({ agent_id, event_id }));
 
   return (
     <section data-testid="incident-detail" className="flex flex-col gap-8">
@@ -332,46 +340,58 @@ export function IncidentDetailView({
                         event_id,
                       }))}
                     >
-                      <div className="cg-panel overflow-x-auto">
-                        <table className="cg-table">
-                          <thead>
-                            <tr>
-                              <th>Time</th>
-                              <th>Class</th>
-                              <th>Event</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {events.events.map((e) => (
-                              <tr key={e.event_id} data-testid="event-row" translate="no">
-                                <td className="w-[1%]">
-                                  <Timestamp value={e.event_time} stacked />
-                                </td>
-                                <td className="w-[1%] whitespace-nowrap">
-                                  <span data-testid="event-class" className="font-semibold">
-                                    {CLASS_NAMES[e.class_uid] ?? `Class ${e.class_uid}`}
-                                  </span>
-                                  <span className="cg-data block text-[11px] text-ink-faint">
-                                    {e.class_uid} · act {e.activity_id}
-                                  </span>
-                                </td>
-                                <td className="text-[12.5px]">
-                                  <div className="flex flex-col gap-1">
-                                    <EventMembers e={e} />
-                                    <EventAiMark
-                                      event={{ agent_id: e.agent_id, event_id: e.event_id }}
-                                      canCopy={canCopy}
-                                    />
-                                    {canOrder && isStart(e) && (
-                                      <EndProcess event={e} host={eventsHost} />
-                                    )}
-                                  </div>
-                                </td>
+                      <CommandLines
+                        path={`/api/incidents/${id}/command-lines`}
+                        offered={canReadLines && starts.length > 0}
+                        events={starts}
+                        ofIncident
+                      >
+                        <div className="cg-panel overflow-x-auto">
+                          <table className="cg-table">
+                            <thead>
+                              <tr>
+                                <th>Time</th>
+                                <th>Class</th>
+                                <th>Event</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                            </thead>
+                            <tbody>
+                              {events.events.map((e) => (
+                                <tr key={e.event_id} data-testid="event-row" translate="no">
+                                  <td className="w-[1%]">
+                                    <Timestamp value={e.event_time} stacked />
+                                  </td>
+                                  <td className="w-[1%] whitespace-nowrap">
+                                    <span data-testid="event-class" className="font-semibold">
+                                      {CLASS_NAMES[e.class_uid] ?? `Class ${e.class_uid}`}
+                                    </span>
+                                    <span className="cg-data block text-[11px] text-ink-faint">
+                                      {e.class_uid} · act {e.activity_id}
+                                    </span>
+                                  </td>
+                                  <td className="text-[12.5px]">
+                                    <div className="flex flex-col gap-1">
+                                      <EventMembers e={e} />
+                                      <EventAiMark
+                                        event={{ agent_id: e.agent_id, event_id: e.event_id }}
+                                        canCopy={canCopy}
+                                      />
+                                      {isStart(e) && (
+                                        <CommandLineOf
+                                          event={{ agent_id: e.agent_id, event_id: e.event_id }}
+                                        />
+                                      )}
+                                      {canOrder && isStart(e) && (
+                                        <EndProcess event={e} host={eventsHost} />
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </CommandLines>
                     </AiMarks>
                   )}
                   {events.missing_cited_events > 0 && (
