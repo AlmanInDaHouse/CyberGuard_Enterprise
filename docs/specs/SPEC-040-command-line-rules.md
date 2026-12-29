@@ -291,7 +291,9 @@ Under `services/ingest/test/` in `ts-ci`, but the last two.
 
 ## Open questions
 
-1. **Levels and scores** are estimates. **Reopen:** the first measurement on real use.
+1. **Levels and scores** are estimates. The first measurement on real use, an hour on 2026-12-29 with no alert
+   (`docs/product/validation-plan.md`, *Results of 2026-12-29*), changes none of them. **Reopen:** one over an
+   administrator's work, or a pilot.
 2. **A suppression by the line's text.** It would keep pieces of a line in Postgres past their 365 days (ADR-0020 §4).
    Until then a false alarm is suppressed by image, parent, computer or rule. **Reopen:** a rule whose false alarm no
    other condition tells apart.

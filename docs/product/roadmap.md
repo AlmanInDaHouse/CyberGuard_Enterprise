@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-127.md](../handoff-session-127.md)).
+([handoff-session-128.md](../handoff-session-128.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -332,8 +332,9 @@ This dependency-ordered document supersedes both for planning.
 - **Status: the command line's half is built** (S128, SPEC-040): the
   evaluator reads the line, and 23 rules cover Manuel's ten threats
   (Part (b) §9), each with a fixture and two scenarios, which makes the
-  set 69 rules. How often each raises an alert in real use is not
-  measured yet (SPEC-040 §Operational §4). **The user's half stays
+  set 69 rules. An hour of ordinary use on the development host raised no
+  alert ([validation plan](validation-plan.md), *Results of 2026-12-29*);
+  an administrator's work is not measured (SPEC-040 §Operational §4). **The user's half stays
   open:** the evaluator refuses `User`, until a rule needs to tell
   SYSTEM from a person (SPEC-040 §Out of scope). Parked with B2 from S38
   (2026-10-14) to S125.

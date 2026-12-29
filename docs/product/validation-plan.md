@@ -1218,3 +1218,16 @@ The ten others:
 
 - **Eight are H1's echo requests.** The Wi-Fi lost 12 to 16 % of them before the orders, more than the reading allows for a baseline: four readings say so, and four that follow are not judged. H1 got no answer to one in any isolated stretch. The TCP attempts, four a second, had their baseline each time and were cut.
 - **Two are of the restart while isolated.** PE was not on the Wi-Fi until its user connected it, since the day before it had been told not to connect to it by itself: the server did not answer the agent, nor the resolver PE. The isolation and WSL's policy were in force all the while.
+
+## Results of 2026-12-29: an hour of ordinary use, with the command lines
+
+SPEC-040 §Operational §4 asks how often the rules raise an alert in real use. The real agent ran for 60 minutes, elevated and not installed, on the development host, a Windows 11 Home, in Manuel's ordinary use and with his consent. The tree is `e879b0e`'s. The events went to containers that the run deleted; this is all that it kept (`services/ingest/bench/measure/measure-alerts.test.ts`).
+
+| What was counted | |
+|---|---|
+| Events | 4,170: 972 starts, 2,253 connections, no logon, and the ends |
+| Different command lines | 170; none not known, empty, hidden in part or cut |
+| Rules evaluated | 69, of which 23 read the line |
+| Alerts, and incidents | 0 and 0 |
+
+So no level and no word changes. **It is one hour of one person who does no administrator's work:** nobody opened a server, made a scheduled task, added a user or restored a copy, which are the uses SPEC-040 §Data contracts §4 expects to raise its rules. How often they do so there is not measured.
