@@ -9,7 +9,7 @@ import { isCased } from "./place.js";
 import type { EventState } from "./state.js";
 
 /** Goes up when what counts changes, so that no key of before stands for an act of now. */
-const ACT_VERSION = 1;
+const ACT_VERSION = 2;
 
 /** A value of an act. A text of the event's never reads as a kind the filter gives: that one is a pair. */
 export type Told = string | number | boolean | null | readonly Told[];
@@ -26,7 +26,7 @@ const isFolded = (t: Token): boolean =>
 
 /**
  * A text as the agent sent it, but for what the act leaves out: the event's own names, which address
- * and which SID of a kind, and the profile's folder that its program runs from. `e` numbers those for
+ * and which SID of a kind that is no group of Windows' own, and the profile's folder that its program runs from. `e` numbers those for
  * the act alone, since the filtered text may lose one of them.
  */
 export function original(r: Line, e: EventState): string {

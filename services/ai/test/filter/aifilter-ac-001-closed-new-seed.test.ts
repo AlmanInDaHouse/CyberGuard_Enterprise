@@ -9,6 +9,6 @@ test("aifilter_ac_001 (closed): hostile events of a new seed", () => {
   const seed = Number(process.env.AIFILTER_SEED ?? randomInt(1, 2 ** 31));
   const r = run(seed, 0, SLICE);
   expect(faultsOf(r)).toEqual([]);
-  expect(r.sent + r.tooLong, `seed ${seed}`).toBe(SLICE);
+  expect(r.sent + r.tooLong + r.unread, `seed ${seed}`).toBe(SLICE);
   expect(r.sent, `seed ${seed}`).toBeGreaterThan(0.95 * SLICE);
 });

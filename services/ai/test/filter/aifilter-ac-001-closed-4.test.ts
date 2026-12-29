@@ -6,7 +6,7 @@ import { faultsOf, run } from "./hostile.js";
 test("aifilter_ac_001 (closed): hostile events of the fixed seed, part 4 of 5", () => {
   const r = run(FIXED_SEED, 3 * SLICE, SLICE);
   expect(faultsOf(r)).toEqual([]);
-  expect(r.sent + r.tooLong).toBe(SLICE);
+  expect(r.sent + r.tooLong + r.unread).toBe(SLICE);
   // A filter that refused everything would let nothing out either.
   expect(r.sent).toBeGreaterThan(0.95 * SLICE);
 });

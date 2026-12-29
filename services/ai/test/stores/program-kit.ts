@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
-import { loadQuestionSet } from "../../src/message/index.js";
+import { DATA_VERSION, loadQuestionSet } from "../../src/message/index.js";
 import type { ReaderConfig } from "../../src/reader/config.js";
 import { loadDailyEvents } from "../../src/reader/daily.js";
 import { type Reader, type ReaderOptions, startReader } from "../../src/reader/program.js";
@@ -64,7 +64,7 @@ export class Whole {
 
   /** What an admin of the tests confirms. */
   get recipient() {
-    return { address: this.vendor.url, model: TEST_MODEL, data_version: 1 };
+    return { address: this.vendor.url, model: TEST_MODEL, data_version: DATA_VERSION };
   }
 
   /** A new org whose function went on `ago` before now. */

@@ -1,15 +1,21 @@
 /** Reads one text from its first character to its last, each piece once. */
 import { account, person } from "./accounts.js";
-import { encoded } from "./encoded.js";
-import { domain, url, address, hashAt, host } from "./hosts.js";
+import { isSid } from "./addresses.js";
+import { bracketedScript, encoded } from "./encoded.js";
+import { domain, url, address, hashAt, host, sidAt } from "./hosts.js";
 import { Line, type LineOptions } from "./line.js";
-import { path, fileName, pathPart } from "./paths.js";
+import { path, fileAfterMark, fileName, pathPart, registryKey } from "./paths.js";
 import { asksForSecret, namesSecret, namesVersion } from "./programs.js";
+import { quoteAt } from "./quotes.js";
 import type { EventState } from "./state.js";
-import { literal, phrase, switchAt } from "./switches.js";
+import { cmdSwitchAt, literal, phrase, switchAt } from "./switches.js";
 import { MARK } from "./values.js";
 import { AFTER, T, find, lower } from "./words.js";
 import { MAX_PUNCTUATION } from "./write.js";
+
+/** Whether PowerShell takes what begins at `v` for a parameter, and not for a value. */
+const isParameter = (r: Line, v: number): boolean =>
+  r.isPowerShell && r.ends.isBlank(v - 1) && /^-[A-Za-z]/.test(r.s.slice(v, v + 2));
 
 /** A run of characters with no sign that ends it. Returns its end. */
 function atom(r: Line, i: number): number {
@@ -34,22 +40,32 @@ function atom(r: Line, i: number): number {
     const isVariable =
       text.startsWith("$") ||
       /\$(?:\{(?:\w{1,16}:)?|\w{1,16}:)$/.test(s.slice(Math.max(0, i - 19), i));
-    r.secret(slash ? i - 1 : i, b, isVariable ? "variable" : isSwitch ? "switch" : "key");
+    // `setx TOKEN x`: the value is the next argument.
+    const isPair = r.command.says("pairs") && !asksForSecret(text);
+    if (!isVariable && !isSwitch && isPair)
+      r.secret(i, b, "switch", (v) => r.runsValues || isParameter(r, v));
+    else r.secret(slash ? i - 1 : i, b, isVariable ? "variable" : isSwitch ? "switch" : "key");
   } else if (namesVersion(text)) r.version(i, b, "key");
   if (listedAtom(r, text, i, b)) return b;
-  if (/^[0-9]+$/.test(text) && r.ends(b)) {
+  if (/^[0-9]+$/.test(text) && r.endsWord(b)) {
     if (T.number.has(text)) r.number(text, i, b, { listed: true });
     else if (text.length <= 3) r.number(text, i, b);
     else r.unknown(i, b);
     return b;
   }
   // `-5`: the sign, then the rest.
-  if (/^[-+][0-9]{1,3}$/.test(text) && r.starts(i) && r.ends(b)) {
+  if (/^[-+][0-9]{1,3}$/.test(text) && r.starts(i) && r.endsWord(b)) {
     r.sign(i);
     r.number(text.slice(1), i + 1, b);
     return b;
   }
   if (/^[@!]/.test(text)) return afterMarks(r, text, i, b);
+  // `*S-1-1-0`: how `net` and `icacls` take a SID.
+  if (text.startsWith("*") && isSid(text.slice(1)) && r.starts(i) && r.endsWord(b)) {
+    r.sign(i);
+    sidAt(r, text.slice(1), i + 1, b);
+    return b;
+  }
   if (/^v?\d+(?:\.\d+){1,4}$/i.test(text)) {
     r.hole(() => "<version>", i, b);
     return b;
@@ -80,7 +96,7 @@ function atom(r: Line, i: number): number {
       (last !== ".com" || (labels.length === 2 && text.length <= 4));
     if (!isFile && T.tld.has(last) && !text.startsWith("-") && domain(r, text, i, b)) return b;
   }
-  if (/^[\p{L}\p{N}_.$~+*-]+$/u.test(text) && r.ends(b) && fileName(r, text, i)) return b;
+  if (/^[\p{L}\p{N}_.$~+*-]+$/u.test(text) && r.endsWord(b) && fileName(r, text, i)) return b;
   r.unknown(i, b);
   return b;
 }
@@ -96,9 +112,8 @@ function listedAtom(r: Line, text: string, i: number, b: number): boolean {
   };
   if (l !== null && take(T.files.get(l), "files")) return true;
   if (r.ownName(text, i, b)) return true;
-  if (l === null || !r.ends(b)) return false;
-  if ((i === 0 || !/[A-Za-z0-9_-]/.test(s[i - 1] as string)) && take(T.bare.get(l), "bare"))
-    return true;
+  if (l === null || !r.endsWord(b)) return false;
+  if (!r.isAfter(i, /[A-Za-z0-9_-]/) && take(T.bare.get(l), "bare")) return true;
   if (r.place.command && take(T.command.get(l), "command")) return true;
   if (s[i - 1] === ":" && s[i - 2] === ":" && take(T.member.get(l), "member")) return true;
   for (const tool of r.place.named()) {
@@ -114,15 +129,13 @@ function listedAtom(r: Line, text: string, i: number, b: number): boolean {
 function afterMarks(r: Line, text: string, i: number, b: number): number {
   let n = 1;
   while (text[n] === "@" || text[n] === "!") n += 1;
-  const before = r.out.length;
-  const place = r.place.copy();
+  const before = r.save();
   if (n <= MAX_PUNCTUATION) {
     r.sign(i, i + n);
     const end = atom(r, i + n); // Once: what follows begins with neither.
-    if (r.out.slice(before + n).some((t) => t.known)) return end;
+    if (r.out.slice(before.pieces + n).some((t) => t.known)) return end;
   }
-  r.out.length = before;
-  r.place = place;
+  r.goBack(before);
   r.unknown(i, b);
   return b;
 }
@@ -130,7 +143,7 @@ function afterMarks(r: Line, text: string, i: number, b: number): number {
 /** `$client.DownloadString`, `.Invoke`: the members, whatever they hang from. */
 function members(r: Line, text: string, i: number, b: number): boolean {
   const chain = /^(\$?[A-Za-z_]\w*)?((?:\.[A-Za-z]\w*)+)$/.exec(text);
-  if (chain === null || !r.ends(b)) return false;
+  if (chain === null || !r.endsWord(b)) return false;
   const names = (chain[2] as string)
     .slice(1)
     .split(".")
@@ -156,20 +169,47 @@ function members(r: Line, text: string, i: number, b: number): boolean {
   return true;
 }
 
+/** The encoded script at `i` that a switch before it waits for; returns its end, or 0. */
+function waited(r: Line, i: number): number {
+  if (r.wantsEncoded === null) return 0;
+  const { from, isOwn } = r.wantsEncoded;
+  r.wantsEncoded = null;
+  return encoded(r, i, from, isOwn);
+}
+
 /** What begins at `i`, where something may begin; returns its end, or 0. */
 function beginning(r: Line, i: number, c: string): number {
-  if (r.wantsEncoded && !/["'(]/.test(c)) {
-    r.wantsEncoded = false;
-    const end = encoded(r, i);
+  // What holds a value, or parts two of a row, is not the value that a switch before it waits for.
+  const isHolder =
+    /["'([{@,:=]/.test(c) || (c === "\\" && /^\\+(?:["']|\n)/.test(r.s.slice(i, i + 9)));
+  if (r.wantsEncoded !== null) {
+    if (c === "(") bracketedScript(r, i, r.wantsEncoded.isOwn);
+    const end = isHolder ? 0 : waited(r, i);
     if (end > 0) return end;
   }
-  if (r.wantsUser !== null && !/["'(:=]/.test(c)) {
+  // An account with no name: `-u :password`.
+  const isNameless = c === ":" && /[\s"']/.test(r.s[i - 1] ?? "");
+  if (r.wantsUser !== null && (!isHolder || isNameless)) {
     const known = r.wantsUser === "known";
     r.wantsUser = null;
-    const end = account(r, i, known);
-    if (end > 0) return end;
+    if (isNameless) {
+      r.command.say("account");
+      if (known) r.secretFrom(i + 1, quoteAt(r, i - 1), i - 1);
+    } else {
+      const end = account(r, i, known);
+      if (end > 0) return end;
+    }
   }
-  return phrase(r, i) || switchAt(r, i) || literal(r, i) || url(r, i) || path(r, i);
+  // A key before an address: `HKCU://` is no scheme.
+  return (
+    phrase(r, i) ||
+    switchAt(r, i) ||
+    literal(r, i) ||
+    registryKey(r, i) ||
+    url(r, i) ||
+    fileAfterMark(r, i) ||
+    path(r, i)
+  );
 }
 
 export function readLine(e: EventState, raw: string, options: LineOptions = {}): Line {
@@ -178,6 +218,7 @@ export function readLine(e: EventState, raw: string, options: LineOptions = {}):
   let i = 0;
   while (i < s.length) {
     const c = s[i] as string;
+    r.arrive(i);
     if (c === " ") {
       let p = i;
       while (s[p] === " ") p += 1;
@@ -186,7 +227,7 @@ export function readLine(e: EventState, raw: string, options: LineOptions = {}):
       continue;
     }
     if (c === "\n") {
-      r.setting = false;
+      r.endCommand(i);
       r.hole(() => "<newline>", i, i + 1, { piece: "<newline>" });
       i += 1;
       continue;
@@ -198,8 +239,9 @@ export function readLine(e: EventState, raw: string, options: LineOptions = {}):
       continue;
     }
     if (s.startsWith(MARK, i)) {
-      r.hole(() => MARK, i, i + MARK.length);
-      i += MARK.length;
+      const end = waited(r, i);
+      if (end === 0) r.hole(() => MARK, i, i + MARK.length);
+      i = end || i + MARK.length;
       continue;
     }
     if (r.whole && i === 0) {
@@ -212,7 +254,7 @@ export function readLine(e: EventState, raw: string, options: LineOptions = {}):
       if (r.out.length > 0) break;
     }
     const mayBegin = r.starts(i);
-    const end = mayBegin ? beginning(r, i, c) : 0;
+    const end = (c === "/" ? cmdSwitchAt(r, i) : 0) || (mayBegin ? beginning(r, i, c) : 0);
     if (end > 0) {
       i = end;
       continue;
@@ -226,11 +268,7 @@ export function readLine(e: EventState, raw: string, options: LineOptions = {}):
       continue;
     }
     if (/["'\\/:=,;|&()[\]{}]/.test(c)) {
-      if (/[;|&]/.test(c)) {
-        // Another command's `-p` is its own, and it sets nothing.
-        r.named = false;
-        r.setting = false;
-      }
+      if (/[;|&]/.test(c)) r.endCommand(i);
       r.sign(i);
       i += 1;
       continue;

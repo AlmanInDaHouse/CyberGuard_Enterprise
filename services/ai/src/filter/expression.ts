@@ -4,7 +4,48 @@
  */
 import type { Line } from "./line.js";
 import { type Quote, isLastQuote, pastBracket } from "./quotes.js";
-import { ENDS, MARK, NUMBER, type Stretch, isCommand, quoteFrom, quotedText } from "./values.js";
+import { MARK, NUMBER, type Stretch, isCommand, quoteFrom, quotedText } from "./values.js";
+
+const CALL = /^(?:new +)?[A-Za-z_$][\w$]*(?:\.[\w$]+)* *\(/;
+/** Whether a script of another language than PowerShell's calls something where this begins. */
+export const isCall = (near: string): boolean => CALL.test(near);
+
+/** The texts and the numbers of such a call and of what hangs from it, up to the end of its statement. */
+export function textsOfCall(r: Line, from: number, outer: readonly Quote[]): Stretch[] {
+  const { s } = r;
+  const found: Stretch[] = [];
+  let open = 0;
+  for (let p = from; p < s.length; ) {
+    if (s.startsWith(MARK, p)) {
+      p += MARK.length;
+      continue;
+    }
+    const c = s[p] as string;
+    if (r.ends.isValues(p)) break;
+    const quote = quoteFrom(s, p);
+    if (quote >= 0) {
+      if (isLastQuote(r, quote, outer)) break;
+      const text = quotedText(r, quote, outer, false);
+      found.push(...text.found);
+      if (!text.isClosed) break;
+      p = text.next;
+      continue;
+    }
+    const number = /\w/.test(s[p - 1] ?? "") ? undefined : at(NUMBER, s, p);
+    if (number !== undefined) {
+      found.push({ v: p, end: p + number.length });
+      p += number.length;
+      continue;
+    }
+    if (c === "(") open += 1;
+    if (c === ")") {
+      open -= 1;
+      if (open < 0) break;
+    }
+    p += 1;
+  }
+  return found;
+}
 
 /** `[string]`, `[byte[]]`. */
 const TYPE = /\[[\w.]+(?:\[[\w.,[\] ]{0,60}\])?\]/.source;
@@ -60,9 +101,9 @@ export function textsOf(
       ofText = true;
       continue;
     }
-    const c = s[p] ?? "\n";
-    if (ENDS.test(c)) return found;
-    if (c === " ") {
+    const c = s[p] ?? "";
+    if (c === "" || r.ends.isValues(p)) return found;
+    if (r.ends.isBlank(p)) {
       if (isArgument && open.length === 0) return found;
       p += 1;
       continue;

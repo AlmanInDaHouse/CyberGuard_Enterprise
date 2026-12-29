@@ -2,10 +2,38 @@
   "about": [
     "Words that a source brings, that the forbidden list holds and that the list leaves out on purpose.",
     "The build stops for a new one until it is written here, or in exceptions.ts with its place and its reason.",
-    "By kind, with the tool of each: `after net`."
+    "By kind, with the tool of each: `after net`.",
+    "`ofRules`: words that a rule reads in a command line and that no list takes, each with its reason. The build",
+    "stops for a new one too. The rule still reads the line; the model does not see the word."
+  ],
+  "ofRules": [
+    {
+      "words": ["--valid"],
+      "why": "A verdict's word. The tool that takes it is told by its --write."
+    },
+    {
+      "words": ["-ignore-cert"],
+      "why": "It says ignore, as the browsers' switch that is left out below. The -connect and the address beside it are told."
+    },
+    {
+      "words": ["-so", "-ok"],
+      "why": "curl's joined switches: the one reads as a word of a sentence and the other as a verdict."
+    },
+    {
+      "words": ["-oc"],
+      "why": "A path glued to curl's switch, C: among them: the filter reads no path there."
+    },
+    {
+      "words": ["-windows"],
+      "why": "PowerShell's -WindowStyle cut short where it is another word, and a common password. Its other short forms are listed."
+    },
+    {
+      "words": ["ssl"],
+      "why": "In a path of the network the filter writes @SSL as @<name>. DavWWWRoot beside it says the same."
+    }
   ],
   "leftOut": {
-    "after bcdedit": ["ignoreallfailures", "safeboot"],
+    "after bcdedit": ["safeboot"],
     "after bitsadmin": ["server"],
     "after certutil": ["my"],
     "after chrome": ["Default", "de", "en", "es", "it", "new", "none", "service"],
@@ -33,7 +61,6 @@
       "GET",
       "Normal",
       "Public",
-      "Start",
       "Text",
       "TrustedInstaller",
       "UserName",
@@ -46,9 +73,8 @@
     ],
     "after python": ["install"],
     "after rclone": ["cat"],
-    "after reg": ["Start"],
     "after rundll32": ["Start"],
-    "after sc": ["TrustedInstaller", "error", "failure", "own"],
+    "after sc": ["TrustedInstaller", "error", "own"],
     "after ssh": ["no", "yes"],
     "after taskkill": ["USERNAME"],
     "after tasklist": ["USERNAME"],
@@ -61,6 +87,7 @@
       "Everything",
       "HPSupportAssistant",
       "TrustedInstaller",
+      "change",
       "go",
       "kitty",
       "label",
@@ -84,6 +111,8 @@
       "AllowClobber",
       "AllowDatagramProcessingOnWinServer",
       "AllowFallbackToUdp",
+      "AllowFileNameFallbacks",
+      "AllowHighCostLaunch",
       "AllowHostPolicyMerge",
       "AllowIPsecThroughNAT",
       "AllowInboundRules",
@@ -103,6 +132,7 @@
       "AllowUserApps",
       "AllowUserPorts",
       "AllowWatchKey",
+      "AllowWindows",
       "AllowedActivity",
       "AllowedPrincipals",
       "Any",
@@ -124,6 +154,8 @@
       "DefBlockExemptDscp",
       "DefBlockExemptRateLimitBytesPerSec",
       "Default",
+      "Deny",
+      "DisableAllowed",
       "DisallowDemandStart",
       "DisallowHardTerminate",
       "DisallowStartOnRemoteAppSession",
@@ -143,7 +175,8 @@
       "IgnoreCheck",
       "IgnoreDefaultRoutes",
       "IgnoreDetachedVirtualDisks",
-      "IgnoreRevocationOfflineErrors",
+      "IgnoreLocationProvider",
+      "IgnoreMissingFileInformation",
       "IgnoreWarnings",
       "IgnoreWhiteSpace",
       "In",
@@ -153,6 +186,7 @@
       "Job",
       "Label",
       "Last",
+      "LastKnownGood",
       "Level",
       "LogAllowed",
       "LogIgnored",
@@ -160,11 +194,14 @@
       "Max",
       "Message",
       "Model",
+      "None",
+      "Normal",
       "Number",
       "Off",
       "Out",
       "Owner",
       "PassPhrase",
+      "Passphrase",
       "Pin",
       "Policy",
       "PreferLocalNamesAllowed",
@@ -175,6 +212,7 @@
       "Root",
       "SI",
       "SO",
+      "Safe",
       "SafeSearchSetting",
       "Second",
       "Shallow",
@@ -187,6 +225,7 @@
       "TrustLabelProtectionStatus",
       "TrustedForDelegation",
       "TrustedNetwork",
+      "ValidateVirtualDisksHealthy",
       "Verify",
       "Word",
       "am",
@@ -242,12 +281,10 @@
     "takes explorer": ["/root"],
     "takes git": ["--exclude"],
     "takes icacls": ["/deny", "/verify"],
-    "takes kubectl": ["--output"],
     "takes ngrok": ["--label"],
     "takes openssl": ["-accept", "-key", "-text"],
     "takes rclone": ["--exclude"],
     "takes schtasks": ["/end"],
-    "takes wmic": ["/output"],
     "variable": ["$error", "$home", "$pwd", "$this"]
   }
 }

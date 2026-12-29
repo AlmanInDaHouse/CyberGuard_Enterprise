@@ -42,7 +42,7 @@
   {
     "name": "a library's function by number",
     "line": "rundll32.exe C:\\Windows\\System32\\comsvcs.dll, #24 624 C:\\Temp\\l.dmp full",
-    "reads": "rundll32.exe %WINDIR%\\System32\\comsvcs.dll, #24 624 C:\\Temp\\<name-1 length=1-4 kind=letters random=no>.dmp <text length=1-4 kind=letters entropy=low>"
+    "reads": "rundll32.exe %WINDIR%\\System32\\comsvcs.dll, #24 624 C:\\Temp\\<name-1 length=1-4 kind=letters random=no>.dmp full"
   },
   {
     "name": "a connection's text",

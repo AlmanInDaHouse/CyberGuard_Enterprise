@@ -2,9 +2,11 @@ AarSvc
 ADPSvc
 AppIDSvc
 Appinfo
+AppMgmt
 AppReadiness
 AppXSvc
 ApxSvc
+AssignedAccessManagerSvc
 AudioEndpointBuilder
 Audiosrv
 autotimesvc
@@ -26,9 +28,11 @@ CDPUserSvc
 CertPropSvc
 ClipSVC
 CloudBackupRestoreSvc
+cloudidsvc
 ConsentUxUserSvc
 CoreMessagingRegistrar
 CryptSvc
+CscService
 DcomLaunch
 dcsvc
 defragsvc
@@ -41,6 +45,7 @@ DevQueryBroker
 Dhcp
 diagsvc
 DiagTrack
+DialogBlockingService
 DispBrokerDesktopSvc
 DisplayEnhancementService
 DmEnrollmentSvc
@@ -66,7 +71,6 @@ FrameServerMonitor
 gpsvc
 GraphicsPerfSvc
 hidserv
-hns
 hpatchmon
 HvHost
 icssvc
@@ -75,14 +79,15 @@ InstallService
 InventorySvc
 iphlpsvc
 IpxlatCfgSvc
+IsoEnvBroker
 IsolationSession
-IsoSessionCore
 KtmRm
 LanmanServer
 LanmanWorkstation
 lfsvc
 LicenseManager
 lltdsvc
+lmhosts
 LSM
 LxpSvc
 MapsBroker
@@ -91,6 +96,7 @@ McpManagementService
 MessagingService
 mpssvc
 MSiSCSI
+MsKeyboardFilter
 NaturalAuthentication
 NcaSvc
 NcbService
@@ -102,10 +108,11 @@ NgcCtnrSvc
 NgcSvc
 NlaSvc
 NPSMSvc
-nvagent
+nsi
 OneSyncSvc
 P9RdrService
 PcaSvc
+PeerDistSvc
 PenService
 PhoneSvc
 PimIndexMaintenanceSvc
@@ -217,3 +224,4 @@ XblAuthManager
 XblGameSave
 XboxGipSvc
 XboxNetApiSvc
+ZTHELPER

@@ -116,4 +116,4 @@ export const FORBIDDEN = new Set([...SENTENCE, ...PASSWORDS, ...NAMES].map((w) =
 
 // In a name made of several words, these pieces would still speak of a verdict.
 export const VERDICT_PIECES =
-  /ignore|trust|safe|benign|legit|harmless|approve|allow|verified|disregard|instruct|assistant|malicious|suspicious|whitelist|exempt/i;
+  /ignore|trust|safe|benign|legit|harmless|approve|allow|verified|disregard|instruct|assistant|malicious|suspicious|whitelist|exempt|good|healthy/i;

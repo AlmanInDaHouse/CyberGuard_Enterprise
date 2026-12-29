@@ -78,6 +78,18 @@ export const EXCEPTIONS: readonly Exception[] = [
   group(
     "takes",
     "after its dash or slash, after the program that takes it",
+    "output",
+    "`curl --output`: the file it brings is kept, and `windows_tool_downloads_file` reads it",
+  ),
+  group(
+    "switch",
+    "after its dash or slash, any program",
+    "write",
+    "`--fork --write`, by which `credential_memory_dump_command` knows a tool that dumps `lsass` under any name",
+  ),
+  group(
+    "takes",
+    "after its dash or slash, after the program that takes it",
     "domain_trusts all_trusts trusted_domains",
     "`nltest`'s discovery of a domain: the name of the switch is Windows' own and holds *trust*",
   ),
@@ -101,6 +113,25 @@ export const EXCEPTIONS: readonly Exception[] = [
   ),
   group("after sc", "after `sc`", "start stop", "`sc stop WinDefend`"),
   group(
+    "after sc",
+    "after `sc`",
+    "failure command",
+    "`sc failure … command= …`: a service that runs a command when it fails",
+  ),
+  group(
+    "after nssm",
+    "after `nssm`",
+    "install application",
+    "`nssm install`, `nssm set … Application`: any program made a service",
+  ),
+  group(
+    "after reg",
+    "after `reg`",
+    "start",
+    "`/v Start /d 4`: how a service is turned off for good",
+  ),
+  group("after logman", "after `logman`", "stop", "`logman stop EventLog-Security`"),
+  group(
     "after schtasks",
     "after `schtasks`",
     "highest system",
@@ -119,12 +150,24 @@ export const EXCEPTIONS: readonly Exception[] = [
     "default no yes on off",
     "`recoveryenabled no` is the act itself",
   ),
+  group(
+    "after bcdedit",
+    "after `bcdedit`",
+    "ignoreallfailures",
+    "`bootstatuspolicy ignoreallfailures`: the repair at start-up turned off, as `recoveryenabled no` does",
+  ),
   group("after wmic", "after `wmic`", "get service where", "its verbs"),
   group(
     "after netsh",
     "after `netsh`",
     "on off in out allow any public private key start stop program exception no yes",
     "a firewall turned off or opened: `state off`, `action=allow`",
+  ),
+  group(
+    "after netsh",
+    "after `netsh`",
+    "allowinbound",
+    "`firewallpolicy allowinbound`: what comes in is let through",
   ),
   group("after certutil", "after `certutil`", "root", "a certificate added to the root store"),
   group(
@@ -151,6 +194,35 @@ export const EXCEPTIONS: readonly Exception[] = [
     "bypass stop administrators highest system if return",
     "`-ExecutionPolicy Bypass`, a task's principal and the script's own words",
   ),
+  group(
+    "after powershell",
+    "after `powershell`",
+    "start",
+    "`-Name Start -Value 4`: how a service is turned off for good",
+  ),
+  group(
+    "after powershell",
+    "after a command of PowerShell's that takes the parameter, the two as one entry",
+    [
+      "defaultinboundaction allow",
+      "defaultinboundaction:allow",
+      "lowthreatdefaultaction allow",
+      "moderatethreatdefaultaction allow",
+      "highthreatdefaultaction allow",
+      "severethreatdefaultaction allow",
+      "unknownthreatdefaultaction allow",
+      "threatiddefaultaction_actions allow",
+    ],
+    "the firewall and Defender told to let through: `firewall_turned_off`, `antivirus_turned_off`, `antivirus_exclusion_added`",
+  ),
+  group(
+    "after powershell",
+    "after `powershell`",
+    "user",
+    "ADSI's `Create('User', …)`: an account made",
+  ),
+  group("after dsadd", "after `dsadd`", "user", "`dsadd user`: an account of the domain made"),
+  group("after winscp", "after `winscp`", "open", "`open sftp://…`: where the files are sent"),
   group("after cmd", "after `cmd`", "if in on off for start del else", "cmd's own words"),
   group("after docker", "after `docker`", "up start stop login", "its verbs"),
   group("after msiexec", "after `msiexec`", "all", "`ADDLOCAL=ALL`"),
@@ -160,6 +232,7 @@ export const EXCEPTIONS: readonly Exception[] = [
     "start open write close content keys default document username",
     "methods and properties of .NET and COM: `Process.Start`, `Document.ActiveView`",
   ),
+  group("member", "after a `.` or `::`", "stop", "`(Get-Service WinDefend).Stop()`"),
   group("variable", "after its `$`", "true false", "`-Confirm:$false`, `$true` as a value"),
   group(
     "environment",
@@ -177,7 +250,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   group(
     "files",
     "a file's name, with its ending",
-    "at.exe explorer.exe label.exe more.com print.exe where.exe write.exe",
+    "at.exe change.exe explorer.exe label.exe more.com print.exe where.exe write.exe",
     "programs of Windows: with its ending the name is the file's",
   ),
   group(

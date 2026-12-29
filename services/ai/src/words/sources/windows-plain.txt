@@ -8,11 +8,16 @@ DevModeRunAsUserConfig.msc
 diskmgmt.msc
 eventvwr.msc
 fsmgmt.msc
+gpedit.msc
 hpatchmonTask.cmd
 lusrmgr.msc
 perfmon.msc
+printmanagement.msc
+rsop.msc
+secpol.msc
 services.msc
 slmgr.vbs
+SyncAppvPublishingServer.vbs
 taskschd.msc
 tpm.msc
 WF.msc

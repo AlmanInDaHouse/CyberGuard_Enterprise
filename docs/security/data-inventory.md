@@ -461,7 +461,8 @@ numbers, and of nothing else
 
 - **The filter does not look for secrets or names.** It lets through what the list knows and describes the
   rest: a user is `<user-1>`, a computer `<host-1>`, an address its kind, an unknown program or text its
-  length in steps and its kind of characters.
+  length in steps and its kind of characters. A SID says its kind and, for one of the groups that every Windows
+  or every domain has, which group it is; those name nobody.
 - **An event leaves whole through the filter or not at all.** One whose command line was cut or not read, is
   too long, or gives a text that the checker refuses is not sent, and reads *not rated* with why. A second
   program, which knows only the list and the form of the placeholders, checks each text again before it sends it.

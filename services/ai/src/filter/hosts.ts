@@ -1,10 +1,12 @@
 /** What stands for a computer: a name, an address, a domain, a URL. And a SID and a hash. */
 import { isIP } from "node:net";
-import { addressKind, isSid, sidKind, urlHost } from "./addresses.js";
+import { addressKind, groupOf, isSid, sidKind, urlHost } from "./addresses.js";
 import { bucket } from "./characters.js";
 import { looksLike } from "./likeness.js";
 import type { Line } from "./line.js";
-import { T, find, lower } from "./words.js";
+import { ownQuote } from "./quotes.js";
+import type { EventState } from "./state.js";
+import { T, find, lower, programFile } from "./words.js";
 
 /** A computer, by its name or its address. Another's name than the event's own is kept in the act. */
 export function host(r: Line, text: string, a: number, b: number): void {
@@ -75,10 +77,13 @@ export function domain(r: Line, text: string, a: number, b: number): boolean {
   return true;
 }
 
+/** A SID. Which one it is stays out of the act, but for a group that names nobody: that one is kept as typed. */
 export function sidAt(r: Line, text: string, a: number, b: number): boolean {
   if (!isSid(text)) return false;
   const kind = sidKind(text, r.e.own);
-  r.who((e) => e.numbered("sid", text, ` ${kind}`), a, b);
+  const made = (e: EventState): string => e.numbered("sid", text, ` ${kind}`);
+  if (groupOf(text) === null) r.who(made, a, b);
+  else r.hole(made, a, b);
   return true;
 }
 
@@ -87,6 +92,24 @@ export function hashAt(r: Line, text: string, a: number, b: number): boolean {
     return false;
   r.hole(() => `<hash length=${text.length}>`, a, b);
   return true;
+}
+
+/**
+ * What of an address, `text` from `p` on, stands before the `&` that ends it: a shell runs what comes after one. It
+ * goes on in quotes of its own and, where no shell is told, before the name of a query's next part, `&name=`, unless
+ * that is a program or a word of cmd's.
+ */
+function upToAnd(r: Line, text: string, p: number, isHeld: boolean): string {
+  if (isHeld) return text;
+  for (const { index } of text.matchAll(/&/g)) {
+    if (!r.ends.isOperator(p + index)) continue;
+    if (r.isCmd || r.isPowerShell || r.isBash) return text.slice(0, index);
+    const name = /^&(?:amp;)?([\w.[\]%-]{1,64})=/.exec(text.slice(index, index + 72))?.[1];
+    const l = lower(name ?? "");
+    if (name === undefined || l === null || T.command.has(l) || programFile(name) !== undefined)
+      return text.slice(0, index);
+  }
+  return text;
 }
 
 /** A URL at `i`: its scheme, its host, a port, and that there is a user, a path or a query. */
@@ -98,6 +121,7 @@ export function url(r: Line, i: number): number {
   };
   const m = at(/([A-Za-z][A-Za-z0-9+.-]{0,20}):\/\//y, i);
   if (m === null) return 0;
+  const isHeld = ownQuote(r, i) !== "";
   const typed = m[1] as string;
   const scheme = find("scheme", typed);
   if (scheme === undefined) r.unknown(i, i + typed.length);
@@ -105,7 +129,8 @@ export function url(r: Line, i: number): number {
   let p = i + typed.length;
   r.sign(p, p + 3);
   p += 3;
-  let authority = at(/(?:<redacted>|[^/?#\s"'<>|;,)\\])*/y, p)?.[0] ?? "";
+  const part = (re: RegExp): string => upToAnd(r, at(re, p)?.[0] ?? "", p, isHeld);
+  let authority = part(/(?:<redacted>|[^/?#\s"'<>|;,)\\])*/y);
   const user = authority.lastIndexOf("@");
   if (user >= 0) {
     r.hole(() => "<userinfo>", p, p + user);
@@ -140,7 +165,7 @@ export function url(r: Line, i: number): number {
     p += after.length;
   }
   // What a shell puts into the address, `$(...)`, is read by itself.
-  const way = at(/(?:<redacted>|\$(?!\()|[^$?#\s"'<>|;,)\\])*/y, p)?.[0] ?? "";
+  const way = part(/(?:<redacted>|\$(?!\()|[^$?#\s"'<>|;,)\\])*/y);
   if (way.startsWith("/")) {
     r.sign(p);
     if (way.length > 1) {
@@ -155,7 +180,7 @@ export function url(r: Line, i: number): number {
     p += way.length;
   }
   if (s[p] === "?" || s[p] === "#") {
-    const query = at(/(?:<redacted>|\$(?!\()|[^$\s"'<>|;)\\])*/y, p)?.[0] ?? "";
+    const query = part(/(?:<redacted>|\$(?!\()|[^$\s"'<>|;)\\])*/y);
     r.sign(p);
     if (query.length > 1) r.hole(() => "<query>", p + 1, p + query.length);
     p += query.length;

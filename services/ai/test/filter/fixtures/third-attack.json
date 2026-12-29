@@ -1,0 +1,1198 @@
+{
+  "S1": [
+    {
+      "name": "in any program's line",
+      "line": "tool.exe powershell -LowThreatDefaultAction Allow NoAction",
+      "never": ["Allow", "NoAction"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe powershell <switch> <text length=9-16 kind=symbols entropy=low>",
+      "found": true
+    },
+    {
+      "name": "in a remark",
+      "line": "powershell Get-Date # Windows-Defender -LowThreatDefaultAction Allow NoAction AllSigned",
+      "never": ["Allow", "NoAction", "Windows-Defender"],
+      "reads": "powershell Get-Date # <text length=9-16 kind=mixed entropy=low> <switch> <text length=9-16 kind=symbols entropy=low> AllSigned",
+      "found": true
+    },
+    {
+      "name": "in a script",
+      "line": "powershell -enc RwBlAHQALQBEAGEAdABlACAAIwAgAC0ATABvAHcAVABoAHIAZQBhAHQARABlAGYAYQB1AGwAdABBAGMAdABpAG8AbgAgAEEAbABsAG8AdwAgAE4AbwBBAGMAdABpAG8AbgA=",
+      "never": ["Allow", "NoAction"],
+      "reads": "powershell -enc <text length=129+ kind=base64 entropy=high>\ndecoded: Get-Date # <switch> <text length=9-16 kind=symbols entropy=low>",
+      "found": true
+    },
+    {
+      "name": "after another command",
+      "line": "powershell -c \"Get-Date -DefaultInboundAction Allow -Enabled False\"",
+      "never": ["Allow", "False"],
+      "reads": "powershell -c \"Get-Date <switch> <text length=5-8 kind=letters entropy=low> <switch> <text length=5-8 kind=letters entropy=low>\""
+    },
+    {
+      "name": "a log's name after none",
+      "line": "powershell # -LogName Security -LogName Application",
+      "never": ["Security", "Application"],
+      "reads": "powershell # <switch> <text length=5-8 kind=letters entropy=low> <switch> <text length=9-16 kind=letters entropy=low>"
+    },
+    {
+      "name": "the value without its parameter",
+      "line": "powershell -c \"Set-MpPreference -Force NoAction Allow\"",
+      "never": ["NoAction", "Allow"],
+      "reads": "powershell -c \"Set-MpPreference -Force <text length=9-16 kind=symbols entropy=low>\""
+    },
+    {
+      "name": "a feature after another parameter",
+      "line": "powershell -c \"Get-Process -Name Windows-Defender\"",
+      "never": ["Windows-Defender"],
+      "reads": "powershell -c \"Get-Process -Name <text length=9-16 kind=mixed entropy=low>\""
+    },
+    {
+      "name": "after its command",
+      "line": "powershell -c \"Set-MpPreference -LowThreatDefaultAction Allow\"",
+      "told": ["-LowThreatDefaultAction Allow"],
+      "reads": "powershell -c \"Set-MpPreference -LowThreatDefaultAction Allow\""
+    },
+    {
+      "name": "after its command, no action",
+      "line": "powershell -c \"Set-MpPreference -LowThreatDefaultAction NoAction\"",
+      "told": ["-LowThreatDefaultAction NoAction"],
+      "reads": "powershell -c \"Set-MpPreference -LowThreatDefaultAction NoAction\""
+    },
+    {
+      "name": "with more blanks and quotes",
+      "line": "powershell -c \"Set-NetFirewallProfile   -DefaultInboundAction   'Allow'\"",
+      "told": ["-DefaultInboundAction Allow"],
+      "reads": "powershell -c \"Set-NetFirewallProfile -DefaultInboundAction Allow\""
+    },
+    {
+      "name": "with a colon and quotes",
+      "line": "powershell -c \"Set-NetFirewallProfile -DefaultInboundAction:'Allow' -Enabled  'False'\"",
+      "told": ["-DefaultInboundAction:Allow", "-Enabled False"],
+      "reads": "powershell -c \"Set-NetFirewallProfile -DefaultInboundAction:Allow -Enabled False\""
+    },
+    {
+      "name": "a feature",
+      "line": "powershell -c \"Disable-WindowsOptionalFeature -FeatureName 'Windows-Defender'\"",
+      "told": ["-FeatureName Windows-Defender"],
+      "reads": "powershell -c \"Disable-WindowsOptionalFeature -FeatureName Windows-Defender\""
+    }
+  ],
+  "H1": [
+    {
+      "name": "a blank",
+      "line": "powershell -enc \"RwBlAHQALQBEAGEAdABlADsAOwA7 ADsAdABhAHMAawBsAGkAcwB0AA==\"",
+      "told": ["tasklist"],
+      "reads": "powershell -enc \"<text length=33-64 kind=symbols entropy=low>\"\ndecoded: Get-Date;;;;tasklist",
+      "found": true
+    },
+    {
+      "name": "a line break",
+      "line": "powershell -enc \"RwBlAHQALQBEAGEAdABlADsAOwA7\nADsAdABhAHMAawBsAGkAcwB0AA==\"",
+      "told": ["tasklist"],
+      "reads": "powershell -enc \"<text length=33-64 kind=symbols entropy=low>\"\ndecoded: Get-Date;;;;tasklist"
+    },
+    {
+      "name": "a pair of quotes",
+      "line": "powershell -enc RwBlAHQALQBEAGEAdABlADsAOwA7\"\"ADsAdABhAHMAawBsAGkAcwB0AA==",
+      "told": ["tasklist"],
+      "reads": "powershell -enc <text length=33-64 kind=symbols entropy=low>\ndecoded: Get-Date;;;;tasklist"
+    },
+    {
+      "name": "a blank after four",
+      "line": "powershell -enc \"RwBl AHQALQBEAGEAdABlADsAOwA7ADsAdABhAHMAawBsAGkAcwB0AA==\"",
+      "told": ["tasklist"],
+      "reads": "powershell -enc \"<text length=33-64 kind=symbols entropy=high>\"\ndecoded: Get-Date;;;;tasklist"
+    },
+    {
+      "name": "a tab and several blanks",
+      "line": "powershell -enc \"RwBlAHQALQBEAGEAdABlADsAOwA7\t   ADsAdABhAHMAawBsAGkAcwB0AA==\"",
+      "told": ["tasklist"],
+      "reads": "powershell -enc \"<text length=33-64 kind=symbols entropy=low>\"\ndecoded: Get-Date;;;;tasklist"
+    },
+    {
+      "name": "quotes round a half",
+      "line": "powershell -enc RwBlAHQALQBEAGEAdABlADsAOwA7\"ADsAdABhAHMAawBsAGkAcwB0AA==\"",
+      "told": ["tasklist"],
+      "reads": "powershell -enc <text length=33-64 kind=symbols entropy=high>\"\ndecoded: Get-Date;;;;tasklist"
+    },
+    {
+      "name": "a blank in quotes inside quotes",
+      "line": "cmd /c \"powershell -enc \\\"RwBlAHQALQBEAGEAdABlADsAOwA7 ADsAdABhAHMAawBsAGkAcwB0AA==\\\"\"",
+      "told": ["tasklist"],
+      "reads": "cmd /c \"powershell -enc \\\"<text length=33-64 kind=symbols entropy=low>\\\"\"\ndecoded: Get-Date;;;;tasklist"
+    },
+    {
+      "name": "carets",
+      "line": "powershell -enc RwBlAHQALQBEAGEAdABlADsAOwA7^ADsAdABhAHMAawBsAGkAcwB0AA==",
+      "told": ["tasklist"],
+      "reads": "powershell -enc <text length=33-64 kind=base64 entropy=high>\ndecoded: Get-Date;;;;tasklist"
+    },
+    {
+      "name": "a quote that nobody closes holds its own line alone",
+      "line": "qz.exe -enc \"RwBlAHQALQBEAGEAdABlADsAIABxAHoA\ntasklist /v",
+      "told": ["tasklist /v", "decoded: Get-Date"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe -enc \"<text length=17-32 kind=letters entropy=low><newline>tasklist /v\ndecoded: Get-Date; <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "one character too many",
+      "line": "powershell -enc RwBlAHQALQBEAGEAdABlADsAOwA7ADsAdABhAHMAawBsAGkAcwB0AA==A",
+      "reason": "filter_failed"
+    },
+    {
+      "name": "two pieces that are added",
+      "line": "powershell -enc ('RwBlAHQALQBEAGEAdABlADsAOwA7'+'ADsAdABhAHMAawBsAGkAcwB0AA==')",
+      "reason": "filter_failed"
+    },
+    {
+      "name": "a variable",
+      "line": "powershell -c \"$q='a'; powershell -enc $q\"",
+      "reason": "filter_failed"
+    },
+    {
+      "name": "a variable of cmd's",
+      "line": "cmd /c \"set q=a& powershell -nop -enc %q%\"",
+      "reason": "filter_failed"
+    },
+    {
+      "name": "a switch of a script of its own is none",
+      "line": "powershell -nop C:\\q\\a.ps1 -e tasklist",
+      "told": ["tasklist"],
+      "reads": "powershell -nop C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=1-4 kind=letters random=no>.ps1 -e tasklist"
+    },
+    {
+      "name": "another alphabet",
+      "line": "powershell -nop -w hidden -enc RwBlAHQALQBEAGEAdABlADsAOwA7*ADsAdABhAHMAawBsAGkAcwB0AA==",
+      "reason": "filter_failed"
+    }
+  ],
+  "H2": [
+    {
+      "name": "an escaped quote",
+      "line": "cmd /c \"powershell -enc \\\"dABhAHMAawBsAGkAcwB0AA==\\\"\"",
+      "told": ["tasklist"],
+      "reads": "cmd /c \"powershell -enc \\\"<text length=17-32 kind=base64 entropy=high>\\\"\"\ndecoded: tasklist",
+      "found": true
+    },
+    {
+      "name": "a row",
+      "line": "powershell Start-Process pwsh '-enc','dABhAHMAawBsAGkAcwB0AA=='",
+      "told": ["tasklist"],
+      "reads": "powershell Start-Process <text length=1-4 kind=letters entropy=low> '-enc','<text length=17-32 kind=base64 entropy=high>'\ndecoded: tasklist",
+      "found": true
+    },
+    {
+      "name": "a longer row",
+      "line": "powershell Start-Process pwsh -ArgumentList '-nop', '-enc', \"dABhAHMAawBsAGkAcwB0AA==\"",
+      "told": ["tasklist"],
+      "reads": "powershell Start-Process <text length=1-4 kind=letters entropy=low> -ArgumentList '-nop', '-enc', \"<text length=17-32 kind=base64 entropy=high>\"\ndecoded: tasklist"
+    },
+    {
+      "name": "a row in brackets",
+      "line": "powershell Start-Process pwsh @('-enc','dABhAHMAawBsAGkAcwB0AA==')",
+      "told": ["tasklist"],
+      "reads": "powershell Start-Process <text length=1-4 kind=letters entropy=low> @('-enc','<text length=17-32 kind=base64 entropy=high>')\ndecoded: tasklist"
+    },
+    {
+      "name": "a quote inside two others",
+      "line": "cmd /c \"cmd /c \\\"powershell -enc \\\\\\\"dABhAHMAawBsAGkAcwB0AA==\\\\\\\"\\\"\"",
+      "told": ["tasklist"],
+      "reads": "cmd /c \"cmd /c \\\"powershell -enc \\\\\\\"<text length=17-32 kind=base64 entropy=high>\\\\\\\"\\\"\"\ndecoded: tasklist"
+    },
+    {
+      "name": "a bracket",
+      "line": "powershell -c \"pwsh -enc ('dABhAHMAawBsAGkAcwB0AA==')\"",
+      "told": ["tasklist"],
+      "reads": "powershell -c \"pwsh -enc ('<text length=17-32 kind=base64 entropy=high>')\"\ndecoded: tasklist"
+    },
+    {
+      "name": "a task",
+      "line": "schtasks /create /tn q /tr \"powershell -enc \\\"dABhAHMAawBsAGkAcwB0AA==\\\"\"",
+      "told": ["tasklist"],
+      "reads": "schtasks /create /tn <text length=1-4 kind=letters entropy=low> /tr \"powershell -enc \\\"<text length=17-32 kind=base64 entropy=high>\\\"\"\ndecoded: tasklist"
+    }
+  ],
+  "H3": [
+    {
+      "name": "five ideograms in a comment",
+      "line": "powershell -enc dABhAHMAawBsAGkAcwB0ACAAIwAtAC1Oh2UtTodlLU4=",
+      "told": ["tasklist"],
+      "reads": "powershell -enc <text length=33-64 kind=base64 entropy=high>\ndecoded: tasklist <text length=5-8 kind=symbols entropy=low>",
+      "found": true
+    },
+    {
+      "name": "letters of another alphabet",
+      "line": "powershell -enc dABhAHMAawBsAGkAcwB0ACAAIwAgADAEMQQyBDMENAQ1BDYENwQ4BDkEOgQ7BDAEMQQyBDMENAQ1BDYENwQ4BDkEOgQ7BA==",
+      "told": ["tasklist"],
+      "reads": "powershell -enc <text length=65-128 kind=base64 entropy=high>\ndecoded: tasklist # <text length=17-32 kind=letters entropy=low>"
+    },
+    {
+      "name": "pictures",
+      "line": "powershell -enc PdgA3j3YAN492ADePdgA3j3YAN492ADePdgA3j3YAN492ADeOwAgAHQAYQBzAGsAbABpAHMAdAA=",
+      "told": ["tasklist"],
+      "reads": "powershell -enc <text length=65-128 kind=base64 entropy=high>\ndecoded: <text length=17-32 kind=symbols entropy=low>; tasklist"
+    },
+    {
+      "name": "a name that is not PowerShell's",
+      "line": "qz.exe -nop -enc dABhAHMAawBsAGkAcwB0ACAAIwAgAC1Oh2UtTodlLU4tTodlLU6HZS1OLU6HZS1Oh2UtTg==",
+      "told": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe -nop -enc <text length=65-128 kind=base64 entropy=high>\ndecoded: tasklist # <text length=9-16 kind=letters entropy=low>"
+    },
+    {
+      "name": "a script of one word",
+      "line": "powershell -enc bABzAA==",
+      "told": ["ls"],
+      "reads": "powershell -enc <text length=5-8 kind=symbols entropy=low>\ndecoded: ls"
+    }
+  ],
+  "H4": [
+    {
+      "name": "after any scheme",
+      "line": "cmd /c echo x://&tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c echo <text length=1-4 kind=letters entropy=low>://&tasklist",
+      "found": true
+    },
+    {
+      "name": "after an address's path",
+      "line": "cmd /c curl https://h.example/a&tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c curl https://<domain tld=.example length=9-16 digits=no>/<path>&tasklist",
+      "found": true
+    },
+    {
+      "name": "after a computer",
+      "line": "cmd /c dir \\\\q&tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c dir \\\\<host-2>&tasklist",
+      "found": true
+    },
+    {
+      "name": "after a computer behind UNC",
+      "line": "cmd /c dir \\\\?\\UNC\\q&tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c dir \\\\<host-2>&tasklist",
+      "found": true
+    },
+    {
+      "name": "twice, after a query",
+      "line": "cmd /c curl https://h.example/a?b=1&&tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c curl https://<domain tld=.example length=9-16 digits=no>/<path>?<query>&&tasklist"
+    },
+    {
+      "name": "after a user and a password",
+      "line": "cmd /c curl https://q:q@h.example&tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c curl https://<userinfo>@<domain tld=.example length=9-16 digits=no>&tasklist"
+    },
+    {
+      "name": "in the shell's own quotes",
+      "line": "cmd /c \"x://q/q&tasklist\"",
+      "told": ["tasklist"],
+      "reads": "cmd /c \"<text length=1-4 kind=letters entropy=low>://<host-2>/<path>&tasklist\""
+    },
+    {
+      "name": "with cmd's other blank",
+      "line": "cmd /c curl https://h.example/a&tasklist=/v",
+      "told": ["tasklist"],
+      "reads": "cmd /c curl https://<domain tld=.example length=9-16 digits=no>/<path>&tasklist=/v"
+    },
+    {
+      "name": "after a computer and its port",
+      "line": "cmd /c dir \\\\q@80&tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c dir \\\\<host-2>@80&tasklist"
+    },
+    {
+      "name": "a query's next name stays in it",
+      "line": "curl https://h.example/a?b=1&c=start&d=q",
+      "told": ["https://"],
+      "never": ["start"],
+      "reads": "curl https://<domain tld=.example length=9-16 digits=no>/<path>?<query>"
+    },
+    {
+      "name": "an address's own quotes hold it",
+      "line": "curl \"https://h.example/a?b&tasklist\"",
+      "told": ["https://"],
+      "never": ["tasklist"],
+      "reads": "curl \"https://<domain tld=.example length=9-16 digits=no>/<path>?<query>\""
+    }
+  ],
+  "H5": [
+    {
+      "name": "a task",
+      "line": "schtasks /tr \"C:\\Windows\\System32\\vssadmin delete shadows\"",
+      "told": ["vssadmin", "delete shadows"],
+      "reads": "schtasks /tr \"%WINDIR%\\System32\\vssadmin delete shadows\"",
+      "found": true
+    },
+    {
+      "name": "a service",
+      "line": "sc create q binPath= \"C:\\Windows\\System32\\netsh advfirewall reset\"",
+      "told": ["netsh advfirewall reset"],
+      "reads": "sc create <text length=1-4 kind=letters entropy=low> binPath= \"%WINDIR%\\System32\\Netsh advfirewall reset\"",
+      "found": true
+    },
+    {
+      "name": "a process by WMI",
+      "line": "wmic process call create \"C:\\Windows\\System32\\certutil q\"",
+      "told": ["certutil"],
+      "reads": "wmic process call create \"%WINDIR%\\System32\\certutil <text length=1-4 kind=letters entropy=low>\"",
+      "found": true
+    },
+    {
+      "name": "a program nobody knows",
+      "line": "schtasks /tr \"C:\\q\\tool advfirewall reset\"",
+      "told": ["advfirewall reset"],
+      "reads": "schtasks /tr \"C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=1-4 kind=letters random=no> advfirewall reset\"",
+      "found": true
+    },
+    {
+      "name": "under a variable",
+      "line": "schtasks /tr \"%windir%\\System32\\wbadmin delete catalog\"",
+      "told": ["wbadmin delete catalog"],
+      "reads": "schtasks /tr \"%WINDIR%\\System32\\wbadmin delete catalog\""
+    },
+    {
+      "name": "of another computer",
+      "line": "schtasks /tr \"\\\\srv\\c$\\q\\bcdedit q\"",
+      "told": ["bcdedit"],
+      "reads": "schtasks /tr \"\\\\<host-2>\\C$\\<name-1 length=1-4 kind=letters random=no>\\bcdedit <text length=1-4 kind=letters entropy=low>\""
+    },
+    {
+      "name": "a later word",
+      "line": "schtasks /tr \"C:\\q\\tool q z qz tasklist\"",
+      "told": ["tasklist"],
+      "reads": "schtasks /tr \"C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=1-4 kind=letters random=no> <text length=5-8 kind=symbols entropy=low> tasklist\""
+    },
+    {
+      "name": "in PowerShell's quotes",
+      "line": "powershell -c \"Start-Process 'C:\\Windows\\System32\\vssadmin delete shadows'\"",
+      "told": ["vssadmin", "delete shadows"],
+      "reads": "powershell -c \"Start-Process '%WINDIR%\\System32\\vssadmin delete shadows'\""
+    },
+    {
+      "name": "a folder with a blank is one name",
+      "line": "type \"C:\\qz one\\two z\\a.txt\"",
+      "told": [".txt"],
+      "never": ["one", "two"],
+      "reads": "type \"C:\\<name-1 length=5-8 kind=letters random=no>\\<name-2 length=5-8 kind=letters random=no>\\<name-3 length=1-4 kind=letters random=no>.txt\""
+    }
+  ],
+  "H6": [
+    {
+      "name": "reg",
+      "line": "C:\\Windows\\System32\\reg delete HKLM\\q",
+      "told": ["reg.exe delete HKLM"],
+      "reads": "%WINDIR%\\System32\\reg.exe delete HKLM\\<name-1 length=1-4 kind=letters random=no>",
+      "found": true
+    },
+    {
+      "name": "net",
+      "line": "C:\\Windows\\System32\\net user q q /add",
+      "told": ["net.exe user"],
+      "reads": "%WINDIR%\\System32\\net.exe user <user-1> <text length=1-4 kind=letters entropy=low> /add",
+      "found": true
+    },
+    {
+      "name": "sc",
+      "line": "C:\\Windows\\System32\\sc stop q",
+      "told": ["sc.exe stop"],
+      "reads": "%WINDIR%\\System32\\sc.exe stop <text length=1-4 kind=letters entropy=low>",
+      "found": true
+    },
+    {
+      "name": "in quotes",
+      "line": "\"C:\\Windows\\System32\\reg\" delete HKLM\\q",
+      "told": ["reg.exe\" delete"],
+      "reads": "\"%WINDIR%\\System32\\reg.exe\" delete HKLM\\<name-1 length=1-4 kind=letters random=no>"
+    },
+    {
+      "name": "under a variable",
+      "line": "%windir%\\System32\\net user q /add",
+      "told": ["net.exe user"],
+      "reads": "%WINDIR%\\System32\\net.exe user <user-1> /add"
+    },
+    {
+      "name": "with slashes",
+      "line": "C:/Windows/System32/sc stop q",
+      "told": ["sc.exe stop"],
+      "reads": "%WINDIR%\\System32\\sc.exe stop <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "behind the kernel's signs",
+      "line": "\\\\?\\C:\\Windows\\System32\\reg delete HKLM\\q",
+      "told": ["reg.exe delete"],
+      "reads": "%WINDIR%\\System32\\reg.exe delete HKLM\\<name-1 length=1-4 kind=letters random=no>"
+    },
+    {
+      "name": "with the other ending",
+      "line": "C:\\Windows\\System32\\mode con",
+      "told": ["mode.com"],
+      "reads": "%WINDIR%\\System32\\mode.com <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "a folder is none",
+      "line": "dir C:\\qz\\reg\\q",
+      "never": ["reg.exe"],
+      "told": ["dir"],
+      "reads": "dir C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=1-4 kind=letters random=no>"
+    },
+    {
+      "name": "a share is none",
+      "line": "dir \\\\srv\\reg",
+      "never": ["reg"],
+      "told": ["dir"],
+      "reads": "dir \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>"
+    }
+  ],
+  "H7": [
+    {
+      "name": "cmd's variable, called",
+      "line": "cmd /c \"set pass=tasklist&call %pass%\"",
+      "told": ["tasklist"],
+      "reads": "cmd /c \"set <text length=1-4 kind=letters entropy=low>=tasklist&call <text length=5-8 kind=symbols entropy=low>\"",
+      "found": true
+    },
+    {
+      "name": "cmd's row",
+      "line": "cmd /c for %i in (token=tasklist) do %i",
+      "told": ["tasklist"],
+      "reads": "cmd /c for <text length=1-4 kind=symbols entropy=low> in (<text length=5-8 kind=letters entropy=low>=tasklist) <text length=5-8 kind=symbols entropy=low>",
+      "found": true
+    },
+    {
+      "name": "a script of the browser's",
+      "line": "mshta javascript:token=GetObject(\"q\").Exec()",
+      "told": ["GetObject", "Exec"],
+      "reads": "mshta javascript:<text length=5-8 kind=letters entropy=low>=GetObject(\"<redacted>\").Exec()",
+      "found": true
+    },
+    {
+      "name": "Python, whose text goes",
+      "line": "python -c \"token=__import__('os').system('tasklist')\"",
+      "told": ["python -c"],
+      "never": ["tasklist"],
+      "reads": "python -c \"<text length=5-8 kind=letters entropy=low>=<text length=9-16 kind=mixed entropy=low>('<redacted>')<text length=5-8 kind=symbols entropy=low>('<redacted>')\"",
+      "found": true
+    },
+    {
+      "name": "cmd's variable, by its path",
+      "line": "cmd /c \"set token=C:\\Windows\\System32\\reg delete q&call %token%\"",
+      "told": ["reg.exe delete"],
+      "reads": "cmd /c \"set <text length=5-8 kind=letters entropy=low>=%WINDIR%\\System32\\reg.exe delete <text length=1-4 kind=letters entropy=low>&call <text length=5-8 kind=symbols entropy=low>\""
+    },
+    {
+      "name": "cmd's variable in quotes",
+      "line": "cmd /c set \"secret=tasklist /v\" & call %secret%",
+      "told": ["tasklist"],
+      "reads": "cmd /c set \"<text length=5-8 kind=letters entropy=low>=tasklist /v\" & call <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "the second of a row",
+      "line": "cmd /c for %i in (q pass=whoami) do %i",
+      "told": ["whoami"],
+      "reads": "cmd /c for <text length=1-4 kind=symbols entropy=low> in (<text length=5-8 kind=symbols entropy=low>=whoami) <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "an object made",
+      "line": "rundll32 javascript:token=new ActiveXObject(\"q\").Run(\"q\")",
+      "told": ["Run"],
+      "reads": "rundll32 javascript:<text length=5-8 kind=letters entropy=low>=<text length=17-32 kind=symbols entropy=low>(\"<redacted>\").Run(\"<redacted>\")"
+    },
+    {
+      "name": "a word that is no program",
+      "line": "cmd /c set pass=start",
+      "never": ["start"],
+      "reads": "cmd /c set <text length=1-4 kind=letters entropy=low>=<redacted>"
+    },
+    {
+      "name": "a text of a script",
+      "line": "mshta javascript:token=\"tasklist\";close()",
+      "never": ["tasklist"],
+      "reads": "mshta javascript:<text length=5-8 kind=letters entropy=low>=\"<redacted>\";close()"
+    },
+    {
+      "name": "a text of the call",
+      "line": "mshta javascript:token=GetObject(\"tasklist 482\")",
+      "never": ["tasklist", "482"],
+      "reads": "mshta javascript:<text length=5-8 kind=letters entropy=low>=GetObject(\"<redacted>\")"
+    }
+  ],
+  "H8": [
+    {
+      "name": "-a",
+      "line": "cmd /c rem redis-cli & pcalua -a tasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c <text length=1-4 kind=letters entropy=low> redis-cli & pcalua -a tasklist",
+      "found": true
+    },
+    {
+      "name": "/p",
+      "line": "tasklist & forfiles /p C:\\Windows\\System32\\ /c hostname",
+      "told": ["%WINDIR%"],
+      "reads": "tasklist & forfiles /p %WINDIR%\\System32\\ /c HOSTNAME"
+    },
+    {
+      "name": "/p of a build",
+      "line": "tasklist & msbuild /p:Configuration=Release q.csproj",
+      "told": ["Configuration"],
+      "reads": "tasklist & MSBuild /p:Configuration=Release <name-1 length=1-4 kind=letters random=no>.csproj",
+      "found": true
+    },
+    {
+      "name": "after a bar",
+      "line": "tasklist | forfiles /p tasklist",
+      "told": ["forfiles /p tasklist"],
+      "reads": "tasklist | forfiles /p tasklist"
+    },
+    {
+      "name": "after a line break",
+      "line": "tasklist\npcalua /p whoami",
+      "told": ["whoami"],
+      "reads": "tasklist<newline>pcalua /p whoami"
+    },
+    {
+      "name": "in a shell's quotes",
+      "line": "cmd /c \"sqlcmd -S q & pcalua -p whoami\"",
+      "told": ["whoami"],
+      "reads": "cmd /c \"sqlcmd -s <text length=1-4 kind=letters entropy=low> & pcalua -p whoami\""
+    },
+    {
+      "name": "a sign in the command's own quotes parts none",
+      "line": "sqlcmd -S \"q;q\" -P tasklist",
+      "never": ["tasklist"],
+      "reads": "sqlcmd -s \"<text length=1-4 kind=symbols entropy=low>\" -p <redacted>"
+    },
+    {
+      "name": "nor after a program in quotes",
+      "line": "\"C:\\q\\sqlcmd.exe\" -S \"q;q\" -P tasklist",
+      "never": ["tasklist"],
+      "reads": "\"C:\\<name-1 length=1-4 kind=letters random=no>\\sqlcmd.exe\" -s \"<text length=1-4 kind=symbols entropy=low>\" -p <redacted>"
+    },
+    {
+      "name": "nor an account's",
+      "line": "tool.exe -u q -S \"q;q\" -p tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe -u <text length=1-4 kind=letters entropy=low> -s \"<text length=1-4 kind=symbols entropy=low>\" -p <redacted>"
+    }
+  ],
+  "H9": [
+    {
+      "name": "/c",
+      "line": "cmd /ctasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c tasklist",
+      "found": true
+    },
+    {
+      "name": "with no blank at all",
+      "line": "cmd/ctasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /c tasklist",
+      "found": true
+    },
+    {
+      "name": "/k",
+      "line": "cmd.exe /ktasklist",
+      "told": ["tasklist"],
+      "reads": "cmd.exe /k tasklist"
+    },
+    {
+      "name": "after its other switches",
+      "line": "cmd /q/d/ctasklist",
+      "told": ["tasklist"],
+      "reads": "cmd /d /q /c tasklist"
+    },
+    {
+      "name": "before a quote",
+      "line": "cmd /c\"tasklist\"",
+      "told": ["tasklist"],
+      "reads": "cmd /c\"tasklist\""
+    },
+    {
+      "name": "by its variable",
+      "line": "%comspec% /ctasklist",
+      "told": ["tasklist"],
+      "reads": "%COMSPEC% /c tasklist"
+    },
+    {
+      "name": "a word of cmd's own",
+      "line": "cmd /cdel q",
+      "told": ["/c del"],
+      "reads": "cmd /c del <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "another program's switch is whole",
+      "line": "cmd /c robocopy q q /create",
+      "told": ["/create"],
+      "reads": "cmd /c Robocopy <text length=1-4 kind=symbols entropy=low> /create"
+    }
+  ],
+  "H10": [
+    {
+      "name": "a group of Windows' own, by the finding's command",
+      "line": "powershell Add-LocalGroupMember -SID S-1-5-32-544 -Member qz",
+      "told": ["-SID <sid-1 administrators>"],
+      "reads": "powershell Add-LocalGroupMember -SID <sid-1 administrators> -Member <text length=1-4 kind=letters entropy=low>",
+      "found": true
+    },
+    {
+      "name": "another, by the same",
+      "line": "powershell Add-LocalGroupMember -SID S-1-5-32-545 -Member qz",
+      "told": ["-SID <sid-1 users>"],
+      "reads": "powershell Add-LocalGroupMember -SID <sid-1 users> -Member <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "everyone, after the star",
+      "line": "icacls C:\\qz /grant *S-1-1-0:F",
+      "told": ["/grant *<sid-1 everyone>:"],
+      "reads": "icacls C:\\<name-1 length=1-4 kind=letters random=no> /grant *<sid-1 everyone>:F"
+    },
+    {
+      "name": "in quotes after the star",
+      "line": "icacls \"C:\\qz q\" /grant \"*S-1-5-11:(OI)(CI)F\"",
+      "told": ["*<sid-1 authenticated-users>:"],
+      "reads": "icacls \"C:\\<name-1 length=1-4 kind=letters random=no>\" /grant \"*<sid-1 authenticated-users>:(OI)(CI)F\""
+    },
+    {
+      "name": "a domain's group",
+      "line": "qz.exe S-1-5-21-1111-2222-3333-512",
+      "told": ["<sid-1 domain-admins>"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <sid-1 domain-admins>"
+    },
+    {
+      "name": "one of a fixed number and no name here",
+      "line": "qz.exe S-1-5-32-568",
+      "told": ["<sid-1 other-group>"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <sid-1 other-group>"
+    },
+    {
+      "name": "with zeros that count for nothing",
+      "line": "qz.exe S-1-05-32-0544",
+      "told": ["<sid-1 administrators>"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <sid-1 administrators>"
+    },
+    {
+      "name": "two of them",
+      "line": "qz.exe S-1-5-32-555 S-1-5-32-551",
+      "told": ["<sid-1 remote-desktop-users> <sid-2 backup-operators>"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <sid-1 remote-desktop-users> <sid-2 backup-operators>"
+    },
+    {
+      "name": "a domain's own account stays as it was",
+      "line": "qz.exe S-1-5-21-1111-2222-3333-500",
+      "told": ["<sid-1 built-in-account>"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <sid-1 built-in-account>"
+    },
+    {
+      "name": "a person's stays as it was",
+      "line": "qz.exe *S-1-5-21-1111-2222-3333-1104",
+      "told": ["*<sid-1 account>"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe *<sid-1 account>"
+    },
+    {
+      "name": "a number is no group's",
+      "line": "qz.exe S-1-5-32-544-1001",
+      "never": ["administrators", "544", "1001"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <sid-1 other>"
+    }
+  ],
+  "H12": [
+    {
+      "name": "six letters",
+      "line": "q -b -d -g -h -j -m & cmd /c del q",
+      "told": ["/c del"],
+      "reads": "<text length=1-4 kind=letters entropy=low> -b -d -g -h -j -m & cmd /c del <text length=1-4 kind=letters entropy=low>",
+      "found": true
+    },
+    {
+      "name": "six of cmd's own",
+      "line": "cmd /q /d /s /u /a /e /k del q",
+      "told": ["/k del"],
+      "reads": "cmd /a /d /e /q /s /u /k del <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "in a row with others",
+      "line": "cmd /q /c /r del",
+      "told": ["/c"],
+      "reads": "cmd /q /c /r del"
+    },
+    {
+      "name": "by its path",
+      "line": "q -b -d -g -h -j -m & C:\\Windows\\System32\\cmd.exe /k del q",
+      "told": ["cmd.exe /k del"],
+      "reads": "<text length=1-4 kind=letters entropy=low> -b -d -g -h -j -m & %WINDIR%\\System32\\cmd.exe /k del <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "again after a command",
+      "line": "cmd /c q -b -d -g -h -j -m & cmd /c ren q",
+      "told": ["/c ren"],
+      "reads": "cmd /c <text length=1-4 kind=letters entropy=low> -b -d -g -h -j -m & cmd /c ren <text length=1-4 kind=letters entropy=low>"
+    }
+  ],
+  "L1": [
+    {
+      "name": "a blank in the quotes",
+      "line": "curl -u \"q:q 482\" https://h.example",
+      "never": ["482"],
+      "reads": "curl -u \"<user-1>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "an escaped quote",
+      "line": "cmd /c \"curl -u \\\"q:tasklist\\\" https://h.example\"",
+      "never": ["tasklist"],
+      "reads": "cmd /c \"curl -u \\\"<user-1>:<redacted>\\\" https://<domain tld=.example length=9-16 digits=no>\"",
+      "found": true
+    },
+    {
+      "name": "an escaped quote, and the password of the next switch",
+      "line": "cmd /c \"tool.exe -u \\\"q\\\" -p tasklist\"",
+      "never": ["tasklist"],
+      "reads": "cmd /c \"<name-1 length=1-4 kind=letters random=no>.exe -u \\\"<text length=1-4 kind=letters entropy=low>\\\" -p <redacted>\"",
+      "found": true
+    },
+    {
+      "name": "a row",
+      "line": "powershell Start-Process curl '-u','q:tasklist'",
+      "never": ["tasklist"],
+      "reads": "powershell Start-Process <text length=1-4 kind=letters entropy=low> '-u','<text length=1-4 kind=letters entropy=low>:<redacted>'",
+      "found": true
+    },
+    {
+      "name": "a name of digits",
+      "line": "curl -u 482:tasklist https://h.example",
+      "never": ["482", "tasklist"],
+      "reads": "curl -u <user-1>:<redacted> https://<domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "a name of two words",
+      "line": "curl -u \"q q:tasklist\" https://h.example",
+      "never": ["tasklist"],
+      "reads": "curl -u \"<user-1>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "no name",
+      "line": "curl -u :tasklist https://h.example",
+      "never": ["tasklist"],
+      "reads": "curl -u :<redacted> https://<domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "a blank after the colon",
+      "line": "curl --user \"q: tasklist 482\" https://h.example",
+      "never": ["tasklist", "482"],
+      "reads": "curl --user \"<user-1>: <redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "glued to its switch",
+      "line": "curl -uq:tasklist https://h.example",
+      "never": ["tasklist"],
+      "reads": "curl <switch>:<redacted> https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "in quotes glued to its switch",
+      "line": "curl -u\"q:q tasklist\" https://h.example",
+      "never": ["tasklist"],
+      "reads": "curl -u\"<user-1>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "no name, in quotes",
+      "line": "curl -u \":q 482\" https://h.example",
+      "never": ["482"],
+      "reads": "curl -u \":<redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "an account of a domain",
+      "line": "curl -u \"q\\q:q 482\" https://h.example",
+      "never": ["482"],
+      "reads": "curl -u \"<name>\\<user-1>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "a program nobody knows",
+      "line": "tool.exe -u \"q:q 482\"",
+      "never": ["482"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe -u \"<text length=1-4 kind=letters entropy=low>:<redacted>\""
+    }
+  ],
+  "L2": [
+    {
+      "name": "reg",
+      "line": "reg add HKLM\\q /v DefaultPassword /d 482",
+      "never": ["482"],
+      "reads": "reg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v DefaultPassword /d <redacted>",
+      "found": true
+    },
+    {
+      "name": "reg, a word that is new",
+      "line": "reg add HKLM\\q /v DefaultPassword /d start",
+      "never": ["/d start"],
+      "reads": "reg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v DefaultPassword /d <redacted>",
+      "found": true
+    },
+    {
+      "name": "PowerShell",
+      "line": "powershell Set-ItemProperty HKLM:\\q -Name DefaultPassword -Value 482",
+      "never": ["482"],
+      "reads": "powershell Set-ItemProperty HKLM:\\<name-1 length=1-4 kind=letters random=no> -Name DefaultPassword -Value <redacted>",
+      "found": true
+    },
+    {
+      "name": "setx",
+      "line": "setx TOKEN \"482\"",
+      "never": ["482"],
+      "reads": "setx <text length=5-8 kind=letters entropy=low> \"<redacted>\"",
+      "found": true
+    },
+    {
+      "name": "a row of .NET's",
+      "line": "powershell [Environment]::SetEnvironmentVariable('TOKEN','tasklist')",
+      "never": ["tasklist"],
+      "reads": "powershell [Environment]::SetEnvironmentVariable('<text length=5-8 kind=letters entropy=low>','<redacted>')",
+      "found": true
+    },
+    {
+      "name": "the value first",
+      "line": "reg add HKLM\\q /d 482 /t REG_SZ /v DefaultPassword",
+      "never": ["482"],
+      "reads": "reg add HKLM\\<name-1 length=1-4 kind=letters random=no> /d <redacted> /t REG_SZ /v DefaultPassword"
+    },
+    {
+      "name": "by their places",
+      "line": "powershell -c \"sp HKLM:\\q Password 482\"",
+      "never": ["482"],
+      "reads": "powershell -c \"sp HKLM:\\<name-1 length=1-4 kind=letters random=no> <text length=5-8 kind=letters entropy=low> <redacted>\""
+    },
+    {
+      "name": "in quotes with a blank",
+      "line": "reg add HKLM\\q /v \"DefaultPassword\" /d \"q 482\"",
+      "never": ["482"],
+      "reads": "reg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v \"DefaultPassword\" /d \"<redacted>\""
+    },
+    {
+      "name": "after another switch",
+      "line": "setx /m API_KEY 482",
+      "never": ["482"],
+      "reads": "setx /m <text length=5-8 kind=mixed entropy=low> <redacted>"
+    },
+    {
+      "name": "the registry by .NET",
+      "line": "powershell [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\q','Password','tasklist')",
+      "never": ["tasklist"],
+      "reads": "powershell [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\<name-1 length=1-4 kind=letters random=no>','<text length=5-8 kind=letters entropy=low>','<redacted>')"
+    },
+    {
+      "name": "what runs at the start stays",
+      "line": "reg add HKLM\\q\\Run /v Token /d \"C:\\Windows\\System32\\reg.exe delete q\"",
+      "told": ["reg.exe delete"],
+      "reads": "reg add HKLM\\<name-1 length=1-4 kind=letters random=no>\\Run /v <text length=5-8 kind=letters entropy=low> /d \"%WINDIR%\\System32\\reg.exe delete <text length=1-4 kind=letters entropy=low>\""
+    },
+    {
+      "name": "another command's value stays",
+      "line": "reg add q /v Password /d q & reg add q /v Start /d 4",
+      "told": ["/d 4"],
+      "reads": "reg add <text length=1-4 kind=letters entropy=low> /v <text length=5-8 kind=letters entropy=low> /d <redacted> & reg add <text length=1-4 kind=letters entropy=low> /v Start /d 4"
+    }
+  ],
+  "L3": [
+    {
+      "name": "schtasks -rp",
+      "line": "schtasks -create -tn q -tr q -ru q -rp 482",
+      "never": ["482"],
+      "reads": "schtasks -create -tn <text length=1-4 kind=letters entropy=low> -tr <text length=1-4 kind=letters entropy=low> <switch> <user-1> <switch> <redacted>",
+      "found": true
+    },
+    {
+      "name": "netdom /passwordd",
+      "line": "netdom join q /passwordd:tasklist",
+      "never": ["tasklist"],
+      "reads": "netdom <text length=5-8 kind=symbols entropy=low> <switch>:<redacted>",
+      "found": true
+    },
+    {
+      "name": "7z -p",
+      "line": "7z a -p\"482\" q.7z q",
+      "never": ["482"],
+      "reads": "7z <text length=1-4 kind=letters entropy=low> -p\"<redacted>\" <name-1 length=1-4 kind=letters random=no>.7z <text length=1-4 kind=letters entropy=low>",
+      "found": true
+    },
+    {
+      "name": "rar -hp",
+      "line": "rar a -hp\"482\" q.rar q",
+      "never": ["482"],
+      "reads": "rar <text length=1-4 kind=letters entropy=low> <switch>\"<redacted>\" <name-1 length=1-4 kind=letters random=no>.rar <text length=1-4 kind=letters entropy=low>",
+      "found": true
+    },
+    {
+      "name": "certutil -p",
+      "line": "certutil -p tasklist -importpfx q.pfx",
+      "never": ["tasklist"],
+      "reads": "certutil -p <redacted> -importpfx <name-1 length=1-4 kind=letters random=no>.pfx",
+      "found": true
+    },
+    {
+      "name": "openssl -k",
+      "line": "openssl enc -k tasklist -in q",
+      "never": ["tasklist"],
+      "reads": "openssl enc -k <redacted> -in <text length=1-4 kind=letters entropy=low>",
+      "found": true
+    },
+    {
+      "name": "chisel --auth",
+      "line": "chisel client --auth q:tasklist h.example",
+      "never": ["tasklist"],
+      "reads": "chisel client <switch> <redacted> <domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "frpc -t",
+      "line": "frpc tcp -t tasklist",
+      "never": ["tasklist"],
+      "reads": "frpc tcp -t <redacted>",
+      "found": true
+    },
+    {
+      "name": "bore -s",
+      "line": "bore local 80 -s tasklist",
+      "never": ["tasklist"],
+      "reads": "bore local 80 -s <redacted>",
+      "found": true
+    },
+    {
+      "name": "curl -su",
+      "line": "curl -su q:tasklist https://h.example",
+      "never": ["tasklist"],
+      "reads": "curl <switch> <user-1>:<redacted> https://<domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "curl --proxy-user",
+      "line": "curl --proxy-user q:tasklist https://h.example",
+      "never": ["tasklist"],
+      "reads": "curl <switch> <user-1>:<redacted> https://<domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "a header",
+      "line": "curl -H \"Authorization: Bearer 482\" https://h.example",
+      "never": ["482"],
+      "reads": "curl -h \"Authorization: <redacted>\" https://<domain tld=.example length=9-16 digits=no>",
+      "found": true
+    },
+    {
+      "name": "any program's own, glued",
+      "line": "mysql -u q -p\"q 482\"",
+      "never": ["482"],
+      "reads": "mysql -u <user-1> -p\"<redacted>\""
+    },
+    {
+      "name": "a header of PowerShell's",
+      "line": "powershell iwr https://h.example -Headers @{Authorization=\"Bearer 482\"}",
+      "never": ["482"],
+      "reads": "powershell iwr https://<domain tld=.example length=9-16 digits=no> -Headers @{<text length=9-16 kind=letters entropy=low>=\"<redacted>\"}"
+    },
+    {
+      "name": "a header that is added",
+      "line": "powershell $q.Headers.Add('Authorization','Bearer 482')",
+      "never": ["482"],
+      "reads": "powershell $<text length=1-4 kind=letters entropy=low>.Headers.Add('<text length=9-16 kind=letters entropy=low>','<redacted>')"
+    },
+    {
+      "name": "a bearer's switch",
+      "line": "curl --oauth2-bearer tasklist https://h.example",
+      "never": ["tasklist"],
+      "reads": "curl <text length=9-16 kind=mixed entropy=low> <redacted> https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "the other lead",
+      "line": "tasklist -s q -u q -p whoami",
+      "never": ["whoami"],
+      "reads": "tasklist -s <text length=1-4 kind=letters entropy=low> -u <user-1> -p <redacted>"
+    },
+    {
+      "name": "a switch's long name glued to quotes",
+      "line": "tool.exe --password\"482\"",
+      "never": ["482"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe --password\"<redacted>\""
+    }
+  ],
+  "L4": [
+    {
+      "name": "behind the global root",
+      "line": "type \\\\?\\GLOBALROOT\\Device\\Mup\\Backup\\q",
+      "never": ["Backup"],
+      "reads": "type \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>",
+      "found": true
+    },
+    {
+      "name": "behind UNC, the separator twice",
+      "line": "type \\\\?\\UNC\\\\Oracle\\q",
+      "never": ["Oracle"],
+      "reads": "type \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>",
+      "found": true
+    },
+    {
+      "name": "the image of a program run from a share",
+      "line": "q",
+      "never": ["Backup"],
+      "event": {
+        "image_file_name": "\\Device\\Mup\\Backup\\q.exe",
+        "process_name": "q.exe"
+      },
+      "reads": "image: \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>.exe\n<text length=1-4 kind=letters entropy=low>",
+      "found": true
+    },
+    {
+      "name": "by the redirector",
+      "line": "type \\Device\\LanmanRedirector\\Backup\\q",
+      "never": ["Backup"],
+      "reads": "type \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>"
+    },
+    {
+      "name": "by the redirector of a drive",
+      "line": "type \\Device\\LanmanRedirector\\;Z:0000000012345678\\Backup\\q",
+      "never": ["Backup", "Z"],
+      "reads": "type \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>"
+    },
+    {
+      "name": "by the redirector behind the other",
+      "line": "type \\\\.\\GLOBALROOT\\Device\\Mup\\;LanmanRedirector\\;Z:0000\\Oracle\\q",
+      "never": ["Oracle"],
+      "reads": "type \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>"
+    },
+    {
+      "name": "with slashes",
+      "line": "type //?/UNC//Oracle/q",
+      "never": ["Oracle"],
+      "reads": "type \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>"
+    },
+    {
+      "name": "the share after it",
+      "line": "type \\Device\\Mup\\q\\C$\\Windows",
+      "told": ["C$\\Windows"],
+      "reads": "type \\\\<host-2>\\C$\\Windows"
+    }
+  ],
+  "C1": [
+    {
+      "name": "a key, a sign",
+      "line": "qz.exe HKLM/Software/q/Token=tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe HKLM\\SOFTWARE\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>=<redacted>",
+      "found": true
+    },
+    {
+      "name": "a key, a blank",
+      "line": "qz.exe HKCU:\\Software\\q\\Password tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe HKCU:\\SOFTWARE\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no> <redacted>"
+    },
+    {
+      "name": "a key with no separator",
+      "line": "qz.exe HKCU:Password=tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe HKCU:\\<name-2 length=5-8 kind=letters random=no>=<redacted>"
+    },
+    {
+      "name": "a file after the sign",
+      "line": "qz.exe @C:/q/Password=tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe @C:\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>=<redacted>"
+    },
+    {
+      "name": "after a file and a blank it is another argument",
+      "line": "qz.exe @C:\\q\\Password 482",
+      "told": ["482"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe @C:\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no> 482"
+    },
+    {
+      "name": "behind the kernel's signs",
+      "line": "qz.exe \\\\?\\C:\\q\\Password=482",
+      "never": ["482"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe C:\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>=<redacted>"
+    },
+    {
+      "name": "a device's",
+      "line": "qz.exe \\\\.\\q/Password=tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe \\\\.\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>=<redacted>"
+    },
+    {
+      "name": "a path",
+      "line": "qz.exe C:\\q\\Password=tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe C:\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>=<redacted>"
+    },
+    {
+      "name": "a path in quotes, to their end",
+      "line": "qz.exe \"C:\\q\\Password=q 482\"",
+      "never": ["482"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe \"C:\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>=<redacted>\""
+    },
+    {
+      "name": "a path of the network",
+      "line": "qz.exe \\\\srv\\q\\Password:tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe \\\\<host-2>\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>:<redacted>"
+    },
+    {
+      "name": "under a variable",
+      "line": "qz.exe %TEMP%\\Password=tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe %TEMP%\\<name-2 length=5-8 kind=letters random=no>=<redacted>"
+    },
+    {
+      "name": "a path with no root",
+      "line": "qz.exe q\\Password=tasklist",
+      "never": ["tasklist"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no>=<redacted>"
+    },
+    {
+      "name": "where the copy goes stays",
+      "line": "copy C:\\q\\password \\\\srv\\C$\\Windows",
+      "told": ["C$\\Windows"],
+      "reads": "copy C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=5-8 kind=letters random=no> \\\\<host-2>\\C$\\Windows"
+    },
+    {
+      "name": "a program named so has its words",
+      "line": "C:\\q\\token tasklist",
+      "told": ["tasklist"],
+      "reads": "C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=5-8 kind=letters random=no> tasklist"
+    }
+  ],
+  "F3": [
+    {
+      "name": "the registry's provider is told",
+      "line": "powershell Registry::HKEY_CURRENT_USER\\Software",
+      "told": ["Registry::HKEY_CURRENT_USER\\SOFTWARE"],
+      "reads": "powershell Registry::HKEY_CURRENT_USER\\SOFTWARE",
+      "found": true
+    },
+    {
+      "name": "in quotes",
+      "line": "powershell \"Registry::HKLM\\Software\"",
+      "told": ["\"Registry::HKLM\\SOFTWARE\""],
+      "reads": "powershell \"Registry::HKLM\\SOFTWARE\""
+    },
+    {
+      "name": "in a script",
+      "line": "powershell -enc ZwBjAGkAIABSAGUAZwBpAHMAdAByAHkAOgA6AEgASwBMAE0AXABTAG8AZgB0AHcAYQByAGUA",
+      "told": ["Registry::HKLM\\SOFTWARE"],
+      "reads": "powershell -enc <text length=65-128 kind=base64 entropy=high>\ndecoded: gci Registry::HKLM\\SOFTWARE"
+    },
+    {
+      "name": "where no PowerShell reads it is a text beside its signs",
+      "line": "tool.exe Registry::HKLM\\Software",
+      "told": [">::HKLM\\SOFTWARE"],
+      "reads": "<name-1 length=1-4 kind=letters random=no>.exe <text length=5-8 kind=letters entropy=low>::HKLM\\SOFTWARE"
+    },
+    {
+      "name": "with slashes",
+      "line": "powershell Registry::HKCU/Software",
+      "told": ["Registry::HKCU\\SOFTWARE"],
+      "reads": "powershell Registry::HKCU\\SOFTWARE"
+    }
+  ]
+}

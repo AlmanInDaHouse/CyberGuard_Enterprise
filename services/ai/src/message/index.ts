@@ -10,8 +10,8 @@ export { type Question, type QuestionSet, loadQuestionSet } from "./questions.js
 /** The question set of this version (SPEC-039 §Operational §4). */
 export const QUESTION_SET = "triage-1";
 
-/** What kind of data leaves (§Data contracts §8). */
-export const DATA_VERSION = 1;
+/** What kind of data leaves (§Data contracts §8). 2: a SID says which of Windows' own groups it is. */
+export const DATA_VERSION = 2;
 
 /** The fixed user agent: no version and no name of the client (§Data contracts §6). */
 export const USER_AGENT = "CyberGuard";

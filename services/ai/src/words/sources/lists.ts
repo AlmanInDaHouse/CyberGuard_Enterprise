@@ -1,5 +1,8 @@
 // The short hand-made lists. All of it is public: names of software, switches of its tools, public
 // domains. A blank separates entries; a `_` inside a folder's or a phrase's name stands for a blank.
+// What the rules over the command line read (SPEC-040) is in the list of its tool: rules.ts stops the build
+// for a word of theirs that no list has. Where one says yes or no to the model (`Allow` after PowerShell), it
+// stands there with the name it is given to, as one entry: alone it does not pass.
 const w = (text: string) => text.split(/\s+/).filter(Boolean);
 const spaced = (text: string) => w(text).map((x) => x.replaceAll("_", " "));
 
@@ -12,7 +15,7 @@ GoogleCrashHandler64 updater firefox pingsender plugin-container maintenanceserv
 AcroRd32 Acrobat AcroCEF RdrCEF AdobeARM armsvc AdobeCollabSync FoxitReader FoxitPDFReader SumatraPDF 7z 7zFM 7zG
 7za WinRAR rar unrar winzip32 winzip64 vlc notepad++ Code code-tunnel devenv ServiceHub node npm pnpm yarn npx
 python python3 pythonw py pip conda java javaw javac gradle mvn dotnet nuget go cargo rustc rustup git git-bash
-git-remote-https bash sh zsh ssh ssh-agent ssh-add ssh-keygen scp sftp sshd putty plink pscp psftp winscp filezilla
+git-remote-https sh zsh ssh ssh-agent ssh-add ssh-keygen scp sftp sshd putty plink pscp psftp winscp filezilla
 docker dockerd com.docker.backend Docker_Desktop kubectl helm terraform aws az gcloud gh vagrant packer ansible
 VBoxManage VirtualBox VBoxHeadless vmware vmware-vmx vmtoolsd vmrun qemu-img slack Discord zoom Zoom CptHost
 Telegram WhatsApp Signal Skype spotify steam steamwebhelper Dropbox DropboxUpdate googledrivesync GoogleDriveFS
@@ -42,9 +45,14 @@ MusNotification MusNotifyIcon UsoClient TiWorker TrustedInstaller sedlauncher Wa
 MicrosoftSecurityApp WmiApSrv wbemcons mofcomp wordpad mspaint SnippingTool PaintStudio.View write msxsl
 VBCSCompiler PerfWatson2 vstest.console testhost cvtres mscorsvw ngen RegAsm RegSvcs InstallUtil dfsvc
 CollectGuestLogs WaAppAgent WindowsAzureGuestAgent amazon-ssm-agent gc_worker AzureConnectedMachineAgent himds
-dcdiag netdom repadmin dsget dsadd dsmod dsrm csvde ldifde iisreset quser qwinsta rwinsta query logoff tskill tscon wmic dfsutil
+dcdiag netdom repadmin dsget dsadd dsmod dsrm csvde ldifde iisreset quser qwinsta rwinsta query logoff tskill tscon dfsutil
 mc wget curl jq fzf rg tar gzip unzip zip openssl gpg gpg-agent makensis setup-x86_64 unins000 uninst
 MicrosoftEdgeWebview2Setup OfficeSetup vcredist_x64 vc_redist.x64 MSTeamsSetup`);
+/**
+ * Programs of Windows' own optional features, Hyper-V and the Windows Subsystem for Linux, which a clean medium
+ * leaves off and many computers have.
+ */
+export const OPTIONAL_PROGRAMS = w("bash wslconfig vmcompute vmwp hcsdiag hnsdiag");
 
 /** Programs of Windows and aliases that are plain English: only at the place of a command. */
 export const COMMAND_WORDS = new Set(
@@ -55,7 +63,8 @@ dialer fondue shutdown start set history kill measure mount move select sleep ty
 cat erase copy del dir echo diff tee ps rm mv cp ls cd rd md ren if for call exit pause path title ver vol date time
 defrag user query link code go box signal make handle strings everything code notion photos camera calculator widgets
 music video updater setup oracle php ruby perl et cb cl py nc sh rar mc lms steam opera brave zoom slack visio
-updater shellhost ngen psr sfc fc sc hh reg net arp ping msg ftp tar wsl osk ism alg cmp foreach while`),
+updater shellhost ngen psr sfc fc sc hh bore reg net arp ping msg ftp tar wsl osk ism alg cmp foreach while
+reset logoff`),
 );
 
 /** cmd's own words, at the place of a command. */
@@ -131,14 +140,19 @@ export const SWITCHES = w(`
 --autoplay-policy --origin-trial-disabled-features --ppapi-flash-path --js-flags --seatbelt-client --string-annotations
 --pseudonymization-salt-handle --trace-process-track-uuid --skip-read-main-dll --field-trial-handle --reads-from-sync
 --no-pre-read-main-dll --pdf-upsell-enabled --instant-process --always-read-main-dll --message-loop-type-ui
---no-appcompat-clear --video-capture-use-gpu-memory-buffer --enable-dinosaur-easter-egg-alt-images --unsafely-disable-devtools-self-xss-warnings`);
+--no-appcompat-clear --video-capture-use-gpu-memory-buffer --enable-dinosaur-easter-egg-alt-images --unsafely-disable-devtools-self-xss-warnings
+-mt -mc -pn --post-file --body-file --drive-chunk-size --authtoken --remote-addr --accept-server-license-terms
+--write --fork --shtinkering --elevate-handle --seclogon-leak-local --seclogon-leak-remote --seclogon-duplicate --silent-process-exit`);
 
 /** Words that mean something to one program: legal only in a field where that program was named. */
 export const AFTER: Record<string, string[]> = {
   net: spaced(`user use group localgroup view share start stop accounts session sessions time config statistics file computer
     workstation server Administrators Administradores Domain_Admins Enterprise_Admins Schema_Admins Domain_Controllers
     Domain_Computers Domain_Users Backup_Operators Account_Operators Server_Operators Print_Operators Users Usuarios
-    Remote_Desktop_Users Remote_Management_Users Usuarios_de_escritorio_remoto unlimited yes no`),
+    Remote_Desktop_Users Remote_Management_Users Usuarios_de_escritorio_remoto unlimited yes no
+    Administrateurs Administratoren Admins._del_Dominio Admins_du_domaine Organisations-Admins Administradores_de_empresas
+    Administrateurs_de_l'entreprise Windows_Defender_Service Windows_Defender_Antivirus_Service
+    Microsoft_Defender_Antivirus_Service Windows_Defender_Firewall Windows_Firewall Base_Filtering_Engine Windows_Event_Log`),
   reg: w(
     `add query delete save export import load copy unload restore compare flags REG_SZ REG_DWORD REG_BINARY REG_MULTI_SZ
     REG_EXPAND_SZ REG_QWORD REG_NONE Debugger Shell Userinit EnableLUA ConsentPromptBehaviorAdmin UseLogonCredential
@@ -147,44 +161,59 @@ export const AFTER: Record<string, string[]> = {
     LocalAccountTokenFilterPolicy DisableRestrictedAdmin NoLMHash LmCompatibilityLevel SMB1 ImagePath ServiceDll Start
     DelegateExecute EnableScriptBlockLogging EnableModuleLogging EnableTranscripting ExecutionPolicy ProxyEnable ProxyServer
     AutoConfigURL SecurityHealth OneDrive MaximumPasswordAge NoAutoUpdate DisableLockWorkstation StubPath Notification_Packages
-    Security_Packages Authentication_Packages ServerLevelPluginDll UserInitMprLogonScript`.replaceAll(
+    Security_Packages Authentication_Packages ServerLevelPluginDll UserInitMprLogonScript Taskman MonitorProcess
+    DisableAntiVirus DisableOnAccessProtection DisableScanOnRealtimeEnable DisableIOAVProtection DisableScriptScanning
+    TamperProtection EnableFirewall Enabled FailureCommand`.replaceAll(
       "Notification_Packages",
       "NotificationPackages",
     ),
   ),
   sc: w(`create config start stop query queryex delete failure failureflag description sdset sdshow qc qdescription qfailure
     sidtype privs binPath type obj error depend group tag DisplayName auto demand disabled boot own share kernel filesys
-    interact delayed-auto LocalSystem LocalService NetworkService reset actions reboot run`),
+    interact delayed-auto LocalSystem LocalService NetworkService reset actions reboot run command`),
+  nssm: w("install set Application"),
+  fltmc: w("unload WdFilter"),
+  logman: w("stop delete EventLog-Security EventLog-System EventLog-Application"),
+  auditpol: w("/success:disable /failure:disable"),
   schtasks: w(
     "daily weekly monthly once onstart onlogon onidle onevent minute hourly limited highest SYSTEM LIST CSV TABLE",
   ),
-  vssadmin: w("delete list create resize shadows shadowstorage providers volumes writers shadow"),
+  vssadmin: w(`delete list create resize shadows shadowstorage providers volumes writers shadow
+    320MB 321MB 350MB 400MB 401MB 402MB 450MB 500MB 512MB 600MB 700MB 800MB 900MB 1GB 1% 2% 3%`),
   diskshadow: w("delete shadows"),
   wbadmin: w(
-    "delete get start stop enable disable catalog systemstatebackup backup versions status systemstaterecovery",
+    "delete get start stop enable disable catalog systemstatebackup backup versions status systemstaterecovery recovery",
   ),
   bcdedit:
     w(`default current bootmgr globalsettings bootstatuspolicy ignoreallfailures recoveryenabled no yes off on safeboot
-    minimal testsigning nointegritychecks hypervisorlaunchtype auto bootmenupolicy legacy standard disabledynamictick`),
+    minimal testsigning nointegritychecks hypervisorlaunchtype auto bootmenupolicy legacy standard disabledynamictick`).concat(
+      "recoveryenabled false",
+    ),
   wmic: w(`process call create shadowcopy delete get list brief full caption commandline name os path computersystem useraccount
     service product startup logicaldisk bios csproduct node alias qfe nic nicconfig terminate uninstall like where set
     processid parentprocessid executablepath version size freespace domain username sid status state startmode pathname
     startservice stopservice change ntdomain desktop environment group netuse share volume datafile antivirusproduct
     Win32_Process Win32_Service Win32_ShadowCopy Win32_OperatingSystem Win32_ComputerSystem Win32_Product
-    __EventFilter CommandLineEventConsumer ActiveScriptEventConsumer __FilterToConsumerBinding PasswordExpires`),
+    __EventFilter CommandLineEventConsumer ActiveScriptEventConsumer __FilterToConsumerBinding PasswordExpires
+    MSFT_MpPreference add ExclusionPath ExclusionProcess ExclusionExtension ExclusionIpAddress DisableRealtimeMonitoring
+    ChangeStartMode Disabled ClearEventLog shadowstorage MaxSpace 335544320 420478976 Win32_ScheduledJob SetStringValue DisableRealtimeMonitoring=TRUE`).concat(
+    "call change",
+  ),
+  winrm: w("invoke Create wmicimv2/Win32_Process"),
   netsh:
     w(`advfirewall firewall add delete set show rule allprofiles currentprofile state on off interface portproxy v4tov4
     v4tov6 v6tov4 listenport listenaddress connectport connectaddress wlan profiles profile key clear name dir in out action
     allow block protocol tcp udp localport remoteport localip remoteip program enable yes no any domain private public
     winhttp proxy trace start stop capture http sslcert urlacl opmode mode exception disable ipv4 ipv6 address dns
     dynamicport helper dll import export reset firewallpolicy blockinbound allowoutbound portopening source tcpip ip
-    winsock catalog group description service maxsize tracefile persistent`),
+    winsock catalog group description service maxsize tracefile persistent domainprofile privateprofile publicprofile
+    adv allp currentp domainp privatep publicp ad allowinbound`),
   certutil: w("MD5 SHA1 SHA256 SHA384 SHA512 root my ca"),
   bitsadmin: w("download upload foreground basic ntlm negotiate server proxy"),
   wevtutil:
     spaced(`cl qe sl gl el ep gp epl um im clear-log query-events set-log get-log enum-logs export-log Security System
     Application Setup Windows_PowerShell Microsoft-Windows-PowerShell/Operational Microsoft-Windows-Sysmon/Operational
-    Microsoft-Windows-TaskScheduler/Operational Microsoft-Windows-TerminalServices-LocalSessionManager/Operational text true false`),
+    Microsoft-Windows-TaskScheduler/Operational Microsoft-Windows-TerminalServices-LocalSessionManager/Operational text true false /e:false /enabled:false`),
   fsutil:
     w(`usn deletejournal createjournal queryjournal readjournal behavior set query disabledeletenotify file createnew
     setzerodata dirty fsinfo drives volume hardlink reparsepoint delete list create disable8dot3 disablelastaccess
@@ -199,14 +228,48 @@ export const AFTER: Record<string, string[]> = {
     LaunchApplication RunHTMLApplication PrintUIEntry PrintUIEntryEx SetupInfObjectInstallAction InstallHinfSection
     LaunchUIW PcaPatchSdbTask PcaWallpaperAppDetect NetFxControl StartW Start Main Entry EntryPoint LockWorkStation
     SHCreateLocalServerRunDll ProcessIdleTasks UpdatePerUserSystemParameters RouteTheCall RegisterOCX DllEntry CPlApplet
-    #24 GenerateTelemetry CleanupTemporaryState generatefilelist SetSuspendState javascript vbscript`),
+    #24 #+24 full comsvcs dfshim ShOpenVerbApplication advpack GenerateTelemetry CleanupTemporaryState generatefilelist
+    SetSuspendState javascript vbscript`),
+  mimikatz: w("privilege::debug token::elevate"),
+  pypykatz: w("live"),
   mshta:
     w(`vbscript javascript about Execute CreateObject Run Exec close window eval WScript.Shell Shell.Application GetObject
     ActiveXObject document self`),
   regsvr32: w("scrobj"),
   odbcconf: w("REGSVR INSTALLDRIVER CONFIGSYSDSN"),
-  powershell: w(
-    `Hidden Minimized Maximized Normal Bypass Unrestricted RemoteSigned AllSigned Restricted Undefined
+  powershell: [
+    // The groups of a domain's administrators, by the names of more languages than one.
+    ...spaced(`Domain_Admins Enterprise_Admins Admins._del_Dominio Admins_du_domaine Organisations-Admins
+    Administradores_de_empresas Administrateurs_de_l'entreprise`),
+    ...[
+      "-DefaultInboundAction Allow",
+      "-DefaultInboundAction:Allow",
+      ...[
+        "-LowThreatDefaultAction",
+        "-ModerateThreatDefaultAction",
+        "-HighThreatDefaultAction",
+        "-SevereThreatDefaultAction",
+        "-UnknownThreatDefaultAction",
+        "-ThreatIDDefaultAction_Actions",
+      ].flatMap((x) => [`${x} Allow`, `${x} NoAction`]),
+      "-FeatureName Windows-Defender",
+      ...["Uninstall-WindowsFeature", "Remove-WindowsFeature"].flatMap((x) => [
+        `${x} -Name Windows-Defender`,
+        `${x} Windows-Defender`,
+      ]),
+      "-Enabled False",
+      "-Enabled:False",
+      "-LogName Security",
+      "-LogName Application",
+      "-MethodName Change",
+    ],
+    // What the rules read as the value of a parameter, as an entry of a table or as a text that names a member.
+    ...w(`Administrateurs Administratoren group User h hid hidd hidde Stopped Registry Upload Add Set Create
+    64KB 128KB 256KB 512KB 1MB 320MB 401MB MSFT_MpPreference ExclusionPath ExclusionProcess ExclusionExtension
+    ExclusionIpAddress PathName Win32_ShadowStorage MaxSpace 335544320 420478976 Win32_ScheduledJob ClearEventLog StopService ChangeStartMode SetStringValue DownloadString DownloadFile DownloadData
+    Invoke-Mimikatz Out-Minidump`),
+    ...w(
+      `Hidden Minimized Maximized Normal Bypass Unrestricted RemoteSigned AllSigned Restricted Undefined
     SilentlyContinue Continue Stop Inquire Process CurrentUser LocalMachine UserPolicy MachinePolicy utf8 ascii unicode
     bigendianunicode utf7 utf32 oem Text XML Json Administrators Administradores Automatic Manual Disabled Boot
     AtLogOn AtStartup Daily Once Highest Limited SYSTEM String DWord QWord Binary MultiString ExpandString
@@ -218,12 +281,17 @@ export const AFTER: Record<string, string[]> = {
     in begin process end filter throw break continue using class enum trap exit do until bool int string byte char object
     void array hashtable xml regex switch ref scriptblock pscustomobject datetime wmi wmiclass adsi adsisearcher ptr intptr
     byte[] string[] object[] BasicParsing Body Headers`.replaceAll(
-      "root\\\\subscription",
-      "subscription",
+        "root\\\\subscription",
+        "subscription",
+      ),
     ),
-  ),
-  cmd: w(`if exist defined errorlevel in off on nul con equ neq gtr lss else enabledelayedexpansion enableextensions
+  ],
+  cmd: [
+    ...w(`if exist defined errorlevel in off on nul con equ neq gtr lss else enabledelayedexpansion enableextensions
     delims tokens usebackq skip eol am pm`),
+    // What `echo` gives to a tool named after it.
+    ...spaced("delete_shadows"),
+  ],
   svchost: [], // Windows' service groups and services: build.ts
   docker:
     w(`run build login logout pull push exec ps images compose up down logs rm rmi stop start inspect cp save load tag
@@ -238,7 +306,7 @@ export const AFTER: Record<string, string[]> = {
     w(`get apply delete describe logs exec port-forward create edit pod pods secret secrets service services node nodes
     deployment deployments namespace namespaces configmap ingress yaml json wide app`),
   ssh: w(
-    "StrictHostKeyChecking UserKnownHostsFile ServerAliveInterval no yes git-upload-pack git-receive-pack uptime",
+    "StrictHostKeyChecking UserKnownHostsFile ServerAliveInterval no yes git-upload-pack git-receive-pack uptime RemoteForward LocalForward DynamicForward",
   ),
   msbuild: w(
     "Configuration Release Debug Platform Build Rebuild Clean Restore x64 x86 AnyCPU minimal quiet normal detailed",
@@ -250,15 +318,28 @@ export const AFTER: Record<string, string[]> = {
     chrome.mojom.UtilWin chrome.mojom.UtilReadIcon video_capture.mojom.VideoCaptureService node.mojom.NodeService
     patch.mojom.FilePatcher quarantine.mojom.Quarantine edge_search_indexer.mojom.SearchIndexerInterfaceBroker
     edge_collections.mojom.CollectionsDataManager entity_extraction_service.mojom.Extractor asset_store.mojom.AssetStoreService
-    webnn none service utility cdm audio video_capture asset_store_service entity_extraction
+    webnn none service utility cdm audio video_capture asset_store_service entity_extraction tunnel
     es es-ES es-419 en en-US en-GB ca gl eu fr de it pt-PT pt-BR Default new prefer_stub_path vscode-webview vscode-file`),
   rclone:
     w(`copy sync move config mount serve ls lsd lsf cat delete purge create remote mega s3 drive dropbox onedrive sftp ftp
-    webdav pcloud b2`),
+    webdav pcloud b2 copyto moveto bisync rcat gdrive`),
   ngrok: w("http tcp tls start authtoken config"),
-  cloudflared: w("tunnel run access rdp tcp service install"),
+  cloudflared: [
+    ...w("tunnel run access rdp tcp service install"),
+    ...spaced("access_tcp access_rdp access_ssh"),
+  ],
   ntdsutil: w("ac i ntds ifm create full activate instance quit snapshot roles files"),
   dsquery: w("user group computer server site ou subnet contact"),
+  dsadd: w("user"),
+  dsmod: [
+    ...w("group CN CN=Administrators"),
+    ...spaced("Domain_Admins Enterprise_Admins Admins._del_Dominio Admins_du_domaine"),
+  ],
+  winscp: w("open put synchronize remote"),
+  tftp: w("put"),
+  chisel: w("client R socks"),
+  devtunnel: w("host"),
+  bore: w("local"),
   nltest: w("all"),
   curl: w(`GET POST PUT DELETE HEAD PATCH Content-Type Authorization User-Agent Accept Host Cookie Bearer Basic
     application/json text/plain text/html application/x-www-form-urlencoded application/octet-stream multipart/form-data`),
@@ -268,7 +349,7 @@ export const AFTER: Record<string, string[]> = {
   taskkill: w("IMAGENAME PID STATUS USERNAME eq ne"),
   tasklist: w("IMAGENAME PID STATUS USERNAME eq ne CSV LIST TABLE"),
   dism: w(`Online Get-Features Enable-Feature Disable-Feature FeatureName All Image Cleanup-Image RestoreHealth ScanHealth
-    StartComponentCleanup`),
+    StartComponentCleanup /FeatureName:Windows-Defender`),
   MpCmdRun:
     w(`SignatureUpdate Scan GetFiles RemoveDefinitions SpyNetServiceDss RestorePrivileges RestrictPrivileges AccessKey
     Reinvoke DynamicSignatures DownloadFile`),
@@ -280,7 +361,10 @@ export const AFTER: Record<string, string[]> = {
   java: w("org.gradle.launcher.daemon.bootstrap.GradleDaemon"),
 };
 
-/** Tools that read as another does. */
+/**
+ * Tools that read as another does. The last ones are no tools: each is a word that one tool alone has, and it
+ * tells that tool whatever the program is named, so that what follows it is read as that tool's.
+ */
 export const SAME_AFTER: Record<string, string> = {
   net1: "net",
   pwsh: "powershell",
@@ -297,7 +381,14 @@ export const SAME_AFTER: Record<string, string> = {
   chromium: "chrome",
   adb: "ssh",
   scp: "ssh",
+  pscp: "ssh",
+  pscp64: "ssh",
   plink: "ssh",
+  nssm64: "nssm",
+  procdump64: "procdump",
+  psexec64: "psexec",
+  "winrm.vbs": "winrm",
+  "code-tunnel": "chrome",
   podman: "docker",
   nerdctl: "docker",
   pnpm: "npm",
@@ -309,6 +400,19 @@ export const SAME_AFTER: Record<string, string> = {
   py: "python",
   oc: "kubectl",
   javaw: "java",
+  advfirewall: "netsh",
+  portproxy: "netsh",
+  opmode: "netsh",
+  binpath: "sc",
+  recoveryenabled: "bcdedit",
+  bootstatuspolicy: "bcdedit",
+  shadowcopy: "wmic",
+  shadowstorage: "vssadmin",
+  systemstatebackup: "wbadmin",
+  deletejournal: "fsutil",
+  ntds: "ntdsutil",
+  sekurlsa: "mimikatz",
+  lsadump: "mimikatz",
 };
 
 /** .NET and COM names, and members of them, that scripts use. */
@@ -341,6 +445,8 @@ WScript.Shell WScript.Network Shell.Application Scripting.FileSystemObject MSXML
 Microsoft.XMLHTTP WinHttp.WinHttpRequest.5.1 ADODB.Stream Excel.Application Word.Application Outlook.Application
 MMC20.Application InternetExplorer.Application Schedule.Service Microsoft.Update.Session WbemScripting.SWbemLocator
 PSCredential PSObject IntPtr Convert Microsoft.CredentialManager Microsoft.Win32.Registry Microsoft.Win32.RegistryKey
+System.AppDomain AppDomain CurrentDomain System.IO.Compression.BrotliStream IO.Compression.BrotliStream
+System.Diagnostics.Eventing.Reader.EventLogSession
 hello.example`).filter((x) => x !== "hello.example");
 
 export const MEMBERS = w(`
@@ -364,14 +470,16 @@ responseText responseBody ResponseBody Position Size Mode Type Decompress Compre
 UserName GetCurrent IsInRole Protect Unprotect GetCurrentDomain GetCurrentForest FindAll FindOne PropertiesToLoad Filter
 ConnectServer ExecQuery Create ExecuteShellCommand Document ActiveView Navigate GetFolderPath GetEnvironmentVariable
 SetEnvironmentVariable MachineName UserDomainName CPU Handles WorkingSet64 ProcessName NewLine Exit Sleep Next SendWait GetText SetText CopyFromScreen Save
-Connect Connected Available Handle MainModule Modules FileVersion LastWriteTime CreationTime Attributes`);
+Connect Connected Available Handle MainModule Modules FileVersion LastWriteTime CreationTime Attributes
+Clear ClearLog IsEnabled SaveChanges ClearEventLog Stop StopService ChangeStartMode Terminate SetStringValue
+MaxSpace GetProcessById GetByteArrayAsync Debug`);
 
 export const VARIABLES =
   w(`$true $false $null $_ $args $error $host $home $input $matches $myinvocation $pshome $psscriptroot
 $pscommandpath $pwd $profile $executioncontext $psversiontable $lastexitcode $this $env:temp $env:tmp $env:appdata
 $env:localappdata $env:userprofile $env:username $env:userdomain $env:computername $env:public $env:windir $env:systemroot
 $env:systemdrive $env:programdata $env:programfiles $env:allusersprofile $env:path $env:psmodulepath $env:comspec
-$env:homepath $env:homedrive $env:logonserver $env:processor_architecture`);
+$env:homepath $env:homedrive $env:logonserver $env:processor_architecture $log`);
 
 /** Environment variables between percent signs that are no known root. */
 export const ENVIRONMENT =
@@ -380,10 +488,12 @@ PATHEXT LOGONSERVER COMMONPROGRAMFILES PROCESSOR_ARCHITECTURE NUMBER_OF_PROCESSO
 ONEDRIVE PSMODULEPATH COMMONPROGRAMFILES(X86)`);
 
 /** Parts of a path: Windows' own folders, those of a profile, and those of common software. */
-export const FOLDERS = spaced(`
+export const FOLDERS = [
+  // Here a `_` is a `_`.
+  ...w("GAC_MSIL GAC_32 GAC_64 NativeImages_v4.0.30319_64 NativeImages_v4.0.30319_32 node_modules"),
+  ...spaced(`
 Windows System32 SysWOW64 SysArm32 System WinSxS Temp Tasks Fonts Debug Help Tracing Media Cursors AddIns Repair Prefetch Logs
-Installer SoftwareDistribution Download servicing assembly GAC_MSIL GAC_32 GAC_64 NativeImages_v4.0.30319_64
-NativeImages_v4.0.30319_32 Microsoft.NET Framework Framework64 v2.0.50727 v3.5 v4.0.30319 drivers DriverStore FileRepository etc
+Installer SoftwareDistribution Download servicing assembly Microsoft.NET Framework Framework64 v2.0.50727 v3.5 v4.0.30319 drivers DriverStore FileRepository etc
 spool PRINTERS config systemprofile RegBack wbem WindowsPowerShell PowerShell v1.0 Modules OpenSSH inetsrv Dism oobe Sysprep
 GroupPolicy Machine User Scripts Startup Shutdown Logon Logoff catroot catroot2 winevt CodeIntegrity Panther Minidump
 LiveKernelReports ServiceProfiles LocalService NetworkService ServiceState SystemApps ImmersiveControlPanel PrintDialog
@@ -407,7 +517,7 @@ Windows_Azure AzureAD Intune Microsoft_Intune_Management_Extension Windows_Perfo
 Google Chrome GoogleUpdater Update User_Data Profile_1 Default Extensions Cache Drive_File_Stream Mozilla_Firefox Mozilla Firefox
 Mozilla_Maintenance_Service Profiles BraveSoftware Brave-Browser Opera Vivaldi
 Adobe Acrobat Acrobat_DC Acrobat_Reader_DC Acrobat_Reader Reader ARM 1.0 AcroCEF Adobe_Creative_Cloud Adobe_Sync Foxit_Software Foxit_PDF_Reader
-SumatraPDF 7-Zip WinRAR WinZip VideoLAN VLC Notepad++ Git cmd mingw64 usr libexec git-core nodejs npm node_modules .bin Python
+SumatraPDF 7-Zip WinRAR WinZip VideoLAN VLC Notepad++ Git cmd mingw64 usr libexec git-core nodejs npm .bin Python
 Python39 Python310 Python311 Python312 Python313 Python314 Scripts Lib site-packages Java jdk jre lib Eclipse_Adoptium JetBrains Toolbox Docker
 cli-plugins WSL lxss Oracle VirtualBox VMware VMware_Tools VMware_Workstation Hyper-V Slack Discord Zoom Telegram_Desktop WhatsApp Spotify
 Steam steamapps common Dropbox Client TeamViewer AnyDesk RustDesk LogMeIn ScreenConnect PuTTY WinSCP FileZilla_FTP_Client OpenVPN
@@ -420,11 +530,15 @@ Blender_Foundation KeePass_Password_Safe_2 KeePassXC 1Password Bitwarden Figma N
 inetpub wwwroot logs history ftproot xampp htdocs apache24 nginx php tomcat webapps mysql data PostgreSQL MariaDB_10.11 MongoDB
 ProgramFilesX64 ProgramFilesX86 src dist build target release debug .ssh .aws .azure .kube .docker .git .vscode .nuget .cargo .rustup
 DavWWWRoot SYSVOL NETLOGON Device CdRom0 GLOBALROOT HarddiskVolumeShadowCopy1 HarddiskVolumeShadowCopy2 HarddiskVolumeShadowCopy3
-shell Classes DISPLAY`);
+shell Classes DISPLAY Sysnative cimv2`),
+];
 
 /** Parts of a registry's path. */
-export const REGISTRY = spaced(`
-HKLM HKCU HKCR HKU HKCC HKEY_LOCAL_MACHINE HKEY_CURRENT_USER HKEY_CLASSES_ROOT HKEY_USERS HKEY_CURRENT_CONFIG
+export const REGISTRY = [
+  // Here a `_` is a `_`.
+  ...w("HKEY_LOCAL_MACHINE HKEY_CURRENT_USER HKEY_CLASSES_ROOT HKEY_USERS HKEY_CURRENT_CONFIG"),
+  ...spaced(`
+HKLM HKCU HKCR HKU HKCC
 SOFTWARE SYSTEM SAM SECURITY HARDWARE Classes WOW6432Node Microsoft Windows Windows_NT CurrentVersion Run RunOnce RunOnceEx RunServices
 RunServicesOnce Policies Explorer Advanced Shell_Folders User_Shell_Folders StartupApproved Winlogon Notify Image_File_Execution_Options
 SilentProcessExit AppCompatFlags Layers Custom InstalledSDB Uninstall App_Paths Browser_Helper_Objects ShellServiceObjectDelayLoad
@@ -439,7 +553,11 @@ Trusted_Documents AccessVBOM Schedule TaskCache Tree Tasks Installer Products Us
 Command_Processor AutoRun Console Control_Panel Desktop Keyboard_Layout Preload Volatile_Environment SystemCertificates ROOT Certificates
 Cryptography OID Netsh Winmgmt W32Time TimeProviders Fax Themes Accessibility TabletTip Uninstall ProfileList NetworkList
 WindowsUpdate AU DeviceGuard CredentialGuard EventTranscriptKey Autologger Terminal_Server_Client Default PuTTY Sessions
-AppModel AppX PackageRepository Search OneDrive Edge Google Chrome Mozilla Adobe`);
+AppModel AppX PackageRepository Search OneDrive Edge Google Chrome Mozilla Adobe
+Windows_Error_Reporting LocalDumps Channels EventLog-Security EventLog-System EventLog-Application MiniNt
+SharedAccess FirewallPolicy PrivateProfile WindowsFirewall mpssvc BFE mpsdrv PortProxy v4tov4 v4tov6 v6tov4 v6tov6
+Sense WdNisSvc WdFilter WdNisDrv WdBoot`),
+];
 
 export const EXTENSIONS = w(`
 exe dll sys com scr pif cpl msc ocx drv efi mui tsp ax acm bat cmd ps1 psm1 psd1 ps1xml pssc cdxml vbs vbe js jse wsf wsh wsc sct hta
@@ -529,25 +647,31 @@ export const NUMBERS =
 8000 8008 8080 8081 8088 8118 8123 8443 8530 8531 8554 8834 8883 8888 9000 9001 9030 9050 9051 9090 9091 9092 9100 9150 9200 9300 9389
 9418 9999 10000 10050 10051 11211 11434 15672 17500 21116 25565 27017 31337 47001 49152 50000 50050 50051 51820 1033 3082 1252
 65001 4096 2048 1024 8192 1500 4624 4625 4688
-8444 1000 1280 1366 1440 1600 1920 2160 2560 3600 3840 7200 15000 20000 30000 60000 86400 100000 300000 600000 604800 16384 32768 65535 65536 1048576`);
+8444 1000 1280 1366 1440 1600 1920 2160 2560 3600 3840 7200 15000 20000 30000 60000 86400 100000 300000 600000 604800 16384 32768 65535 65536 1048576
+1052672`);
 
 /** NTSTATUS codes of a failed logon, and a few of Windows' own numbers in hexadecimal. */
 export const CODES =
   w(`0xc0000001 0xc0000005 0xc0000022 0xc000005e 0xc0000064 0xc000006a 0xc000006d 0xc000006e 0xc000006f 0xc0000070
 0xc0000071 0xc0000072 0xc00000dc 0xc0000133 0xc000015b 0xc000018c 0xc0000192 0xc0000193 0xc0000224 0xc0000225 0xc0000234 0xc00002ee
-0xc0000371 0xc0000413 0xc0000388 0x0 0x1 0x2 0x4 0xffffffff`);
+0xc0000371 0xc0000413 0xc0000388 0x0 0x1 0x2 0x4 0xffffffff 0x00000000 0x00000001 0x00000004`);
 
 export const SCHEMES =
   w(`http https ftp ftps sftp ssh file ldap ldaps smb ws wss tcp udp rdp telnet ms-msdt search-ms ms-settings
 ms-officecmd ms-excel ms-word ms-powerpoint ms-appinstaller mailto vscode postgres postgresql mysql mongodb mongodb+srv redis rediss amqp
-amqps mssql jdbc git s3 gs zoommtg msteams steam`);
+amqps mssql jdbc git s3 gs zoommtg msteams steam WinNT scp davs socks5 rtcp relay relay+tls`);
 
-export const SHARES = w("ADMIN$ C$ D$ E$ IPC$ PRINT$ SYSVOL NETLOGON");
+export const SHARES = w("ADMIN$ C$ D$ E$ F$ IPC$ PRINT$ SYSVOL NETLOGON");
 
-/** What an archive's program and a remote tool put before a name they make up. The rules read the first four. */
-export const PREFIXES = w("7zO Rar$EX Temp1_ PAExec- MSI chocolatey- npm- vscode-");
+/**
+ * What an archive's program and a remote tool put before a name they make up, and Windows before the number of
+ * a shadow copy. The rules read the first five.
+ */
+export const PREFIXES = w(
+  "7zO Rar$EX Temp1_ PAExec- __ MSI chocolatey- npm- vscode- HarddiskVolumeShadowCopy",
+);
 
-/** Commands of the directory's module, which a client's Windows does not hold. */
+/** Commands of the directory's module, of the server's and of mail's, which a client's Windows does not hold. */
 export const DIRECTORY =
   w(`Get-ADUser Get-ADComputer Get-ADGroup Get-ADGroupMember Get-ADPrincipalGroupMembership Get-ADDomain
 Get-ADDomainController Get-ADForest Get-ADTrust Get-ADObject Get-ADOrganizationalUnit Get-ADServiceAccount Get-ADReplicationSite
@@ -556,16 +680,36 @@ New-ADComputer New-ADServiceAccount New-GPO New-GPLink Set-ADUser Set-ADComputer
 Set-ADAccountControl Add-ADGroupMember Add-ADComputerServiceAccount Remove-ADUser Remove-ADGroupMember Remove-ADComputer
 Unlock-ADAccount Enable-ADAccount Disable-ADAccount Reset-ADServiceAccountPassword Install-ADDSForest Install-ADDSDomainController
 Get-Mailbox New-MailboxExportRequest New-InboxRule Set-Mailbox Add-MailboxPermission Search-Mailbox New-ManagementRoleAssignment
-Install-Module Install-PackageProvider Find-Module Save-Module Update-Module Import-PSSession Install-Script`);
+Install-Module Install-PackageProvider Find-Module Save-Module Update-Module Import-PSSession Install-Script
+Add-ADPrincipalGroupMembership Remove-Service Uninstall-WindowsFeature Remove-WindowsFeature Remove-WBBackupSet Remove-WBCatalog`);
 
-/** Technical words with no verdict in them that pass anywhere in a line. */
+/** Aliases that the gathering did not bring and the rules read, or that stand beside one of them: what each is. */
+export const ALIASES: Record<string, string> = {
+  algm: "Add-LocalGroupMember",
+  nlu: "New-LocalUser",
+  gcim: "Get-CimInstance",
+  icim: "Invoke-CimMethod",
+  rcim: "Remove-CimInstance",
+  iwmi: "Invoke-WmiMethod",
+  rwmi: "Remove-WmiObject",
+};
+
+/**
+ * Technical words with no verdict in them that pass anywhere in a line. From `javascript` on, each is one that a
+ * rule reads whatever the program is, or that tells its tool (`SAME_AFTER`): none is a word of a sentence.
+ */
 export const BARE =
   w(`x86 x64 arm64 amd64 win32 win64 utf-8 utf8 sha256 sha1 md5 base64 localhost iex iwr irm wmi winrm rdp smb ssh ftp http https
-tcp udp dns dhcp ldap ntlm kerberos lsass sam ntds uac amsi etw wsman psremoting nul`);
+tcp udp dns dhcp ldap ntlm kerberos lsass sam ntds uac amsi etw wsman psremoting nul javascript vbscript
+RunHTMLApplication TCP-LISTEN TCP4-LISTEN MiniDump lsa sekurlsa lsadump logonpasswords privilege advfirewall portproxy opmode
+binPath recoveryenabled bootstatuspolicy shadowcopy shadowstorage systemstatebackup usn deletejournal`);
 
 /** What the rules of `rules/windows/` name and nothing above brings. A new rule's names are added here. */
 export const RULE_PROGRAMS = w(`
 eraser diskshadow sqldumper createdump ntdsutil dumpit mimikatz safetykatz sharpkatz nanodump dumpert outflank-dumpert rubeus
 kekeo lazagne sharpdpapi sharpchrome chisel frpc sharphound adfind seatbelt sharpview masscan nbtscan netscan advanced_ip_scanner
-dsquery remcomsvc csexecsvc client32 rutserv rfusclient meshagent aa_v3 supremo ieexec imewdbld`);
+dsquery remcomsvc csexecsvc client32 rutserv rfusclient meshagent aa_v3 supremo ieexec imewdbld
+nssm nssm64 socat bore devtunnel pscp64 tftp pypykatz wmic`);
+/** Files that the rules over the command line name. */
+export const RULE_FILES = w("ntds.dit winscp.com frpc.toml frpc.ini id_rsa id_ed25519");
 export const RULE_FOLDERS = w("systemroot");

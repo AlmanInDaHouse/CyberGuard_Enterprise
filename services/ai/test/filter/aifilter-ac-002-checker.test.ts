@@ -124,10 +124,22 @@ const MISPLACED: Case[] = [
     "powershell Get-Date -Recurse",
     "powershell Get-ChildItem -Recurse",
   ),
+  inLine("a member with no dot before it", "powershell $_ OpenRead", "powershell $_.OpenRead"),
+  // A word that says yes or no to the model stands in the list with what it is given to, as one entry.
   inLine(
-    "a member with no dot before it",
-    "powershell $_ DownloadString",
-    "powershell $_.DownloadString",
+    "a setting's yes without its parameter",
+    "powershell Set-NetFirewallProfile Allow",
+    "powershell Set-NetFirewallProfile -DefaultInboundAction Allow",
+  ),
+  inLine(
+    "a setting's yes with its parameter, and no command that takes it",
+    "powershell Get-Date -DefaultInboundAction Allow",
+    "powershell Set-NetFirewallProfile -DefaultInboundAction Allow",
+  ),
+  inLine(
+    "a tool's word after no word that tells the tool",
+    "whoami state off",
+    "advfirewall state off",
   ),
   inLine("an operator between no values", "whoami -eq $true", "powershell $_ -eq $true"),
   inLine("a variable without its sign", "powershell matches", "powershell $matches"),
@@ -300,6 +312,12 @@ const FLAGS: Case[] = [
 
 const PLACEHOLDERS: Case[] = [
   inField("a SID of an unknown kind", "process", "user", "<sid-1 qzvortex>", "<sid-1 account>"),
+  inField("a group outside the set", "logon", "account_id", "<sid-1 owners>", "<sid-1 anonymous>"),
+  inLine(
+    "a group outside the set, in a line",
+    "whoami <sid-2 owners>",
+    "whoami <sid-2 administrators>",
+  ),
   inField(
     "an address of an unknown kind",
     "network",

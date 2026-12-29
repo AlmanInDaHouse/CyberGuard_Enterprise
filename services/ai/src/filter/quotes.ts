@@ -1,5 +1,6 @@
 /** The quotes and the brackets of a line, as the program that gets it reads them (SPEC-038 §Requirements F5). */
 import type { Line } from "./line.js";
+import { RUNS_NEXT } from "./place.js";
 
 /**
  * A quote, and how deep inside others it is written: `"` is 0 deep, `\"` 1 and `\\\"` 2, since C's runtime
@@ -9,6 +10,8 @@ import type { Line } from "./line.js";
 export interface Quote {
   sign: string;
   depth: number;
+  /** Where it stands, of one that `ends.ts` says is open. */
+  p?: number;
 }
 
 export function quoteAt(r: Line, p: number): Quote | null {
@@ -27,6 +30,26 @@ export function quoteAt(r: Line, p: number): Quote | null {
     if (ticks % 2 === 1) depth += 1;
   }
   return { sign, depth };
+}
+
+/**
+ * The quote that a path or an address from `i` stands in, when it is open there and holds nothing before it; ""
+ * when a blank may end it. One that holds a command line is not its own, and one that nobody closes holds nothing.
+ */
+export function ownQuote(r: Line, i: number): string {
+  const { s } = r;
+  const q = s[i - 1] ?? "";
+  if (r.whole || i === 0 || !(q === '"' || (q === "'" && r.isPowerShell))) return "";
+  if (r.ends.open(i).at(-1)?.p !== i - 1) return "";
+  const close = s.slice(i, i + 300).indexOf(q);
+  if (close < 0 || s.slice(i, i + close).includes("\n")) return "";
+  return s[i - 2] !== '"' && holdsLine(r) ? "" : q;
+}
+
+/** Whether a quote that the reading has just passed holds a command line: after `-c` or `/c`, or PowerShell's name. */
+export function holdsLine(r: Line): boolean {
+  const before = r.switchBefore();
+  return before !== null ? RUNS_NEXT.has(before.toLowerCase()) : r.place.fresh;
 }
 
 /** Whether a quote closes another, or one that holds it. A deeper one is a sign of the text. */

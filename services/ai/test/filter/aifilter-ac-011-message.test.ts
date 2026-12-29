@@ -198,8 +198,8 @@ describe("aifilter_ac_011 (the message)", () => {
  */
 const READ = { text: MAX_READ, other: MAX_OTHER, scripts: MAX_DECODED };
 const PINNED = {
-  version: 1,
-  digest: "c0cd80e4d64a06a9f2c4eb0fa458f49f1638e294048ca7d83405a74253947e19",
+  version: 2,
+  digest: "f25f3d3d4b514bf7308be324e7cfc4af6eaa61d699d3c09ba66b26dc9cf21332",
 };
 
 /** A text that lost a field, its placeholders numbered again so that no gap is left. */

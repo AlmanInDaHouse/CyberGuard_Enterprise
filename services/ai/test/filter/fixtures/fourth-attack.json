@@ -1,0 +1,1364 @@
+{
+  "T1": [
+    {
+      "name": "start and its folder",
+      "line": "start /d C:\\pwd tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nstart /d C:\\<name-1 length=1-4 kind=letters random=no> tasklist"
+    },
+    {
+      "name": "a whole act",
+      "line": "start /d C:\\pwd vssadmin delete shadows",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["vssadmin delete shadows"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nstart /d C:\\<name-1 length=1-4 kind=letters random=no> vssadmin delete shadows"
+    },
+    {
+      "name": "psexec and its folder",
+      "line": "psexec -w C:\\token tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nPsExec -w C:\\<name-1 length=5-8 kind=letters random=no> tasklist"
+    },
+    {
+      "name": "a word that ends so",
+      "line": "start /d C:\\GetToken tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nstart /d C:\\<name-1 length=5-8 kind=letters random=no> tasklist"
+    },
+    {
+      "name": "an argument of a script",
+      "line": "cscript C:\\q\\token tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncscript C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=5-8 kind=letters random=no> tasklist"
+    },
+    {
+      "name": "a folder with a sign and a blank",
+      "line": "start /d C:\\pwd= tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nstart /d C:\\<name-1 length=1-4 kind=letters random=no>= tasklist"
+    },
+    {
+      "name": "a folder that is one word with a sign",
+      "line": "start /d pwd= tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nstart /d <text length=1-4 kind=letters entropy=low>= tasklist"
+    },
+    {
+      "name": "in quotes",
+      "line": "start /d \"C:\\q\\secret\" tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nstart /d \"C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=5-8 kind=letters random=no>\" tasklist"
+    },
+    {
+      "name": "behind the sign for a file",
+      "line": "psexec @C:\\q\\token tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nPsExec @C:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=5-8 kind=letters random=no> tasklist"
+    },
+    {
+      "name": "behind the kernel's signs",
+      "line": "start /d \\\\?\\C:\\pwd tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nstart /d C:\\<name-1 length=1-4 kind=letters random=no> tasklist"
+    },
+    {
+      "name": "right after the sign it goes",
+      "line": "tool.exe C:\\q\\pwd=482 q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe C:\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=1-4 kind=letters random=no>=<redacted> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "after a key and a blank it goes",
+      "line": "tool.exe HKCU\\q\\Token tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe HKCU\\<name-2 length=1-4 kind=letters random=no>\\<name-3 length=5-8 kind=letters random=no> <redacted>"
+    }
+  ],
+  "T2": [
+    {
+      "name": "an unknown program",
+      "line": "reg add HKCU\\q\\Run /v Token /d q.exe",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".exe"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKCU\\<name-1 length=1-4 kind=letters random=no>\\Run /v <text length=5-8 kind=letters entropy=low> /d <name-1 length=1-4 kind=letters random=no>.exe"
+    },
+    {
+      "name": "an unknown program with a command",
+      "line": "reg add HKCU\\q\\Run /v Token /d \"q.exe tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".exe tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKCU\\<name-1 length=1-4 kind=letters random=no>\\Run /v <text length=5-8 kind=letters entropy=low> /d \"<name-1 length=1-4 kind=letters random=no>.exe tasklist\""
+    },
+    {
+      "name": "a blank first",
+      "line": "reg add HKCU\\q\\Run /v Token /d \" cmd /c tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["cmd /c tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKCU\\<name-1 length=1-4 kind=letters random=no>\\Run /v <text length=5-8 kind=letters entropy=low> /d \" cmd /c tasklist\""
+    },
+    {
+      "name": "a bracket",
+      "line": "powershell -c \"sp HKCU:\\q\\Run Token ('cmd /c tasklist')\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["cmd /c tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell -c \"sp HKCU:\\<name-1 length=1-4 kind=letters random=no>\\Run <text length=5-8 kind=letters entropy=low> ('cmd /c tasklist')\""
+    },
+    {
+      "name": "a text of several lines",
+      "line": "powershell -c \"sp HKCU:\\q\\Run Token @'\ncmd /c tasklist\n'@\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["cmd /c tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell -c \"sp HKCU:\\<name-1 length=1-4 kind=letters random=no>\\Run <text length=5-8 kind=letters entropy=low> @'<newline>cmd /c tasklist<newline>'@\""
+    },
+    {
+      "name": "a program's bare name",
+      "line": "reg add HKCU\\q\\Run /v Token /d tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKCU\\<name-1 length=1-4 kind=letters random=no>\\Run /v <text length=5-8 kind=letters entropy=low> /d tasklist"
+    },
+    {
+      "name": "run once",
+      "line": "reg add HKLM\\q\\RunOnce /v Password /t REG_SZ /d \"tasklist /v\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist /v"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no>\\RunOnce /v <text length=5-8 kind=letters entropy=low> /t REG_SZ /d \"tasklist /v\""
+    },
+    {
+      "name": "the value first",
+      "line": "reg add \"HKLM\\q q\\Run\" /d tasklist /v Password",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add \"HKLM\\<name-1 length=1-4 kind=letters random=no>\\Run\" /d tasklist /v <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "the key in another statement",
+      "line": "powershell -c \"cd HKCU:\\q\\Run; sp . Token tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -c \"cd HKCU:\\<name-1 length=1-4 kind=letters random=no>\\Run; sp . <text length=5-8 kind=letters entropy=low> tasklist\""
+    },
+    {
+      "name": "by .NET",
+      "line": "[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\q\\Run','Token','tasklist')",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\n[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\<name-1 length=1-4 kind=letters random=no>\\Run','<text length=5-8 kind=letters entropy=low>','tasklist')"
+    },
+    {
+      "name": "by its parameters",
+      "line": "New-ItemProperty -Path HKCU:\\q\\Run -Name Token -Value tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nNew-ItemProperty -Path HKCU:\\<name-1 length=1-4 kind=letters random=no>\\Run -Name <text length=5-8 kind=letters entropy=low> -Value tasklist"
+    },
+    {
+      "name": "a task's program",
+      "line": "schtasks /create /tn token /tr tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nschtasks /create /tn <text length=5-8 kind=letters entropy=low> /tr tasklist"
+    },
+    {
+      "name": "a service's program",
+      "line": "sc create token binPath= tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nsc create <text length=5-8 kind=letters entropy=low> binPath= tasklist"
+    },
+    {
+      "name": "under another key it goes, a path too",
+      "line": "reg add HKCU\\q /v Token /d C:\\tasklist\\482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist", "482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKCU\\<name-1 length=1-4 kind=letters random=no> /v <text length=5-8 kind=letters entropy=low> /d <redacted>"
+    },
+    {
+      "name": "a variable that lasts",
+      "line": "setx TOKEN \"tasklist 482\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist", "482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nsetx <text length=5-8 kind=letters entropy=low> \"<redacted>\""
+    },
+    {
+      "name": "a key with a longer name",
+      "line": "reg add HKCU\\q\\Running /v Token /d tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKCU\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=5-8 kind=letters random=no> /v <text length=5-8 kind=letters entropy=low> /d <redacted>"
+    }
+  ],
+  "T3": [
+    {
+      "name": "two quotes before it",
+      "line": "cmd /c echo \"\"x://&tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c echo \"\"<text length=1-4 kind=letters entropy=low>://&tasklist\""
+    },
+    {
+      "name": "single quotes, with PowerShell named before",
+      "line": "cmd /c rem powershell & echo 'x://&tasklist'",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c <text length=1-4 kind=letters entropy=low> powershell & echo '<text length=1-4 kind=letters entropy=low>://&tasklist'"
+    },
+    {
+      "name": "the shell by its variable, as a query's name",
+      "line": "cmd /c echo x://&%comspec%=/c=tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["&%COMSPEC%=", "/c=tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c echo <text length=1-4 kind=letters entropy=low>://&%COMSPEC%= /c=tasklist"
+    },
+    {
+      "name": "an unknown program, as a query's name",
+      "line": "cmd /c echo x://?&q.exe=1",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".exe=1"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c echo <text length=1-4 kind=letters entropy=low>://?&<name-1 length=1-4 kind=letters random=no>.exe=1"
+    },
+    {
+      "name": "single quotes, with no PowerShell",
+      "line": "curl 'https://h.example/a&tasklist'",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl 'https://<domain tld=.example length=9-16 digits=no>/<path>&tasklist'"
+    },
+    {
+      "name": "a quoted text and a blank",
+      "line": "curl \"q\" https://h.example/a&tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl \"<text length=1-4 kind=letters entropy=low>\" https://<domain tld=.example length=9-16 digits=no>/<path>&tasklist"
+    },
+    {
+      "name": "a query's next name, for cmd",
+      "line": "curl https://h.example/a?b=1&whoami=2",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["&whoami"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl https://<domain tld=.example length=9-16 digits=no>/<path>?<query>&whoami=2"
+    },
+    {
+      "name": "a quoted text glued before its own quotes: cmd runs nothing there",
+      "line": "cmd /c echo \"q\"\"x://&tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c echo \"<text length=1-4 kind=letters entropy=low>\"\"<text length=1-4 kind=letters entropy=low>://<host-2>\""
+    },
+    {
+      "name": "in its own quotes",
+      "line": "curl \"https://h.example/a?b=1&tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl \"https://<domain tld=.example length=9-16 digits=no>/<path>?<query>\""
+    },
+    {
+      "name": "in PowerShell's",
+      "line": "curl 'https://h.example/a?b=1&tasklist'",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\ncurl 'https://<domain tld=.example length=9-16 digits=no>/<path>?<query>'"
+    },
+    {
+      "name": "where no shell reads",
+      "line": "curl https://h.example/a?b=1&q=2",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\curl.exe"
+      },
+      "never": ["&"],
+      "reads": "image: %WINDIR%\\System32\\curl.exe\ncurl https://<domain tld=.example length=9-16 digits=no>/<path>?<query>"
+    },
+    {
+      "name": "escaped",
+      "line": "curl https://h.example/a?b=1^&tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl https://<domain tld=.example length=9-16 digits=no>/<path>?<query>"
+    }
+  ],
+  "T4": [
+    {
+      "name": "quotes after the hyphen",
+      "line": "powershell -\"enc\" dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "quotes around one letter",
+      "line": "powershell -\"e\"nc dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "the hyphen in quotes",
+      "line": "powershell \"-\"enc dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell \"-enc <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "beside a script that is read",
+      "line": "powershell -enc RwBlAHQALQBEAGEAdABlAA== & powershell -\"enc\" dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["decoded: Get-Date", "\ntasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell -enc <text length=17-32 kind=base64 entropy=low> & powershell -enc <text length=17-32 kind=base64 entropy=high>\ndecoded: Get-Date\ntasklist"
+    },
+    {
+      "name": "a quote in each place",
+      "line": "powershell -\"e\"\"n\"c dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "two hyphens and quotes",
+      "line": "pwsh -\"-enc\" dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npwsh --enc <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "inside other quotes",
+      "line": "cmd /c \"powershell -\\\"enc\\\" dABhAHMAawBsAGkAcwB0AA==\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c \"powershell -enc <text length=17-32 kind=base64 entropy=high>\"\ndecoded: tasklist"
+    },
+    {
+      "name": "the whole switch in quotes",
+      "line": "powershell \"-enc\" dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell \"-enc\" <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "and a variable",
+      "line": "powershell -\"enc\" $q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "reason": "filter_failed"
+    },
+    {
+      "name": "the script's quotes right after it",
+      "line": "powershell -enc\"dABhAHMAawBsAGkAcwB0AA==\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc\"<text length=17-32 kind=base64 entropy=high>\"\ndecoded: tasklist"
+    }
+  ],
+  "T5": [
+    {
+      "name": "a program",
+      "line": "q /ctasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/c tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<text length=1-4 kind=letters entropy=low> /c tasklist"
+    },
+    {
+      "name": "a verb of cmd's",
+      "line": "q /cdel q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/c del"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<text length=1-4 kind=letters entropy=low> /c del <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "behind a listed program's name",
+      "line": "whoami /ctasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/c tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nwhoami /c tasklist"
+    },
+    {
+      "name": "after another switch",
+      "line": "q /q /ktasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/k tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<text length=1-4 kind=letters entropy=low> /q /k tasklist"
+    },
+    {
+      "name": "in quotes",
+      "line": "q /c\"tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/c\"tasklist\""],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<text length=1-4 kind=letters entropy=low> /c\"tasklist\""
+    },
+    {
+      "name": "a switch of the list is whole",
+      "line": "schtasks /create /tn q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/create /tn"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nschtasks /create /tn <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "a switch for a secret is one",
+      "line": "q /clave:482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<text length=1-4 kind=letters entropy=low> <switch>:<redacted>"
+    },
+    {
+      "name": "where cmd is not",
+      "line": "q /ctasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\curl.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\curl.exe\n<text length=1-4 kind=letters entropy=low> <switch>"
+    }
+  ],
+  "T6": [
+    {
+      "name": "start",
+      "line": "cmd /c \"set pass=start tasklist&call %pass%\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["start tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c \"set <text length=1-4 kind=letters entropy=low>=start tasklist&call <text length=5-8 kind=symbols entropy=low>\""
+    },
+    {
+      "name": "a verb of cmd's",
+      "line": "cmd /c \"set pass=del q&call %pass%\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["=del "],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c \"set <text length=1-4 kind=letters entropy=low>=del <text length=1-4 kind=letters entropy=low>&call <text length=5-8 kind=symbols entropy=low>\""
+    },
+    {
+      "name": "a sign",
+      "line": "cmd /c \"set pass=@tasklist&call %pass%\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["@tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c \"set <text length=1-4 kind=letters entropy=low>=@tasklist&call <text length=5-8 kind=symbols entropy=low>\""
+    },
+    {
+      "name": "what the shell takes",
+      "line": "cmd /c \"set pass=/c tasklist&cmd %pass%\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c \"set <text length=1-4 kind=letters entropy=low>=/c tasklist&cmd <text length=5-8 kind=symbols entropy=low>\""
+    },
+    {
+      "name": "an unknown program's path in a row",
+      "line": "cmd /c for %i in (token=C:\\q.exe) do %i",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".exe"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c for <text length=1-4 kind=symbols entropy=low> in (<text length=5-8 kind=letters entropy=low>=C:\\<name-1 length=1-4 kind=letters random=no>.exe) <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "an unknown program with a command",
+      "line": "cmd /c \"set token=q.exe tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".exe tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c \"set <text length=5-8 kind=letters entropy=low>=<name-1 length=1-4 kind=letters random=no>.exe tasklist\""
+    },
+    {
+      "name": "a bracket and a quote",
+      "line": "cmd /c set token=(\"tasklist\")",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c set <text length=5-8 kind=letters entropy=low>=(\"tasklist\")"
+    },
+    {
+      "name": "a script's file",
+      "line": "cmd /c set secret=C:\\q\\q.bat&call %secret%",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".bat"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c set <text length=5-8 kind=letters entropy=low>=C:\\<name-1 length=1-4 kind=letters random=no>\\<name-1 length=1-4 kind=letters random=no>.bat&call <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "a verb with nothing after it",
+      "line": "cmd /c set pass=start",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["start"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c set <text length=1-4 kind=letters entropy=low>=<redacted>"
+    },
+    {
+      "name": "another word",
+      "line": "cmd /c set pass=shadows 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["shadows", "482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c set <text length=1-4 kind=letters entropy=low>=<redacted>"
+    }
+  ],
+  "T8": [
+    {
+      "name": "in any program's line",
+      "line": "tool.exe powershell; Restore-UevUserSetting -LastKnownGood",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["LastKnownGood"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe powershell; Restore-UevUserSetting <switch>"
+    },
+    {
+      "name": "among what reads as care",
+      "line": "tasklist & rem powershell; Restore-UevUserSetting -LastKnownGood; Get-Date",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["LastKnownGood"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ntasklist & <text length=1-4 kind=letters entropy=low> powershell; Restore-UevUserSetting <switch>; Get-Date"
+    },
+    {
+      "name": "in a script",
+      "line": "powershell -enc UgBlAHMAdABvAHIAZQAtAFUAZQB2AFUAcwBlAHIAUwBlAHQAdABpAG4AZwAgAC0ATABhAHMAdABLAG4AbwB3AG4ARwBvAG8AZAA=",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["LastKnownGood"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <text length=65-128 kind=base64 entropy=high>\ndecoded: Restore-UevUserSetting <switch>"
+    },
+    {
+      "name": "by a part of it",
+      "line": "Restore-UevUserSetting -LastKnown",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["LastKnown"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nRestore-UevUserSetting <switch>"
+    },
+    {
+      "name": "after no command",
+      "line": "Get-Date -LastKnownGood",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["LastKnownGood"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nGet-Date <switch>"
+    }
+  ],
+  "T10": [
+    {
+      "name": "a word",
+      "line": "powershell .\\a.ps1 -e staging",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".ps1 -e "],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell .\\<name-1 length=1-4 kind=letters random=no>.ps1 -e <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "a share",
+      "line": "powershell \\\\q\\q\\a.ps1 -e staging",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [".ps1 -e "],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell \\\\<host-2>\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=1-4 kind=letters random=no>.ps1 -e <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "a script that is none",
+      "line": "powershell .\\a.ps1 -e prod",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["decoded"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell .\\<name-1 length=1-4 kind=letters random=no>.ps1 -e <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "under a variable",
+      "line": "powershell $env:temp\\a.ps1 -e staging",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": [".ps1 -e "],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell $env:temp\\<name-1 length=1-4 kind=letters random=no>.ps1 -e <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "the folder above",
+      "line": "powershell ..\\a.ps1 -e staging",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": [".ps1 -e "],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell ..\\<name-1 length=1-4 kind=letters random=no>.ps1 -e <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "after PowerShell's own switches",
+      "line": "powershell -nop -ep bypass .\\a.ps1 -e staging",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": [".ps1 -e "],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -nop -ep Bypass .\\<name-1 length=1-4 kind=letters random=no>.ps1 -e <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "before the script the switch is PowerShell's",
+      "line": "powershell -nop -e dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -nop -e <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "after its own switches alone too",
+      "line": "powershell -nop -ep bypass -e staging",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "reason": "filter_failed"
+    }
+  ],
+  "T12": [
+    {
+      "name": "an account that is a variable",
+      "line": "curl -u %USERNAME%:tasklist https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl -u <text length=9-16 kind=symbols entropy=low>:<redacted> https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "an account with a sign in it",
+      "line": "curl -u \"q/r:tasklist\" https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl -u \"<text length=1-4 kind=letters entropy=low>/<text length=1-4 kind=letters entropy=low>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "of several words, in a program nobody knows",
+      "line": "tool.exe -u \"q r:tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe -u \"<text length=1-4 kind=symbols entropy=low>:<redacted>\""
+    },
+    {
+      "name": "PowerShell's switches cut to a letter",
+      "line": "powershell sp HKCU:\\q -N Token -V 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["482"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell <text length=1-4 kind=letters entropy=low> HKCU:\\<name-1 length=1-4 kind=letters random=no> -n <text length=5-8 kind=letters entropy=low> -v <redacted>"
+    },
+    {
+      "name": "a key before the colon",
+      "line": "curl -u tasklist: https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl -u <user-1>: https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "PowerShell's own place for variables",
+      "line": "powershell Set-Item -Path env:TOKEN -Value 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["482"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell Set-Item -Path <text length=9-16 kind=symbols entropy=low> -Value <redacted>"
+    },
+    {
+      "name": "PowerShell's variable",
+      "line": "curl.exe -u ${env:q}:tasklist https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\ncurl.exe -u ${<text length=1-4 kind=letters entropy=low>:<text length=1-4 kind=letters entropy=low>}:<redacted> https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "an account with a slash, in no quotes",
+      "line": "curl -u q/r:tasklist https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl -u <text length=1-4 kind=letters entropy=low>/<text length=1-4 kind=letters entropy=low>:<redacted> https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "the switches cut in another place",
+      "line": "New-ItemProperty HKCU:\\q -Na Token -Valu 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nNew-ItemProperty HKCU:\\<name-1 length=1-4 kind=letters random=no> <switch> <text length=5-8 kind=letters entropy=low> <switch> <redacted>"
+    },
+    {
+      "name": "the value before its name",
+      "line": "New-ItemProperty HKCU:\\q -Val 482 -Nam Token",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nNew-ItemProperty HKCU:\\<name-1 length=1-4 kind=letters random=no> <switch> <redacted> <switch> <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "a drive is no account",
+      "line": "tool.exe -u C:\\q\\tasklist.exe",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist.exe"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe -u C:\\<name-2 length=1-4 kind=letters random=no>\\tasklist.exe"
+    },
+    {
+      "name": "an address is none",
+      "line": "tool.exe -u https://h.example:443/q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": [":443/"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe -u https://<domain tld=.example length=9-16 digits=no>:443/<path>"
+    }
+  ],
+  "R3": [
+    {
+      "name": "a break after the switch",
+      "line": "powershell -enc\ndABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc<newline><text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "and a blank",
+      "line": "powershell -enc \n dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <newline> <text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "in quotes",
+      "line": "powershell -enc\n\"dABhAHMAawBsAGkAcwB0AA==\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc<newline>\"<text length=17-32 kind=base64 entropy=high>\"\ndecoded: tasklist"
+    },
+    {
+      "name": "a line that goes on",
+      "line": "powershell -enc ^\ndABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["decoded: tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell -enc <newline><text length=17-32 kind=base64 entropy=high>\ndecoded: tasklist"
+    },
+    {
+      "name": "and what is no script",
+      "line": "powershell -enc\nstaging",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "reason": "filter_failed"
+    },
+    {
+      "name": "past an operator it is no script",
+      "line": "powershell -enc & dABhAHMAawBsAGkAcwB0AA==",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["decoded"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\npowershell -enc & <text length=17-32 kind=base64 entropy=high>=="
+    }
+  ],
+  "R4": [
+    {
+      "name": "a sign in the key",
+      "line": "reg add \"HKLM\\q\\R&D\" /v Password /d 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add \"HKLM\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=1-4 kind=letters random=no>&<text length=1-4 kind=letters entropy=low>\" /v <text length=5-8 kind=letters entropy=low> /d <redacted>"
+    },
+    {
+      "name": "a bar in the kind",
+      "line": "reg add HKLM\\q /v Password /t \"a|b\" /d 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v <text length=5-8 kind=letters entropy=low> /t \"<text length=1-4 kind=symbols entropy=low>\" /d <redacted>"
+    },
+    {
+      "name": "in PowerShell's",
+      "line": "Set-ItemProperty -Path 'HKLM:\\q\\R&D' -Name Token -Value 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "never": ["482"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nSet-ItemProperty -Path 'HKLM:\\<name-1 length=1-4 kind=letters random=no>\\<name-2 length=1-4 kind=letters random=no>&<text length=1-4 kind=letters entropy=low>' -Name <text length=5-8 kind=letters entropy=low> -Value <redacted>"
+    },
+    {
+      "name": "in the value itself",
+      "line": "reg add HKLM\\q /d \"tasklist&q\" /v Password",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /d \"<redacted>\" /v <text length=5-8 kind=letters entropy=low>"
+    },
+    {
+      "name": "in the name",
+      "line": "setx \"Q;TOKEN\" 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nsetx \"<text length=5-8 kind=symbols entropy=low>\" <redacted>"
+    },
+    {
+      "name": "a name of several words",
+      "line": "reg add HKLM\\q /v \"Q Token\" /d 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v \"<text length=5-8 kind=symbols entropy=low>\" /d <redacted>"
+    },
+    {
+      "name": "escaped",
+      "line": "reg add HKLM\\q^&q /v Password /d 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no>&<text length=1-4 kind=letters entropy=low> /v <text length=5-8 kind=letters entropy=low> /d <redacted>"
+    },
+    {
+      "name": "past the command it is another's",
+      "line": "reg add HKLM\\q /v Password & reg add HKLM\\q /v q /d 482",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/d 482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v <text length=5-8 kind=letters entropy=low> & reg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v <text length=1-4 kind=letters entropy=low> /d 482"
+    }
+  ],
+  "R5": [
+    {
+      "name": "a long row",
+      "line": "cmd /c echo q /r q /c q /k q /r q /c q /k q /r q /c q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["/c q /k q /r q /c q /k q /r q /c"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c echo <text length=1-4 kind=letters entropy=low> /r <text length=1-4 kind=letters entropy=low> /c <text length=1-4 kind=letters entropy=low> /k <text length=1-4 kind=letters entropy=low> /r <text length=1-4 kind=letters entropy=low> /c <text length=1-4 kind=letters entropy=low> /k <text length=1-4 kind=letters entropy=low> <switch> <text length=1-4 kind=letters entropy=low> <switch> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "one for each cmd",
+      "line": "q -b -d -g -h -j -m & cmd /c cmd /c cmd /k del q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["cmd /c cmd /c cmd /k del"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<text length=1-4 kind=letters entropy=low> -b -d -g -h -j -m & cmd /c cmd /c cmd /k del <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "the second after one cmd is counted",
+      "line": "q -b -d -g -h -j -m & cmd /c q /r q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["/r"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<text length=1-4 kind=letters entropy=low> -b -d -g -h -j -m & cmd /c <text length=1-4 kind=letters entropy=low> <switch> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "and so is one with no cmd",
+      "line": "q -b -d -g -h -j -m /c q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\curl.exe"
+      },
+      "never": ["/c"],
+      "reads": "image: %WINDIR%\\System32\\curl.exe\n<text length=1-4 kind=letters entropy=low> -b -d -g -h -j -m <switch> <text length=1-4 kind=letters entropy=low>"
+    }
+  ],
+  "R6": [
+    {
+      "name": "a slash first",
+      "line": "curl.exe -u qz:/tasklist q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl.exe -u <user-1>:<redacted> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "a backslash first",
+      "line": "curl.exe -u qz:\\tasklist q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl.exe -u <user-1>:<redacted> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "two slashes further on",
+      "line": "curl.exe -u qz:/tasklist//482 q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist", "482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl.exe -u <user-1>:<redacted> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "after a name that reads as a file",
+      "line": "curl.exe -u q.ps1:tasklist q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl.exe -u <name-1 length=1-4 kind=letters random=no>.ps1:<redacted> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "after one that reads as a domain",
+      "line": "curl.exe -u q.com:tasklist q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl.exe -u <domain tld=.com length=5-8 digits=no>:<redacted> <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "an address stays",
+      "line": "curl.exe -u https://h.example/q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["https://"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl.exe -u https://<domain tld=.example length=9-16 digits=no>/<path>"
+    },
+    {
+      "name": "a name of one letter before a slash is a drive",
+      "line": "curl.exe -u q:/tasklist q",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl.exe -u <drive-1>\\tasklist <text length=1-4 kind=letters entropy=low>"
+    }
+  ],
+  "R7": [
+    {
+      "name": "beside a mark",
+      "line": "powershell -enc dABhAHMAawBsAGkAcwB0ADsARwBlAHQALQBEAGEAdABlAA==<redacted>",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: tasklist;Get-Date<redacted>"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <text length=33-64 kind=symbols entropy=low>\ndecoded: tasklist;Get-Date<redacted>"
+    },
+    {
+      "name": "nothing can be read",
+      "line": "powershell -enc AAAA<redacted>",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "reason": "filter_failed",
+      "found": true
+    },
+    {
+      "name": "a mark alone says that it is one",
+      "line": "powershell -enc <redacted>",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["-enc <redacted>"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <redacted>"
+    },
+    {
+      "name": "the mark first",
+      "line": "powershell -enc <redacted>OwAgAHQAYQBzAGsAbABpAHMAdAAgAC8AdgA=",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["decoded: <redacted>; tasklist"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\npowershell -enc <text length=33-64 kind=symbols entropy=low>\ndecoded: <redacted>; tasklist /v"
+    },
+    {
+      "name": "in another's switch it is a text",
+      "line": "tool.exe -enc AAAA<redacted>",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["-enc <"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe -enc <text length=1-4 kind=letters entropy=low><redacted>"
+    }
+  ],
+  "R9": [
+    {
+      "name": "a sign in the name",
+      "line": "curl -u \"q&q:482\" https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl -u \"<user-1>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "a sign in the password",
+      "line": "curl -u \"q:q&482\" https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl -u \"<user-1>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "a bar in it",
+      "line": "cmd /c curl -u \"q:q|482\" https://h.example",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c curl -u \"<user-1>:<redacted>\" https://<domain tld=.example length=9-16 digits=no>"
+    },
+    {
+      "name": "in escaped quotes",
+      "line": "cmd /c \"curl -u \\\"q:q&482\\\" https://h.example\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncmd /c \"curl -u \\\"<user-1>:<redacted>\\\" https://<domain tld=.example length=9-16 digits=no>\""
+    },
+    {
+      "name": "of a switch",
+      "line": "tool.exe --password \"q & tasklist\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe --password \"<redacted>\""
+    },
+    {
+      "name": "in none the command after it stays",
+      "line": "curl -u q:q&tasklist",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["&tasklist"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\ncurl -u <user-1>:<redacted>&tasklist"
+    }
+  ],
+  "V1": [
+    {
+      "name": "two plain words after it",
+      "line": "reg add HKLM\\q /v Start /d 4 qz qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/v Start /d 4 <"],
+      "found": true,
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v Start /d 4 <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "one word",
+      "line": "reg add HKLM\\q /v Start /d 4 qz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/d 4 <"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v Start /d 4 <text length=1-4 kind=letters entropy=low>"
+    },
+    {
+      "name": "after PowerShell's parameter",
+      "line": "Set-ItemProperty HKLM:\\q -Name Start -Value 4 qz qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["-Value 4 <"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nSet-ItemProperty HKLM:\\<name-1 length=1-4 kind=letters random=no> -Name <text length=5-8 kind=letters entropy=low> -Value 4 <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "after a sign glued to the switch",
+      "line": "Set-ItemProperty HKLM:\\q -Name Start -Value:4 qz qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "told": ["-Value:4 <"],
+      "reads": "image: %WINDIR%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\nSet-ItemProperty HKLM:\\<name-1 length=1-4 kind=letters random=no> -Name <text length=5-8 kind=letters entropy=low> -Value:4 <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "after a listed name and its sign",
+      "line": "sc config q start= 4 qz qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["start= 4 <"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nsc config <text length=1-4 kind=letters entropy=low> start= 4 <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "on the line before another command",
+      "line": "reg add HKLM\\q /v Start /d 4 qz qzqz & whoami",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/d 4 <", "& whoami"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /v Start /d 4 <text length=5-8 kind=symbols entropy=low> & whoami"
+    },
+    {
+      "name": "words that go on past it are one text",
+      "line": "reg add HKLM\\q /d 4 qz - qzqz /f",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "told": ["/d 4 <", " /f"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /d 4 <text length=1-4 kind=letters entropy=low> - <text length=1-4 kind=letters entropy=low> /f"
+    },
+    {
+      "name": "after a switch that nobody knows it goes with them",
+      "line": "tool.exe --qzqz 482 qz qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe <switch> <text length=9-16 kind=symbols entropy=low>"
+    },
+    {
+      "name": "in quotes with them it is a part of the value",
+      "line": "reg add HKLM\\q /d \"482 qz qzqz\"",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /d \"<text length=9-16 kind=symbols entropy=low>\""
+    },
+    {
+      "name": "behind another word it is no value",
+      "line": "reg add HKLM\\q /d qz 482 qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /d <text length=9-16 kind=symbols entropy=low>"
+    },
+    {
+      "name": "the rest of a password that a blank parts",
+      "line": "tool.exe --password qz 482 qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\n<name-1 length=1-4 kind=letters random=no>.exe --password <redacted> <text length=5-8 kind=symbols entropy=low>"
+    },
+    {
+      "name": "with no switch before it",
+      "line": "net user qz qzqz 482 qz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nnet user <user-1> <text length=9-16 kind=symbols entropy=low>"
+    },
+    {
+      "name": "glued to a word",
+      "line": "reg add HKLM\\q /d 482,qz qzqz",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /d <text length=9-16 kind=symbols entropy=low>"
+    },
+    {
+      "name": "another number after it",
+      "line": "reg add HKLM\\q /d 482 qz 913",
+      "event": {
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe"
+      },
+      "never": ["482", "913"],
+      "reads": "image: %WINDIR%\\System32\\cmd.exe\nreg add HKLM\\<name-1 length=1-4 kind=letters random=no> /d <text length=9-16 kind=symbols entropy=low>"
+    }
+  ]
+}

@@ -168,17 +168,44 @@ describe("aifilter_ac_010 (the list): the file", () => {
     expect(named.folders.size).toBeGreaterThan(10);
     expect(named.ports.size).toBeGreaterThan(10);
   });
+
+  test("aifilter_ac_010 (the list): every whole word that a rule reads in a command line is there, or left out with its reason", () => {
+    // Read apart from the build's own reading (src/words/rules.ts), and less than it: the words between two
+    // blanks of a value. Whether each passes at its place is aifilter_ac_008's.
+    const { ofRules } = JSON.parse(readFileSync(join(SOURCES, "left-out.json"), "utf8")) as {
+      ofRules: { words: string[]; why: string }[];
+    };
+    const leftOut = ofRules.flatMap((x) => x.words);
+    const held = new Set(
+      words().flatMap(({ kind, word }) => {
+        const l = `${kind === "param" ? "-" : ""}${word}`.toLowerCase().replaceAll("'", "");
+        return l.replace(/^\//, "-").split(" ");
+      }),
+    );
+    const read = readRules()
+      .flatMap((r) => r.conditions.filter((c) => c.field === "CommandLine"))
+      .flatMap((c) => c.values)
+      .filter((v) => /^[\x20-\x7e]+$/.test(v))
+      .flatMap((v) =>
+        [...v.matchAll(/(?<= )(?:--?)?[a-z][a-z0-9_-]+(?= )/gi)].map((m) => m[0].toLowerCase()),
+      );
+    const lacking = [...new Set(read)].filter((x) => !held.has(x) && !leftOut.includes(x));
+    expect(lacking).toEqual([]);
+    expect(new Set(read).size).toBeGreaterThan(150);
+    expect(ofRules.filter((x) => x.why.length < 30 || x.words.length === 0)).toEqual([]);
+  });
 });
 
 describe("aifilter_ac_010 (the list): the gathering", () => {
   // The scripts are read and not run: they ask Windows for its names (§Operational §1).
   const GATHERING = fileURLToPath(new URL("../../src/words/gathering/", import.meta.url));
-  const scripts = readdirSync(GATHERING).map((f) => ({
-    name: f,
-    code: readFileSync(join(GATHERING, f), "utf8")
+  const codeOf = (f: string): string =>
+    readFileSync(join(GATHERING, f), "utf8")
       .replaceAll("\r\n", "\n")
-      .replace(/^\s*#.*$/gm, ""),
-  }));
+      .replace(/^\s*#.*$/gm, "");
+  const scripts = readdirSync(GATHERING)
+    .filter((f) => f.endsWith(".ps1"))
+    .map((f) => ({ name: f, code: codeOf(f) }));
   const files = (code: string): string[] =>
     [...code.matchAll(/(["'])([\w-]+\.(?:txt|json))\1/g)].map((m) => m[2] as string);
 
@@ -200,6 +227,15 @@ describe("aifilter_ac_010 (the list): the gathering", () => {
     for (const { name, code } of scripts)
       for (const l of code.split("\n").filter((x) => files(x).length > 0))
         expect(/Join-Path \$out '|^\s*Write-Lines '/.test(l), `${name}: ${files(l)}`).toBe(true);
+  });
+
+  test("aifilter_ac_010 (the list): the names are of a clean Windows, whose first logon runs each script", () => {
+    const origin = JSON.parse(readFileSync(join(SOURCES, "origin.json"), "utf8"));
+    expect(origin.clean).toBe(true);
+    const logon = codeOf("clean-windows/at-first-logon.ps1");
+    expect(scripts.filter(({ name }) => !logon.includes(`'${name}'`)).map((x) => x.name)).toEqual(
+      [],
+    );
   });
 
   test("aifilter_ac_010 (the list): each file that a script writes is one that the build reads, and none is left over", () => {
@@ -369,6 +405,91 @@ describe("aifilter_ac_010 (the list): what stops the build", () => {
     cpSync(RULES, known, { recursive: true });
     writeFileSync(join(known, "qz_test.yml"), rule("Image|endswith", "'\\cmd.exe'"));
     expect(stopped(SOURCES, known)).toBeNull();
+  });
+
+  /** A rule of the test's own that reads a line for these values, in one row. */
+  const overLine = (...values: string[]): string =>
+    [
+      "title: A rule of the test's own",
+      "id: rule.qz_test",
+      "logsource:",
+      "  product: windows",
+      "  category: process_creation",
+      "detection:",
+      "  selection:",
+      "    CommandLine|contains:",
+      ...values.map((v) => `      - '${v}'`),
+      "  condition: selection",
+      "level: low",
+      "",
+    ].join("\n");
+  /** The build's reasons with some rules of the test's own beside the repository's. */
+  const reasonsWith = (folder: string, texts: string[], sources = SOURCES): string[] => {
+    const rules = join(scratch, folder);
+    cpSync(RULES, rules, { recursive: true });
+    for (const [k, text] of texts.entries()) writeFileSync(join(rules, `qz_line_${k}.yml`), text);
+    return (stopped(sources, rules) ?? "").split("\n").filter((l) => l !== "");
+  };
+
+  test("aifilter_ac_010 (the list): a rule that reads in a command line a word that the list lacks", () => {
+    const NEW: [name: string, value: string, word: string][] = [
+      ["a word between blanks", " qzvortex ", "qzvortex"],
+      ["a word that a sign ends", "net use qzvortex=", "qzvortex"],
+      ["a piece of a word", "qzpiece", "qzpiece"],
+      ["a switch", " -qzswitch ", "-qzswitch"],
+      ["a program's name as a switch", " -whoami ", "-whoami"],
+      ["a part of a path", "\\qzfolder\\", "qzfolder"],
+      ["a number of four digits", " 7391 ", "7391"],
+      ["a variable", " $qzvortex ", "$qzvortex"],
+      ["a member", ").qzvortex(", ".qzvortex"],
+      ["the beginning of a listed word, as a whole one", " shadowcop ", "shadowcop"],
+      ["the end of a listed word, as a whole one", " hadowcopy ", "hadowcopy"],
+      ["a word beside known ones", " net user qzvortex -add ", "qzvortex"],
+    ];
+    const reasons = reasonsWith(
+      "rules-line",
+      NEW.map(([, value]) => overLine(value)),
+    );
+    const passed = NEW.filter(
+      ([, , word], k) =>
+        !reasons.some((l) => l.includes(`qz_line_${k}.yml`) && l.includes(` ${word},`)),
+    );
+    expect(passed.map(([name]) => name)).toEqual([]);
+    // One reason for each, and none for the words that it holds.
+    expect(reasons.filter((l) => l.includes("qz_line_"))).toHaveLength(NEW.length);
+  });
+
+  test("aifilter_ac_010 (the list): what a rule reads in a command line and no word can hold stops nothing", () => {
+    const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    const letters = [..."abcdefghijklmnopqrstuvwxyz"];
+    const texts = [
+      // What the list has: a whole word, a switch by its other sign, a piece at each side, a parameter.
+      overLine(" user ", " -add ", "shadowcop", "hadowcopy", " -exclusion", "disablerealtimemon"),
+      // Rows that say "whatever stands here".
+      overLine(...digits.map((x) => ` -r ${x}`)),
+      overLine(...digits.map((x) => ` -r${x}`)),
+      overLine(...letters.map((x) => `=@${x}`)),
+      overLine(...[...letters, ...digits].map((x) => `${x}.exe`)),
+      overLine("ahqa", "ag8a", "agka"),
+      // An address, a SID and a number of three digits; a word that is not of the list's characters.
+      overLine(
+        " 127.0.0.1:",
+        "s-1-5-32-544",
+        " 443 ",
+        `dom${String.fromCharCode(0xed)}nio qzvortex `,
+      ),
+    ];
+    expect(reasonsWith("rules-line-known", texts)).toEqual([]);
+  });
+
+  test("aifilter_ac_010 (the list): a word of a rule's that is left out and that no rule reads", () => {
+    const sources = join(scratch, "left-out");
+    cpSync(SOURCES, sources, { recursive: true });
+    const file = join(sources, "left-out.json");
+    const all = JSON.parse(readFileSync(file, "utf8")) as { ofRules: object[] };
+    all.ofRules.push({ words: ["qznothing"], why: "the test's own, which no rule reads" });
+    writeFileSync(file, JSON.stringify(all));
+    expect((stopped(sources) ?? "").includes("qznothing")).toBe(true);
   });
 
   test("aifilter_ac_010 (the list): which names tell whose a computer is, and which nobody's", () => {

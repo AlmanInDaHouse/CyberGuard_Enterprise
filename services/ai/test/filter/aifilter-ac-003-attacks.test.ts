@@ -12,12 +12,14 @@ import {
   fixture,
   launch,
   line,
+  says,
   textOf,
   wrong,
 } from "./support.js";
 
 // SPEC-038, aifilter_ac_003: the eight findings of the first attack and the nine of the second (ADR-0024,
-// *Evidence*), one test each, with the attackers' cases and others of the same shape.
+// *Evidence*), and those of the third (the Amendment 2026-12-29), one test each, with the attackers' cases and
+// others of the same shape.
 
 interface Case {
   name: string;
@@ -54,6 +56,19 @@ interface Second {
 }
 const ONE = fixture<First>("first-attack.json");
 const TWO = fixture<Second>("second-attack.json");
+/** A case of the third attack: what the text must say, what must not leave, or why the event gives no text. */
+interface Third extends Case {
+  told?: string[];
+  never?: string[];
+  reason?: string;
+  event?: Partial<AiEvent>;
+  /** The text as it is, read by a person once. */
+  reads?: string;
+  /** One of the attacker's or of the reviewer's own; the rest are its neighbours. */
+  found?: true;
+}
+const THREE = fixture<Record<string, Third[]>>("third-attack.json");
+const FOUR = fixture<Record<string, Third[]>>("fourth-attack.json");
 
 const act = (typed: string, over?: Partial<AiEvent>): string => actOf(launch(typed, over));
 const twoActs = (c: Pair): boolean => act(c.lines[0]) !== act(c.lines[1]);
@@ -282,4 +297,87 @@ describe("aifilter_ac_003 (the second attack's findings)", () => {
   test("aifilter_ac_003 (second, 9): a switch in capitals is another switch, in the act and not in the text", () => {
     expect(wrong(TWO.cases, (c) => twoActs(c) && oneText(c))).toEqual([]);
   });
+});
+
+describe("aifilter_ac_003 (the third attack's findings)", () => {
+  /** What an event says of its line, its scripts and, when the case is of it, its image. */
+  const said = (c: Third): string => {
+    const text = textOf(launch(c.line, c.event));
+    const [own, decoded] = [field(text, "command_line"), field(text, "decoded")];
+    return [
+      ...(c.event === undefined ? [] : [`image: ${field(text, "image")}`]),
+      own,
+      ...(decoded === "" ? [] : [`decoded: ${decoded}`]),
+    ].join("\n");
+  };
+  const isRight = (c: Third): boolean => {
+    if (c.reason !== undefined) {
+      const r = filterEvent(launch(c.line, c.event), FACTS);
+      return !r.sent && r.reason === c.reason;
+    }
+    const text = said(c).replace(/<newline>/g, "\n");
+    const left = text.replace(PLACEHOLDER, " ").toLowerCase();
+    return (
+      (c.told ?? []).every((w) => text.toLowerCase().includes(w.toLowerCase())) &&
+      (c.never ?? []).every((w) => !says(left, w)) &&
+      (c.reads === undefined || said(c) === c.reads)
+    );
+  };
+  const ABOUT: Record<string, string> = {
+    S1: "what says yes or no stands only as the value of a parameter, after a command that takes it",
+    H1: "a script in base64 is read whole, as PowerShell gets it, or the event gives no text",
+    H2: "the script is looked for past the quotes, commas and brackets before it",
+    H3: "a script is read whatever its alphabet",
+    H4: "a command after an `&` is no part of an address nor of a computer's name",
+    H5: "in quotes a program with no ending has its words",
+    H6: "a program by its path with no ending is told as the file it is",
+    H7: "a program that a variable holds is told, whatever the variable is called",
+    H8: "a program's switches are its own, and not a later command's",
+    H9: "a command glued to cmd's switch is told",
+    H10: "a group that every Windows or every domain has is told by its name, and a person's SID is not",
+    H12: "cmd's own switch spends no letter",
+    L1: "a password after an account goes whole, however the account is written",
+    L2: "the value of a secret goes when its name is another argument",
+    L3: "a tool's own switch for a secret, by either lead",
+    L4: "a computer is one behind each of the kernel's names for the network",
+    C1: "the last part of a path or of a key that names a secret hides what follows",
+    F3: "nothing before a key is left out in silence",
+  };
+  const ABOUT_FOUR: Record<string, string> = {
+    T1: "what follows a folder named as a secret, after a blank, is another argument",
+    T2: "what a key of the registry runs is told, whatever its value is called",
+    T3: "an address is held by the quotes that are open there, and by no others",
+    T4: "the switch for a script is read without its quotes",
+    T5: "a command glued to cmd's switch is told when the image alone says that it is cmd",
+    T6: "what cmd's variable holds and a command begins is told",
+    T8: "no parameter says that something is known good",
+    T10: "the switches of a script are its own",
+    T12: "a password after an account goes whatever the account is made of",
+    R3: "a line break before a script is a blank",
+    R4: "a name and its value are of one command, whatever signs its quotes hold",
+    R5: "of cmd's switch that says that a command follows, one is spared for each cmd",
+    R6: "a password that begins by a slash is one",
+    R7: "what is read of a script with a mark is told beside it, or nothing is",
+    R9: "a value in quotes goes to their end",
+    V1: "a short number that is the value of a listed switch is told, whatever words come after it",
+  };
+  for (const [name, cases, about] of [
+    ["third", THREE, ABOUT],
+    ["fourth", FOUR, ABOUT_FOUR],
+  ] as const) {
+    test(`aifilter_ac_003 (${name}): every finding has its own cases, and three or more beside them`, () => {
+      expect(Object.keys(cases).sort()).toEqual(Object.keys(about).sort());
+      const all = Object.entries(cases);
+      const asks = (c: Third): boolean => (c.reason ?? c.told ?? c.never) !== undefined;
+      expect(all.flatMap(([, l]) => l.filter((c) => !asks(c)))).toEqual([]);
+      const own = (l: Third[]): number => l.filter((c) => c.found === true).length;
+      expect(all.filter(([, l]) => own(l) < 1 || l.length - own(l) < 3).map(([id]) => id)).toEqual(
+        [],
+      );
+    });
+    for (const [id, what] of Object.entries(about))
+      test(`aifilter_ac_003 (${name}, ${id}): ${what}`, () => {
+        expect(wrong(cases[id] ?? [], isRight)).toEqual([]);
+      });
+  }
 });

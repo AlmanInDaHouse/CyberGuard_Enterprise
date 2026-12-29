@@ -6,7 +6,7 @@ import { isIP } from "node:net";
 import { OTHER } from "../closed/language.js";
 import { WORDS } from "../words/index.js";
 import { type Told, original } from "./act.js";
-import { addressKind, isSid, sidKind } from "./addresses.js";
+import { addressKind, groupOf, isSid, sidKind } from "./addresses.js";
 import { describe } from "./characters.js";
 import type { AiEvent, EventClass } from "./index.js";
 import type { LineOptions } from "./line.js";
@@ -95,7 +95,7 @@ class Reading {
     const kind = isSid(sid) ? sidKind(sid, this.own) : null;
     this.act.numbered("sid", sid, ` ${kind ?? "other"}`);
     this.hole(field, sid, (e) => e.numbered("sid", sid, ` ${kind ?? "other"}`));
-    return kind === null ? sid : ["kind", kind];
+    return kind === null || groupOf(sid) !== null ? sid : ["kind", kind];
   }
 
   /** A port: its number when it may be told, else a word that says why it is not (§2, *Ports*). */

@@ -29,6 +29,8 @@ export interface List {
   environment: Words;
   /** By the tool the words come after. */
   after: Record<string, Words>;
+  /** The tool whose words a word brings, when it is no name of the tool. */
+  sameAfter: Words;
   /** By the program that takes the switch. */
   takes: Record<string, Words>;
   /** By PowerShell's command, its parameters with a blank between. */
