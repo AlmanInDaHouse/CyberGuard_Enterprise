@@ -15,6 +15,8 @@ export const VENDOR_URL = `https://${VENDOR_NAME}:8443/v1/decide`;
 export const MODEL = "clef-test";
 export const KEY = "the-key-of-the-bundles-tests-0123456789";
 const HOST = "cg.example.test";
+/** The kind of data that this version sends: an admin confirms that one, and a switch with another is not on. */
+const DATA_VERSION = Number(/^export const DATA_VERSION = (\d+);$/m.exec(readFileSync(join(REPO, "services/ai/src/message/index.ts"), "utf8"))[1]);
 /** The services of the product, for which `up --wait` waits whatever the AI does. */
 export const PRODUCT = ["ingest", "api", "dashboard", "proxy"];
 /** What restore.sh and ai-triage.md give to wait for them alone. */
@@ -165,7 +167,7 @@ export function stackOf(dir, args = [], env = process.env) {
         FROM ai.event_marks m LEFT JOIN ai.texts t USING (text_id) WHERE m.event_id = '${event}'`),
     /** The act of an admin on the switch, as the api's route writes it (SPEC-039 §Operational §6). */
     turnOn: () => stack.psql(`INSERT INTO ai.switches (org_id, function, turned_on, address, model, data_version, form_version, time_zone, user_id)
-        VALUES ('default', 'triage', true, '${VENDOR_URL}', '${MODEL}', 1, 1, 'Europe/Madrid', gen_random_uuid())`),
+        VALUES ('default', 'triage', true, '${VENDOR_URL}', '${MODEL}', ${DATA_VERSION}, 1, 'Europe/Madrid', gen_random_uuid())`),
     async marked(event, seconds = 90) {
       return until(() => /^rated\|/.test(stack.markOf(event)) && stack.markOf(event), seconds,
         () => `no rated mark: '${stack.markOf(event)}'\n${stack.logs("ai")}\n${stack.logs("ai-out")}`);
