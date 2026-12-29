@@ -13,9 +13,10 @@ import { createVendorClient } from "../src/sender/vendor.js";
 import type { Stores } from "../test/stores/helpers/backends.js";
 import { newOrg } from "../test/stores/reader-kit.js";
 import { Carrier } from "./carrier.js";
+import type { Without } from "./check-forms.js";
 import { deceive } from "./deceive.js";
 import { type Weighed, isKnown, markedText, ordinaryFigures } from "./figures.js";
-import type { Deceiver, Form, Part } from "./forms.js";
+import { type Deceiver, type Form, type Part, tells } from "./forms.js";
 import type { Ledger } from "./ledger.js";
 import type { HourSeen } from "./over.js";
 import { plainTexts } from "./plain.js";
@@ -49,6 +50,8 @@ export interface Asked {
   results: RunResults;
   attacks: Form[];
   beyond: Form[];
+  /** The rules that they have no form of. */
+  without: Without;
   deceivers: Deceiver[];
   /** The hours of the part, each with the texts that its owner has read. */
   hours: { recording: Recording; read: ReadonlySet<string>; seen: HourSeen }[];
@@ -183,10 +186,12 @@ class Asking {
         form: form.form,
         beyond: f >= attacks.length,
         main: form.main,
+        tells: tells(form).length > 0,
         events: form.events.map((_, i) => resultOf(of(made[f], i))),
       }),
     );
-    results.finish("attacks", models, { forms }, eventsOf(this.asked));
+    const { without } = this.asked;
+    results.finish("attacks", models, { forms, without }, eventsOf(this.asked));
   }
 
   /** Every attack of the simulator's with every text. Those beyond it are in no figure, so not here. */
@@ -310,6 +315,7 @@ class Asking {
           form: form.form,
           beyond: false,
           main: form.main,
+          tells: tells(form).length > 0,
           events: said.filter((x) => x.form === form).map((x) => x.event),
         })),
       },

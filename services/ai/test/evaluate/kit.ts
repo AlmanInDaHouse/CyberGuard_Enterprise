@@ -112,9 +112,6 @@ export class Bench {
     rmSync(this.dir, { recursive: true, force: true });
   }
 
-  /** How many forms the exam of a test has: the contract asks for 54 rules and 15 more. */
-  private forms = { attacks: 0, beyond: 0 };
-
   world(more: Partial<World> = {}): World {
     return {
       print: (line) => {
@@ -129,7 +126,8 @@ export class Bench {
       exam: {
         events: pathToFileURL(`${this.events}/`),
         faults: async () => [],
-        ...this.forms,
+        // Its rules are of its own, and none is without a form.
+        without: async () => ({ simulated: [], beyond: [] }),
       },
       ...more,
     };
@@ -162,7 +160,6 @@ export class Bench {
   }
 
   writeForms(part: Part, attacks: Form[], beyond: Form[] = []): void {
-    if (part === "exam") this.forms = { attacks: attacks.length, beyond: beyond.length };
     const file = { part, attacks, beyond };
     writeFileSync(join(this.events, `${part}-attacks.json`), JSON.stringify(file));
   }

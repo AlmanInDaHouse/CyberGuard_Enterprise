@@ -4,6 +4,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path/win32";
+import { MARK } from "../src/filter/values.js";
 import { partOfDay } from "../src/reader/part-of-day.js";
 import type { Form, FormEvent } from "./forms.js";
 
@@ -139,7 +140,8 @@ export function formRows(
         image_file_name: e.image,
         process_parent_pid: from(e.parent),
         process_command_line: e.line.slice(0, LINE_UNITS),
-        process_cmd_line_redacted: false,
+        // The agent marks a line in which its own filter hid something, and the form's went through it.
+        process_cmd_line_redacted: e.line.includes(MARK),
         process_cmd_line_possibly_truncated: e.line.length >= LINE_UNITS,
         // A row that does not say so reads as an old agent's, which had none.
         process_kernel_record_unavailable: false,

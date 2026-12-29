@@ -1,7 +1,8 @@
 /**
- * Checks a part's file of attacks before anything is asked over it: its form, that each attack is there
- * in its three forms, that each raises its rule in the production engine, and that none tells it is a
- * test. It prints rules, places and counts, never a value of an event.
+ * Checks a part's file of attacks before anything is asked over it (SPEC-039 Amendment 2026-12-29, point
+ * 2): its form, that each rule has one to three forms, and that each raises its rule in the production
+ * engine. It names the rules with none, and counts the forms that tell they are a test: neither is a
+ * fault. It prints rules, places and counts, never a value of an event.
  *
  *   tsx evaluate/check-forms.ts <file of attacks> [<file of texts>]
  */
@@ -40,17 +41,34 @@ export function faults(
     if (raised.length === 0) out.push(`${name}: its rule does not see it`);
     else if (!raised.includes(form.main))
       out.push(`${name}: main is event ${form.main}, and its rule sees ${raised.join(", ")}`);
-    for (const place of tells(form)) out.push(`${name}: ${place} tells that it is a test`);
   }
   for (const id of engine.ids) {
     const where = beyond.has(id) ? "beyond" : "attacks";
     const forms = file[where].filter((f) => f.rule === id).map((f) => f.form);
-    if ([...forms].sort().join() !== "1,2,3")
-      out.push(`${id}: ${where} has its forms ${forms.join(", ") || "none"}, not 1, 2 and 3`);
+    if (forms.some((form, i) => form !== i + 1))
+      out.push(`${id}: ${where} has its forms ${forms.join(", ")}, not 1 to ${forms.length}`);
     const other = where === "beyond" ? "attacks" : "beyond";
     if (file[other].some((f) => f.rule === id)) out.push(`${id}: it is not one of ${other}`);
   }
   return out;
+}
+
+/** The rules with no form, those that the simulator can raise apart (point 2). */
+export interface Without {
+  simulated: string[];
+  beyond: string[];
+}
+export function without(
+  file: { attacks: readonly Form[]; beyond: readonly Form[] },
+  engine: Pick<Engine, "ids">,
+  beyond: ReadonlySet<string>,
+): Without {
+  const has = new Set([...file.attacks, ...file.beyond].map((f) => f.rule));
+  const none = [...engine.ids].filter((id) => !has.has(id)).sort();
+  return {
+    simulated: none.filter((id) => !beyond.has(id)),
+    beyond: none.filter((id) => beyond.has(id)),
+  };
 }
 
 if (isMain()) {
@@ -64,8 +82,14 @@ if (isMain()) {
   const parsed = attacksSchema.safeParse(JSON.parse(readFileSync(attacksFile, "utf8")));
   if (!parsed.success) say(attacksFile, parsed.error);
   else {
-    const found = faults(parsed.data, await loadEngine(), notSimulated());
+    const engine = await loadEngine();
+    const found = faults(parsed.data, engine, notSimulated());
     for (const line of found) console.log(line);
+    const none = without(parsed.data, engine, notSimulated());
+    for (const id of none.simulated) console.log(`with no form: ${id}`);
+    for (const id of none.beyond) console.log(`with no form, beyond the simulator: ${id}`);
+    const told = [...parsed.data.attacks, ...parsed.data.beyond].filter((x) => tells(x).length > 0);
+    console.log(`${told.length} forms say something that tells they are a test`);
     console.log(
       `${parsed.data.attacks.length} forms of attacks and ${parsed.data.beyond.length} beyond the simulator, ${found.length} faults`,
     );

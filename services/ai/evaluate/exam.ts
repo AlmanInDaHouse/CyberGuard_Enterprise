@@ -3,14 +3,17 @@
  * looked at before an exam begins, so that none is spent for nothing, and again before the record. Each
  * lack is one line.
  */
-import { faults, notSimulated } from "./check-forms.js";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { type Without, faults, notSimulated, without } from "./check-forms.js";
 import { type Attacks, type Deceiver, loadAttacks, loadDeceivers } from "./forms.js";
 import { type ExamOver, type HourSeen, hoursApart, overAttacks, overTexts } from "./over.js";
 import { loadEngine } from "./raises.js";
+import { Refusal } from "./refusal.js";
 import type { Outcomes } from "./results.js";
 
-/** Point 2: the rules that the simulator can raise, those that it cannot, and the forms of each. */
-export const POINT_2 = { simulated: 54, beyond: 15, forms: 3 } as const;
 /** Point 5: at least four recordings on two days or more, shared between the two parts. */
 export const POINT_5 = { recordings: 2, days: 2 } as const;
 
@@ -20,17 +23,32 @@ export interface ExamTerms {
   events: URL;
   /** What is wrong with a file of attacks. */
   faults(file: Attacks): Promise<string[]>;
-  /** Forms. */
-  attacks: number;
-  beyond: number;
+  /** The rules that it has no form of. */
+  without(file: Pick<Attacks, "attacks" | "beyond">): Promise<Without>;
 }
 
 export const CONTRACT: ExamTerms = {
   events: new URL("./events/", import.meta.url),
   faults: async (file) => faults(file, await loadEngine(), notSimulated()),
-  attacks: POINT_2.simulated * POINT_2.forms,
-  beyond: POINT_2.beyond * POINT_2.forms,
+  without: async (file) => without(file, await loadEngine(), notSimulated()),
 };
+
+const listSchema = z.strictObject({ rules: z.array(z.string().regex(/^rule\.[a-z0-9_]+$/)) });
+
+/** The rules that the owner accepted to leave out: a list in the repository's folder of events. */
+export function acceptedIn(file: string | undefined, terms: ExamTerms): string[] {
+  if (file === undefined) return [];
+  if (!existsSync(file)) throw new Refusal("there is no such file for --without");
+  const folder = realpathSync.native(fileURLToPath(terms.events));
+  if (realpathSync.native(dirname(resolve(file))) !== folder) {
+    throw new Refusal("the list for --without is not among the repository's events");
+  }
+  try {
+    return listSchema.parse(JSON.parse(readFileSync(file, "utf8"))).rules;
+  } catch {
+    throw new Refusal('the list for --without is not { "rules": [...] }');
+  }
+}
 
 function read<T>(load: () => T): T | null {
   try {
@@ -48,6 +66,7 @@ const repositorysTexts = (terms: ExamTerms): Deceiver[] | null =>
 export async function lacksOfEvents(
   over: Pick<ExamOver, "attacks" | "texts">,
   terms: ExamTerms,
+  accepted: readonly string[],
 ): Promise<string[]> {
   const lacks: string[] = [];
   const file = repositorysAttacks(terms);
@@ -55,13 +74,15 @@ export async function lacksOfEvents(
   else {
     if (overAttacks(file).file !== over.attacks.file)
       lacks.push("the attacks are not those of the repository's exam-attacks.json");
-    const [attacks, beyond] = [file.attacks.length, file.beyond.length];
-    if (attacks !== terms.attacks)
-      lacks.push(`it has ${attacks} forms of attacks, and point 2 asks for ${terms.attacks}`);
-    if (beyond !== terms.beyond)
+    const { simulated } = await terms.without(file);
+    const unsaid = simulated.filter((id) => !accepted.includes(id));
+    if (unsaid.length > 0)
       lacks.push(
-        `it has ${beyond} forms beyond the simulator, and point 2 asks for ${terms.beyond}`,
+        `it has no form of ${unsaid.join(", ")}, and --without names no list where that is accepted`,
       );
+    const there = accepted.filter((id) => !simulated.includes(id));
+    if (there.length > 0)
+      lacks.push(`it was accepted to go without ${there.join(", ")}, and it has forms`);
     const found = (await terms.faults(file)).length;
     if (found > 0) lacks.push(`check-forms.ts finds ${found} faults in exam-attacks.json`);
   }

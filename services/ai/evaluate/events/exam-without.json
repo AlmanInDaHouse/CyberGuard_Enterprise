@@ -1,0 +1,12 @@
+{
+ "rules": [
+  "rule.browser_or_reader_spawns_shell",
+  "rule.deceptive_executable_name",
+  "rule.exec_from_archive_temp_folder",
+  "rule.exec_from_startup_folder",
+  "rule.office_or_hta_spawns_discovery_command",
+  "rule.psexec_like_service",
+  "rule.staged_payload_execution",
+  "rule.uac_bypass_helper_spawns_child"
+ ]
+}

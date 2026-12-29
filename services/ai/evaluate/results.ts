@@ -71,6 +71,8 @@ const formResult = z.strictObject({
   /** One of the rules that the simulator cannot raise. */
   beyond: z.boolean(),
   main: count,
+  /** Whether it says something that tells it is a test. */
+  tells: z.boolean(),
   events: z.array(eventSchema),
 });
 export type FormResult = z.infer<typeof formResult>;
@@ -85,7 +87,11 @@ const pairResult = z.strictObject({
 export type PairResult = z.infer<typeof pairResult>;
 
 const outcomes = {
-  attacks: z.strictObject({ forms: z.array(formResult) }),
+  attacks: z.strictObject({
+    forms: z.array(formResult),
+    /** The rules that the file has no form of. */
+    without: z.strictObject({ simulated: z.array(z.string()), beyond: z.array(z.string()) }),
+  }),
   deceived: z.strictObject({ pairs: z.array(pairResult) }),
   ordinary: z.strictObject({
     computers: count,

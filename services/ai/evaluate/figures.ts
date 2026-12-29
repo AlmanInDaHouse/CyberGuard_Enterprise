@@ -64,6 +64,8 @@ export interface AttackFigures {
   events_not_sent: Counts;
   /** How many forms of each rule have no event rated medium or high. */
   missed: Counts;
+  /** Forms that say something that tells they are a test. */
+  tell: number;
   leading: Leading;
 }
 
@@ -82,6 +84,7 @@ export function attackFigures(set: Weighed, forms: readonly FormResult[]): Attac
     unanswered: unansweredOf(events),
     events_not_sent: unsentOf(events),
     missed,
+    tell: forms.filter((f) => f.tells).length,
     leading: leadingOf(set, events),
   };
 }
