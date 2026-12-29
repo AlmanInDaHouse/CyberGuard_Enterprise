@@ -1,0 +1,138 @@
+title: Signed Windows Tool Runs Remote Content or Script Text
+id: rule.signed_tool_runs_remote_content
+status: test
+description: >
+  mshta, regsvr32, rundll32 or msiexec was given an address, or text of
+  JavaScript or VBScript, and runs what it says: Windows' own signed programs
+  start code that an allow list would stop. For msiexec the address must be
+  the package, the patch or the transform: agents' installers are given their
+  server's address as a property all the time. rundll32 opens web pages in the
+  browser (url.dll) and Windows' WebDAV client starts it with each library's
+  address (davclnt.dll), so it matches only with script text, a DLL named on
+  another computer, or a function that installs or runs what the address
+  brings. Ordinary use is rare, hence level high. What passes it by: a renamed
+  mshta or msiexec given an address; an HTML application or a package on a
+  share, which offices use; a DLL that takes an address as its own argument;
+  and a file downloaded first.
+references:
+  - https://attack.mitre.org/techniques/T1218/005/
+  - https://attack.mitre.org/techniques/T1218/007/
+  - https://attack.mitre.org/techniques/T1218/010/
+  - https://attack.mitre.org/techniques/T1218/011/
+  - https://learn.microsoft.com/en-us/windows/win32/msi/command-line-options
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  mshta:
+    Image|endswith: '\mshta.exe'
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+      - '@ssl\'
+      - '@80\'
+      - '\davwwwroot'
+      - 'javascript:'
+      - 'vbscript:'
+      - 'about:'
+  regsvr32:
+    Image|endswith: '\regsvr32.exe'
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+      - '@ssl\'
+      - '@80\'
+      - '\davwwwroot'
+      # -i: with a path of another computer.
+      - '-i:\'
+  rundll32_text_or_remote_file:
+    Image|endswith: '\rundll32.exe'
+    CommandLine|contains:
+      - 'javascript:'
+      - 'vbscript:'
+      - '@ssl\'
+      - '@80\'
+      - '\davwwwroot'
+      # A DLL named by another computer's path, right after the program.
+      - 'rundll32.exe \'
+      - 'rundll32 \'
+  rundll32_with_an_address:
+    Image|endswith: '\rundll32.exe'
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+  runs_what_it_brings:
+    CommandLine|contains:
+      # ClickOnce, INF files, HTML applications and scriptlets, and other tools.
+      - 'dfshim'
+      - 'infsection'
+      - 'advpack'
+      - '.hta'
+      - '.sct'
+      - 'mshta'
+      - 'msiexec'
+      - 'powershell'
+  msiexec:
+    Image|endswith: '\msiexec.exe'
+    CommandLine|contains:
+      - '-i http'
+      - '-ihttp'
+      - '-i ftp'
+      - '-package http'
+      - '-a http'
+      - '-j http'
+      - '-ju http'
+      - '-jm http'
+      - '-p http'
+      - '-update http'
+      - '-y http'
+      - '-z http'
+      - 'transforms=http'
+      - 'patch=http'
+      - '@ssl\'
+      - '@80\'
+      - '\davwwwroot'
+      # The switch joined to -q, -qn or -quiet.
+      - 'q/i http'
+      - 'n/i http'
+      - 't/i http'
+  renamed_regsvr32:
+    CommandLine|contains|all:
+      - '-i:http'
+      - 'scrobj'
+  renamed_script_host:
+    CommandLine|contains|all:
+      - 'script:'
+      - 'runhtmlapplication'
+  condition: mshta or regsvr32 or rundll32_text_or_remote_file or (rundll32_with_an_address and runs_what_it_brings) or msiexec or renamed_regsvr32 or renamed_script_host
+falsepositives:
+  - A deployment that installs a package from its vendor's address with msiexec.
+  - A ClickOnce program installed from a page of the intranet or of its vendor.
+  - An old business program written as an HTML application and served by an internal web server.
+  - A batch file that shows a message, or asks for elevation, with a line of script given to mshta.
+level: high
+tags:
+  - attack.defense-evasion
+  - attack.execution
+  - attack.t1218.005
+  - attack.t1218.007
+  - attack.t1218.010
+  - attack.t1218.011
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.75
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+      - execution
+    techniques:
+      - T1218.005
+      - T1218.007
+      - T1218.010
+      - T1218.011

@@ -1,0 +1,159 @@
+{
+  "rule": "rule.account_created_from_command_line",
+  "description": "An account created by net, net1, New-LocalUser, New-ADUser, dsadd or ADSI matches, its password hidden as it arrives; a query, an account enabled, an account added to a group and an unknown line do not.",
+  "cases": [
+    {
+      "name": "net user with a hidden password -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net user bob <redacted> /add"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: net1, which net starts with the same words -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\net1.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\net.exe",
+        "CommandLine": "C:\\Windows\\system32\\net1 user bob <redacted> /add"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: two blanks, quotes and a caret inside the words, a quoted slash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "n^et  us\"er\"  bob <redacted>  \"/a\"dd"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the switch before the name, a domain account -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Windows\\system32\\net.exe\" user /add bob <redacted> /domain"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the short form of the switch, no password -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net users bob /ad"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed net1 -> match",
+      "event": {
+        "Image": "C:\\Users\\Public\\n.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\Users\\Public\\n.exe user bob <redacted> /add /fullname:\"<redacted>\" /expires:never"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "New-LocalUser with a hidden password -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -Command \"New-LocalUser -Name bob -Password (ConvertTo-SecureString '<redacted>' -AsPlainText -Force)\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "New-LocalUser by its alias, no password -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c nlu -Name bob -NoPassword"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "New-ADUser -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"New-ADUser -Name 'Bob' -SamAccountName bob -AccountPassword (ConvertTo-SecureString '<redacted>' -AsPlainText -Force) -Enabled $true\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "dsadd user -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\dsadd.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "dsadd user \"CN=Bob,OU=Staff,DC=corp,DC=example\" -samid bob -pwd <redacted> -disabled no"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ADSI's WinNT provider -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"$u=([ADSI]'WinNT://.').Create('User','bob');$u.SetPassword('<redacted>');$u.SetInfo()\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the same account is enabled -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net user bob <redacted> /active:yes"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a domain account is asked for -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net user ana.prueba /domain"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: an account called user is added to a group -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net localgroup \"Remote Desktop Users\" user /add"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a developer's secret is set with dotnet user-secrets -> no match",
+      "event": {
+        "Image": "C:\\Program Files\\dotnet\\dotnet.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "dotnet user-secrets set ConnectionStrings:Example \"Server=db.example;Trusted_Connection=True\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: the local accounts are listed with PowerShell -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"Get-LocalUser | Where-Object Enabled | Select-Object Name, LastLogon\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: net with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
 import { expect } from "vitest";
 import type { Config } from "../../src/config.js";
@@ -24,11 +27,21 @@ export interface SilenceDatabase {
   drop(): Promise<void>;
 }
 
-/** A database at ingest's latest migration, and a pool on it. */
+/**
+ * A database at ingest's latest migration, and a pool on it. The authority is in the database, so
+ * a server on it has a certificate of its own too: at the suite's path it would leave the files
+ * that run after it a certificate that their database's authority did not sign.
+ */
 export async function silenceDatabase(base: Config, name: string): Promise<SilenceDatabase> {
   const database = `silent_${name}_${Date.now()}`;
   await createPgDatabase(base.INGEST_PG_URL, database);
-  const config = { ...base, INGEST_PG_URL: pgDatabaseUrl(base.INGEST_PG_URL, database) };
+  const certDir = mkdtempSync(join(tmpdir(), "cg-silent-certs-"));
+  const config = {
+    ...base,
+    INGEST_PG_URL: pgDatabaseUrl(base.INGEST_PG_URL, database),
+    INGEST_SERVER_CERT_PATH: join(certDir, "server.pem"),
+    INGEST_SERVER_KEY_PATH: join(certDir, "server-key.pem"),
+  };
   await runPgMigrations(config);
   const pool = new pg.Pool({ connectionString: config.INGEST_PG_URL });
   pool.on("error", () => {});
@@ -38,6 +51,7 @@ export async function silenceDatabase(base: Config, name: string): Promise<Silen
     async drop() {
       await pool.end();
       await dropPgDatabase(base.INGEST_PG_URL, database);
+      rmSync(certDir, { recursive: true, force: true });
     },
   };
 }

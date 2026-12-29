@@ -1,0 +1,312 @@
+{
+  "rule": "rule.antivirus_turned_off",
+  "description": "Defender's protections set to off by name, by an alias and by a cut name, through WMI and through the policy's registry values; tamper protection off; the definitions removed; the service stopped, disabled, deleted or its driver unloaded. The same words with the value that turns them on, reading the state, and -ErrorAction Stop beside the service's name do not match.",
+  "cases": [
+    {
+      "name": "real-time protection turned off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -DisableRealtimeMonitoring $true\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: real-time protection turned off with 1 -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell Set-MpPreference -DisableRealtimeMonitoring 1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "written with blanks, a backtick, quotes and a long dash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": null,
+        "CommandLine": "powershell.exe   /c  \"Set-MpPref`erence   \u2013DisableRealtime'Monitoring'   $true\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the value joined with a colon -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"Set-MpPreference -DisableBehaviorMonitoring:$true\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the parameter's alias -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -drtm $true\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the parameter's name cut short -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -DisableRealtimeM 1\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "turned off in a table of parameters -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"$p = @{DisableRealtimeMonitoring = $true}; Set-MpPreference @p\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "turned off and on again in one line -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -DisableRealtimeMonitoring $true; Start-Sleep 60; Set-MpPreference -DisableRealtimeMonitoring $false\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a threat's default action set to allow -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -SevereThreatDefaultAction Allow\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cloud protection turned off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -MAPSReporting Disabled\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "turned off through WMI -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic /namespace:\\\\root\\microsoft\\windows\\defender class MSFT_MpPreference call Set DisableRealtimeMonitoring=TRUE"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the policy's value written by reg -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\" /v DisableAntiSpyware /t REG_DWORD /d 1 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the policy's value written by PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection' -Name DisableOnAccessProtection -Value 1 -PropertyType DWORD -Force\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tamper protection written off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Features\" /v TamperProtection /t REG_DWORD /d 0 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "every definition removed -> match",
+      "event": {
+        "Image": "C:\\Program Files\\Windows Defender\\MpCmdRun.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "\"C:\\Program Files\\Windows Defender\\MpCmdRun.exe\" -RemoveDefinitions -All"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service stopped by net -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\net.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net stop WinDefend /y"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service set to start disabled by sc -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc config WinDefend start= disabled"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service deleted -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc.exe delete WinDefend"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service disabled by PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-Service WinDefend | Set-Service -StartupType Disabled\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the service's key set to 4 -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\WinDefend /v Start /t REG_DWORD /d 4 /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the filter driver unloaded -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\fltMC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "fltmc unload WdFilter"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the engine's process killed -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\taskkill.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "taskkill /f /im MsMpEng.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the engine's process killed on another computer, the password hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\taskkill.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "taskkill /s WS-TEST-02 /u EXAMPLE\\alice /p <redacted> /f /im MsMpEng.exe"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the server's feature removed -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Uninstall-WindowsFeature -Name Windows-Defender\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: real-time protection turned on -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -DisableRealtimeMonitoring $false\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the command line is not known -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a protection turned on in a line with another $true -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Set-MpPreference -DisableRealtimeMonitoring $false -CheckForSignaturesBeforeRunningScan $true\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the state read by an inventory -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-MpPreference | Select-Object DisableRealtimeMonitoring, DisableIOAVProtection\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the state of the service read, with -ErrorAction Stop -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-Service WinDefend -ErrorAction Stop\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the policy's value written with 0 -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\" /v DisableAntiSpyware /t REG_DWORD /d 0 /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: tamper protection written on -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Features\" /v TamperProtection /t REG_DWORD /d 5 /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the downloaded definitions alone removed, as Microsoft's repair says -> no match",
+      "event": {
+        "Image": "C:\\Program Files\\Windows Defender\\MpCmdRun.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "\"C:\\Program Files\\Windows Defender\\MpCmdRun.exe\" -RemoveDefinitions -DynamicSignatures"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a scan started -> no match",
+      "event": {
+        "Image": "C:\\Program Files\\Windows Defender\\MpCmdRun.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "MpCmdRun.exe -Scan -ScanType 1"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the service queried -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\sc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sc query WinDefend"
+      },
+      "expected_match": false
+    }
+  ]
+}

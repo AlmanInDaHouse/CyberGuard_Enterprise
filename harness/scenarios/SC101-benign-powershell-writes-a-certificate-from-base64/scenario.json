@@ -1,0 +1,31 @@
+{
+  "id": "SC101",
+  "title": "PowerShell writes a certificate from base64 (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.powershell_runs_decoded_text",
+  "description": "False-positive: powershell.exe decodes the base64 of a certificate and writes it to a file. rule.powershell_runs_decoded_text must not fire (nothing it decodes is run), and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 9202,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 9203,
+        "process_parent_pid": 9202,
+        "process_command_line": "powershell.exe -Command \"[IO.File]::WriteAllBytes('D:\\Certs\\web01.cer', [Convert]::FromBase64String((Get-Content D:\\Certs\\web01.txt -Raw)))\""
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

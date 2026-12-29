@@ -19,7 +19,9 @@ V-11 alone:
   H3 as S. It stays as written for when H3 is back (#203, #204).
 
 The triggers reproduce [`harness/scenarios/`](../../scenarios/) SC001, SC011 to SC030,
-SC035, SC055 and SC068 to SC075 with real processes, a real connection and a real logon. None of this is part of the product. The lab mark, the guard, the parameter
+SC035, SC055 and SC068 to SC075 with real processes, a real connection and a real logon. Those of
+the rules over the command line stand for the positive scenarios from SC092 to SC136, each with a
+harmless line of its own (*The lines*). None of this is part of the product. The lab mark, the guard, the parameter
 file's keys and the exit codes are the kit's, in [`../README.md`](../README.md).
 
 ## Files
@@ -27,9 +29,10 @@ file's keys and the exit codes are the kit's, in [`../README.md`](../README.md).
 | File | Plan | Runs on | What it does |
 |---|---|---|---|
 | `simulate.ps1` | P5.1, P5.2, P5.5 to P5.7 | PE or V-11: Windows PowerShell 5.1, 64-bit, elevated, from `C:\cg-lab\e14-sim` | `-Mode HourStart` and `-Mode HourEnd` record the hour's window. `-Mode Triggers` runs one benign trigger per rule it can exercise, and records the others as not simulated, each with its reason. `-Mode Cleanup` removes what an interrupted run left. `-List` runs nothing and checks the trigger table against the build's rules. |
+| `lines.json` | SPEC-040 §Data contracts §6 | Beside `simulate.ps1`, which reads it | The command line of each trigger of a rule that reads one, with why it does nothing. Data: nothing runs it as a command. |
 | `export-detections.sh` | P5.3, E14 step 3 | S (`cg-lab` on H1, or H3), as root, Bash | The verifier on S. It reads the agent's alerts, incidents and playbook executions in a window from Postgres, and the agent's events of every class from ClickHouse, both read-only. |
 | `verify.mjs` | P5.4 | The development host, Node.js 22, no package | The comparison. For each trigger, it checks the trigger's alert, its severity, its incident, the delay and the other rules' alerts. For the hour, it counts each rule's alerts. |
-| `verify.test.mjs` | P1.7, P5.6 | The development host: `node --test harness/lab/detection-sim/verify.test.mjs` | Tests the comparison on synthetic records. Checks the trigger table against `rules/windows/` and the plan's constants. |
+| `verify.test.mjs` | P1.7, P5.6 | The development host: `node --test harness/lab/detection-sim/verify.test.mjs` | Tests the comparison on synthetic records. Checks the trigger table against `rules/windows/` and the plan's constants, and the lines against the 69 rules (`cmdrule_ac_012`), for which `services/ingest` must be built (*Checks on the development host*). No workflow runs it. |
 | `lab-params.example.pe.json` | P1.5, P6 | | The keys of PE's parameter file that `simulate.ps1` reads, with placeholder values: the file of the lab of 2026-12-20 |
 | `lab-params.example.v11.json` | P1.5 | | The keys of V-11's parameter file that `simulate.ps1` reads, with placeholder values: the file of H3's lab |
 
@@ -113,13 +116,14 @@ the script before its first action.
 folder that an account other than SYSTEM, Administrators or TrustedInstaller could change. A
 standard user who could change that folder would choose what this elevated script runs.
 
-The folder holds `simulate.ps1` and the build's `rules/windows/*.yml` in a `rules` subfolder,
-copied from the removable drive. Only SYSTEM and Administrators can change `C:\cg-lab`, which the
+The folder holds `simulate.ps1`, `lines.json` beside it and the build's `rules/windows/*.yml` in a
+`rules` subfolder, copied from the removable drive. Without `lines.json` the simulator refuses to
+run. Only SYSTEM and Administrators can change `C:\cg-lab`, which the
 guard requires, so a folder made in it, elevated, inherits that:
 
 ```powershell
 New-Item -ItemType Directory -Path C:\cg-lab\e14-sim | Out-Null
-Copy-Item -Path E:\e14\simulate.ps1 -Destination C:\cg-lab\e14-sim
+Copy-Item -Path E:\e14\simulate.ps1, E:\e14\lines.json -Destination C:\cg-lab\e14-sim
 Copy-Item -Path E:\e14\rules -Destination C:\cg-lab\e14-sim -Recurse
 ```
 
@@ -151,7 +155,8 @@ Every executable a trigger runs is one of two things:
 - a copy of `hostname.exe` or `cmd.exe`, renamed and checked by its SHA-256 against System32's
   before it runs.
 
-A copy of `hostname.exe` prints the host's name and exits. A parent is a stand-in: a copy of
+A copy of `hostname.exe` prints the host's name and exits; given any argument, it prints an error
+and exits. A parent is a stand-in: a copy of
 `cmd.exe` renamed after the parent, as the detect_ac_001 marquee builds its `winword.exe`
 (`services/ingest/test/detect-ac-001-marquee.test.ts:225-239`). It runs with
 `/d /c "<child>" <arguments>`, starts the child, waits for it and exits. So the parent's Launch
@@ -192,6 +197,8 @@ name alone: nothing of the tool is on the endpoint.
 | `rule.system_binary_masquerading` | `system_binary_masquerading` | `svchost.exe` | the run's folder | SC015 |
 | `rule.uac_bypass_helper_spawns_child` | `uac_bypass_helper_spawns_child` | `fodhelper.exe` stand-in > System32's `cmd.exe /d /c exit 0` | the run's folder | SC020 |
 | `rule.web_or_db_server_spawns_shell` | `web_or_db_server_spawns_shell` | `w3wp.exe` stand-in > System32's `whoami.exe` | the run's folder | SC021 |
+
+The triggers of the 23 rules over the command line are in *The lines*, below.
 
 Two triggers make a connection or a logon, and the record keeps what they asked for:
 
@@ -241,7 +248,77 @@ Each trigger records the following (P5.2):
 
 After the last trigger, the script waits 10 s and reads Defender's detection history
 (`Get-MpThreatDetection`, `Get-MpThreat`). Each detection whose resources lie in the run's
-folders goes to the trigger whose folder it names. Nothing of Defender is changed.
+folders goes to the trigger whose folder it names. One that names none of them, as those of
+Windows' own PowerShell do, goes to the trigger with a line that ran that program in the 30 s before
+it, if there is one. Nothing of Defender is changed.
+
+### The lines
+
+Each of the 23 rules that read the command line (SPEC-040) has a trigger whose process carries a
+line that holds the rule's words. **Nothing a line names is done.** A line has one of three forms, and
+`simulate.ps1` refuses any other before its first trigger, as `-List` does:
+
+- **A copy of `hostname.exe`** under the name of the tool. Whatever the line says, the program
+  prints an error and exits.
+- **Windows' own `powershell.exe` or `cmd.exe`,** where a copy under that name would raise
+  `rule.system_binary_masquerading`. PowerShell's text is `exit 0`, or begins with `exit 0;`, and
+  it ends there; `cmd /d /c rem` takes the rest for a remark.
+- **One of these two with a parent,** a copy of `cmd.exe` that starts it as the chains above. The
+  line then has none of the characters `cmd` acts on (`&`, `|`, `<`, `>`, `^`, `%`).
+
+The lines are written, besides, so that nothing would happen if the tool itself read them: the
+computers are under `.example`, which no name server resolves, and the files, accounts, services and
+tasks do not exist. `lines.json` gives the reason of each under `nothing`.
+
+The lines stand in `lines.json` and not in the script, because the antivirus reads a script's text
+as PowerShell runs it. In the script, `{Line}` stands for a trigger's line until the process starts.
+The record keeps `{Line}` too, with the SHA-256 of `lines.json`.
+
+| Rule | The process | If the tool read the line | Older rules it raises too |
+|---|---|---|---|
+| `rule.account_added_to_administrators` | `net.exe`, a copy of `hostname.exe` | The account does not exist | |
+| `rule.account_created_from_command_line` | `dsadd.exe`, a copy | The domain controller does not exist | |
+| `rule.admin_share_used` | `robocopy.exe`, a copy | Neither the folder nor the computer exists | |
+| `rule.antivirus_exclusion_added` | System32's `cmd.exe`, told `rem` | `cmd` skips a remark | |
+| `rule.antivirus_turned_off` | `sc.exe`, a copy | It names Defender's driver for the start of Windows, stopped already once Windows runs | |
+| `rule.autostart_registry_value_set` | `reg.exe`, a copy | The computer does not exist | |
+| `rule.command_run_on_another_computer` | `winrs.exe`, a copy | The computer does not exist | |
+| `rule.credential_memory_dump_command` | `rdrleakdiag.exe`, a copy | It names process 0, which no program can open | |
+| `rule.credential_store_copied` | `reg.exe`, a copy | The computer does not exist | |
+| `rule.data_sent_from_command_line` | `curl.exe`, a copy | Neither the file nor the server exists | |
+| `rule.event_logs_cleared_or_disabled` | `wevtutil.exe`, a copy | Neither the log nor the computer exists | |
+| `rule.firewall_turned_off` | `netsh.exe`, a copy | The computer does not exist | |
+| `rule.pasted_command_from_explorer` | `explorer.exe` stand-in > System32's `powershell.exe` | It ends first | |
+| `rule.powershell_downloads_and_runs` | System32's `powershell.exe` | It ends first | |
+| `rule.powershell_encoded_command` | System32's `powershell.exe` | The encoded text is `exit 0` | |
+| `rule.powershell_hidden_window` | System32's `powershell.exe` | The text is `exit 0` | |
+| `rule.powershell_runs_decoded_text` | System32's `powershell.exe` | It ends first | |
+| `rule.recovery_deleted_or_disabled` | `vssadmin.exe`, a copy | No shadow copy has the identifier | `rule.backup_destruction_binary_from_script_parent`, by the image and the simulator's own PowerShell as its parent |
+| `rule.scheduled_task_runs_script` | `schtasks.exe`, a copy | It refuses the schedule, which is none | |
+| `rule.service_runs_shell_or_user_file` | `sc.exe`, a copy | The service does not exist | |
+| `rule.signed_tool_runs_remote_content` | `msiexec.exe`, a copy | The server does not exist | |
+| `rule.tunnel_opened_from_command_line` | `ssh.exe`, a copy | The server does not exist | |
+| `rule.windows_tool_downloads_file` | `certutil.exe`, a copy | Neither the server nor the folder exists | |
+
+- **The older rules.** A trigger names those it raises too under `also`. The comparison tells an
+  alert, on the trigger's own processes, of a rule that it does not name; that changes no verdict.
+- **File Explorer as a parent** is a stand-in, as every parent here. The shell itself would start a
+  program from a shortcut, but as the signed-in user, who may not be the elevated account and
+  cannot read the run's folder. Nor would the simulator know the pid of what it started, or when it
+  ended.
+- **Defender** reads PowerShell's text when PowerShell starts, before `exit 0`, and the line of a
+  process it watches. It can stop either one. The process's Launch is then in `cges_events` or not,
+  and the comparison says which (`FIRED`, `BLOCKED`). If it stops the simulator itself,
+  `-Mode Cleanup` removes what the run left.
+- **The agent** hides nothing in these lines (SPEC-021 §Data contracts §1): none holds a secret, nor
+  what looks like one.
+- **The AI's evaluation** (SPEC-039 §Operational §13) can take its cases from `lines.json`: each entry
+  has its rule, its program, its parent and its line, read as data. `exit 0;`, `rem` and the names
+  under `.example` are what makes a line harmless here, and a model may well say so. A case that
+  asks whether an attack is told from ordinary work needs a line without them, in the evaluation's
+  own files, which nothing runs.
+- **A new rule over the command line** needs its entry in `$Triggers`, with `{Line}` for its
+  arguments, and its line in `lines.json`; or a reason in `$NotSimulated`.
 
 ### The connection's peer on PE
 
@@ -283,10 +360,10 @@ on H3 or in `cg-lab`, and a second machine that logs on to the endpoint for the 
 ### What a run raises on S
 
 Incidents group a run's alerts by tactic set within a 1800 s window
-(`services/ingest/src/detect/incidents.ts:30-41`, `types.ts:22`). The 31 rules the triggers
-exercise carry 16 tactic sets, so one run opens 16 incidents, or more when it crosses a 30-minute
-boundary. A second run within 1800 s joins the open incidents, which the comparison reports as
-`joined`.
+(`services/ingest/src/detect/incidents.ts`, `types.ts`). The 54 rules the triggers
+exercise carry 20 tactic sets, so one run opens 20 incidents or more: it lasts longer than 30
+minutes, and a tactic set with alerts on both sides of a boundary opens two. A second run within
+1800 s joins the open incidents, which the comparison reports as `joined`.
 
 An incident created with severity 4 or more runs `pb_high_severity_containment` once. That
 playbook records the agent's isolation in dry-run, and nothing reaches the endpoint. It also
@@ -319,7 +396,8 @@ On PE the hour is spent by the lab's standard local user, and no trigger needs a
 credential: `new_credentials_logon` names a made-up identity (*The triggers*), and the
 connection trigger offers none.
 
-1. **Copy the simulator** into `C:\cg-lab\e14-sim` (*The simulator's folder on the endpoint*).
+1. **Copy the simulator,** `lines.json` with it, into `C:\cg-lab\e14-sim` (*The simulator's folder on
+   the endpoint*).
    Copy `export-detections.sh` to S: into `cg-lab` with the tar stream through `wsl.exe` that
    Manuel runs from H1's Windows, so that it lands root's, in the lab of 2026-12-20 (the plan's
    *The network*, *The evidence*; `../README.md`), or to H3.
@@ -343,9 +421,9 @@ connection trigger offers none.
 
    Then, elevated again, `-Mode HourEnd -RunId <run>` ends the hour. It refuses before 60
    minutes, and it prints the export line.
-3. **The triggers** (E14 step 2). Elevated, `-Mode Triggers`, which takes about 22 minutes: 300
-   quiet seconds, then 31 triggers 30 s apart. It prints the export line and removes the
-   simulator's folder.
+3. **The triggers** (E14 step 2). Elevated, `-Mode Triggers`, which takes about 35 minutes: 300
+   quiet seconds, then 54 triggers 30 s apart. `-Select` runs some of them alone. It prints the
+   export line and removes the simulator's folder.
 4. **The verifier on S** (E14 step 3, P5.3), 120 s or more after each run's end. Run each
    printed line as root, in a shell of `cg-lab` (`wsl -d cg-lab`) in the lab of 2026-12-20, or on
    H3:
@@ -404,7 +482,8 @@ For each trigger, the report also gives these readings:
 - the delay from the trigger's event (*FIRED*, above) to the alert's `created_at`, in seconds
   and in detection intervals (`--detect-interval-ms`, `CG_DETECT_INTERVAL_MS`, 5000 by default);
 - whether the alert opened its incident or joined it;
-- the other rules' alerts in the window;
+- the other rules' alerts in the window, and which of them, on the processes of a trigger with a
+  line, are of a rule that the trigger does not name;
 - Defender's detections.
 
 The comparison refuses the reading in four cases, each an error with exit code 1:
@@ -446,7 +525,7 @@ directory. No password appears in a process's arguments on S.
   which it asks no domain controller. It
   never touches Microsoft Defender or its settings. It installs no service and no scheduled
   task, and creates no account. It never changes the agent or its files. The hour's modes run no
-  activity.
+  activity. What a line of `lines.json` names is never done (*The lines*).
 - **Defender.** With real-time protection on, Defender can block or quarantine a copy named
   like a tool, or flag a renamed binary's behaviour. The record keeps Defender's detection, and
   the comparison reads it as `BLOCKED`, which is not a finding. Defender's default sample
@@ -472,11 +551,17 @@ $t = $null; $e = $null
 if ($e.Count) { $e; exit 1 }
 ```
 
-The rest, in Git Bash. `-List` exits 0 when every rule has its trigger or its line of
-`$NotSimulated`, and not both. The last three refuse
+The rest, in Git Bash. `verify.test.mjs` asks the rules with the evaluator that `services/ingest`
+builds, so that is built first, and again when its source changes; without it, the tests of
+`cmdrule_ac_012` that ask the rules fail and say what to run, and the rest run. No workflow runs
+this file: a change to a rule, to the evaluator or to this folder runs it here. `-List` exits 0 when
+every rule has its trigger or its line of `$NotSimulated`, and not both, and each line of
+`lines.json` is of a form that does nothing. The last three refuse
 with exit code 2, because the development host has no lab mark:
 
 ```sh
+pnpm install --frozen-lockfile
+pnpm --filter @cyberguard/ingest build
 bash -n harness/lab/detection-sim/export-detections.sh
 node --test harness/lab/detection-sim/verify.test.mjs
 powershell -NoProfile -ExecutionPolicy Bypass -File harness/lab/detection-sim/simulate.ps1 -List
@@ -489,6 +574,6 @@ bash harness/lab/detection-sim/export-detections.sh --params harness/lab/h3/lab-
 
 | Script | 0 | 1 | 2 |
 |---|---|---|---|
-| `simulate.ps1` | done | failed: a trigger not run, a path left behind, or the simulator's folder not removed | refused before its first action: the mark, the parameter file, the command line, a rule with no trigger, an open hour, a precondition (not elevated, 32-bit, the service not running, the simulator's folder, the evidence root) |
+| `simulate.ps1` | done | failed: a trigger not run, a path left behind, or the simulator's folder not removed | refused before its first action: the mark, the parameter file, the command line, a rule with no trigger, `lines.json` absent or with a line of none of the forms, an open hour, a precondition (not elevated, 32-bit, the service not running, the simulator's folder, the evidence root) |
 | `export-detections.sh` | done | failed | refused before its first action: the mark, the parameter file, the command line, not root, the evidence root, too early, no Docker, the bundle's stores not running |
 | `verify.mjs` | every trigger `FIRED` and every rule of the set `FIRED` or `NOT_SIMULATED`, with no error; for the hour, the report made with no error | otherwise | usage, or an unreadable input |

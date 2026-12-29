@@ -1,0 +1,153 @@
+title: Account Added to the Administrators' Group
+id: rule.account_added_to_administrators
+status: test
+description: >
+  A line put an account in the administrators' group of the computer or of the
+  domain, or in Domain Admins or Enterprise Admins: net localgroup and net
+  group with /add or a short form of it, Add-LocalGroupMember,
+  Add-ADGroupMember, Add-ADPrincipalGroupMembership, ADSI's WinNT provider or
+  dsmod. The group is read by its name in English, Italian (the same word),
+  Spanish, Portuguese, French and German, or by its SID, which does not change
+  with the language. With net and Add-LocalGroupMember it is read right after
+  the word that takes a group, so that Hyper-V's own administrators, or Domain
+  Admins as the member of another group, do not raise it. In Spanish, French
+  and Portuguese the name of Hyper-V's group begins with the same word and
+  does raise it. Windows' own net starts net1 with the same words: two
+  processes, an alert for each. What passes it by: another group that gives as
+  much (Backup Operators, Schema Admins, a group nested in the first one); the
+  group's name in another language, or renamed, or held in a variable; a
+  change made in a window or by the Windows API. Level medium and 0.65.
+references:
+  - https://attack.mitre.org/techniques/T1098/007/
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc725622(v=ws.11)
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.localaccounts/add-localgroupmember
+  - https://learn.microsoft.com/en-us/powershell/module/activedirectory/add-adgroupmember
+  - https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  net_group:
+    CommandLine|contains:
+      - 'localgroup administrators '
+      - 'localgroup administradores '
+      - 'localgroup administrateurs '
+      - 'localgroup administratoren '
+      - 'group domain admins '
+      - 'group enterprise admins '
+      - 'group admins. del dominio '
+      - 'group admins. do domínio '
+      - 'group admins do domínio '
+      - 'group admins du domaine '
+      - 'group domänen-admins '
+      - 'group organisations-admins '
+      - 'group administradores de empresa'
+      - 'group administrateurs de lentreprise '
+      - '-add administrators '
+      - '-add administradores '
+      - '-add administrateurs '
+      - '-add administratoren '
+      - '-add domain admins '
+      - '-add enterprise admins '
+      - '-domain administrators '
+      - '-domain domain admins '
+      - '-domain enterprise admins '
+  added:
+    CommandLine|contains:
+      - ' -add '
+      - ' -ad '
+      - ' -a '
+  local_cmdlet:
+    CommandLine|contains:
+      - 'add-localgroupmember'
+      - ' algm '
+      - ';algm '
+  local_group:
+    CommandLine|contains:
+      - 's-1-5-32-544'
+      - '-group administrators'
+      - '-group administradores'
+      - '-group administrateurs'
+      - '-group administratoren'
+      - '-group \administrators'
+      - '-group \administradores'
+      - '-group \administrateurs'
+      - '-group \administratoren'
+      - '-name administrators'
+      - '-name administradores'
+      - '-name administrateurs'
+      - '-name administratoren'
+      - 'groupmember administrators'
+      - 'groupmember administradores'
+      - 'groupmember administrateurs'
+      - 'groupmember administratoren'
+      - 'groupmember \administrators'
+      - 'algm administrators'
+      - 'algm administradores'
+      - 'algm administrateurs'
+      - 'algm administratoren'
+  domain_cmdlet:
+    CommandLine|contains:
+      - 'add-adgroupmember'
+      - 'add-adprincipalgroupmembership'
+  domain_group:
+    CommandLine|contains:
+      - 'domain admins'
+      - 'enterprise admins'
+      - 'admins. del dominio'
+      - 'admins. do domínio'
+      - 'admins do domínio'
+      - 'admins du domaine'
+      - 'domänen-admins'
+      - 'organisations-admins'
+      - '-identity administrators'
+      - '-identity administradores'
+      - '-identity administrateurs'
+      - '-identity administratoren'
+      - '-memberof administrators'
+      - 'groupmember administrators'
+      - 's-1-5-32-544'
+      - '-512 '
+      - '-519 '
+  group_object:
+    CommandLine|contains|all:
+      - 'winnt://'
+      - '.add('
+    CommandLine|contains:
+      - 'administrators,group'
+      - 'administradores,group'
+      - 'administrateurs,group'
+      - 'administratoren,group'
+  dsmod_group:
+    CommandLine|contains:
+      - ' -addmbr '
+  group_dn:
+    CommandLine|contains:
+      - 'cn=administrators,'
+      - 'cn=domain admins,'
+      - 'cn=enterprise admins,'
+      - 'cn=admins. del dominio,'
+      - 'cn=admins du domaine,'
+      - 'cn=domänen-admins,'
+  condition: (net_group and added) or (local_cmdlet and local_group) or (domain_cmdlet and domain_group) or group_object or (dsmod_group and group_dn)
+falsepositives:
+  - An administrator who makes somebody the administrator of a computer, and a deployment or a
+    domain join script that adds a support group to it.
+  - Somebody added to Hyper-V's administrators on a computer in Spanish, French or Portuguese.
+level: medium
+tags:
+  - attack.persistence
+  - attack.privilege-escalation
+  - attack.t1098.007
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.65
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - persistence
+      - privilege-escalation
+    techniques:
+      - T1098.007

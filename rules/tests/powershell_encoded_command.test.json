@@ -1,0 +1,177 @@
+{
+  "rule": "rule.powershell_encoded_command",
+  "description": "PowerShell with -EncodedCommand in any of its short forms matches, in both path forms and with the tricks of the folding, and so does a program under another name whose line has the switch and base64 of UTF-16 text; -Encoding, the -e of other programs and OpenSSL's enc do not.",
+  "cases": [
+    {
+      "name": "-enc -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -enc RwBlAHQALQBEAGEAdABlAA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: pwsh.exe with two dashes and the whole name -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh --EncodedCommand RwBlAHQALQBEAGEAdABlAA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: blanks, carets, quotes and a slash for the dash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe   -NoProfile  /^e^n^C   \"RwBlAHQALQBEAGEAdABlAA==\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "an em dash and a tab -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe \u2014Encoded\tRwBlAHQALQBEAGEAdABlAA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "-e, the shortest form -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoP -NonI -e RwBlAHQALQBEAGEAdABlAA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "-ec -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -ec RwBlAHQALQBEAGEAdABlAA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "-en -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -en RwBlAHQALQBEAGEAdABlAA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "-encodedcom, a name cut anywhere -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -encodedcom RwBlAHQALQBEAGEAdABlAA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a secret of the encoded text is hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "powershell.exe -NonInteractive -EncodedCommand JABwAGEAcwBzAHcAbwByAGQAIAA9ACAAJw<redacted>JwA7ACAARwBlAHQALQBEAGEAdABlADsAIABHAGUAdAAtAEwAbwBjAGEAdABpAG8AbgA="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PowerShell under another name -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Tools\\helper.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "helper.exe -nop -e RwBlAHQALQBEAGEAdABlADsAIABHAGUAdAAtAEwAbwBjAGEAdABpAG8AbgA7ACAARwBlAHQALQBIAG8AcwB0AA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cmd.exe starts PowerShell so -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "cmd.exe /c powershell -NoProfile -EncodedCommand RwBlAHQALQBEAGEAdABlADsAIABHAGUAdAAtAEwAbwBjAGEAdABpAG8AbgA7ACAARwBlAHQALQBIAG8AcwB0AA=="
+      },
+      "expected_match": true
+    },
+    {
+      "name": "expected false alarm: a script's own -e -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -File C:\\Scripts\\Publish-Site.ps1 -e staging"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: -Encoding is another switch -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -Command \"Get-Content C:\\Data\\list.csv -Encoding UTF8\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the line is not known (CommandLine null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a script with its own -Encoding -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -File C:\\Scripts\\Export-Report.ps1 -Encoding utf8"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: PowerShell without the switch -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoExit -ExecutionPolicy RemoteSigned"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: Docker's -e sets a variable -> no match",
+      "event": {
+        "Image": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "docker run --rm -e TZ=Europe/Madrid registry.example/report:2"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: WSL's -e runs a program -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wsl.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wsl.exe -e bash -lc \"make all\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: OpenSSL's enc -> no match",
+      "event": {
+        "Image": "C:\\Program Files\\Git\\usr\\bin\\openssl.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "openssl enc -aes-256-cbc -pbkdf2 -in D:\\Backup\\db.dump -out D:\\Backup\\db.enc -pass file:D:\\Keys\\backup.key"
+      },
+      "expected_match": false
+    }
+  ]
+}

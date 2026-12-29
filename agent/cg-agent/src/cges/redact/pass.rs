@@ -40,12 +40,7 @@ impl<'a> Pass<'a> {
         let places: Vec<Place> = (0..line.len())
             .map(|i| Place { from: i, to: i + 1 })
             .collect();
-        let text = Text {
-            u: line,
-            places: &places,
-            shell: Shell::None,
-            is_data: false,
-        };
+        let text = Text::new(line, &places, Shell::None);
         pass.private_keys(text);
         pass.read(text, 0);
         pass
@@ -56,10 +51,15 @@ impl<'a> Pass<'a> {
     /// Hide characters `from` to `to` of a text. The quotes that the reading
     /// took away between them stay in the line, and what begins with a mark was
     /// hidden before: so the next pass reads the line in the same way and finds
-    /// no more.
+    /// no more. A bracket that parts two commands has no place, and stays too.
     pub fn hide(&mut self, t: Text<'_>, from: usize, to: usize) {
         if starts_at(t.u, from, MARK) {
             return;
+        }
+        let mut to = to;
+        if let Some(&stop) = t.stops.iter().find(|&&stop| stop >= from && stop < to) {
+            let blanks = t.u[from..stop].iter().rev().take_while(|&&x| is_blank(x));
+            to = stop - blanks.count();
         }
         let mut places = t.places.get(from..to).unwrap_or_default().iter().copied();
         let Some(mut span) = places.next() else {
@@ -67,13 +67,19 @@ impl<'a> Pass<'a> {
         };
         for place in places {
             if place.from > span.to {
-                self.spans.push(span);
+                self.push(span);
                 span = place;
             } else {
                 span.to = span.to.max(place.to);
             }
         }
-        self.spans.push(span);
+        self.push(span);
+    }
+
+    fn push(&mut self, span: Place) {
+        if span.from < span.to {
+            self.spans.push(span);
+        }
     }
 
     /// Hide a word from `from` to `to`, but for the quote that the text still
@@ -94,7 +100,7 @@ impl<'a> Pass<'a> {
             // -Password (Get-X y): what a script computes.
             let is_computed =
                 w.shell == Shell::Pwsh && from == 0 && is(&w.u, 0, b'(') && !w.has_quotes;
-            if !is_computed && !is_harmless(&w.u[from..to]) {
+            if !is_computed && !w.begins_call() && !is_harmless(&w.u[from..to]) {
                 self.hide(w.text(), from, to);
             }
         }
@@ -113,13 +119,13 @@ impl<'a> Pass<'a> {
     /// The text, up to `to`, reaches the end of a line that may have been cut.
     pub fn is_cut_at(&self, t: Text<'_>, to: usize) -> bool {
         let last = t.places.get(before(to));
-        self.is_cut && last.is_some_and(|place| place.to >= self.line.len())
+        self.is_cut && last.is_some_and(|place| place.reaches(self.line.len()))
     }
 
     /// The word is the last of such a line, but for quotes.
     pub fn is_last_of_cut(&self, w: &Word) -> bool {
         let last = w.places.last();
-        self.is_cut && last.is_some_and(|place| place.to >= self.end)
+        self.is_cut && last.is_some_and(|place| place.reaches(self.end))
     }
 
     // --- The readings ----------------------------------------------------------------------
@@ -128,10 +134,19 @@ impl<'a> Pass<'a> {
     /// than the cmd.
     fn read(&mut self, text: Text<'_>, depth: usize) {
         let mut next = Some(text);
-        while let Some(text) = next {
-            let (words, script) = split(text);
-            self.read_words(&words, depth);
-            next = script;
+        while let Some(mut text) = next {
+            text.is_cut = self.is_cut_at(text, text.u.len());
+            let reading = split(text);
+            // A script that is read twice takes one of the depths, so that no unit is read more
+            // often for it.
+            let is_twice = depth < DEPTH && !reading.passed.is_empty();
+            for passed in reading.passed.iter().filter(|_| is_twice) {
+                let mut text = passed.text();
+                text.is_cut = self.is_cut_at(text, text.u.len());
+                self.read_words(&split(text).words, DEPTH);
+            }
+            self.read_words(&reading.words, depth + usize::from(is_twice));
+            next = reading.script;
         }
     }
 
@@ -160,7 +175,8 @@ impl<'a> Pass<'a> {
         let mut used = vec![false; words.len()];
         for launch in launches(words) {
             for k in launch.used {
-                used[k] = true;
+                // What stands past a stop is no argument, and is read below.
+                used[k] = words[k].stops.is_empty();
             }
             match launch.line {
                 Started::Line(line) => self.read(line.text(), depth),

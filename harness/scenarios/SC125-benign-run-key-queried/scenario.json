@@ -1,0 +1,31 @@
+{
+  "id": "SC125",
+  "title": "Run key queried (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.autostart_registry_value_set",
+  "description": "False-positive: reg.exe lists the values of the user's Run key. rule.autostart_registry_value_set must not fire, and no other rule of the 69 fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7250,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "reg.exe",
+        "image_file_name": "C:\\Windows\\System32\\reg.exe",
+        "process_pid": 7251,
+        "process_parent_pid": 7250,
+        "process_command_line": "reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

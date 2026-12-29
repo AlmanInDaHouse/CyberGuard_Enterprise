@@ -5,11 +5,12 @@ description: >
   A tool that deletes shadow copies or disables recovery (vssadmin, wbadmin,
   bcdedit, diskshadow) started under a shell, a script host, WMI, PsExec's
   service, a remoting session or an Office application: the ransomware
-  precursor. The destructive verb is in the command line, which is not
-  visible, so an administrator listing shadow copies from a console raises it
+  precursor. The destructive verb is in the command line, which this rule does
+  not read, so an administrator listing shadow copies from a console raises it
   too, hence level medium and 0.5: its value is mostly as a signal inside an
-  incident. Keys on process image lineage; the parent is resolved per child
-  with a 24 h look-back (SPEC-016 §Operational §1).
+  incident. rule.recovery_deleted_or_disabled reads the line. Keys on process
+  image lineage; the parent is resolved per child with a 24 h look-back
+  (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1490/
 logsource:

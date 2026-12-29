@@ -5,10 +5,11 @@ description: >
   A web server (IIS w3wp, Apache httpd, nginx, PHP CGI, the Tomcat service) or
   the SQL Server engine started a shell, or a reconnaissance or download tool:
   a web shell, or xp_cmdshell. Legitimate xp_cmdshell use raises it too.
-  Keys on process image lineage: the command line is not visible. The parents
-  are long-lived services: a child whose server started before the agent, or
-  more than 24 h before the child, keeps an unknown parent and is missed
-  (SPEC-016 §Operational §1; IIS recycles a pool after 29 hours by default).
+  Keys on process image lineage: this rule does not read the command line. The
+  parents are long-lived services: a child whose server started before the
+  agent, or more than 24 h before the child, keeps an unknown parent and is
+  missed (SPEC-016 §Operational §1; IIS recycles a pool after 29 hours by
+  default).
 references:
   - https://attack.mitre.org/techniques/T1505/003/
   - https://attack.mitre.org/techniques/T1190/

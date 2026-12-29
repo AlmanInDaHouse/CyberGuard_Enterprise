@@ -5,7 +5,7 @@
 //! each, are asserted where the 225 000 lines are made: `render`, in
 //! `cmdline_ac_001_redaction.rs`.
 
-use cg_agent::cges::redact::render_command_line;
+use cg_agent::cges::redact::{render_command_line, render_counted};
 
 const MARK: &str = "<redacted>";
 const LIMIT: usize = 1024;
@@ -128,4 +128,34 @@ fn cmdline_ac_002_a_second_command_between_two_marks() {
     let out = render_command_line(&line(300, ""));
     assert_eq!(out.text, line(256, ""));
     assert!(out.redacted);
+}
+
+#[test]
+fn cmdline_ac_002_shells_one_inside_another() {
+    // Each shell of the line may have a script to read, and quotes that it does not get. What
+    // is hidden asks for a second pass.
+    let quoted = [
+        "net user bob \"x;b c\"",
+        "\"a;b c\"",
+        "\"a b\" (c)",
+        "\"x} b\"",
+        "",
+    ];
+    for head in ["", "cmd /c ", "cmd /c \"", "powershell -c \""] {
+        for shell in ["pwsh -c ", "powershell ", "pwsh -c a&", "pwsh -c \"a;b\" "] {
+            for end in quoted {
+                let count = (LIMIT - units(head) - units(end)) / units(shell);
+                let line = format!("{head}{}{end}", shell.repeat(count));
+                let (out, effort) = render_counted(&line);
+                assert!(effort.settled, "{line}");
+                assert!(units(&out.text) <= BOUND, "{line}");
+                assert!(
+                    effort.units_read <= 56 * effort.units,
+                    "{} units read of {}: {head}{shell}... {end}",
+                    effort.units_read,
+                    effort.units
+                );
+            }
+        }
+    }
 }

@@ -6,9 +6,9 @@ description: >
   sdclt, slui), hijacked through the current user's registry, started a shell
   or a proxy binary, which then runs elevated without a consent prompt.
   eventvwr starting mmc is normal and mmc is not listed. Keys on process image
-  lineage: the registry key that was hijacked and the command line are not
-  visible. The helper is started on demand, after the agent, so its child
-  resolves the parent (SPEC-016 §Operational §1).
+  lineage: this rule does not read the command line, and the registry key that
+  was hijacked is not visible. The helper is started on demand, after the
+  agent, so its child resolves the parent (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1548/002/
 logsource:

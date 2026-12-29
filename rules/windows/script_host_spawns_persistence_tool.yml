@@ -7,8 +7,10 @@ description: >
   schtasks.exe is rule.office_spawns_lolbin's, so the Office branch leaves it
   out. Logon scripts and installers wrap the same tools, hence level medium
   and 0.5. Keys on process image lineage: the verb, the task or the key is in
-  the command line, which is not visible. The parent is resolved per child
-  with a 24 h look-back (SPEC-016 §Operational §1).
+  the command line, which this rule does not read:
+  rule.scheduled_task_runs_script, rule.service_runs_shell_or_user_file and
+  rule.autostart_registry_value_set do. The parent is resolved per child with a
+  24 h look-back (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1053/005/
   - https://attack.mitre.org/techniques/T1543/003/

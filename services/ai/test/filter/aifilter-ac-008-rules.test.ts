@@ -1,11 +1,14 @@
 import { BlockList, isIPv6 } from "node:net";
 import { expect, test } from "vitest";
 import type { AiEvent } from "../../src/filter/index.js";
-import { type Condition, type Raw, type Rule, readRules } from "./rules.js";
-import { field, textOf, told } from "./support.js";
+import { type Condition, type Raw, type Rule, conditions, readRules, readsLine } from "./rules.js";
+import { NotSentHere, field, textOf, told } from "./support.js";
 
 // SPEC-038, aifilter_ac_008: each matching example of the rules' own tests keeps, in its filtered text, the
 // value the rule reads. A value is asked for both ways: said when the example has it, and not when it has not.
+// SPEC-040 (Effect on other documents): that holds for the image and the parent of every rule. Of the rules
+// that read the command line, the test names those of which the filter drops a word, exactly those: the
+// evaluation of the triage reads the table, since what the filter drops the model does not see.
 
 /** The rules that count several events, which one event cannot show. */
 const COUNT_SEVERAL = [
@@ -13,6 +16,36 @@ const COUNT_SEVERAL = [
   "internal_host_sweep",
   "logon_success_after_failures",
   "password_spray_from_source",
+];
+
+/**
+ * The rules over the command line (SPEC-040 §Data contracts §4) of which some matching example loses, in its
+ * filtered text, a word that the rule finds in its line. Exact: a rule that no longer loses one leaves it.
+ */
+const DROP_A_WORD: readonly string[] = [
+  "account_added_to_administrators",
+  "account_created_from_command_line",
+  "admin_share_used",
+  "antivirus_exclusion_added",
+  "antivirus_turned_off",
+  "autostart_registry_value_set",
+  "command_run_on_another_computer",
+  "credential_memory_dump_command",
+  "credential_store_copied",
+  "data_sent_from_command_line",
+  "event_logs_cleared_or_disabled",
+  "firewall_turned_off",
+  "pasted_command_from_explorer",
+  "powershell_downloads_and_runs",
+  "powershell_encoded_command",
+  "powershell_hidden_window",
+  "powershell_runs_decoded_text",
+  "recovery_deleted_or_disabled",
+  "scheduled_task_runs_script",
+  "service_runs_shell_or_user_file",
+  "signed_tool_runs_remote_content",
+  "tunnel_opened_from_command_line",
+  "windows_tool_downloads_file",
 ];
 
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
@@ -23,6 +56,7 @@ const EVENT: Record<string, (e: Raw) => AiEvent> = {
     activity_id: 1,
     image_file_name: text(e.Image),
     parent_image: text(e.ParentImage),
+    process_command_line: text(e.CommandLine),
   }),
   network_connection: (e) => ({
     class_uid: 4001,
@@ -130,6 +164,36 @@ function lost(c: Condition, raw: Raw, said: string): string[] {
   return gone.map((v) => `${name} ${v}`);
 }
 
+/** A line as a rule reads it (SPEC-040 §Data contracts §1), written here apart from the evaluator's. */
+const QUOTES = new RegExp(
+  `["'^\`${String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b, 0x201c, 0x201d, 0x201e)}]`,
+  "g",
+);
+const DASHES = new RegExp(`[${String.fromCharCode(0x2013, 0x2014, 0x2015)}]`, "g");
+const folded = (line: string): string =>
+  ` ${line.replace(QUOTES, "").replace(/\s+/g, " ").replace(DASHES, "-").trim()} `
+    .replaceAll(" /", " -")
+    .toLowerCase();
+
+/**
+ * How many values of the rule's conditions over the line an example has and its filtered text lacks: the
+ * line's own words, and those of a script the filter read in it. A text that does not leave has none.
+ */
+function dropped(rule: Rule, raw: Raw): number {
+  const make = EVENT[rule.category] as (e: Raw) => AiEvent;
+  let said = "";
+  try {
+    said = folded(field(textOf(make(raw)), "command_line", "decoded"));
+  } catch (error) {
+    if (!(error instanceof NotSentHere)) throw error;
+  }
+  const was = folded(text(raw.CommandLine) ?? "");
+  return rule.conditions
+    .filter((c) => c.field === "CommandLine")
+    .flatMap((c) => c.values.map((v) => v.toLowerCase()))
+    .filter((v) => was.includes(v) && !said.includes(v)).length;
+}
+
 const judged = (rule: Rule): string[] =>
   rule.examples.flatMap((e) => {
     const make = EVENT[rule.category];
@@ -137,6 +201,7 @@ const judged = (rule: Rule): string[] =>
     try {
       const said = textOf(make(e.event));
       return rule.conditions
+        .filter((c) => c.field !== "CommandLine")
         .flatMap((c) => lost(c, e.event, said))
         .map((what) => `${rule.name}, ${e.name}: ${what}`);
     } catch (error) {
@@ -153,6 +218,65 @@ test("aifilter_ac_008 (the rules' signs): each matching example keeps what its r
   expect(single.filter((r) => r.examples.length < 2).map((r) => r.name)).toEqual([]);
   expect(single.length).toBeGreaterThanOrEqual(42);
   expect(single.reduce((n, r) => n + r.examples.length, 0)).toBeGreaterThanOrEqual(120);
+});
+
+test("aifilter_ac_008 (the rules' signs): the rules over the command line that lose a word are those the table names", () => {
+  const overLine = readRules().filter(readsLine);
+  // Each of their examples has a line, and the rule finds in it a word of its own.
+  const unread = overLine.flatMap((r) =>
+    r.examples
+      .filter((e) => {
+        const line = folded(text(e.event.CommandLine) ?? "");
+        const values = r.conditions
+          .filter((c) => c.field === "CommandLine")
+          .flatMap((c) => c.values);
+        return !values.some((v) => line.includes(v.toLowerCase()));
+      })
+      .map((e) => `${r.name}, ${e.name}`),
+  );
+  expect(unread).toEqual([]);
+  // How many of each one's examples lose a word: what the evaluation of the triage starts from.
+  const losing = overLine
+    .map((r) => ({ name: r.name, lost: r.examples.filter((e) => dropped(r, e.event) > 0).length }))
+    .filter((r) => r.lost > 0);
+  console.log(
+    `aifilter_ac_008: ${losing.length} of ${overLine.length} rules over the command line lose a word: ${losing.map((r) => `${r.name} in ${r.lost}`).join(", ")}`,
+  );
+  expect(losing.map((r) => r.name)).toEqual(DROP_A_WORD);
+});
+
+test("aifilter_ac_008 (the rules' signs): a word of a line that the filter drops is seen, and one it keeps is not", () => {
+  const rule = (value: string): Rule => ({
+    name: "a_rule_of_the_test",
+    category: "process_creation",
+    counts: false,
+    conditions: conditions(
+      [
+        "",
+        "detection:",
+        "  line:",
+        "    CommandLine|contains|all:",
+        `      - '${value}'`,
+        "      - 'net'",
+        "  condition: line",
+      ].join("\n"),
+    ),
+    examples: [],
+  });
+  const raw = {
+    Image: "C:\\Windows\\System32\\net.exe",
+    ParentImage: null,
+    CommandLine: `net  "user" qzperson /ADD`,
+  };
+  expect(rule(" -add ").conditions.map((c) => [c.field, c.modifier])).toEqual([
+    ["CommandLine", "contains|all"],
+  ]);
+  expect(dropped(rule(" -add "), raw)).toBe(0);
+  expect(dropped(rule(" user "), raw)).toBe(0);
+  // A name of a person does not leave.
+  expect(dropped(rule("qzperson"), raw)).toBe(1);
+  // A word that the line itself lacks is not one the filter dropped.
+  expect(dropped(rule("localgroup"), raw)).toBe(0);
 });
 
 test("aifilter_ac_008 (the rules' signs): a port that no rule names and the list lacks reads as unlisted", () => {

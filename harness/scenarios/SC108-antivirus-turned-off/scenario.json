@@ -1,0 +1,34 @@
+{
+  "id": "SC108",
+  "title": "Real-time protection turned off",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.antivirus_turned_off",
+  "description": "Positive: powershell.exe turns Defender's real-time protection off. rule.antivirus_turned_off matches, and exactly one alert is emitted with final_score 0.75; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 10840,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_command_line": "powershell.exe -Command Set-MpPreference -DisableRealtimeMonitoring $true",
+        "process_pid": 10841,
+        "process_parent_pid": 10840
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.antivirus_turned_off",
+    "detection_source": "rule",
+    "final_score": 0.75
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "id": "SC093",
+  "title": "Script file opened with Run with PowerShell (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.pasted_command_from_explorer",
+  "description": "False-positive: explorer.exe starts powershell.exe with the line File Explorer writes for a script file of this computer. rule.pasted_command_from_explorer must not fire (no address and no text to run), and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "explorer.exe",
+        "image_file_name": "C:\\Windows\\explorer.exe",
+        "process_pid": 9186,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 9187,
+        "process_parent_pid": 9186,
+        "process_command_line": "\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" \"-Command\" \"if((Get-ExecutionPolicy ) -ne 'AllSigned') { Set-ExecutionPolicy -Scope Process Bypass }; & 'C:\\Users\\alice\\Documents\\rename-photos.ps1'\""
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

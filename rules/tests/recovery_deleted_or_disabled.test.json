@@ -1,0 +1,348 @@
+{
+  "rule": "rule.recovery_deleted_or_disabled",
+  "description": "Shadow copies deleted by vssadmin, diskshadow, wmic and PowerShell, their space cut, the backup catalogue or every version deleted, System Restore and the start-up repair turned off, by any program name and in any writing. Listing, creating, enlarging in any unit, a rotation that keeps versions, a repair turned on, and a line that is not known do not match.",
+  "cases": [
+    {
+      "name": "every shadow copy deleted with vssadmin -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin.exe Delete Shadows /All /Quiet"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: every shadow copy deleted with wmic, its password hidden -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic /node:WS-TEST-02 /user:EXAMPLE\\alice /password:<redacted> shadowcopy delete /nointeractive"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "written with blanks, a caret, a quote and a slash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null,
+        "CommandLine": "cmd.exe  /c   \"v^ssadmin   de^lete  \"\"shadows\"\"  /all\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed copy of vssadmin -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\v.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "v.exe delete shadows /for=C: /oldest"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "diskshadow's command through a pipe -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": null,
+        "CommandLine": "cmd.exe /c echo delete shadows all | diskshadow"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PowerShell calls Delete on WMI's class -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-WmiObject Win32_ShadowCopy | ForEach-Object { $_.Delete() }\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PowerShell removes the instances by an alias -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"Get-CimInstance Win32_ShadowCopy | rcim\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "wmic deletes one copy by its class -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic path Win32_ShadowCopy where \"DeviceObject like '%Copy1'\" delete"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the shadow storage cut to 401 MB -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin resize shadowstorage /for=C: /on=C: /maxsize=401MB"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the shadow storage cut to one per cent -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin Resize ShadowStorage /For=D: /On=D: /MaxSize=1%"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the shadow storage's space changed by its class -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-CimInstance Win32_ShadowStorage | Set-CimInstance -Property @{MaxSpace=335544320}\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the shadow storage cut to the least that vssadmin takes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin.exe Resize ShadowStorage /For=C: /On=C: /MaxSize=320MB"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the shadow storage's space cut by its property, in bytes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"$s = Get-WmiObject Win32_ShadowStorage; $s.MaxSpace = 420478976; $s.Put()\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the shadow storage's space cut by wmic, in bytes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbem\\WMIC.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wmic shadowstorage set MaxSpace=335544320"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "System Restore turned off for a drive -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Disable-ComputerRestore -Drive 'C:\\'\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the backup catalogue deleted -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\wbadmin.exe\" delete catalog -quiet"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "every version of the system state deleted -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wbadmin DELETE SYSTEMSTATEBACKUP -keepVersions:0 -quiet"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "every backup set removed by the cmdlet -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Remove-WBBackupSet -KeepVersions 0 -Force\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the start-up repair turned off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\bcdedit.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "bcdedit /set {default} recoveryenabled No"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the start-up repair turned off, in another word and in PowerShell's quotes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\bcdedit.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Windows\\system32\\bcdedit.exe\" /set '{current}' recoveryenabled off"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "failures at start-up ignored -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\bcdedit.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "bcdedit.exe /set {default} bootstatuspolicy ignoreallfailures"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the recovery environment turned off -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\ReAgentc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reagentc /disable"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the shadow copies listed -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin.exe List Shadows"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the command line is not known -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a shadow copy created before a backup -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "vssadmin create shadow /for=C:"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the shadow storage enlarged -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin resize shadowstorage /for=C: /on=C: /maxsize=40GB"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the shadow storage set to 20000 MB -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin resize shadowstorage /for=C: /on=C: /maxsize=20000MB"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the shadow storage set to 4000 MB -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin resize shadowstorage /for=C: /on=C: /maxsize=4000MB"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the shadow storage set to ten per cent -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\vssadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "vssadmin resize shadowstorage /for=C: /on=C: /maxsize=10%"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the shadow storage enlarged by its class -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-CimInstance Win32_ShadowStorage | Set-CimInstance -Property @{MaxSpace=53687091200}\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: a larger space by its class, with the first digits of 320 MB in bytes -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-CimInstance Win32_ShadowStorage | Set-CimInstance -Property @{MaxSpace=33554432000}\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: a larger space by its property, with the first digits of 401 MB in bytes -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"$s = Get-WmiObject Win32_ShadowStorage; $s.MaxSpace = 42047897600; $s.Put()\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the shadow copies read by an inventory -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-CimInstance Win32_ShadowCopy | Select-Object InstallDate, VolumeName\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the shadow storage's space read -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files\\Example Tool\\exampletool.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Get-CimInstance Win32_ShadowStorage | Select-Object MaxSpace, UsedSpace\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "Previous Versions' task deleted, which bears the word -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /delete /tn \"ShadowCopyVolume{11111111-2222-3333-4444-555555555555}\" /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "a rotation that keeps five versions -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\wbadmin.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "wbadmin delete systemstatebackup -keepVersions:5 -quiet"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the start-up repair turned on -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\bcdedit.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "bcdedit /set {default} recoveryenabled Yes"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the recovery environment's state read -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\ReAgentc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reagentc /info"
+      },
+      "expected_match": false
+    }
+  ]
+}

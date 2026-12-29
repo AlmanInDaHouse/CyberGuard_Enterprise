@@ -1,0 +1,31 @@
+{
+  "id": "SC119",
+  "title": "Service's key exported (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.credential_store_copied",
+  "description": "False-positive: reg.exe exports the key of a service, under the SYSTEM hive, before a change. rule.credential_store_copied must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 11940,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "reg.exe",
+        "image_file_name": "C:\\Windows\\System32\\reg.exe",
+        "process_command_line": "reg.exe export HKLM\\SYSTEM\\CurrentControlSet\\Services\\ExampleTool C:\\Backup\\exampletool.reg",
+        "process_pid": 11941,
+        "process_parent_pid": 11940
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

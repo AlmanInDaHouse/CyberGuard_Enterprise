@@ -2,6 +2,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import type pg from "pg";
 import type { Config } from "../config.js";
 import type { IpPrefix } from "./address.js";
+import type { LineValue } from "./command-line.js";
 import type { ConditionAst } from "./condition.js";
 
 /**
@@ -83,9 +84,17 @@ export interface DetectCursor {
 
 /**
  * A comparison modifier for a field matcher (SPEC-015 §Scope; SPEC-030 §Data
- * contracts §4 adds `cidr` and `exists`). No modifier is `exact`.
+ * contracts §4 adds `cidr` and `exists`, SPEC-040 §Data contracts §2 `contains|all`, on
+ * CommandLine alone). No modifier is `exact`.
  */
-export type SigmaModifier = "exact" | "endswith" | "startswith" | "contains" | "cidr" | "exists";
+export type SigmaModifier =
+  | "exact"
+  | "endswith"
+  | "startswith"
+  | "contains"
+  | "contains|all"
+  | "cidr"
+  | "exists";
 
 /** The string modifiers: exact match and the three that compare part of a string. */
 export type TextModifier = "exact" | "endswith" | "startswith" | "contains";
@@ -95,9 +104,9 @@ export type SigmaCategory = "process_creation" | "network_connection" | "authent
 
 /**
  * A field's type (SPEC-030 §Data contracts §3): what its values are and which
- * modifiers it takes (§4).
+ * modifiers it takes (§4). `line` is CommandLine's (SPEC-040 §Data contracts §1).
  */
-export type SigmaFieldType = "string" | "flag" | "number" | "port" | "code" | "address";
+export type SigmaFieldType = "string" | "flag" | "number" | "port" | "code" | "address" | "line";
 
 /**
  * One `Field|modifier: values` matcher within a detection block, by kind:
@@ -107,8 +116,11 @@ export type SigmaFieldType = "string" | "flag" | "number" | "port" | "code" | "a
  * - `number`, a number or port field: integer equality with one of `values`;
  * - `address`, an address field: `exact` holds each value as a prefix of its full
  *   length, `cidr` the prefixes as written;
+ * - `line`, CommandLine: each of `values` is looked for in the folded line
+ *   (command-line.ts), lowercased as it is;
  * - `exists`: `values` holds the one boolean, the presence the matcher tests.
- * A value list is the OR of its values (SPEC-015, unchanged).
+ * A value list is the OR of its values (SPEC-015, unchanged), but under `contains|all`,
+ * where it is their AND (SPEC-040 §Data contracts §2).
  */
 export type SigmaFieldMatcher =
   | { kind: "text"; field: string; type: SigmaFieldType; modifier: TextModifier; values: string[] }
@@ -119,6 +131,13 @@ export type SigmaFieldMatcher =
       type: SigmaFieldType;
       modifier: "exact" | "cidr";
       values: IpPrefix[];
+    }
+  | {
+      kind: "line";
+      field: string;
+      type: SigmaFieldType;
+      modifier: "contains" | "contains|all";
+      values: LineValue[];
     }
   | { kind: "exists"; field: string; type: SigmaFieldType; modifier: "exists"; values: [boolean] };
 
@@ -211,7 +230,8 @@ export interface NormalizedProcessEvent extends NormalizedEventBase {
   /**
    * The process's command line, its secrets replaced on the agent, and the SID of the user it
    * runs as (SPEC-021 §Data contracts §6); each null when its column is ''. Held in memory for
-   * the cycle: no rule field maps to them, and nothing kept in Postgres or logged takes them.
+   * the cycle: a rule's CommandLine reads the line, folded (SPEC-040 §Data contracts §1), no rule
+   * field maps to the SID, and nothing kept in Postgres or logged takes either.
    */
   commandLine: string | null;
   processUserUid: string | null;

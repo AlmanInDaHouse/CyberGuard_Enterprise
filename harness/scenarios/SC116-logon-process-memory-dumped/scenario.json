@@ -1,0 +1,34 @@
+{
+  "id": "SC116",
+  "title": "Memory of the logon process dumped",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.credential_memory_dump_command",
+  "description": "Positive: a dump tool under another name writes the memory of lsass.exe to a file. rule.credential_memory_dump_command matches, and exactly one alert is emitted with final_score 0.9; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 11640,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "pd.exe",
+        "image_file_name": "C:\\Tools\\pd.exe",
+        "process_command_line": "pd.exe -accepteula -ma lsass.exe C:\\Tools\\out",
+        "process_pid": 11641,
+        "process_parent_pid": 11640
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.credential_memory_dump_command",
+    "detection_source": "rule",
+    "final_score": 0.9
+  }
+}

@@ -233,6 +233,7 @@ Three fixed roles, enforced by the api on every route
 | Search the org's events and read a host's timeline, each search recorded before it runs; a logon's user name and domain withheld from a viewer, who cannot search by them | yes | yes | yes | `services/api/src/explore/routes.ts:141-149` |
 | Read the rules with their states, the suppressions, and an alert's detail with its matched attributes; a logon's user name and a `user_name` condition withheld from a viewer | yes | yes | yes | `services/api/src/detection/routes.ts:50-58`, `:67-74`, `:103` |
 | Read the overview, the ATT&CK coverage and the org's playbook executions; download the period report, which names no person | yes | yes | yes | `services/api/src/overview/routes.ts:30-56` |
+| Read the command lines of an alert's or an incident's processes, or of one event, each reading recorded before it is sent | no | yes | yes | `services/api/src/command-lines/routes.ts` |
 | Forensic export and PDF report | no | yes | yes | `services/api/src/read/routes.ts:40`, `:121-168` |
 | Change an incident's status or assignee, an alert's status | no | yes | yes | `services/api/src/triage/routes.ts:34`, `:48-58` |
 | Read agents, their host names, revocations and silences, and the agents of a silence's incident | no | yes | yes | `services/api/src/fleet/routes.ts:34`, `:68-78`, `:98-102` |

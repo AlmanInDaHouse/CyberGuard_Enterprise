@@ -1,0 +1,142 @@
+title: Command Pasted into the Run Dialog Fetches or Runs Text
+id: rule.pasted_command_from_explorer
+status: test
+description: >
+  File Explorer started a shell, a script host or another of Windows' tools
+  with a line that brings an address of the internet or runs text. A page that
+  shows a false check or a false error ("I am not a robot") has the user open
+  the Run dialog and paste a command, and that dialog's parent is
+  explorer.exe. cmd.exe, Windows Terminal and conhost.exe carry another
+  program, so their address counts when the line names one that fetches or
+  runs: a shortcut that opens a web page with start does not match. What
+  passes it by: a command pasted at a console that is open already or in
+  Windows Terminal from the Win+X menu, which has another parent; one built
+  from variables or from pieces; an address without http, https or ftp, which
+  curl and PowerShell accept; a program on a share, which the dialog starts by
+  itself; and another tool that starts one of these. When a browser is the
+  parent, rule.browser_or_reader_spawns_shell sees it.
+references:
+  - https://attack.mitre.org/techniques/T1204/004/
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_powershell_exe
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  tool_with_an_address:
+    ParentImage|endswith: '\explorer.exe'
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+      - '\msiexec.exe'
+      - '\curl.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+      # An address of the WebDAV client, written as a share.
+      - '@ssl\'
+      - '@80\'
+      - '\davwwwroot'
+  carries_a_tool:
+    ParentImage|endswith: '\explorer.exe'
+    Image|endswith:
+      - '\cmd.exe'
+      - '\wt.exe'
+      - '\conhost.exe'
+    CommandLine|contains:
+      - 'powershell'
+      - 'pwsh'
+      - 'wscript'
+      - 'cscript'
+      - 'mshta'
+      - 'msiexec'
+      - 'curl'
+      - 'wget'
+      - 'certutil'
+      - 'bitsadmin'
+      - 'rundll32'
+      - 'regsvr32'
+      - 'ftp '
+      - 'ssh '
+  address:
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+      - '@ssl\'
+      - '@80\'
+      - '\davwwwroot'
+  runs_text:
+    ParentImage|endswith: '\explorer.exe'
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\cmd.exe'
+      - '\wt.exe'
+      - '\conhost.exe'
+    CommandLine|contains:
+      # iex and what can follow it: iexplore is another word.
+      - 'iex '
+      - 'iex('
+      - 'iex;'
+      - 'iex)'
+      - 'iex}'
+      - 'invoke-expression'
+      - 'invokescript'
+      - 'scriptblock]::create'
+      - 'frombase64string'
+      - 'gzipstream'
+      - 'deflatestream'
+  encoded_switch:
+    ParentImage|endswith: '\explorer.exe'
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\cmd.exe'
+      - '\wt.exe'
+      - '\conhost.exe'
+    CommandLine|contains:
+      - ' -e '
+      - '--e '
+      - '-ec '
+      - '-en '
+      - '-enc '
+      - '-enco '
+      - '-encod '
+      - '-encode '
+      - '-encoded '
+      - '-encodedc'
+  names_powershell:
+    CommandLine|contains:
+      - 'powershell'
+      - 'pwsh'
+  condition: tool_with_an_address or (carries_a_tool and address) or runs_text or (encoded_switch and names_powershell)
+falsepositives:
+  - A shortcut on the desktop, or an entry that starts with the session, made by an administrator to
+    run a script from an address or an encoded one.
+  - Somebody who pastes a tool's documented installation line into the Run dialog.
+level: high
+tags:
+  - attack.execution
+  - attack.t1204.004
+  - attack.t1059.001
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.8
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+    techniques:
+      - T1204.004
+      - T1059.001

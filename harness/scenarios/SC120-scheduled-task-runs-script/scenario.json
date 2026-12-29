@@ -1,0 +1,34 @@
+{
+  "id": "SC120",
+  "title": "Task scheduled to run a script at logon",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.scheduled_task_runs_script",
+  "description": "Positive: schtasks.exe creates a task that runs a VBScript file of the Public folder at each logon. rule.scheduled_task_runs_script matches, and exactly one alert is emitted with final_score 0.6; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7200,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "schtasks.exe",
+        "image_file_name": "C:\\Windows\\System32\\schtasks.exe",
+        "process_pid": 7201,
+        "process_parent_pid": 7200,
+        "process_command_line": "schtasks /create /tn \"Example Sync\" /tr \"wscript.exe C:\\Users\\Public\\Libraries\\sync.vbs\" /sc onlogon /f"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.scheduled_task_runs_script",
+    "detection_source": "rule",
+    "final_score": 0.6
+  }
+}

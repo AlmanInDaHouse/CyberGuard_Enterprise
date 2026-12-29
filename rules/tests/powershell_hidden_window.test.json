@@ -1,0 +1,150 @@
+{
+  "rule": "rule.powershell_hidden_window",
+  "description": "PowerShell with a hidden window and no policy or no profile matches, in both path forms, in the short forms and with the tricks of the folding, and so does conhost.exe --headless with PowerShell; a hidden window alone, a skipped policy alone and a console host of Windows Terminal do not.",
+  "cases": [
+    {
+      "name": "-WindowStyle Hidden and -ExecutionPolicy Bypass -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\\ProgramData\\Example\\refresh.ps1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: -w hid and -nop -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -nop -w hid -c \"Get-Date\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: blanks, backticks, quotes and a slash for the dash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe   /W   \"Hid`den\"   \u2013NoP^rofile  -c  Get-Date"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "-win 1 and -ep unrestricted -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "powershell.exe -win 1 -ep unrestricted -c \"Get-Date\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the policy skipped inside the text -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -WindowSt h -c \"Set-ExecutionPolicy Bypass -Scope Process; Get-Date\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "conhost.exe without a window carries PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\conhost.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "conhost.exe --headless powershell.exe -ExecutionPolicy Bypass -File C:\\Scripts\\sync.ps1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PowerShell under another name, the switch in full -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Tools\\helper.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "helper.exe -NoProfile -WindowStyle Hidden -Command Get-Date"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cmd.exe starts PowerShell so -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "cmd.exe /c powershell -WindowStyle Hidden -NoProfile -File C:\\Scripts\\sync.ps1"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a script's password is hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "powershell.exe -WindowStyle Hidden -NoProfile -File C:\\Scripts\\sync.ps1 -Password <redacted> -Verbose"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "expected false alarm: Windows' own SMB 1 task -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -ExecutionPolicy Unrestricted -NonInteractive -NoProfile -WindowStyle Hidden \"& C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\SmbShare\\DisableUnusedSmb1.ps1 -Scenario Client\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the window hidden, with the policy and the profile -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -WindowStyle Hidden -File C:\\ProgramData\\Example\\refresh.ps1"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "near miss: the policy skipped, with a window -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -ExecutionPolicy Bypass -File C:\\ProgramData\\Example\\refresh.ps1"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the line is not known (CommandLine null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a normal window without the policy -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell.exe -WindowStyle Normal -ExecutionPolicy Bypass -File D:\\Tools\\menu.ps1"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a management agent's script -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Program Files (x86)\\Microsoft Intune Management Extension\\AgentExecutor.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -executionPolicy bypass -file \"C:\\Program Files (x86)\\Microsoft Intune Management Extension\\Content\\DetectionScripts\\check_1.ps1\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: the console host behind Windows Terminal -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\conhost.exe",
+        "ParentImage": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.21.3231.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe",
+        "CommandLine": "C:\\Windows\\System32\\conhost.exe --headless --width 120 --height 30 --signal 0xa44 --server 0xa40"
+      },
+      "expected_match": false
+    }
+  ]
+}

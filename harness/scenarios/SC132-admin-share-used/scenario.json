@@ -1,0 +1,34 @@
+{
+  "id": "SC132",
+  "title": "Program copied to another computer's C$",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.admin_share_used",
+  "description": "Positive: Robocopy.exe copies a program to the disk of another computer by its administrative share. rule.admin_share_used matches, and exactly one alert is emitted with final_score 0.5; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 7320,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "Robocopy.exe",
+        "image_file_name": "C:\\Windows\\System32\\Robocopy.exe",
+        "process_pid": 7321,
+        "process_parent_pid": 7320,
+        "process_command_line": "robocopy C:\\Tools \\\\FILESRV01\\C$\\Windows\\Temp tool.exe"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.admin_share_used",
+    "detection_source": "rule",
+    "final_score": 0.5
+  }
+}

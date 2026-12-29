@@ -9,7 +9,8 @@ description: >
   rule.credential_theft_tool. bloodhound.exe, an analysis interface that
   discovers nothing itself, is not listed, nor ldapdomaindump, a Python package
   rather than an executable of its own. Keys on the image name alone: the
-  query or the range scanned is in the command line, which is not visible.
+  query or the range scanned is in the command line, which this rule does not
+  read.
 references:
   - https://attack.mitre.org/techniques/T1087/002/
   - https://attack.mitre.org/techniques/T1482/

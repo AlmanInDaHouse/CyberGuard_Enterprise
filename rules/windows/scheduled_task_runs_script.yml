@@ -1,0 +1,149 @@
+title: Scheduled Task Made to Run a Shell, a Script or a Program in a User's Folder
+id: rule.scheduled_task_runs_script
+status: test
+description: >
+  A line created or changed a scheduled task whose action is a shell, a script
+  host, a script file or a program under a folder the user can write: how a
+  program that came in by a mail or a paste starts again at each logon. It
+  reads schtasks (whatever the program's name), New-ScheduledTaskAction and
+  Register-ScheduledJob, which always runs PowerShell. The line of a console
+  that starts schtasks names a shell itself, so schtasks' words are read in
+  its own process and not in the console's. schtasks also takes /tr:value,
+  which no documentation writes and whose value the agent hides (SPEC-021
+  §Data contracts §1, R4): that form raises the alert by itself. A program in
+  ProgramData or a Temp folder counts as the action and not as an argument of
+  one, since installed programs keep their settings there. What passes it by:
+  a task read from a file (/xml, -Xml) or made through the Schedule.Service
+  object or Task Scheduler's window; a batch file outside a user's folder,
+  which is what administrators schedule every day; a program copied to a
+  folder of its own at the disk's root; an action built from variables. Level
+  medium and 0.6: administrators schedule scripts too.
+references:
+  - https://attack.mitre.org/techniques/T1053/005/
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/schtasks-create
+  - https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskaction
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  task_written:
+    CommandLine|contains:
+      - ' -create '
+      - ' -change '
+  task_action:
+    CommandLine|contains:
+      - ' -tr '
+  task_action_hidden:
+    CommandLine|contains:
+      - ' -tr:'
+  action_cmdlet:
+    CommandLine|contains:
+      - 'new-scheduledtaskaction'
+  scheduled_job:
+    CommandLine|contains:
+      - 'register-scheduledjob'
+  shell_script_or_user_folder:
+    CommandLine|contains:
+      - ' cmd '
+      - ' cmd/'
+      - ' cmd.exe'
+      - '\cmd '
+      - '\cmd\ '
+      - '\cmd.exe'
+      - '%comspec%'
+      - 'env:comspec'
+      - 'wscript'
+      - 'cscript'
+      - 'mshta'
+      - 'rundll32'
+      - 'regsvr32'
+      - '.vbs'
+      - '.vbe'
+      - '.wsf'
+      - '.hta'
+      - '.jse'
+      - '\users\'
+      - ':/users/'
+      - '%userprofile%'
+      - '%appdata%'
+      - '%localappdata%'
+      - '%public%'
+      - '%temp%'
+      - '%tmp%'
+      - 'env:userprofile'
+      - 'env:appdata'
+      - 'env:localappdata'
+      - 'env:public'
+      - 'env:temp'
+      - 'env:tmp'
+      - '-tr c:\programdata\'
+      - '-tr \c:\programdata\'
+      - '-tr %programdata%'
+      - '-tr \%programdata%'
+      - '-tr c:\windows\temp\'
+      - '-tr \c:\windows\temp\'
+      - '-tr c:\temp\'
+      - '-tr \c:\temp\'
+      - '-tr c:\perflogs\'
+      - '-execute c:\programdata\'
+      - '-execute \c:\programdata\'
+      - '-execute $env:programdata'
+      - '-execute c:\windows\temp\'
+      - '-execute \c:\windows\temp\'
+      - '-execute c:\temp\'
+      - '-execute \c:\temp\'
+  # PowerShell stands in the line of every cmdlet's own process, so there it is read
+  # as the action: after -Execute, first after the cmdlet, or before -Argument.
+  powershell_word:
+    CommandLine|contains:
+      - 'powershell'
+      - 'pwsh'
+  powershell_action:
+    CommandLine|contains:
+      - '-execute powershell'
+      - '-execute \powershell'
+      - '-execute pwsh'
+      - '-execute \pwsh'
+      - 'taskaction powershell'
+      - 'taskaction \powershell'
+      - 'taskaction pwsh'
+      - 'powershell -arg'
+      - 'powershell\ -arg'
+      - 'powershell.exe -arg'
+      - 'powershell.exe\ -arg'
+      - 'pwsh -arg'
+      - 'pwsh.exe -arg'
+      - 'pwsh.exe\ -arg'
+  image_known:
+    Image|exists: true
+  shell_itself:
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+  command_prompt_itself:
+    Image|endswith:
+      - '\cmd.exe'
+  condition: (task_written and ((task_action and (shell_script_or_user_folder or powershell_word)) or task_action_hidden) and image_known and not shell_itself) or (((action_cmdlet and (shell_script_or_user_folder or powershell_action)) or scheduled_job) and image_known and not command_prompt_itself)
+falsepositives:
+  - An administrator, a deployment or a developer who schedules a PowerShell, VBScript or
+    command-prompt task by a line.
+  - A program installed for one user, whose updater's task names a file under that user's
+    AppData, or an installed program's task whose arguments name a file in a user's folder.
+level: medium
+tags:
+  - attack.persistence
+  - attack.execution
+  - attack.t1053.005
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - persistence
+      - execution
+    techniques:
+      - T1053.005

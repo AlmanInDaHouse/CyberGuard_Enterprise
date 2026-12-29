@@ -111,6 +111,12 @@ load*) and `measure-61.test.ts` (#61). The suite does not run them; each runs al
 They use the suite's backends and helpers. Session 111 ran them copied into `test/`, before they
 had a place here.
 
+`measure-alerts.test.ts` is SPEC-040's measure of false alarms (its §Operational §4): the real agent
+captures this computer for an hour of ordinary use (`CG_MEASURE_MINUTES`; or until the file that
+`CG_MEASURE_STOP` names is deleted), and the rules run over it. It prints counts and rule ids alone
+(`alerts-report.ts`, which `test/bench-measure-alerts.test.ts` checks), and the containers that held
+the events are removed at its end. It needs the consent of whoever uses the computer.
+
 `measure-suppressions.test.ts` is SPEC-031's cost of the suppressions (its §Operational §2, *Its
 cost*): one detection cycle of 1000 events without active suppressions and with 500, each 3 times
 (`CG_MEASURE_SUPPRESSIONS_RUNS`), and the matcher alone over the same 500. It runs the same way,

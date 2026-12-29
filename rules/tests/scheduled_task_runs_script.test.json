@@ -1,0 +1,195 @@
+{
+  "rule": "rule.scheduled_task_runs_script",
+  "description": "A task whose action is a shell, a script host, a script or a program in a user's folder matches, by schtasks under any name, by New-ScheduledTaskAction and by Register-ScheduledJob; a task of an installed program, a query, the console that starts schtasks and an unknown line do not.",
+  "cases": [
+    {
+      "name": "schtasks makes a task that runs PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn \"Example Sync\" /tr \"powershell.exe -w hidden -File C:\\Users\\Public\\sync.ps1\" /sc onlogon /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: the action is a program in a user's AppData -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks.exe /Create /SC MINUTE /MO 30 /TN ExampleSync /TR \"\\\"C:\\Users\\ana\\AppData\\Roaming\\Example\\sync.exe\\\" -q\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: two blanks, a caret and quotes inside the words, dashes and slashes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "sch^tasks  \"/create\"  -tn Example /t\"r\" \"c^md.exe /c start C:\\ProgramData\\e.exe\" /sc onlogon"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed schtasks whose task runs a VBScript file -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\st.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "C:\\ProgramData\\Example\\st.exe /create /tn Example /tr C:\\Scripts\\start.vbs /sc onlogon"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a program in ProgramData as the action -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn Example /tr \"C:\\ProgramData\\Example\\e.exe\" /sc hourly /ru SYSTEM"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a task that was there is changed to run another program -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /change /tn \"\\Example\\Nightly\" /tr \"%comspec% /c %PUBLIC%\\n.bat\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the action joined by a colon, which arrives hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn:<redacted> /tr:\"<redacted>\" /sc:<redacted>"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the task's account has a password, which arrives hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn Example /tr \"wscript.exe C:\\Scripts\\sync.js\" /sc daily /ru CORP\\svc_ops /rp <redacted>"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "New-ScheduledTaskAction runs PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-File C:\\Scripts\\n.ps1'; Register-ScheduledTask -TaskName Example -Action $a\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "New-ScheduledTaskAction in nested quotes runs a file in a user's folder -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"Register-ScheduledTask Example -Action (New-ScheduledTaskAction -Execute \\\"$env:APPDATA\\Example\\e.exe\\\")\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Register-ScheduledJob, which always runs PowerShell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"Register-ScheduledJob -Name Example -ScriptBlock { Get-Date } -Trigger (New-JobTrigger -AtLogOn)\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the same task runs a program under Program Files -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn \"Example Updater\" /tr \"\\\"C:\\Program Files\\Example\\updater.exe\\\" /quiet\" /sc daily /st 03:00 /ru SYSTEM /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: an installed program's task whose settings are in ProgramData -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\msiexec.exe",
+        "CommandLine": "schtasks.exe /Create /TN \"Example Backup\" /TR \"\\\"C:\\Program Files\\Example\\backup.exe\\\" --config C:\\ProgramData\\Example\\backup.json\" /SC DAILY /ST 02:00 /F"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a SQL Server Express backup scheduled with sqlcmd -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /create /tn \"SQL backup\" /tr \"sqlcmd.exe -S .\\SQLEXPRESS -i D:\\Jobs\\backup.sql\" /sc daily /st 01:00"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a task is asked for, one that runs PowerShell -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "schtasks /query /tn \"\\Microsoft\\Windows\\PowerShell\\ScheduledJobs\\Example\" /v /fo list"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the console that starts schtasks for a program under Program Files -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "C:\\Windows\\system32\\cmd.exe /c schtasks /create /tn \"Example Updater\" /tr \"C:\\Program Files\\Example\\updater.exe\" /sc daily"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the console that starts schtasks with the action joined by a colon -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "C:\\Windows\\system32\\cmd.exe /c schtasks /create /tn:<redacted> /tr:\"<redacted>\" /sc:<redacted>"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the console that starts PowerShell for a job -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "cmd /c powershell -c \"Register-ScheduledJob -Name Example -ScriptBlock { Get-Date }\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the console that starts PowerShell for the same -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "C:\\Windows\\system32\\cmd.exe /c powershell -c \"Register-ScheduledTask Example -Action (New-ScheduledTaskAction -Execute 'C:\\Program Files\\Example\\updater.exe')\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "PowerShell makes a task for a program under Program Files -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell.exe -NoProfile -Command \"Register-ScheduledTask -TaskName Example -Action (New-ScheduledTaskAction -Execute 'C:\\Program Files\\Example\\updater.exe' -Argument '/quiet')\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: schtasks with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

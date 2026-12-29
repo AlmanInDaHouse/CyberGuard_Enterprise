@@ -8,6 +8,7 @@ import type {
   DetectStores,
   NormalizedEvent,
   NormalizedProcessEvent,
+  SigmaRule,
 } from "../../src/detect/types.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,7 +64,160 @@ export const WAVE_A_RULES: readonly string[] = [
   "rule.failed_logon_restricted_account",
 ];
 
-/** The four of them that carry a correlation block (N6, L1 to L3). */
+/**
+ * A row of SPEC-040 §Data contracts §4: the rule's id, its level, its severity_id, its score, its
+ * tactics and its techniques. Its category is process_creation.
+ */
+export type CommandLineRule = readonly [
+  id: string,
+  level: string,
+  severityId: number,
+  score: number,
+  tactics: readonly string[],
+  techniques: readonly string[],
+];
+
+/**
+ * SPEC-040's rules over the command line (§Data contracts §4), C1 to C23: the one table of them.
+ * rules-ac-001 reads each row's values, rules-ac-003 its two scenarios, and each asks that the
+ * rules that read the line be exactly these.
+ */
+export const COMMAND_LINE_RULES: readonly CommandLineRule[] = [
+  ["rule.pasted_command_from_explorer", "high", 4, 0.8, ["execution"], ["T1204.004", "T1059.001"]],
+  [
+    "rule.powershell_encoded_command",
+    "medium",
+    3,
+    0.6,
+    ["defense-evasion", "execution"],
+    ["T1027.010", "T1059.001"],
+  ],
+  [
+    "rule.powershell_hidden_window",
+    "medium",
+    3,
+    0.5,
+    ["defense-evasion", "execution"],
+    ["T1564.003", "T1059.001"],
+  ],
+  [
+    "rule.powershell_downloads_and_runs",
+    "high",
+    4,
+    0.75,
+    ["execution", "command-and-control"],
+    ["T1059.001", "T1105"],
+  ],
+  [
+    "rule.powershell_runs_decoded_text",
+    "high",
+    4,
+    0.7,
+    ["defense-evasion", "execution"],
+    ["T1140", "T1620"],
+  ],
+  [
+    "rule.windows_tool_downloads_file",
+    "medium",
+    3,
+    0.6,
+    ["command-and-control"],
+    ["T1105", "T1197"],
+  ],
+  [
+    "rule.signed_tool_runs_remote_content",
+    "high",
+    4,
+    0.75,
+    ["defense-evasion", "execution"],
+    ["T1218.005", "T1218.007", "T1218.010", "T1218.011"],
+  ],
+  ["rule.recovery_deleted_or_disabled", "high", 4, 0.85, ["impact"], ["T1490"]],
+  ["rule.antivirus_turned_off", "high", 4, 0.75, ["defense-evasion"], ["T1562.001"]],
+  ["rule.antivirus_exclusion_added", "medium", 3, 0.55, ["defense-evasion"], ["T1562.001"]],
+  ["rule.firewall_turned_off", "high", 4, 0.7, ["defense-evasion"], ["T1562.004"]],
+  [
+    "rule.event_logs_cleared_or_disabled",
+    "high",
+    4,
+    0.75,
+    ["defense-evasion"],
+    ["T1070.001", "T1562.002"],
+  ],
+  ["rule.credential_memory_dump_command", "high", 4, 0.9, ["credential-access"], ["T1003.001"]],
+  [
+    "rule.credential_store_copied",
+    "high",
+    4,
+    0.85,
+    ["credential-access"],
+    ["T1003.002", "T1003.003"],
+  ],
+  [
+    "rule.scheduled_task_runs_script",
+    "medium",
+    3,
+    0.6,
+    ["persistence", "execution"],
+    ["T1053.005"],
+  ],
+  [
+    "rule.service_runs_shell_or_user_file",
+    "medium",
+    3,
+    0.65,
+    ["persistence", "privilege-escalation"],
+    ["T1543.003"],
+  ],
+  [
+    "rule.autostart_registry_value_set",
+    "medium",
+    3,
+    0.55,
+    ["persistence"],
+    ["T1547.001", "T1547.004", "T1546.012"],
+  ],
+  [
+    "rule.account_created_from_command_line",
+    "medium",
+    3,
+    0.55,
+    ["persistence"],
+    ["T1136.001", "T1136.002"],
+  ],
+  [
+    "rule.account_added_to_administrators",
+    "medium",
+    3,
+    0.65,
+    ["persistence", "privilege-escalation"],
+    ["T1098.007"],
+  ],
+  [
+    "rule.command_run_on_another_computer",
+    "medium",
+    3,
+    0.6,
+    ["lateral-movement", "execution"],
+    ["T1021.002", "T1021.006", "T1047", "T1569.002"],
+  ],
+  ["rule.admin_share_used", "medium", 3, 0.5, ["lateral-movement"], ["T1021.002"]],
+  ["rule.data_sent_from_command_line", "medium", 3, 0.55, ["exfiltration"], ["T1048", "T1567.002"]],
+  [
+    "rule.tunnel_opened_from_command_line",
+    "medium",
+    3,
+    0.6,
+    ["command-and-control"],
+    ["T1572", "T1090.001"],
+  ],
+];
+
+/** Whether `rule` reads the command line (SPEC-040 §Data contracts §1). */
+export const readsLine = (rule: SigmaRule): boolean =>
+  rule.blocks.some((b) => b.fields.some((f) => f.kind === "line"));
+
+/** The four of SPEC-034's that carry a correlation block (N6, L1 to L3). */
 export const WAVE2_CORRELATION_RULES: readonly string[] = [
   "rule.internal_host_sweep",
   "rule.failed_logon_burst_from_source",

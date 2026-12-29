@@ -1,20 +1,25 @@
 // E14's comparison, tested on synthetic records and exports, and simulate.ps1's trigger table and
 // constants checked against rules/windows/ and the plan's P5: every rule has its trigger, every
-// trigger names a rule, the triggers run 30 s apart after 300 quiet seconds.
+// trigger names a rule, the triggers run 30 s apart after 300 quiet seconds. And SPEC-040's
+// cmdrule_ac_012, the triggers of the rules over the command line, against the 69 rules with the
+// evaluator services/ingest builds: when it is not built, that part fails saying what to run, and
+// the rest runs without it. No workflow runs this file.
 // Run from the repository's root: node --test harness/lab/detection-sim/verify.test.mjs
 import assert from "node:assert/strict";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { after, before, describe, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   analyzeHour,
   analyzeTriggers,
@@ -856,6 +861,271 @@ describe("simulate.ps1, against the rule set and the plan's P5", () => {
     const hour = text.slice(text.indexOf("$HourActivities = @("), text.indexOf("# ---- Refusals."));
     for (const what of ["browser", "File Explorer", "Notepad", "Settings", "lock and an unlock", "sign-out and a sign-in", "Windows Update"]) {
       assert.ok(hour.includes(what), what);
+    }
+  });
+});
+
+// cmdrule_ac_012 (SPEC-040 §Data contracts §6): each rule that reads the command line has a trigger
+// with a line of lines.json, or a reason. A test names a trigger and never prints its line.
+const ROOT = join(HERE, "..", "..", "..");
+const LINE = "{Line}";
+const POWERSHELL = path(SYS, "WindowsPowerShell", "v1.0", "powershell.exe");
+const lineEntries = JSON.parse(readFileSync(join(HERE, "lines.json"), "utf8")).lines;
+
+/** The rules of rules/windows whose file reads the command line. */
+const lineRules = readdirSync(RULES)
+  .filter((n) => n.endsWith(".yml"))
+  .filter((n) => /^\s+CommandLine\|/m.test(readFileSync(join(RULES, n), "utf8")))
+  .map((n) => `rule.${n.slice(0, -4)}`);
+
+/** simulate.ps1's trigger table: each entry's fields whose value is a text in single quotes. */
+function triggerTable(text) {
+  const table = text.slice(text.indexOf("$Triggers = @("), text.indexOf("$NotSimulated = @("));
+  const field = /\b([A-Z][A-Za-z]*) = '((?:[^']|'')*)'/g;
+  return table
+    .split("@{ Id = ")
+    .slice(1)
+    .map((entry) =>
+      Object.fromEntries(
+        [...`Id = ${entry}`.matchAll(field)].map((m) => [m[1], m[2].replaceAll("''", "'")]),
+      ),
+    );
+}
+
+/**
+ * The processes a trigger starts, the one its alert cites last, as Get-TriggerPlan and
+ * Start-Hidden start them: `args` in the place of the trigger's arguments.
+ */
+function processesOf(entry, args) {
+  const folder = path(LAB, entry.Id);
+  const inSystem = (p) => p.replace("{System32}", SYS);
+  const started = (image, rest) => ({ image, parent: POWERSHELL, line: `"${image}" ${rest}` });
+  if (entry.Kind === "direct") return [started(path(folder, entry.Name ?? "cg-lab.exe"), args)];
+  if (entry.Kind === "run") return [started(inSystem(entry.File), args)];
+  const child = entry.Child ? inSystem(entry.Child) : path(folder, entry.ChildName);
+  const own = { image: child, line: `"${child}" ${args}` };
+  if (entry.Kind === "chain") {
+    const parent = path(folder, entry.Parent);
+    return [started(parent, `/d /c ""${child}" ${args}"`), { ...own, parent }];
+  }
+  assert.equal(entry.Kind, "script");
+  const host = path(SYS, "cscript.exe");
+  const script = path(folder, "cg-lab-sim.js");
+  return [started(host, `//Nologo //B //E:JScript "${script}"`), { ...own, parent: host }];
+}
+
+/** What a line of Windows' own PowerShell must be: these switches, then a text that ends first. */
+const EXIT_ENCODED = Buffer.from("exit 0", "utf16le").toString("base64");
+const ENDS_FIRST = new RegExp(
+  `^-NoProfile -NonInteractive (-WindowStyle Hidden )?(-ExecutionPolicy Bypass )?(-EncodedCommand ${EXIT_ENCODED}$|-Command (exit 0$|"exit 0"$|exit 0; |"exit 0; ))`,
+);
+
+/** Why `args` of `entry` is of none of the three forms of SPEC-040 §Data contracts §6, or null. */
+function formProblem(entry, args) {
+  if (!/^[\x20-\x7e]+$/.test(args)) return "a character that is no printable ASCII";
+  const ofCmd = /[&|<>^%]/;
+  if (entry.Kind === "chain" && ofCmd.test(args)) return "a character cmd acts on";
+  if (entry.Copy || entry.ChildCopy) return "a copy of another program than hostname.exe";
+  const own = entry.Kind === "run" ? entry.File : entry.Kind === "chain" ? entry.Child : undefined;
+  if (own === undefined) {
+    return entry.Kind === "direct" || entry.Kind === "chain" ? null : `kind ${entry.Kind}`;
+  }
+  if (own === "{System32}\\WindowsPowerShell\\v1.0\\powershell.exe") {
+    return ENDS_FIRST.test(args) ? null : "PowerShell is not told to end first";
+  }
+  if (own === "{System32}\\cmd.exe" && entry.Kind === "run") {
+    return args.startsWith("/d /c rem ") && !ofCmd.test(args) ? null : "cmd is not told rem";
+  }
+  return `${own} would read it`;
+}
+
+/** The evaluator services/ingest builds, or in `why` what stops it and what to run. */
+async function builtEvaluator() {
+  const service = join(ROOT, "services", "ingest");
+  const built = join(service, "dist", "detect", "engine.js");
+  const run =
+    "from the repository's root run `pnpm install --frozen-lockfile`, then " +
+    "`pnpm --filter @cyberguard/ingest build`, and this file again";
+  if (!existsSync(built)) return { why: `services/ingest is not built: ${run}` };
+  const source = join(service, "src", "detect");
+  const newest = Math.max(...readdirSync(source).map((n) => statSync(join(source, n)).mtimeMs));
+  if (newest > statSync(built).mtimeMs) {
+    return { why: `services/ingest was built before its source last changed: ${run}` };
+  }
+  try {
+    return await import(pathToFileURL(built).href);
+  } catch (e) {
+    return { why: `services/ingest's build cannot be loaded (${e.code ?? e.name}): ${run}` };
+  }
+}
+
+describe("cmdrule_ac_012: the triggers of the rules over the command line", () => {
+  const text = readFileSync(join(HERE, "simulate.ps1"), "utf8");
+  const table = triggerTable(text);
+  const withLine = table.filter((e) => e.Arguments === LINE || e.ChildArgs === LINE);
+  const lineOf = new Map(lineEntries.map((l) => [l.trigger, l]));
+  const argsOf = (entry) => lineOf.get(entry.Id).arguments;
+  let evaluator;
+  let rules;
+  before(async () => {
+    evaluator = await builtEvaluator();
+    if (evaluator.why === undefined) rules = evaluator.loadRules(RULES);
+  });
+
+  /** The ids of `among` that match a process, asked of the built evaluator. */
+  function matching(process, among) {
+    const event = {
+      classUid: 1007,
+      activityId: 1,
+      imageFileName: process.image,
+      parentImage: process.parent,
+      commandLine: process.line,
+      kernelRecordUnavailable: false,
+    };
+    return among.filter((r) => evaluator.evaluateRule(r, event) !== null).map((r) => r.id);
+  }
+
+  test("cmdrule_ac_012: each of the 23 rules has a trigger with a line, or a reason", () => {
+    assert.equal(lineRules.length, 23);
+    const reasons = [...text.matchAll(/@\{ Rule = '(rule\.[a-z0-9_]+)'/g)].map((m) => m[1]);
+    for (const id of lineRules) {
+      const own = withLine.filter((e) => e.Rule === id && `rule.${e.Id}` === id);
+      assert.equal(own.length + reasons.filter((r) => r === id).length, 1, id);
+    }
+    for (const e of withLine) assert.ok(lineRules.includes(e.Rule), e.Id);
+  });
+
+  test("cmdrule_ac_012: lines.json has one line for each of those triggers, with its rule, program and parent", () => {
+    assert.deepEqual(lineEntries.map((l) => l.trigger).sort(), withLine.map((e) => e.Id).sort());
+    for (const e of withLine) {
+      const l = lineOf.get(e.Id);
+      const [first, last] = [processesOf(e, "")[0], processesOf(e, "").at(-1)];
+      const leaf = (p) => p.split(B).pop();
+      assert.equal(l.rule, e.Rule, e.Id);
+      assert.equal(l.program, leaf(last.image), e.Id);
+      assert.equal(l.parent, first.image === last.image ? null : leaf(first.image), e.Id);
+      assert.ok(l.nothing.length >= 20, `${e.Id} does not say why it does nothing`);
+      assert.ok(Array.isArray(l.also), e.Id);
+    }
+  });
+
+  test("cmdrule_ac_012: each is of one of the three forms, which do nothing", () => {
+    for (const e of withLine) assert.equal(formProblem(e, argsOf(e)), null, e.Id);
+  });
+
+  test("cmdrule_ac_012: the check of the forms refuses what is of none", () => {
+    const copy = { Kind: "direct", Name: "tool.exe" };
+    const chain = { Kind: "chain", Parent: "app.exe", ChildName: "tool.exe" };
+    const powershell = { Kind: "run", File: "{System32}\\WindowsPowerShell\\v1.0\\powershell.exe" };
+    const cmd = { Kind: "run", File: "{System32}\\cmd.exe" };
+    const quiet = "-NoProfile -NonInteractive";
+    assert.equal(formProblem(copy, "one & two"), null);
+    assert.equal(formProblem(chain, "one two"), null);
+    assert.equal(formProblem(powershell, `${quiet} -Command "exit 0; Get-Date"`), null);
+    assert.equal(formProblem(cmd, "/d /c rem one two"), null);
+    const refused = [
+      [copy, "one\ntwo"],
+      [copy, ""],
+      [{ ...copy, Copy: "cmd.exe" }, "one"],
+      ...["&", "|", "<", ">", "^", "%"].map((c) => [chain, `one ${c} two`]),
+      ...["&", "|", "<", ">", "^", "%"].map((c) => [cmd, `/d /c rem one ${c} two`]),
+      [cmd, "/c rem one"],
+      [cmd, "/d /c echo one"],
+      [powershell, `${quiet} -Command "Get-Date; exit 0"`],
+      [powershell, `${quiet} -Command "exit 0Get-Date"`],
+      [powershell, `${quiet} -EncodedCommand ${EXIT_ENCODED} one`],
+      [powershell, '-Command "exit 0"'],
+      [{ Kind: "chain", Parent: "app.exe", Child: "{System32}\\reg.exe" }, "one"],
+      [{ Kind: "run", File: "{System32}\\curl.exe" }, "one"],
+      [{ Kind: "script", Child: "{System32}\\curl.exe" }, "one"],
+    ];
+    refused.forEach(([entry, args], i) => assert.notEqual(formProblem(entry, args), null, `${i}`));
+  });
+
+  test("cmdrule_ac_012: every computer a line names is under .example, which no name server resolves", () => {
+    const hosts = /(?:\/\/|\\\\)([^\s\\/:"]+)|\b((?:\d{1,3}\.){3}\d{1,3})\b/g;
+    let named = 0;
+    for (const l of lineEntries) {
+      for (const [, host, address] of l.arguments.matchAll(hosts)) {
+        named += 1;
+        if (address === undefined) assert.match(host, /^[a-z-]+\.example$/, l.trigger);
+        else assert.equal(address, "127.0.0.1", l.trigger);
+      }
+    }
+    assert.ok(named >= 5, `${named} computers named`);
+  });
+
+  test("cmdrule_ac_012: no line of a trigger reaches the 1024 units the agent keeps", () => {
+    for (const e of withLine) {
+      for (const p of processesOf(e, argsOf(e))) assert.ok(p.line.length < 1024, e.Id);
+    }
+  });
+
+  test("cmdrule_ac_012: no line stands in the script", () => {
+    const words = (s) => s.toLowerCase().replace(/["'`^]/g, "").replace(/\s+/g, " ");
+    const script = words(text);
+    for (const l of lineEntries) assert.equal(script.includes(words(l.arguments)), false, l.trigger);
+  });
+
+  test("cmdrule_ac_012: each raises its rule once and no other of the 69 but those it names", () => {
+    assert.equal(evaluator.why, undefined, evaluator.why);
+    assert.equal(rules.length, 69);
+    for (const e of withLine) {
+      const raised = processesOf(e, argsOf(e)).map((p) => matching(p, rules));
+      assert.ok(raised.at(-1).includes(e.Rule), `${e.Id} does not raise its rule`);
+      const others = raised.flat().filter((id) => id !== e.Rule);
+      assert.equal(raised.flat().length - others.length, 1, `${e.Id} raises its rule twice`);
+      assert.deepEqual([...new Set(others)].sort(), [...lineOf.get(e.Id).also].sort(), e.Id);
+    }
+  });
+
+  test("cmdrule_ac_012: it is the line's words that raise it, not the name of the trigger's folder", () => {
+    assert.equal(evaluator.why, undefined, evaluator.why);
+    for (const e of withLine) {
+      const p = processesOf(e, argsOf(e)).at(-1);
+      const rule = rules.filter((r) => r.id === e.Rule);
+      const plain = { ...p, line: `${p.image.split(B).pop()} ${argsOf(e)}` };
+      assert.deepEqual(matching(plain, rule), [e.Rule], e.Id);
+      assert.deepEqual(matching({ ...p, line: `"${p.image}"` }, rule), [], `${e.Id}, no arguments`);
+      assert.deepEqual(matching({ ...p, line: null }, rule), [], `${e.Id}, no line`);
+    }
+  });
+
+  test("cmdrule_ac_012: the triggers of the older rules raise none of the 23", () => {
+    assert.equal(evaluator.why, undefined, evaluator.why);
+    const older = table.filter((e) => !withLine.includes(e));
+    assert.ok(older.length >= 31);
+    const among = rules.filter((r) => lineRules.includes(r.id));
+    for (const e of older) {
+      const args = (e.Arguments ?? e.ChildArgs ?? "")
+        .replace("{AdminPortPeer}", "192.168.43.20")
+        .replace("{Script}", path(LAB, e.Id, e.ScriptName ?? ""));
+      for (const p of processesOf(e, args)) assert.deepEqual(matching(p, among), [], e.Id);
+    }
+  });
+});
+
+describe("cmdrule_ac_012: the older rules a trigger names", () => {
+  const read = (also) => {
+    const g = fixture();
+    g.record.triggers = [{ ...g.record.triggers[1], also }];
+    const report = analyzeTriggers(g.record, expOf(g), { rules: [RULE_SET[1]] });
+    return { trigger: report.triggers[0], ok: report.ok, text: formatTriggers(report) };
+  };
+
+  test("cmdrule_ac_012: an alert of a rule the trigger does not name is told, and changes no verdict", () => {
+    const { trigger, ok, text } = read([]);
+    assert.deepEqual(trigger.unnamed_rules, ["rule.system_binary_masquerading"]);
+    assert.equal(trigger.verdict, "FIRED");
+    assert.equal(ok, true);
+    assert.match(text, /not named by the trigger: rule\.system_binary_masquerading/);
+  });
+
+  test("cmdrule_ac_012: one it names is not, nor is any of a trigger that names none by its kind", () => {
+    for (const also of [["rule.system_binary_masquerading"], null, undefined]) {
+      const { trigger, text } = read(also);
+      assert.deepEqual(trigger.unnamed_rules, []);
+      assert.doesNotMatch(text, /not named by the trigger/);
     }
   });
 });

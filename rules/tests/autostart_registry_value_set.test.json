@@ -1,0 +1,168 @@
+{
+  "rule": "rule.autostart_registry_value_set",
+  "description": "A value written in the Run keys, in Winlogon's Shell or Userinit, or as a program's debugger matches, by reg under any name and by PowerShell; a query or a deletion of the key, another value under Winlogon, Task Manager's StartupApproved and an unknown line do not.",
+  "cases": [
+    {
+      "name": "reg add writes the user's Run key -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v ExampleSync /t REG_SZ /d C:\\Users\\Public\\sync.exe /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: the computer's RunOnce key, 32-bit view -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\reg.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "\"C:\\Windows\\system32\\reg.exe\" add \"HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\RunOnce\" /v Example /d \"C:\\ProgramData\\e.exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: two blanks, a caret, quotes inside the key and slashes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg   a^dd  HKCU\\Software\\Microsoft\\Windows\\\"CurrentVersion\"\\\"Run\"  \"/v\" Example /d e.exe /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed reg writes Winlogon's Userinit -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\r.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\ProgramData\\Example\\r.exe add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\" /v Userinit /t REG_SZ /d \"C:\\Windows\\system32\\userinit.exe,C:\\ProgramData\\e.exe\" /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Winlogon's Shell -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\" /f /v Shell /d \"explorer.exe,e.exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a debugger for the on-screen keyboard's key -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\sethc.exe\" /v Debugger /t REG_SZ /d \"C:\\Windows\\System32\\cmd.exe\" /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a program started when another ends -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit\\notepad.exe\" /v MonitorProcess /d \"C:\\ProgramData\\e.exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the value's name ends in key, so its data arrives hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v ExampleKey /t REG_SZ /d <redacted> /f"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PowerShell's Set-ItemProperty -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -w hidden -c \"Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name Example -Value 'C:\\Users\\Public\\e.exe'\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "PowerShell's alias, the key written with slashes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"sp HKCU:/Software/Microsoft/Windows/CurrentVersion/Run Example e.exe\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": ".NET's SetValue -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run','Example','e.exe')\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the same key is asked for -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /s"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a value of the Run key is deleted -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v ExampleSync /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a start-up program turned off as Task Manager does -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run /v ExampleSync /t REG_BINARY /d 030000000000000000000000 /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: automatic logon set under Winlogon -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\" /v AutoAdminLogon /t REG_SZ /d 1 /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a policy of Explorer is written -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer /v NoDriveTypeAutoRun /t REG_DWORD /d 255 /f"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: an inventory reads the Run key with PowerShell -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run | Format-List\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: reg with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

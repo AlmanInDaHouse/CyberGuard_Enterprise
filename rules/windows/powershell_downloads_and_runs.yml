@@ -1,0 +1,139 @@
+title: PowerShell Downloads and Runs in One Line
+id: rule.powershell_downloads_and_runs
+status: test
+description: >
+  One line of PowerShell brings something from an address and runs it: the
+  text of a script given to iex, or a file saved and started. It is the usual
+  first step of a loader that leaves little on the disk. The cmdlets and .NET
+  names of both halves mean PowerShell in any program, so a renamed
+  PowerShell, and a cmd.exe or a task's command that starts it, match too.
+  curl, wget and the ways to start a file that other programs share count in
+  PowerShell alone. Deployment scripts and the installation lines of developer
+  tools do exactly this, which is rare on an office's computers, hence level
+  high. What passes it by: a download in one process and its run in another;
+  names built from pieces, or found with a wildcard; a script in a file; and a
+  file started by its name alone.
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://attack.mitre.org/techniques/T1105/
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  downloads:
+    CommandLine|contains:
+      - 'net.webclient'
+      - 'downloadstring'
+      - 'downloadfile'
+      - 'downloaddata'
+      - 'invoke-webrequest'
+      - 'invoke-restmethod'
+      - 'start-bitstransfer'
+      - 'webrequest]::create'
+      - 'net.http.httpclient'
+      - 'msxml2.'
+      - 'winhttp.winhttprequest'
+      - 'iwr '
+      - 'iwr('
+      # irm and what can stand before it: -confirm is another word.
+      - ' irm '
+      - '(irm '
+      - '{irm '
+      - ';irm '
+      - '=irm '
+      - '|irm '
+      - ' irm('
+      - '(irm('
+  downloads_by_alias:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+    CommandLine|contains:
+      - 'curl'
+      - 'wget'
+  runs:
+    CommandLine|contains:
+      # iex and what can follow it: iexplore is another word.
+      - 'iex '
+      - 'iex('
+      - 'iex;'
+      - 'iex)'
+      - 'iex}'
+      - 'invoke-expression'
+      - 'invokescript'
+      - 'scriptblock]::create'
+      - 'start-process'
+      - 'process]::start'
+      - 'assembly]::load('
+      - 'invoke-item'
+      - 'shellexecute'
+  runs_as_other_programs_do:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+    CommandLine|contains:
+      - ' saps '
+      - ';saps '
+      - '; start '
+      - ';start '
+      - '; ii '
+      - ';ii '
+      - '; powershell'
+      - ';powershell'
+      - '; pwsh'
+      - ';pwsh'
+      - '; cmd'
+      - ';cmd'
+      - '| powershell'
+      - '|powershell'
+      - '| pwsh'
+      - '|pwsh'
+      - '| cmd'
+      - '|cmd'
+      # The call operator or a path at the start of a statement.
+      - '; & $'
+      - ';& $'
+      - '; &$'
+      - ';&$'
+      - '; & ('
+      - ';& ('
+      - '; &('
+      - ';&('
+      - '; & c:\'
+      - ';& c:\'
+      - '; & .\'
+      - ';& .\'
+      - '; .\'
+      - ';.\'
+      - '; c:\'
+      - ';c:\'
+      - 'rundll32'
+      - 'regsvr32'
+      - 'mshta'
+      - 'msiexec'
+      - 'wscript'
+      - 'cscript'
+  condition: (downloads or downloads_by_alias) and (runs or runs_as_other_programs_do)
+falsepositives:
+  - Installation lines that developer tools publish (Chocolatey, Scoop, rustup).
+  - A deployment or build script that downloads an installer and starts it in the same line.
+level: high
+tags:
+  - attack.execution
+  - attack.command-and-control
+  - attack.t1059.001
+  - attack.t1105
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.75
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - execution
+      - command-and-control
+    techniques:
+      - T1059.001
+      - T1105

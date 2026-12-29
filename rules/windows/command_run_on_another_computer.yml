@@ -1,0 +1,211 @@
+title: Command Run on Another Computer
+id: rule.command_run_on_another_computer
+status: test
+description: >
+  A line started a process, a service or a task on another computer: wmic with
+  a node, PsExec or PAExec with a computer's name, winrs, winrm's invoke,
+  PowerShell remoting or a WMI method with a computer's name, schtasks with
+  /s, or sc with a name. A computer's name begins with two backslashes, so its
+  place is read as a blank and one of them. A read of another computer (wmic
+  get, sc query, schtasks /query, Get-Service) does not raise it, and nor does
+  PsExec used on the same computer, which takes no name. What passes it by:
+  PsExec with its credentials before the name, or renamed (its service on the
+  other computer is rule.psexec_like_service's); Invoke-Command with the name
+  by position alone; a remote shell over SSH; DCOM objects; a tool that calls
+  the remote service or WMI by the network, such as Impacket's, which leaves
+  no such line here. On the computer that receives it,
+  rule.remote_execution_parent_spawns_shell sees the shell. Level medium and
+  0.6: it is an administrator's ordinary work.
+references:
+  - https://attack.mitre.org/techniques/T1021/002/
+  - https://attack.mitre.org/techniques/T1021/006/
+  - https://attack.mitre.org/techniques/T1047/
+  - https://attack.mitre.org/techniques/T1569/002/
+  - https://learn.microsoft.com/en-us/windows/win32/wmisdk/wmic
+  - https://learn.microsoft.com/en-us/sysinternals/downloads/psexec
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/winrs
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  wmic_node:
+    CommandLine|contains:
+      - ' -node:'
+  wmic_run:
+    CommandLine|contains:
+      - 'call create'
+      - 'startservice'
+  psexec:
+    CommandLine|contains:
+      - 'psexec'
+      - 'paexec'
+  psexec_target:
+    CommandLine|contains:
+      - 'exec \'
+      - 'exec.exe \'
+      - 'exec64 \'
+      - 'exec64.exe \'
+      - ' -accepteula \'
+      - ' -nobanner \'
+      - ' -s \'
+      - ' -h \'
+      - ' -d \'
+      - ' -i \'
+      - ' -e \'
+      - 'exec @'
+      - 'exec.exe @'
+      - 'exec64 @'
+      - 'exec64.exe @'
+  winrs:
+    CommandLine|contains:
+      - 'winrs '
+      - 'winrs.exe '
+  winrs_target:
+    CommandLine|contains:
+      - ' -r:'
+      - ' -remote:'
+      - ' -r '
+  winrm_invoke:
+    CommandLine|contains|all:
+      - 'winrm'
+      - ' invoke '
+      - ' -r:'
+  invoke_command:
+    CommandLine|contains:
+      - 'invoke-command'
+      - ' icm '
+      - ';icm '
+      - '{icm '
+  computer_named:
+    CommandLine|contains:
+      - ' -computername'
+      - ' -comp '
+      - ' -compu'
+      - ' -cn '
+      - ' -hostname'
+      - 'new-pssession'
+  remote_prompt:
+    CommandLine|contains:
+      - 'enter-pssession'
+      - ' etsn '
+  wmi_method:
+    CommandLine|contains:
+      - 'invoke-wmimethod'
+      - ' iwmi '
+      - 'invoke-cimmethod'
+      - ' icim '
+  wmi_target:
+    CommandLine|contains:
+      - ' -computername'
+      - ' -comp '
+      - ' -compu'
+      - ' -cn '
+      - ' -cimsession'
+  wmi_class:
+    CommandLine|contains:
+      - 'win32_process'
+      - 'win32_service'
+      - 'win32_scheduledjob'
+  wmi_path:
+    CommandLine|contains|all:
+      - '\root\cimv2:win32_process'
+      - 'create('
+  task_cmdlet:
+    CommandLine|contains:
+      - 'register-scheduledtask'
+      - 'start-scheduledtask'
+  task_session:
+    CommandLine|contains:
+      - ' -cimsession'
+  schtasks_run:
+    CommandLine|contains:
+      - ' -create '
+      - ' -run '
+      - ' -change '
+  schtasks_name:
+    CommandLine|contains:
+      - ' -tn '
+      - ' -tn:'
+  # /s and the first character of the computer's name: "shutdown /s /t 0" is what many
+  # scheduled tasks run, and there another switch follows. /s:name, which no documentation
+  # writes, arrives with the name hidden (SPEC-021 §Data contracts §1, R4).
+  schtasks_target:
+    CommandLine|contains:
+      - ' -s:'
+      - ' -s \'
+      - ' -s 0'
+      - ' -s 1'
+      - ' -s 2'
+      - ' -s 3'
+      - ' -s 4'
+      - ' -s 5'
+      - ' -s 6'
+      - ' -s 7'
+      - ' -s 8'
+      - ' -s 9'
+      - ' -s a'
+      - ' -s b'
+      - ' -s c'
+      - ' -s d'
+      - ' -s e'
+      - ' -s f'
+      - ' -s g'
+      - ' -s h'
+      - ' -s i'
+      - ' -s j'
+      - ' -s k'
+      - ' -s l'
+      - ' -s m'
+      - ' -s n'
+      - ' -s o'
+      - ' -s p'
+      - ' -s q'
+      - ' -s r'
+      - ' -s s'
+      - ' -s t'
+      - ' -s u'
+      - ' -s v'
+      - ' -s w'
+      - ' -s x'
+      - ' -s y'
+      - ' -s z'
+  sc_target:
+    CommandLine|contains:
+      - ' sc \'
+      - '\sc \'
+      - ' sc.exe \'
+      - '\sc.exe \'
+  sc_run:
+    CommandLine|contains:
+      - ' create '
+      - ' config '
+      - ' start '
+      - ' failure '
+  condition: (wmic_node and wmic_run) or (psexec and psexec_target) or (winrs and winrs_target) or winrm_invoke or (invoke_command and computer_named) or remote_prompt or (wmi_method and wmi_target and wmi_class) or wmi_path or (task_cmdlet and task_session) or (schtasks_run and schtasks_name and schtasks_target) or (sc_target and sc_run)
+falsepositives:
+  - An administrator who runs a command, restarts a service or schedules a task on a server, and
+    a monitoring or deployment product that does it with PowerShell from its own server.
+  - A task scheduled on this computer whose own command has a switch /s with a value.
+level: medium
+tags:
+  - attack.lateral-movement
+  - attack.execution
+  - attack.t1021.002
+  - attack.t1021.006
+  - attack.t1047
+  - attack.t1569.002
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - lateral-movement
+      - execution
+    techniques:
+      - T1021.002
+      - T1021.006
+      - T1047
+      - T1569.002

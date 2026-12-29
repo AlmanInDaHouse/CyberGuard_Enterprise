@@ -1,0 +1,34 @@
+{
+  "id": "SC118",
+  "title": "Password hive saved",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.credential_store_copied",
+  "description": "Positive: reg.exe saves the SAM hive to a file. rule.credential_store_copied matches, and exactly one alert is emitted with final_score 0.85; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 11840,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "reg.exe",
+        "image_file_name": "C:\\Windows\\System32\\reg.exe",
+        "process_command_line": "reg.exe save HKLM\\SAM C:\\ProgramData\\Example\\a.hiv",
+        "process_pid": 11841,
+        "process_parent_pid": 11840
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.credential_store_copied",
+    "detection_source": "rule",
+    "final_score": 0.85
+  }
+}

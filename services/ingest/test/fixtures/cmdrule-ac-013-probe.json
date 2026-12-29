@@ -1,0 +1,6 @@
+{
+  "description": "SPEC-040 cmdrule_ac_013: the line of the probe that detect_ac_001's run starts, a copy of hostname.exe, which prints an error or a name and ends whatever its arguments say. The arguments hold the words of one rule; nothing they name is done, and the computer they name does not exist.",
+  "rule_id": "rule.admin_share_used",
+  "program": "cg-line-probe.exe",
+  "arguments": "copy report.txt \\\\files01.example\\c$\\reports"
+}

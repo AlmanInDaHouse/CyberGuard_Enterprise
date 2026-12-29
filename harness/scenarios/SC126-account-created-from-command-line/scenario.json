@@ -1,0 +1,34 @@
+{
+  "id": "SC126",
+  "title": "Local account created with net user",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.account_created_from_command_line",
+  "description": "Positive: net.exe creates a local account, whose password arrives hidden. rule.account_created_from_command_line matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 7260,
+        "process_parent_pid": 1000
+      },
+      {
+        "activity_id": 1,
+        "process_name": "net.exe",
+        "image_file_name": "C:\\Windows\\System32\\net.exe",
+        "process_pid": 7261,
+        "process_parent_pid": 7260,
+        "process_command_line": "net user bob <redacted> /add"
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.account_created_from_command_line",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

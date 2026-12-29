@@ -1,0 +1,92 @@
+title: PowerShell with a Hidden Window and No Policy or Profile
+id: rule.powershell_hidden_window
+status: test
+description: >
+  PowerShell started with its window hidden and, in the same line, without the
+  execution policy (bypass, unrestricted) or without the profile: what a
+  dropper asks for so that the user sees nothing and nothing stops the script.
+  PowerShell takes any beginning of -WindowStyle, from -w on, and of Hidden,
+  or its number, 1. The switch written whole counts in any program, so a
+  renamed PowerShell, and a cmd.exe that starts one, match too; conhost.exe
+  --headless, which hides the window of what it starts, counts when it starts
+  PowerShell. Vendors' updaters, management agents and one of Windows' own
+  tasks do the same, hence level medium and 0.5. What passes it by: a hidden
+  window alone; a window hidden by the program that starts PowerShell or by
+  the script itself; and a renamed PowerShell with the switch cut short.
+references:
+  - https://attack.mitre.org/techniques/T1564/003/
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_powershell_exe
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  hidden_window:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+    CommandLine|contains:
+      # Each beginning of -windowstyle, with h, hidden or what lies between, or 1.
+      - '-w h'
+      - '-wi h'
+      - '-win h'
+      - '-wind h'
+      - '-windo h'
+      - '-window h'
+      - '-windows h'
+      - '-windowst h'
+      - '-windowsty h'
+      - '-windowstyl h'
+      - '-w 1 '
+      - '-wi 1 '
+      - '-win 1 '
+      - '-wind 1 '
+      - '-windo 1 '
+      - '-window 1 '
+      - '-windows 1 '
+      - '-windowst 1 '
+      - '-windowsty 1 '
+      - '-windowstyl 1 '
+  hidden_window_in_full:
+    CommandLine|contains:
+      - '-windowstyle h'
+      - '-windowstyle 1 '
+      # The form a cmdlet takes.
+      - '-windowstyle:h'
+  console_without_a_window:
+    Image|endswith: '\conhost.exe'
+    CommandLine|contains: '--headless'
+  names_powershell:
+    CommandLine|contains:
+      - 'powershell'
+      - 'pwsh'
+  no_policy_or_profile:
+    CommandLine|contains:
+      - ' bypass'
+      - ' unrestricted'
+      - '-nop'
+  condition: no_policy_or_profile and (hidden_window or hidden_window_in_full or (console_without_a_window and names_powershell))
+falsepositives:
+  - Vendors' updaters, management agents and logon scripts that hide their window and skip the
+    policy.
+  - Windows' own scheduled task that removes unused SMB 1 support.
+  - An administrator's scheduled task that hides the window of a script.
+level: medium
+tags:
+  - attack.defense-evasion
+  - attack.execution
+  - attack.t1564.003
+  - attack.t1059.001
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+      - execution
+    techniques:
+      - T1564.003
+      - T1059.001

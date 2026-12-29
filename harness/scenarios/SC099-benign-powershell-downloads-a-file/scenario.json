@@ -1,0 +1,31 @@
+{
+  "id": "SC099",
+  "title": "PowerShell downloads a file of data (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.powershell_downloads_and_runs",
+  "description": "False-positive: powershell.exe saves a list from an address and runs nothing. rule.powershell_downloads_and_runs must not fire (it needs the run as well as the download), and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 9198,
+        "process_parent_pid": 1030
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_pid": 9199,
+        "process_parent_pid": 9198,
+        "process_command_line": "powershell.exe -Command \"Invoke-WebRequest -Uri https://data.example/prices.csv -OutFile D:\\Data\\prices.csv\""
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

@@ -9,8 +9,9 @@
 //!   - `names`   — which names are a secret's.
 //!   - `shapes`  — what the text of a word is: a switch, an address, a port.
 //!   - `words`   — how a line is read: its words, scripts and commands; the
-//!     words are made in `reading`, and `breaks` says where a shell ends one of
-//!     the lines of its script.
+//!     words are made in `reading`, `breaks` says where a shell ends one of the
+//!     lines of its script and PowerShell a command, and `passed` the same of a
+//!     script that PowerShell's own command line holds word by word.
 //!   - `parts`   — the parts of a line that are read again.
 //!   - `pass`    — one pass of the rules over a line; the rules are R1 in
 //!     `rule_names`, R2 and R3 in `rule_urls`, R4 in `rule_programs` (its
@@ -24,6 +25,7 @@ mod breaks;
 mod names;
 mod parts;
 mod pass;
+mod passed;
 mod programs;
 mod reading;
 mod rule_names;

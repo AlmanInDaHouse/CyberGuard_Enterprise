@@ -7,9 +7,9 @@ description: >
   dsquery, quser, qwinsta, klist, cmdkey, tasklist, netstat, arp, nslookup): a
   macro or HTA payload surveying the host and its domain. A command run through
   cmd.exe is rule.office_spawns_script_host's. wscript and cscript are not
-  parents here: logon scripts run net use. The command's arguments are not
-  visible. A parent started before the agent, or more than 24 h before, does
-  not resolve (SPEC-016 §Operational §1).
+  parents here: logon scripts run net use. This rule does not read the
+  command's arguments. A parent started before the agent, or more than 24 h
+  before, does not resolve (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1033/
   - https://attack.mitre.org/techniques/T1082/

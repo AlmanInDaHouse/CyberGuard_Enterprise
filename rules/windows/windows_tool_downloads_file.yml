@@ -1,0 +1,351 @@
+title: Windows Tool Downloads a Program, a Script or an Archive
+id: rule.windows_tool_downloads_file
+status: test
+description: >
+  certutil, bitsadmin, curl, desktopimgdownldr or PowerShell's BITS cmdlet was
+  given an address and the name of a program, a script or an archive: Windows'
+  own tools bring the next stage where a browser would warn. For certutil a
+  text, an image or a file of data counts too, since it has no reason to fetch
+  one; a certificate or a revocation list does not. mpcmdrun, ieexec, imewdbld
+  and installutil have no ordinary reason to be given an address. certutil,
+  and bitsadmin's /addfile, are known by their switches under another name.
+  Scripts download installers with curl every day, hence level medium. What
+  passes it by: a file saved under a name that hides its kind, or that has no
+  ending; a program whose name ends as the tool's own does, or in two letters
+  seldom seen together, since the letters before .exe are what tells the two
+  apart (curl with mycurl.exe, or with url.exe when the address alone names
+  it); a file that the shell writes from what curl prints; a renamed curl; a
+  file fetched from a share; and a download that a script in a file makes. An
+  archive sent out with bitsadmin or the BITS cmdlet matches as well.
+references:
+  - https://attack.mitre.org/techniques/T1105/
+  - https://attack.mitre.org/techniques/T1197/
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/bitsadmin-transfer
+  - https://curl.se/docs/manpage.html
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  certutil:
+    Image|endswith: '\certutil.exe'
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+  bitsadmin:
+    Image|endswith: '\bitsadmin.exe'
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+  curl_saves:
+    Image|endswith: '\curl.exe'
+    CommandLine|contains:
+      # -o and -O read alike, alone, at the end of joined switches or before others.
+      - ' -o '
+      - '--output'
+      - '--remote-name'
+      - '-lo '
+      - '-so '
+      - '-ko '
+      - '-fo '
+      - '-jo '
+      - 'slo '
+      - 'flo '
+      - 'klo '
+      - 'jlo '
+      - 'sso '
+      - 'lso '
+      - 'fso '
+      - 'kso '
+      - 'sfo '
+      - 'lfo '
+      - 'sko '
+      - 'lko '
+      - '-ol '
+      - '-oj '
+      - '-ojl '
+      - '-olj '
+      - '-os '
+      - '-ok '
+      - '-oc:\'
+      - ' -o%'
+      - ' -o$'
+      - ' -o.\'
+  bits_cmdlet:
+    CommandLine|contains|all:
+      - 'start-bitstransfer'
+      - 'http'
+  lock_screen_tool:
+    CommandLine|contains: '-lockscreenurl:http'
+  script_or_archive:
+    CommandLine|contains:
+      - '.dll'
+      - '.ps1'
+      - '.bat '
+      - '.cmd '
+      - '.vbs'
+      - '.vbe'
+      - '.hta'
+      - '.js '
+      - '.jse'
+      - '.wsf'
+      - '.sct'
+      - '.scr '
+      - '.lnk'
+      - '.jar'
+      - '.msi'
+      - '.zip'
+      - '.rar '
+      - '.7z'
+      - '.cab '
+      - '.iso '
+      - '.img '
+      - '.vhd'
+      - '.tar.'
+      - '.tar '
+      - '.tgz'
+      - '.gz '
+  program:
+    Image|endswith:
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\curl.exe'
+      - '\desktopimgdownldr.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+    CommandLine|contains:
+      # The tool's own name ends in .exe too. So the letters before the dot tell a
+      # downloaded program: here the endings that no tool's own name has, and in the
+      # blocks below those that are another tool's.
+      - '0.exe'
+      - '1.exe'
+      - '2.exe'
+      - '3.exe'
+      - '4.exe'
+      - '5.exe'
+      - '6.exe'
+      - '7.exe'
+      - '8.exe'
+      - '9.exe'
+      - 'a.exe'
+      - 'b.exe'
+      - 'c.exe'
+      - 'd.exe'
+      - 'e.exe'
+      - 'f.exe'
+      - 'g.exe'
+      - 'i.exe'
+      - 'j.exe'
+      - 'k.exe'
+      - 'm.exe'
+      - 'o.exe'
+      - 'p.exe'
+      - 'q.exe'
+      - 's.exe'
+      - 't.exe'
+      - 'u.exe'
+      - 'v.exe'
+      - 'w.exe'
+      - 'x.exe'
+      - 'y.exe'
+      - 'z.exe'
+      - '_.exe'
+      - '-.exe'
+      - ').exe'
+      - 'al.exe'
+      - 'bl.exe'
+      - 'cl.exe'
+      - 'dl.exe'
+      - 'el.exe'
+      - 'gl.exe'
+      - 'kl.exe'
+      - 'ml.exe'
+      - 'nl.exe'
+      - 'ol.exe'
+      - 'pl.exe'
+      - 'sl.exe'
+      - 'tl.exe'
+      - 'ul.exe'
+      - 'wl.exe'
+      - 'xl.exe'
+      - 'yl.exe'
+  program_by_curl:
+    Image|endswith: '\curl.exe'
+    CommandLine|contains:
+      - 'n.exe'
+      - 'r.exe'
+      - 'h.exe'
+      - 'il.exe'
+      - 'll.exe'
+      - 'arl.exe'
+      - 'erl.exe'
+      - 'irl.exe'
+      - 'orl.exe'
+      - '\url.exe'
+      - ' url.exe'
+  program_by_certutil:
+    Image|endswith: '\certutil.exe'
+    CommandLine|contains:
+      - 'n.exe'
+      - 'r.exe'
+      - 'h.exe'
+      - 'll.exe'
+      - 'rl.exe'
+      - 'ail.exe'
+      - 'bil.exe'
+      - 'cil.exe'
+      - 'dil.exe'
+      - 'gil.exe'
+      - 'mil.exe'
+      - 'nil.exe'
+      - 'oil.exe'
+      - 'pil.exe'
+      - 'ril.exe'
+      - 'vil.exe'
+      - '\util.exe'
+      - ' util.exe'
+  program_by_bitsadmin:
+    Image|endswith: '\bitsadmin.exe'
+    CommandLine|contains:
+      - 'l.exe'
+      - 'r.exe'
+      - 'h.exe'
+      - 'an.exe'
+      - 'en.exe'
+      - 'gn.exe'
+      - 'on.exe'
+      - 'rn.exe'
+      - 'un.exe'
+      - 'wn.exe'
+      - 'ain.exe'
+      - 'bin.exe'
+      - 'gin.exe'
+      - 'kin.exe'
+      - 'lin.exe'
+      - 'pin.exe'
+      - 'tin.exe'
+      - 'win.exe'
+      - '\admin.exe'
+      - ' admin.exe'
+  program_by_powershell:
+    Image|endswith: '\powershell.exe'
+    CommandLine|contains:
+      - 'n.exe'
+      - 'r.exe'
+      - 'h.exe'
+      - 'il.exe'
+      - 'rl.exe'
+      - 'all.exe'
+      - 'ill.exe'
+      - 'oll.exe'
+      - 'ull.exe'
+      - '\shell.exe'
+      - ' shell.exe'
+  program_by_pwsh:
+    Image|endswith: '\pwsh.exe'
+    CommandLine|contains:
+      - 'l.exe'
+      - 'n.exe'
+      - 'r.exe'
+      - 'ch.exe'
+      - 'gh.exe'
+      - 'ph.exe'
+      - 'th.exe'
+      - 'ash.exe'
+      - 'esh.exe'
+      - 'ish.exe'
+      - 'osh.exe'
+      - 'ush.exe'
+  program_by_lock_screen_tool:
+    Image|endswith: '\desktopimgdownldr.exe'
+    CommandLine|contains:
+      - 'l.exe'
+      - 'n.exe'
+      - 'h.exe'
+      - 'ar.exe'
+      - 'er.exe'
+      - 'ir.exe'
+      - 'or.exe'
+      - 'ur.exe'
+  program_then_path:
+    Image|endswith:
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+    CommandLine|contains:
+      # A switch follows these tools' own name, so a path follows the address's file.
+      - '.exe c:\'
+      - '.exe d:\'
+      - '.exe e:\'
+      - '.exe %'
+      - '.exe $'
+      - '.exe .\'
+      - '.exe \'
+  other_file:
+    Image|endswith: '\certutil.exe'
+    CommandLine|contains:
+      - '.txt'
+      - '.dat '
+      - '.bin '
+      - '.tmp'
+      - '.log '
+      - '.png'
+      - '.jpg'
+      - '.jpeg'
+      - '.gif'
+      - '.ico'
+      - '.pdf'
+      - '.htm'
+  never_fetches:
+    Image|endswith:
+      - '\mpcmdrun.exe'
+      - '\ieexec.exe'
+      - '\imewdbld.exe'
+      - '\installutil.exe'
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+  fetch_switch:
+    CommandLine|contains:
+      - '-urlcache'
+      - '-verifyctl'
+      - '-addfile '
+  address:
+    CommandLine|contains:
+      - 'http:'
+      - 'https:'
+      - 'ftp:'
+  # A line of cmd.exe or PowerShell that names certutil is read when certutil starts.
+  image_known:
+    Image|exists: true
+  known_program:
+    Image|endswith:
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\conhost.exe'
+  condition: ((certutil or bitsadmin or curl_saves or bits_cmdlet or lock_screen_tool) and (script_or_archive or program or program_by_curl or program_by_certutil or program_by_bitsadmin or program_by_powershell or program_by_pwsh or program_by_lock_screen_tool or program_then_path)) or (certutil and other_file) or never_fetches or (fetch_switch and address and image_known and not known_program)
+falsepositives:
+  - A deployment, build or maintenance script that downloads an installer or an archive.
+  - An administrator who brings Windows' own list of root certificates, a .cab, with certutil.
+level: medium
+tags:
+  - attack.command-and-control
+  - attack.t1105
+  - attack.t1197
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - command-and-control
+    techniques:
+      - T1105
+      - T1197

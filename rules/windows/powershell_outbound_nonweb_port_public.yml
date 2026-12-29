@@ -8,10 +8,10 @@ description: >
   joined to its Launch by pid and uid (SPEC-034 §Data contracts §1): a session
   started before the agent, or more than a day before, has no image and is not
   seen. Remoting to a cloud machine's public WinRM port raises it. A port of
-  rule.outbound_to_c2_typical_port's list raises that rule too. The script and
-  the bytes sent are not visible. An organisation that numbers its networks
-  from public space sees its own connections as public (SPEC-030 §Data
-  contracts §6).
+  rule.outbound_to_c2_typical_port's list raises that rule too. The bytes sent
+  are not visible, and this rule does not read the command line, which may hold
+  the script. An organisation that numbers its networks from public space sees
+  its own connections as public (SPEC-030 §Data contracts §6).
 references:
   - https://attack.mitre.org/techniques/T1059/001/
   - https://attack.mitre.org/techniques/T1571/

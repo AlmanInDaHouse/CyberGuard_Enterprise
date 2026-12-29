@@ -82,7 +82,7 @@ test("aifilter_ac_004 (the first filter's vectors): what is written lets no plan
   ).toEqual([]);
   const whole = EXPECTED.filter((x) => x.whole);
   expect(named(whole.filter((x) => x.part_of_a_password))).toEqual([]);
-  expect(whole.map((x) => x.stretch).sort()).toEqual(["reset", "start"]);
+  expect(whole.map((x) => x.stretch).sort()).toEqual(["2>&1", "reset", "start"]);
   const ofPasswords = EXPECTED.filter((x) => x.part_of_a_password);
   expect(ofPasswords.map((x) => x.leaves.join(" "))).toEqual(Array.from({ length: 7 }, () => "2"));
   expect(
@@ -90,7 +90,7 @@ test("aifilter_ac_004 (the first filter's vectors): what is written lets no plan
     "the digit is the password's after its blank",
   ).toEqual([]);
   const rest = EXPECTED.filter((x) => !x.whole && !x.part_of_a_password);
-  expect(rest.map((x) => x.leaves.join(" ")).sort()).toEqual(["add", "exe", "exe", "exe", "txt"]);
+  expect(rest.map((x) => x.leaves.join(" ")).sort()).toEqual(["add", "txt", "txt"]);
 });
 
 test("aifilter_ac_004 (the first filter's vectors): the reading of a leak finds one where there is one", () => {

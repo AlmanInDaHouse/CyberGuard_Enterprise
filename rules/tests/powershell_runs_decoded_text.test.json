@@ -1,0 +1,132 @@
+{
+  "rule": "rule.powershell_runs_decoded_text",
+  "description": "A line of PowerShell that decodes base64 or expands compressed text and runs it, or loads an assembly from bytes, matches, in both path forms and with the tricks of the folding; decoding alone, and an assembly loaded by its name, do not.",
+  "cases": [
+    {
+      "name": "base64 decoded and given to iex -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -Command \"$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('R2V0LURhdGU=')); iex $t\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: compressed text expanded and run -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"$s=New-Object IO.Compression.GzipStream([IO.MemoryStream][Convert]::FromBase64String('H4sIAAAAAAAA'),[IO.Compression.CompressionMode]::Decompress); Invoke-Expression (New-Object IO.StreamReader($s)).ReadToEnd()\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: blanks, backticks, quotes and an en dash -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe   \u2013c   \"i`e`x  ([Text.Encoding]::'UTF8'.GetString([Convert]::('From'+'x');[Convert]::Fro`mBase`64String('R2V0LURhdGU=')))\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "an assembly loaded from bytes -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "powershell -c \"[System.Reflection.Assembly]::Load([Convert]::FromBase64String('TVqQAAMAAAAE')) | Out-Null\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "an assembly loaded from a file's bytes in this domain -> match",
+      "event": {
+        "Image": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "pwsh -c \"[AppDomain]::CurrentDomain.Load([IO.File]::ReadAllBytes('C:\\ProgramData\\lib.dat'))\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a password beside the text is hidden -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "powershell -c \"$password='<redacted>'; iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('R2V0LURhdGU=')))\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "deflated text made a scriptblock -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -c \"& ([scriptblock]::Create((New-Object IO.StreamReader(New-Object IO.Compression.DeflateStream($m,'Decompress'))).ReadToEnd()))\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "cmd.exe starts PowerShell so -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\cmd.exe",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "CommandLine": "cmd /c powershell -c \"iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('R2V0LURhdGU=')))\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: the same text decoded and shown -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell.exe -Command \"$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('R2V0LURhdGU=')); Write-Output $t\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "the line is not known (CommandLine null) -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a certificate written from base64 -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -NoProfile -Command \"[IO.File]::WriteAllBytes('D:\\Certs\\web01.cer', [Convert]::FromBase64String((Get-Content D:\\Certs\\web01.txt -Raw)))\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: an assembly loaded by its name -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -Command \"[System.Reflection.Assembly]::Load('System.IO.Compression.FileSystem, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089')\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: an assembly loaded with LoadWithPartialName -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -Command \"[void][Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms')\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: text encoded, not decoded -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "powershell -Command \"[Convert]::ToBase64String([IO.File]::ReadAllBytes('D:\\Images\\logo.png')) | Set-Clipboard\""
+      },
+      "expected_match": false
+    }
+  ]
+}

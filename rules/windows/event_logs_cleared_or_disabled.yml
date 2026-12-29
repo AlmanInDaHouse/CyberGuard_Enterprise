@@ -1,0 +1,195 @@
+title: Event Logs, Audit Policy or Change Journal Cleared or Turned Off
+id: rule.event_logs_cleared_or_disabled
+status: test
+description: >
+  A command line that takes away what a computer writes down of itself: an event
+  log cleared (wevtutil, Clear-EventLog, WMI, .NET), disabled, or shrunk to a
+  size that keeps minutes; the event log's service or its trace sessions
+  stopped, deleted or disabled, or the key written that makes the service take
+  the system for a set-up one; the audit policy cleared, or the successes of a
+  category turned off; and the file system's change journal deleted. What passes
+  by: the Event Viewer, a program that calls the log's interfaces or suspends
+  the service's threads, a log's file deleted while the service is stopped
+  otherwise, the audit of failures alone turned off, an audit policy restored
+  from a file or set by a group policy, a small size other than those listed,
+  PowerShell's own logging and Sysmon turned off, and a command built from
+  variables. Reading, exporting or enlarging a log and turning it on do not
+  match.
+references:
+  - https://attack.mitre.org/techniques/T1070/001/
+  - https://attack.mitre.org/techniques/T1562/002/
+  - https://learn.microsoft.com/windows-server/administration/windows-commands/wevtutil
+  - https://learn.microsoft.com/windows-server/administration/windows-commands/auditpol
+  - https://learn.microsoft.com/windows-server/administration/windows-commands/fsutil-usn
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  wevtutil_named:
+    CommandLine|contains: 'wevtutil'
+  # wevtutil's short and long commands; the ones below, without its name, are a renamed copy's.
+  wevtutil_act:
+    CommandLine|contains:
+      - ' cl '
+      - ' clear-log '
+      - ' -e:false'
+      - ' -enabled:false'
+      - ' -ms:0 '
+      - ' -ms:1 '
+      - ' -ms:1024 '
+      - ' -ms:65536 '
+      - ' -ms:1048576 '
+      - ' -ms:1052672 '
+      - ' -maxsize:1 '
+      - ' -maxsize:65536 '
+      - ' -maxsize:1048576 '
+      - ' -maxsize:1052672 '
+  log_cleared:
+    CommandLine|contains:
+      - ' cl security '
+      - ' cl system '
+      - ' cl application '
+      - ' cl windows powershell '
+      - ' cl microsoft-windows-'
+      - 'clear-eventlog'
+      - 'cleareventlog'
+      - '.clearlog('
+      - 'remove-eventlog security'
+      - 'remove-eventlog -logname security'
+      - 'remove-eventlog system'
+      - 'remove-eventlog -logname system'
+      - 'remove-eventlog application'
+      - 'remove-eventlog -logname application'
+  # Not ".clear()" alone: $error.Clear() is a usual line of a script that reads a log.
+  log_object_cleared:
+    CommandLine|contains|all:
+      - 'eventlog'
+      - '.clear()'
+    CommandLine|contains:
+      - '$_.clear()'
+      - ').clear()'
+      - '$log.clear()'
+  log_disabled_by_short_command:
+    CommandLine|contains|all:
+      - ' sl '
+      - ' -e:false'
+  log_object_disabled:
+    CommandLine|contains|all:
+      - 'isenabled'
+      - '.savechanges('
+    CommandLine|contains:
+      - 'isenabled=$false'
+      - 'isenabled = $false'
+      - 'isenabled= $false'
+      - 'isenabled=0'
+  channel_key_disabled:
+    CommandLine|contains|all:
+      - 'winevt\channels\'
+      - ' enabled '
+    CommandLine|contains:
+      - ' -d 0 '
+      - ' -d 0x0 '
+      - ' -d 0x00000000 '
+      - ' -value 0 '
+      - ' -value:0 '
+      - ' enabled 0 '
+  log_shrunk_by_cmdlet:
+    CommandLine|contains|all:
+      - 'limit-eventlog'
+      - ' -max'
+    CommandLine|contains:
+      - ' 64kb'
+      - ' 128kb'
+      - ' 256kb'
+      - ' 512kb'
+      - ' 1mb'
+      - ' 65536 '
+      - ' 1048576 '
+  # The verb beside the name: a "stop" elsewhere in the line is PowerShell's -ErrorAction Stop.
+  # The log's trace sessions, which logman stops, are EventLog-Security and the like.
+  service_stopped:
+    CommandLine|contains:
+      - ' stop eventlog'
+      - ' stop windows event log'
+      - ' delete eventlog'
+  log_service:
+    CommandLine|contains:
+      - ' eventlog '
+      - ' eventlog)'
+      - '=eventlog '
+  service_verb:
+    CommandLine|contains:
+      - 'stop-service'
+      - ' spsv '
+      - 'remove-service'
+      - '.stop('
+      - 'stopservice'
+      - 'status stopped'
+      - 'start= disabled'
+      - 'start=disabled'
+      - 'changestartmode disabled'
+      - 'changestartmode(disabled'
+  service_set_disabled:
+    CommandLine|contains|all:
+      - 'set-service'
+      - 'disabled'
+  service_key_disabled:
+    CommandLine|contains|all:
+      - 'services\eventlog '
+      - ' start '
+    CommandLine|contains:
+      - ' -d 4'
+      - ' -d 0x4'
+      - ' -d 0x00000004'
+      - ' -value 4'
+      - ' -value:4'
+      - ' start 4'
+  trace_session_key_disabled:
+    CommandLine|contains|all:
+      - 'autologger\eventlog-'
+      - ' start '
+    CommandLine|contains:
+      - ' -d 0 '
+      - ' -d 0x0 '
+      - ' -value 0 '
+      - ' start 0 '
+  setup_key_written:
+    CommandLine|contains|all:
+      - 'system\'
+      - 'control\minint'
+    CommandLine|contains:
+      - ' add '
+      - 'new-item'
+  auditpol_named:
+    CommandLine|contains: 'auditpol'
+  audit_policy_cleared:
+    CommandLine|contains:
+      - ' -clear '
+      - ' -remove '
+  audit_of_successes_off:
+    CommandLine|contains: 'success:disable'
+  journal_deleted:
+    CommandLine|contains: 'usn deletejournal'
+  condition: (wevtutil_named and wevtutil_act) or log_cleared or log_object_cleared or log_disabled_by_short_command or log_object_disabled or channel_key_disabled or log_shrunk_by_cmdlet or service_stopped or (log_service and (service_verb or service_set_disabled)) or service_key_disabled or trace_session_key_disabled or setup_key_written or (auditpol_named and audit_policy_cleared) or audit_of_successes_off or journal_deleted
+falsepositives:
+  - A maintenance script, or a technician who clears a log before reproducing a fault.
+  - A diagnosis that turns a debug or trace log on, and off when it ends.
+  - A baseline script that keeps only the failures of an audit category, or silences a noisy one.
+  - A technician who deletes a damaged change journal, as some backup and search products ask.
+level: high
+tags:
+  - attack.defense-evasion
+  - attack.t1070.001
+  - attack.t1562.002
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.75
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+    techniques:
+      - T1070.001
+      - T1562.002

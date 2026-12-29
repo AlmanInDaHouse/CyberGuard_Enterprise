@@ -1,9 +1,9 @@
 //! cmdline_ac_001 (SPEC-021 §Data contracts §1): what is hidden in a command
 //! line, by the vectors of `fixtures/redaction_vectors.json` and by lines that
 //! a generator makes from a fixed seed: 100 000 of hostile text, 100 000
-//! scripts with a second command after an operator or a line break, and a
-//! third in half of them, and 25 000 known forms, each with a secret of its
-//! own and some over two lines.
+//! scripts with a second command after an operator, a line break or a block,
+//! and a third in half of them, and 25 000 known forms, each with a secret of
+//! its own and some over two lines.
 //!
 //! [`render`] also holds every generated line to the two bounds that
 //! cmdline_ac_002 states of them: 3328 units, and 56 units read for each unit
@@ -71,8 +71,8 @@ fn cmdline_ac_001_the_vectors() {
         vectors.len(),
         wrong.join("\n")
     );
-    assert!(vectors.len() >= 1107, "only {} vectors", vectors.len());
-    assert!(plain >= 428, "only {plain} with nothing to hide");
+    assert!(vectors.len() >= 1286, "only {} vectors", vectors.len());
+    assert!(plain >= 453, "only {plain} with nothing to hide");
 }
 
 // --- The generator -------------------------------------------------------------------------
@@ -208,10 +208,49 @@ fn cut(text: &str, n: usize) -> String {
     String::from_utf16_lossy(&text.encode_utf16().take(n).collect::<Vec<_>>())
 }
 
+/// A line of shells, most of them inside one of cmd, with quotes that the
+/// command line of one takes away.
+fn shells_line(random: &mut Random) -> String {
+    let mut line = String::from(random.pick(&["cmd /c ", "cmd /c ", "cmd /c \"", ""]));
+    let shell = random.pick(&["pwsh -c ", "powershell -c ", "powershell "]);
+    let between = 1 + random.below(8);
+    while units(&line) < LIMIT {
+        if random.one_in(between) {
+            line.push_str(random.pick(SHELLS));
+        } else {
+            line.push_str(shell);
+        }
+    }
+    cut(&line, 200 + random.below(LIMIT - 199))
+}
+
+/// What stands between the shells of a line.
+const SHELLS: &[&str] = &[
+    "\"a;b c\" ",
+    "\"a b\" ",
+    "\"",
+    "\\\"",
+    "cmd /c ",
+    "bash -c ",
+    "& ",
+    ";",
+    "\n",
+    "if(1){",
+    "} ",
+    "(a ",
+    ") ",
+    "net user b c ",
+    "--password ",
+    "-enc ",
+];
+
 /// A line of the rules' own words, quotes, backslashes and marks, and the
 /// program's path that some of them begin with.
 fn hostile_line(random: &mut Random) -> (String, &'static str) {
-    let kind = random.below(20);
+    let kind = random.below(21);
+    if kind == 20 {
+        return (shells_line(random), "");
+    }
     let length = match kind {
         0 => 900 + random.below(1400),
         1 | 2 => 200 + random.below(824),
@@ -929,6 +968,8 @@ fn cmdline_ac_001_no_piece_of_a_secret() {
 const ANOTHER_WORD: &str = r#" "x\"&"#;
 /// A comment with a quote and a bracket, which end with its line.
 const COMMENT: &str = " # it's 'so (\n";
+/// The same right after a redirection of PowerShell.
+const TOUCHING: &str = " 2>&1# it's 'so (,\n";
 
 const SECOND: &str = r"second.exe c d /e http://h.example/x.txt C:\t\y.txt";
 const THIRD: &str = "third.exe f g.txt";
@@ -983,6 +1024,9 @@ fn script(random: &mut Random) -> (String, String, Vec<String>) {
         // No shell reads the line, and it has no comments.
         operators.pop();
     }
+    if wrap == Wrap::PowerShell && by_line {
+        operators.push(TOUCHING);
+    }
     if wrap == Wrap::CmdBare && !by_line {
         // A ' that nothing closes, and cmd's " after a backslash, stay quotes to a program alone.
         operators.extend([" '&", "'&", ANOTHER_WORD]);
@@ -1003,12 +1047,47 @@ fn script(random: &mut Random) -> (String, String, Vec<String>) {
     if random.one_in(2) {
         rest = format!("{SECOND}{}{THIRD}", random.pick(BREAKS));
     }
-    if [ANOTHER_WORD, COMMENT].contains(&operator) {
+    if [ANOTHER_WORD, COMMENT, TOUCHING].contains(&operator) {
         // With a second word after `add-authtoken`, the first one is a user and stays.
         words.clear();
     }
     let line = wrap.around(&format!("{first}{operator}{rest}"));
     (line, rest, words)
+}
+
+/// A script of PowerShell with one of the known forms and a second command, right
+/// after the block that holds the first, or in quotes that the command line
+/// takes away: the script, its end and the secret's words, as [`script`] does.
+fn block_or_quotes(random: &mut Random) -> (String, String, Vec<String>) {
+    let mut form = Form::any(random);
+    let (secret, words) = secret(random, &["", "", "!", "+", "_", "~", "-"]);
+    if random.one_in(2) {
+        let first = form.with(&format!("{0}{secret}{0}", form.quote));
+        let (opens, closes) = random.pick(&[
+            ("if(1){", "}"),
+            ("if(1){ ", " } "),
+            ("if($x){foreach($i in 1){", "}}"),
+            ("& {", "} "),
+            ("switch(1){1{", "}2{x.exe}}"),
+            ("tool.exe (1) {", "} -x "),
+        ]);
+        let rest = format!("{closes}{SECOND}");
+        let line = Wrap::PowerShell.around(&format!("{opens}{first}{rest}"));
+        return (line, rest, words);
+    }
+    while form.kind != Kind::Command {
+        form = Form::any(random);
+    }
+    let first = form.template.split('#').next().unwrap_or_default();
+    let operator = random.pick(&[";", "; ", "|", "\n", "\r\n"]);
+    let shell = random.pick(&["powershell -c ", "powershell ", "cmd /c powershell -c "]);
+    let shell = if operator.contains('\n') {
+        "powershell -c "
+    } else {
+        shell
+    };
+    let line = format!("{shell}{first}\"{secret}{operator}{SECOND}\"");
+    (line, SECOND.to_string(), words)
 }
 
 /// Marks that somebody typed, near each other or not, and what stands after
@@ -1042,7 +1121,11 @@ fn cmdline_ac_001_a_second_command_stays() {
             assert!(out.ends_with(&end), "\n  in   {line}\n  out  {out}");
             return;
         }
-        let (line, rest, words) = script(random);
+        let (line, rest, words) = if random.one_in(4) {
+            block_or_quotes(random)
+        } else {
+            script(random)
+        };
         if units(&line) >= LIMIT {
             return;
         }

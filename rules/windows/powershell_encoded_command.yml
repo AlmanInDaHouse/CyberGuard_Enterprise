@@ -1,0 +1,78 @@
+title: PowerShell Started with an Encoded Command
+id: rule.powershell_encoded_command
+status: test
+description: >
+  PowerShell started with -EncodedCommand, whose text travels in base64 so that
+  neither a person nor a filter reads it. PowerShell takes any beginning of
+  the switch's name, from -e on, and -ec; PowerShell 7 takes two dashes too.
+  A program under another name counts when its line has the switch and base64
+  of UTF-16 text, which is what the switch takes: that text has the letters n,
+  o, t, i and d and the space at one place in three, always written alike. So
+  a cmd.exe or a task's command that starts PowerShell so matches as well as
+  the PowerShell it starts. Management agents start PowerShell with this
+  switch all day, hence level medium: a suppression by the parent's image
+  answers each. What passes it by: a renamed PowerShell given a text of a few
+  letters; a command decoded inside the script, which is
+  rule.powershell_runs_decoded_text's; and a script in a file. The rule does
+  not decode the text.
+references:
+  - https://attack.mitre.org/techniques/T1027/010/
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_powershell_exe
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  encoded_switch:
+    CommandLine|contains:
+      - ' -e '
+      - '--e '
+      - '-ec '
+      - '-en '
+      - '-enc '
+      - '-enco '
+      - '-encod '
+      - '-encode '
+      - '-encoded '
+      # -encodedc to -encodedcommand; -encodeda is -EncodedArguments.
+      - '-encodedc'
+  powershell:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+  base64_of_utf16_text:
+    CommandLine|contains:
+      # A space, n, o, i, d and t, then T and O, each between its zero bytes.
+      - 'acaa'
+      - 'ag4a'
+      - 'ag8a'
+      - 'agka'
+      - 'agqa'
+      - 'ahqa'
+      - 'afqa'
+      - 'ae8a'
+  condition: encoded_switch and (powershell or base64_of_utf16_text)
+falsepositives:
+  - Management and deployment agents (Intune, Configuration Manager, Ansible, backup and monitoring
+    products), and developer tools that open a file or a browser through PowerShell.
+  - A script run by PowerShell with a switch -e, -ec or -enc of its own, or a PowerShell text that
+    gives -e to another program.
+level: medium
+tags:
+  - attack.defense-evasion
+  - attack.execution
+  - attack.t1027.010
+  - attack.t1059.001
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.6
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+      - execution
+    techniques:
+      - T1027.010
+      - T1059.001

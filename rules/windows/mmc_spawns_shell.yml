@@ -5,9 +5,10 @@ description: >
   The Microsoft Management Console (mmc.exe) started a shell or a script host:
   a console instantiated over DCOM (MMC20.Application) from another host and
   told to run a command, or a crafted .msc file. Keys on process image lineage:
-  the console file, the snap-in and the machine a DCOM request came from are
-  not visible. Event Viewer starting its own mmc.exe is a child, not a parent
-  here. An administrator's taskpad that runs a script raises it.
+  this rule reads no command line, which may name the console file, and the
+  snap-in and the machine a DCOM request came from are not visible. Event
+  Viewer starting its own mmc.exe is a child, not a parent here. An
+  administrator's taskpad that runs a script raises it.
 references:
   - https://attack.mitre.org/techniques/T1021/003/
   - https://attack.mitre.org/techniques/T1218/014/

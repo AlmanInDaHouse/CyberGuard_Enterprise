@@ -1,0 +1,137 @@
+title: Shadow Copies or Backup Catalogue Deleted, or Start-Up Recovery Turned Off
+id: rule.recovery_deleted_or_disabled
+status: test
+description: >
+  A command line that takes away what a computer is restored from: shadow
+  copies deleted (vssadmin, diskshadow, WMI from wmic or PowerShell), the space
+  they may use cut to one of the small sizes the rule lists, which deletes them
+  too, System Restore turned off for a drive, the backup catalogue or every
+  backup version deleted (wbadmin, the Windows Server Backup cmdlets), or the
+  repair at start-up turned off (bcdedit, reagentc). Ransomware does it just
+  before it encrypts. The rule reads the words of the act and not the program's
+  name, so a renamed copy of a tool does not pass by. What passes by: another
+  small size for the shadow storage, or one of them in kilobytes or, for
+  vssadmin, in bytes; diskshadow with its commands in a script file or typed at
+  its own prompt; a program that asks the Volume Shadow Copy service without a
+  command line; the service or the backup schedule stopped; backup files
+  deleted as files; and a command built from variables. Listing, creating,
+  enlarging, and deleting old versions while some are kept, do not match.
+references:
+  - https://attack.mitre.org/techniques/T1490/
+  - https://learn.microsoft.com/windows-server/administration/windows-commands/vssadmin
+  - https://learn.microsoft.com/windows-server/administration/windows-commands/wbadmin
+  - https://learn.microsoft.com/windows-hardware/drivers/devtest/bcdedit--set
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  copies_or_catalogue_deleted:
+    CommandLine|contains:
+      - 'delete shadows'
+      - 'delete shadowstorage'
+      - 'disable-computerrestore'
+      - 'wbadmin delete catalog'
+      - 'wbadmin.exe delete catalog'
+      - 'delete catalog -quiet'
+      - 'remove-wbcatalog'
+  # WMI's classes Win32_ShadowCopy and Win32_ShadowStorage, and wmic's aliases of them.
+  copies_by_wmi:
+    CommandLine|contains:
+      - 'shadowcopy'
+      - 'shadowstorage'
+  deleted_by_wmi:
+    CommandLine|contains:
+      - ' delete '
+      - ' delete&'
+      - '.delete('
+      - 'remove-wmiobject'
+      - 'remove-ciminstance'
+      - 'rwmi'
+      - 'rcim'
+  # The same command enlarges the storage, so a small size is read whole, from its "=" to its
+  # unit. vssadmin takes 320 MB at least.
+  storage_shrunk:
+    CommandLine|contains|all:
+      - 'resize shadowstorage'
+      - 'maxsize='
+    CommandLine|contains:
+      - '=320mb'
+      - '=321mb'
+      - '=350mb'
+      - '=400mb'
+      - '=401mb'
+      - '=402mb'
+      - '=450mb'
+      - '=500mb'
+      - '=512mb'
+      - '=600mb'
+      - '=700mb'
+      - '=800mb'
+      - '=900mb'
+      - '=1gb'
+      - '=1%'
+      - '=2%'
+      - '=3%'
+  # The same by the class: 320 and 401 MB, as PowerShell writes them or in bytes. Bytes have no
+  # unit, so what follows the number ends it: a blank or the line's end, the bracket of a table of
+  # properties, or a semicolon.
+  storage_shrunk_by_wmi:
+    CommandLine|contains|all:
+      - 'shadowstorage'
+      - 'maxspace'
+    CommandLine|contains:
+      - '=320mb'
+      - '= 320mb'
+      - '=401mb'
+      - '= 401mb'
+      - '=335544320 '
+      - '=335544320}'
+      - '=335544320;'
+      - '= 335544320 '
+      - '= 335544320}'
+      - '= 335544320;'
+      - '=420478976 '
+      - '=420478976}'
+      - '=420478976;'
+      - '= 420478976 '
+      - '= 420478976}'
+      - '= 420478976;'
+  backups_deleted:
+    CommandLine|contains:
+      - 'delete systemstatebackup'
+      - 'delete backup'
+      - 'remove-wbbackupset'
+  no_version_kept:
+    CommandLine|contains:
+      - 'keepversions:0'
+      - 'keepversions 0'
+  # bcdedit takes any of its four words for "no".
+  startup_recovery_off:
+    CommandLine|contains:
+      - 'recoveryenabled no'
+      - 'recoveryenabled off'
+      - 'recoveryenabled false'
+      - 'recoveryenabled 0'
+      - 'bootstatuspolicy ignoreallfailures'
+      - 'reagentc -disable'
+      - 'reagentc.exe -disable'
+  condition: copies_or_catalogue_deleted or (copies_by_wmi and deleted_by_wmi) or storage_shrunk or storage_shrunk_by_wmi or (backups_deleted and no_version_kept) or startup_recovery_off
+falsepositives:
+  - A technician who deletes shadow copies to free space, or a backup script that deletes the copy it has made.
+  - An image prepared for a cloud or a kiosk, whose guide turns the start-up repair off with bcdedit.
+  - A technician who turns the recovery environment off to enlarge its partition, and on again.
+level: high
+tags:
+  - attack.impact
+  - attack.t1490
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 4 = OCSF High
+# for level high; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.85
+  severity_id: 4
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - impact
+    techniques:
+      - T1490

@@ -7,8 +7,9 @@ description: >
   covers Office parents and rule.script_host_spawns_powershell a PowerShell
   child. cmd.exe is not listed: logon scripts call it constantly. Keys on
   process image lineage: the DLL, URL or package the child was given is in the
-  command line, which is not visible. The script host is usually short-lived,
-  and the parent is resolved per child (SPEC-016 §Operational §1).
+  command line, which this rule does not read: rule.windows_tool_downloads_file
+  and rule.signed_tool_runs_remote_content do. The script host is usually
+  short-lived, and the parent is resolved per child (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1218/
   - https://attack.mitre.org/techniques/T1059/005/

@@ -5,10 +5,11 @@ description: >
   A shell or a proxy binary started under WMI's provider host (wmiprvse) or a
   PowerShell remoting session (wsmprovhost): remote execution. Management
   software does the same, hence level medium. Keys on process image lineage:
-  the command line, and the machine the request came from, are not visible.
-  services.exe is not a parent here: it starts at boot, before the agent, so
-  its children never resolve a parent. Both parents start on demand and
-  resolve (SPEC-016 §Operational §1).
+  this rule does not read the command line, and the machine the request came
+  from is not visible. On that machine, rule.command_run_on_another_computer
+  reads the line that asked for it. services.exe is not a parent here: it
+  starts at boot, before the agent, so its children never resolve a parent.
+  Both parents start on demand and resolve (SPEC-016 §Operational §1).
 references:
   - https://attack.mitre.org/techniques/T1047/
   - https://attack.mitre.org/techniques/T1021/006/

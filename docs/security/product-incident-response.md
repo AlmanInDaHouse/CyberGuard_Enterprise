@@ -169,7 +169,7 @@ to isolate its host or end its processes, since it holds the key that signs the 
 (`docs/security/threat-model.md:1428-1431`); enroll agents within the tokens' caps, revoke
 every agent, withdraw every token, close or reassign incidents, change alerts' status, read the
 operators' activity and addresses and the host name each agent sends
-(`docs/security/threat-model.md:740`; `docs/adr/0022-single-node-production-deployment.md:198-204`); and read every event the store keeps, with the command line of every process start of the last year, at once and with no audit row (`docs/security/threat-model.md`, its Amendment 2026-12-29, SPEC-041).
+(`docs/security/threat-model.md:740`; `docs/adr/0022-single-node-production-deployment.md:198-204`); and read every process event, connection and logon the store keeps, with the command line of every process start of the last year, at once and with no audit row (`docs/security/threat-model.md`, its Amendment 2026-12-29, SPEC-041).
 It cannot read the SID of a process's user or the CA, or write events.
 
 - Rebuild the host's trust first: if root or the Docker daemon may have been reached, it is a

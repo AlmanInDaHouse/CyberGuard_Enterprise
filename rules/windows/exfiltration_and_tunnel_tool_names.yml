@@ -6,8 +6,10 @@ description: >
   tunnel or proxy tool (ngrok, chisel, the frp client, plink, pscp,
   cloudflared), ran under its public name. Administrators use plink and pscp,
   developers ngrok and cloudflared, hence level medium and 0.5. Keys on the
-  image name alone: the remote or the tunnel is in the command line, which is
-  not visible, and renaming the binary evades the rule.
+  image name alone: the remote or the tunnel is in the command line, which this
+  rule does not read, and renaming the binary evades it.
+  rule.data_sent_from_command_line and rule.tunnel_opened_from_command_line
+  read the line.
 references:
   - https://attack.mitre.org/techniques/T1567/002/
   - https://attack.mitre.org/techniques/T1572/

@@ -433,7 +433,8 @@ P1.7's checks run on the development host, from the repository's root, and chang
   - `node --test harness/lab/peer/e15-peer.test.mjs`;
   - `node --test harness/lab/policy/compare-logons.test.mjs`;
   - `node --test harness/lab/policy/labpolicy-common.test.mjs`;
-  - `node --test harness/lab/detection-sim/verify.test.mjs`;
+  - `node --test harness/lab/detection-sim/verify.test.mjs`, with `services/ingest` built
+    (`detection-sim/README.md`, *Checks on the development host*);
 - each guarded script run with `-DryRun` or `--dry-run` and a parameter file that names no real
   machine, which must refuse with code 2 and the mark's reason, on one line, and make nothing;
 - `simulate.ps1 -List`, which must exit 0 with every rule of the build given its trigger.

@@ -1,0 +1,31 @@
+{
+  "id": "SC111",
+  "title": "Antivirus exclusion removed (false positive)",
+  "track": "rule",
+  "expected_detection_source": null,
+  "rule_id": "rule.antivirus_exclusion_added",
+  "description": "False-positive: powershell.exe removes the exclusion of a folder. rule.antivirus_exclusion_added must not fire, and no other rule fires; zero alerts. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 11140,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_command_line": "powershell.exe -Command Remove-MpPreference -ExclusionPath C:\\ProgramData\\Example",
+        "process_pid": 11141,
+        "process_parent_pid": 11140
+      }
+    ]
+  },
+  "expected": {
+    "alert": false,
+    "alert_count": 0
+  }
+}

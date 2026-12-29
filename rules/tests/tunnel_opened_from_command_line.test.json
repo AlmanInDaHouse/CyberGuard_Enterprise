@@ -1,0 +1,249 @@
+{
+  "rule": "rule.tunnel_opened_from_command_line",
+  "description": "A port forwarded or a tunnel opened matches, by ssh, plink, netsh in short or whole, the port proxy's registry key or the tunnel tools' own words under any name; the list or deletion of the proxies, an ssh session, a remote command and an unknown line do not.",
+  "cases": [
+    {
+      "name": "netsh adds a port proxy -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh interface portproxy add v4tov4 listenport=8080 listenaddress=0.0.0.0 connectport=3389 connectaddress=10.20.0.9"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "device form: ssh forwards a port of this computer back -> match",
+      "event": {
+        "Image": "\\Device\\HarddiskVolume3\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "\\Device\\HarddiskVolume3\\Windows\\System32\\cmd.exe",
+        "CommandLine": "ssh -N -R 4489:127.0.0.1:3389 bob@relay.example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: netsh in short words, two blanks, a tab, quotes and a caret inside them -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "net^sh  int\tportp  \"a\"  v4\"tov\"4 8080 10.20.0.9 \"/80\""
+      },
+      "expected_match": true
+    },
+    {
+      "name": "tricks: ssh with a long dash and two blanks -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "ssh  \u2013L  \"8443\":db01.example:443 \"bob\"@relay.example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ssh as a SOCKS proxy, the port joined to the switch -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "\"C:\\Windows\\System32\\OpenSSH\\ssh.exe\" -q -D1080 bob@relay.example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ssh with the forward as an option -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "ssh -o \"RemoteForward 4489 localhost:3389\" bob@relay.example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed plink, the password hidden -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\p.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "p.exe -batch -pw <redacted> -R 4489:127.0.0.1:3389 bob@relay.example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ssh with its switches in one word -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "ssh -fNTR 4489:localhost:3389 bob@relay.example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "the port proxy's registry key -> match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\reg.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\PortProxy\\v4tov4\\tcp /v 0.0.0.0/8080 /d 10.20.0.9/80"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "ngrok on the Remote Desktop port -> match",
+      "event": {
+        "Image": "C:\\Tools\\ngrok.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "ngrok.exe tcp 3389 --authtoken <redacted>"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed ngrok -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\n.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "n.exe tcp 3389 --log=false"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed chisel client -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\svc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "svc.exe client https://relay.example:443 R:4489:127.0.0.1:3389"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed chisel server -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\svc.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "svc.exe server --port 8443 --reverse"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "socat, in a folder of its own -> match",
+      "event": {
+        "Image": "C:\\Tools\\socat\\socat.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "socat TCP-LISTEN:8080,fork TCP:10.20.0.9:80"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed cloudflared -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\upd.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "upd.exe tunnel run --token <redacted>"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "Visual Studio Code's tunnel -> match",
+      "event": {
+        "Image": "C:\\Users\\Public\\code.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "C:\\Users\\Public\\code.exe tunnel --accept-server-license-terms --name example"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "a renamed ligolo-ng agent -> match",
+      "event": {
+        "Image": "C:\\ProgramData\\Example\\a.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "a.exe -connect 198.51.100.20:11601 -ignore-cert -retry"
+      },
+      "expected_match": true
+    },
+    {
+      "name": "near miss: netsh lists the port proxies -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh interface portproxy show v4tov4"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: netsh opens Remote Desktop's port in the firewall, as its old form is written -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh firewall add portopening TCP 3389 \"Remote Desktop\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: Visual Studio Code's Remote SSH starts its server on this computer -> no match",
+      "event": {
+        "Image": "C:\\Users\\ana\\.vscode-server\\cli\\servers\\example\\server\\node.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "node.exe out\\server-main.js --start-server --host=127.0.0.1 --port=0 --accept-server-license-terms --telemetry-level off"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: netsh deletes a port proxy -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "netsh interface portproxy delete v4tov4 listenport=8080 listenaddress=0.0.0.0"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: an ssh session with the user after -l -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "ssh -l ana -p 2222 web01.example"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a command run on a server by ssh, with switches of its own -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "ssh deploy@web01.example \"docker compose up -d && ls -l /srv && rm -r /srv/old\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: git reaches its server by ssh -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+        "ParentImage": "C:\\Program Files\\Git\\cmd\\git.exe",
+        "CommandLine": "ssh -o SendEnv=GIT_PROTOCOL git@git.example \"git-upload-pack 'example/app.git'\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a rule of the firewall for Remote Desktop's port -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+        "CommandLine": "powershell -c \"New-NetFirewallRule -DisplayName Example -Protocol TCP -LocalPort 3389 -Action Allow\""
+      },
+      "expected_match": false
+    },
+    {
+      "name": "ordinary: a file copied from the disk R -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\xcopy.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": "xcopy R:\\Shared C:\\Shared /s /i"
+      },
+      "expected_match": false
+    },
+    {
+      "name": "line not known: netsh with no line -> no match",
+      "event": {
+        "Image": "C:\\Windows\\System32\\netsh.exe",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+        "CommandLine": null
+      },
+      "expected_match": false
+    }
+  ]
+}

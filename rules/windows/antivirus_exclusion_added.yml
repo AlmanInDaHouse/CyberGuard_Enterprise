@@ -1,0 +1,84 @@
+title: Exclusion Added to Microsoft Defender from a Command Line
+id: rule.antivirus_exclusion_added
+status: test
+description: >
+  A command line that tells Microsoft Defender Antivirus not to look at
+  something: a folder, a process, an extension or an address excluded with
+  Add-MpPreference or Set-MpPreference, in any cut form of the parameter, with
+  WMI, or written in the registry's Exclusions keys, an exclusion from the
+  attack surface rules, or a threat allowed by its number. What comes next is
+  often the program that the exclusion protects. Installers do the same for
+  their own folder, hence medium: what is excluded is in the line, and a whole
+  drive, a profile, a temporary folder or a script host is worse than a folder
+  of Program Files. What passes by: a .reg file or a group policy, an exclusion
+  added in the Windows Security window, a command whose parts are joined at run
+  time, and a program that calls WMI by itself. Reading the exclusions and
+  removing one do not match.
+references:
+  - https://attack.mitre.org/techniques/T1562/001/
+  - https://learn.microsoft.com/powershell/module/defender/add-mppreference
+  - https://learn.microsoft.com/defender-endpoint/configure-exclusions-microsoft-defender-antivirus
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  preference_written:
+    CommandLine|contains:
+      - 'add-mppreference'
+      - 'set-mppreference'
+  # The parameter, also cut short as PowerShell takes it, or its name in a table of parameters.
+  # Not "exclusion" alone: hiding the exclusions from the users is a parameter too.
+  exclusion_named:
+    CommandLine|contains:
+      - ' -exclusion'
+      - 'exclusionpath'
+      - 'exclusionprocess'
+      - 'exclusionextension'
+      - 'exclusionipaddress'
+      - 'reductiononlyexclusions'
+  exclusion_by_wmi:
+    CommandLine|contains|all:
+      - 'msft_mppreference'
+      - 'exclusion'
+    CommandLine|contains:
+      - ' call add '
+      - ' call set '
+      - '-methodname add'
+      - '-methodname set'
+  threat_allowed:
+    CommandLine|contains|all:
+      - '-mppreference'
+      - 'threatiddefaultaction_'
+    CommandLine|contains:
+      - 'action_actions allow'
+      - 'action_actions 6'
+      - 'action_actions noaction'
+      - 'action_actions 9'
+  exclusion_in_registry:
+    CommandLine|contains|all:
+      - 'microsoft\'
+      - 'windows defender\exclusions'
+    CommandLine|contains:
+      - ' add '
+      - 'new-item'
+      - 'set-item'
+      - '::setvalue'
+  condition: (preference_written and exclusion_named) or exclusion_by_wmi or threat_allowed or exclusion_in_registry
+falsepositives:
+  - Installers of databases, games, virtual machines and developer tools, which exclude their own folder.
+  - An administrator or a management agent that applies the exclusions a vendor asks for.
+level: medium
+tags:
+  - attack.defense-evasion
+  - attack.t1562.001
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - defense-evasion
+    techniques:
+      - T1562.001

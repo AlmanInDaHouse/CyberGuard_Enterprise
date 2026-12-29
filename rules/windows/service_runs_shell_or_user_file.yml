@@ -1,0 +1,192 @@
+title: Service Made to Run a Shell or a Program in a User's Folder
+id: rule.service_runs_shell_or_user_file
+status: test
+description: >
+  A line created a service, or changed one, so that it runs a shell, a script
+  host or a program under a folder the user can write. A service starts before
+  anybody signs in and most run as SYSTEM, so this is persistence and more
+  privilege at once. It reads sc (binPath= of create and config, command= of
+  failure, which runs when the service fails), wmic's service class, nssm's
+  install and its set of the program, a service's ImagePath, ServiceDll or
+  FailureCommand written in the registry, New-Service and Win32_Service.
+  PowerShell's Set-Service is not read, since it has no parameter for the
+  program. None of the words is a program's name but nssm's, so a renamed sc
+  is seen. The line of a console that starts sc names a shell itself, so those
+  words are read in sc's own process and not in the console's. A program in
+  ProgramData or a Temp folder counts as the service's program and not as an
+  argument of it, since services keep their settings there. What passes it by:
+  a service made through the Windows API or a remote procedure call, as PsExec
+  does (rule.psexec_like_service); a program copied under Windows or Program
+  Files, or to a folder of its own at the disk's root; a driver there; a path
+  built from variables; a renamed nssm, or the arguments and the hooks that
+  nssm sets for a service (AppParameters, AppEvents). Level medium and 0.65.
+references:
+  - https://attack.mitre.org/techniques/T1543/003/
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/sc-create
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/sc-config
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-service
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  sc_program:
+    CommandLine|contains:
+      - 'binpath='
+  sc_failure_command:
+    CommandLine|contains|all:
+      - ' failure '
+      - ' command='
+  wmic_service:
+    CommandLine|contains|all:
+      - ' service '
+      - ' call '
+    CommandLine|contains:
+      - 'call create'
+      - 'call change'
+  nssm_service:
+    CommandLine|contains:
+      - 'nssm install '
+      - 'nssm.exe install '
+      - 'nssm64 install '
+      - 'nssm64.exe install '
+  # Application is the service's program: nssm sets where it writes and how it starts so too.
+  nssm_program_set:
+    CommandLine|contains|all:
+      - 'nssm'
+      - ' set '
+      - ' application '
+  service_key_written:
+    CommandLine|contains|all:
+      - '\services\'
+      - ' add '
+    CommandLine|contains:
+      - 'imagepath'
+      - 'servicedll'
+      - 'failurecommand'
+  service_cmdlet:
+    CommandLine|contains:
+      - 'new-service'
+  service_class:
+    CommandLine|contains|all:
+      - 'win32_service'
+      - 'pathname'
+    CommandLine|contains:
+      - 'create'
+      - 'change'
+  service_key_cmdlet:
+    CommandLine|contains|all:
+      - 'services\'
+      - 'itemproperty'
+      - ' -value '
+    CommandLine|contains:
+      - 'imagepath'
+      - 'servicedll'
+      - 'failurecommand'
+  shell_or_user_folder:
+    CommandLine|contains:
+      - ' cmd '
+      - ' cmd/'
+      - ' cmd.exe'
+      - '=cmd '
+      - '=cmd.exe'
+      - ',cmd '
+      - ',cmd.exe'
+      - '\cmd '
+      - '\cmd\ '
+      - '\cmd.exe'
+      - '%comspec%'
+      - 'env:comspec'
+      - 'wscript'
+      - 'cscript'
+      - 'mshta'
+      - 'rundll32'
+      - 'regsvr32'
+      - '\users\'
+      - ':/users/'
+      - '%userprofile%'
+      - '%appdata%'
+      - '%localappdata%'
+      - '%public%'
+      - '%temp%'
+      - '%tmp%'
+      - 'env:userprofile'
+      - 'env:appdata'
+      - 'env:localappdata'
+      - 'env:public'
+      - 'env:temp'
+      - 'env:tmp'
+      - 'binpath= c:\programdata\'
+      - 'binpath= \c:\programdata\'
+      - 'binpath= %programdata%'
+      - 'binpath= c:\windows\temp\'
+      - 'binpath= \c:\windows\temp\'
+      - 'binpath= c:\temp\'
+      - 'binpath= c:\perflogs\'
+      - 'binpath=c:\programdata\'
+      - 'binpath=c:\windows\temp\'
+      - 'binpath=c:\temp\'
+      - ' application c:\programdata\'
+      - ' application c:\windows\temp\'
+      - ' application c:\temp\'
+      - '-d c:\programdata\'
+      - '-d c:\windows\temp\'
+      - '-binarypathname c:\programdata\'
+      - '-binarypathname \c:\programdata\'
+      - '-binarypathname $env:programdata'
+      - '-binarypathname c:\windows\temp\'
+      - '-binarypathname \c:\windows\temp\'
+      - '-binarypathname c:\temp\'
+      - '-value c:\programdata\'
+      - '-value c:\windows\temp\'
+  # PowerShell stands in the line of every cmdlet's own process, so there it is read
+  # as the service's program: after the parameter that names it.
+  powershell_word:
+    CommandLine|contains:
+      - 'powershell'
+      - 'pwsh'
+  powershell_program:
+    CommandLine|contains:
+      - '-binarypathname powershell'
+      - '-binarypathname \powershell'
+      - '-binarypathname pwsh'
+      - '-binarypathname \pwsh'
+      - '-binarypathname c:\windows\system32\windowspowershell'
+      - '-binarypathname \c:\windows\system32\windowspowershell'
+      - 'pathname=powershell'
+      - 'pathname = powershell'
+      - '-value powershell'
+      - '-value \powershell'
+  image_known:
+    Image|exists: true
+  shell_itself:
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+  command_prompt_itself:
+    Image|endswith:
+      - '\cmd.exe'
+  condition: ((sc_program or sc_failure_command or wmic_service or nssm_service or nssm_program_set or service_key_written) and (shell_or_user_folder or powershell_word) and image_known and not shell_itself) or ((service_cmdlet or service_class or service_key_cmdlet) and (shell_or_user_folder or powershell_program) and image_known and not command_prompt_itself)
+falsepositives:
+  - A developer who registers a service from the folder where it was built, under their own
+    profile, and hardware tools that load their driver from a user's Temp folder.
+  - An administrator who wraps a script as a service, by nssm for one, or sets a script to run
+    when a service fails.
+  - Management and security agents whose service program lives in ProgramData.
+level: medium
+tags:
+  - attack.persistence
+  - attack.privilege-escalation
+  - attack.t1543.003
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.65
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - persistence
+      - privilege-escalation
+    techniques:
+      - T1543.003

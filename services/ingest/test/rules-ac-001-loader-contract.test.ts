@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { parse, stringify } from "yaml";
 import { loadRules, parseRule } from "../src/detect/engine.js";
 import { UnsupportedRuleError } from "../src/detect/errors.js";
-import { RULES_WINDOWS_DIR } from "./helpers/detect.js";
+import { COMMAND_LINE_RULES, RULES_WINDOWS_DIR, readsLine } from "./helpers/detect.js";
 import { rawRule } from "./helpers/eval.js";
 
 // SPEC-016 rules_ac_001 — the loader contract (§Data contracts §1): each
@@ -13,7 +13,8 @@ import { rawRule } from "./helpers/eval.js";
 // repo's rules load. SPEC-030 v1det_ac_008 amends the rule-set table to the 26
 // rules of its §Data contracts §7 and adds §6's non-public list; SPEC-034
 // corr_ac_008 to the 34 of its §Data contracts §6, with the list's private prefixes; SPEC-035
-// rules3_ac_001 to the 46 of its §Data contracts §1.
+// rules3_ac_001 to the 46 of its §Data contracts §1; SPEC-040 cmdrule_ac_007 to those and the
+// rules over the command line of its §Data contracts §4, whose rows are helpers/detect.ts's.
 
 const SELECTION = { selection: { "Image|endswith": ["\\a.exe"] }, condition: "selection" };
 const CG = {
@@ -629,11 +630,22 @@ const RULE_SET: Array<[string, string, string, number, number, string[], string[
   ],
 ];
 
-test("the forty-six rules of the v1 rule set, wave 2 and wave A load, with the table's category, level, severity, score and ATT&CK mapping", () => {
+test("cmdrule_ac_007: the forty-six rules of the v1 rule set, wave 2 and wave A, and those over the command line load, with the tables' category, level, severity, score and ATT&CK mapping", () => {
   const rules = loadRules(RULES_WINDOWS_DIR);
   expect(RULE_SET).toHaveLength(46);
-  expect(rules.map((r) => r.id).sort()).toEqual(RULE_SET.map(([id]) => id).sort());
-  for (const [id, category, level, severityId, score, tactics, techniques] of RULE_SET) {
+  const table = [
+    ...RULE_SET,
+    ...COMMAND_LINE_RULES.map(([id, ...row]) => [id, "process_creation", ...row] as const),
+  ];
+  expect(rules.map((r) => r.id).sort()).toEqual(table.map(([id]) => id).sort());
+  // The rules that read the line are SPEC-040's, and no other.
+  expect(
+    rules
+      .filter(readsLine)
+      .map((r) => r.id)
+      .sort(),
+  ).toEqual(COMMAND_LINE_RULES.map(([id]) => id).sort());
+  for (const [id, category, level, severityId, score, tactics, techniques] of table) {
     const rule = rules.find((r) => r.id === id);
     expect(rule, id).toBeDefined();
     expect(rule?.logsourceCategory, id).toBe(category);

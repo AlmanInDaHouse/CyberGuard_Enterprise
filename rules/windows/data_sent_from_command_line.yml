@@ -1,0 +1,238 @@
+title: File Sent Out from a Command Line
+id: rule.data_sent_from_command_line
+status: test
+description: >
+  A line sent a file to an address, a cloud store or a server: curl with a
+  file to upload, in a form or as the body; rclone with a copy; bitsadmin or
+  Start-BitsTransfer with an upload; pscp or scp with a local path before the
+  server's; WinSCP or tftp with a put; certreq with a post; or PowerShell with
+  -InFile, -Form, a body read from a file, or WebClient's upload methods. The
+  words of an upload are read, so a download by the same tools does not raise
+  it, but for rclone, whose line does not tell which side is the cloud. The
+  long switches of curl and wget and rclone's own are read whatever the
+  program's name. What passes it by: a program that calls the web by itself; a
+  script file of ftp, sftp, psftp or WinSCP, whose commands are not in the
+  line; scp with a relative path; the cloud vendors' own tools (aws, azcopy,
+  gsutil); a file attached to a mail; an address reached by a browser. Level
+  medium and 0.55: a backup script uploads, and developers test with curl.
+references:
+  - https://attack.mitre.org/techniques/T1048/
+  - https://attack.mitre.org/techniques/T1567/002/
+  - https://curl.se/docs/manpage.html
+  - https://rclone.org/commands/
+  - https://learn.microsoft.com/en-us/windows/win32/bits/bitsadmin-tool
+  - https://winscp.net/eng/docs/commandline
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  curl:
+    CommandLine|contains:
+      - 'curl '
+      - 'curl.exe'
+  # "-F name=@file": a value needs three characters, so the file name's first one is in it.
+  # npm and pnpm write --scope=@name, hence curl beside it.
+  curl_file:
+    CommandLine|contains:
+      - ' -t '
+      - ' -st '
+      - ' -kt '
+      - ' -skt '
+      - ' -kst '
+      - ' -sst '
+      - ' -tc:\'
+      - ' -d @'
+      - ' -d@'
+      - '-data @'
+      - '-data-ascii @'
+      - '-data-urlencode @'
+      - '-json @'
+      - '=@\'
+      - '=@/'
+      - '=@.'
+      - '=@%'
+      - '=@$'
+      - '=@~'
+      - '=@_'
+      - '=@0'
+      - '=@1'
+      - '=@2'
+      - '=@3'
+      - '=@4'
+      - '=@5'
+      - '=@6'
+      - '=@7'
+      - '=@8'
+      - '=@9'
+      - '=@a'
+      - '=@b'
+      - '=@c'
+      - '=@d'
+      - '=@e'
+      - '=@f'
+      - '=@g'
+      - '=@h'
+      - '=@i'
+      - '=@j'
+      - '=@k'
+      - '=@l'
+      - '=@m'
+      - '=@n'
+      - '=@o'
+      - '=@p'
+      - '=@q'
+      - '=@r'
+      - '=@s'
+      - '=@t'
+      - '=@u'
+      - '=@v'
+      - '=@w'
+      - '=@x'
+      - '=@y'
+      - '=@z'
+  upload_switch:
+    CommandLine|contains:
+      - ' --upload-file'
+      - ' --post-file'
+      - ' --body-file'
+      - ' --data-binary @'
+      - ' --form file=@'
+      - ' -f file=@'
+  rclone:
+    CommandLine|contains:
+      - 'rclone '
+      - 'rclone.exe'
+  rclone_copy:
+    CommandLine|contains:
+      - ' copy '
+      - ' copyto '
+      - ' sync '
+      - ' bisync '
+      - ' move '
+      - ' moveto '
+      - ' rcat '
+  rclone_words:
+    CommandLine|contains:
+      - ' --transfers'
+      - ' --multi-thread-streams'
+      - ' --drive-chunk-size'
+      - ' --auto-confirm'
+      - ' mega:'
+      - ' gdrive:'
+      - ' dropbox:'
+      - ' pcloud:'
+      - ' onedrive:'
+  bits_upload:
+    CommandLine|contains:
+      - ' -upload '
+  bits_job:
+    CommandLine|contains:
+      - ' -transfer '
+      - ' -create '
+  bits_cmdlet:
+    CommandLine|contains:
+      - 'start-bitstransfer'
+  bits_type:
+    CommandLine|contains:
+      - ' upload'
+      - ':upload'
+  # A local path right after the program, a switch or a switch's value, and so before
+  # the server's: the direction of scp and pscp is in the order.
+  secure_copy:
+    CommandLine|contains:
+      - 'scp '
+      - 'scp.exe'
+      - 'scp64.exe'
+  local_path_first:
+    CommandLine|contains:
+      - 'scp c:\'
+      - 'scp d:\'
+      - '.exe c:\'
+      - '.exe d:\'
+      - ' -r c:\'
+      - ' -r d:\'
+      - ' -q c:\'
+      - ' -c c:\'
+      - ' -batch c:\'
+      - ' -batch d:\'
+      - ' -scp c:\'
+      - ' -sftp c:\'
+      - '.ppk c:\'
+      - '.ppk d:\'
+      - 'id_rsa c:\'
+      - 'id_ed25519 c:\'
+      - '> c:\'
+      - '> d:\'
+      - ' 22 c:\'
+      - ' 443 c:\'
+      - ' 2222 c:\'
+  transfer_client:
+    CommandLine|contains:
+      - 'winscp'
+      - 'open sftp://'
+      - 'open ftp://'
+      - 'open ftps://'
+      - 'open scp://'
+      - 'open s3://'
+      - 'open davs://'
+      - 'tftp'
+  transfer_put:
+    CommandLine|contains:
+      - ' put '
+      - ' synchronize remote '
+      - ' -upload '
+  certreq_post:
+    CommandLine|contains|all:
+      - ' -post '
+      - ' -config http'
+  web_cmdlet:
+    CommandLine|contains:
+      - 'invoke-webrequest'
+      - 'invoke-restmethod'
+      - 'iwr '
+      - 'irm '
+      - 'curl '
+      - 'wget '
+  web_file:
+    CommandLine|contains:
+      - ' -infile '
+      - ' -form @{'
+  web_body:
+    CommandLine|contains:
+      - ' -body '
+  file_read:
+    CommandLine|contains:
+      - 'get-content'
+      - '(gc '
+      - '(cat '
+      - '(type '
+      - 'readallbytes('
+      - 'readalltext('
+  webclient_upload:
+    CommandLine|contains:
+      - '.uploadfile'
+      - '.uploaddata'
+      - '.uploadstring'
+      - '.uploadvalues'
+  condition: (curl and curl_file) or upload_switch or (rclone and rclone_copy) or (rclone_copy and rclone_words) or (bits_upload and bits_job) or (bits_cmdlet and bits_type) or (secure_copy and local_path_first) or (transfer_client and transfer_put) or certreq_post or (web_cmdlet and web_file) or (web_cmdlet and web_body and file_read) or webclient_upload
+falsepositives:
+  - A backup or export script that uploads with rclone, curl, WinSCP or pscp.
+  - A developer who sends a file to a service under test, on the same computer too.
+  - A technician who uploads logs to a vendor's support address.
+level: medium
+tags:
+  - attack.exfiltration
+  - attack.t1048
+  - attack.t1567.002
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.55
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - exfiltration
+    techniques:
+      - T1048
+      - T1567.002

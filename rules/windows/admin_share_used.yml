@@ -1,0 +1,94 @@
+title: Administrative Share Used to Connect, Copy or Run
+id: rule.admin_share_used
+status: test
+description: >
+  A line named the administrative share of a disk (C$ to F$) or of Windows
+  (ADMIN$) of a computer, and connected to it, copied or moved something, or
+  ran or loaded something from it: how a tool is put on the next computer once
+  an administrator's password is known. A share must end there or go on with a
+  folder, so a PowerShell variable after a folder is not one. The name of a
+  file that begins with two underscores in the share is what Impacket's tools
+  leave on the computer they act on. Looking at a share (dir, File Explorer, a
+  text file opened in place) is left out, and so is IPC$, which every remote
+  call opens. What passes it by: a program on the share started by itself,
+  with no word before it; a disk with another letter; a share given with
+  slashes; a copy to a drive letter mapped before; a copy by a tool that this
+  rule does not name, or by the Windows API. Level medium and 0.5:
+  administrators copy to these shares.
+references:
+  - https://attack.mitre.org/techniques/T1021/002/
+  - https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/problems-administrative-shares-missing
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/gg651155(v=ws.11)
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  share:
+    CommandLine|contains:
+      - '\c$\'
+      - '\c$ '
+      - '\d$\'
+      - '\d$ '
+      - '\e$\'
+      - '\e$ '
+      - '\f$\'
+      - '\f$ '
+      - '\admin$\'
+      - '\admin$ '
+  connected_or_copied:
+    CommandLine|contains:
+      - ' use '
+      - 'new-psdrive'
+      - ' ndr '
+      - 'new-smbmapping'
+      - 'pushd '
+      - 'mklink '
+      - 'copy '
+      - 'copy.exe '
+      - 'copy-item'
+      - ' cp '
+      - ' cpi '
+      - ' move '
+      - ' move-item'
+      - ' mv '
+      - 'esentutl'
+  ran:
+    CommandLine|contains:
+      - ' start '
+      - 'start-process'
+      - ' -c \'
+      - ' -k \'
+      - ' -file \'
+      - ' -f \'
+      - 'call create'
+      - 'binpath='
+      - '1> \'
+      - '$\__'
+  loader:
+    Image|endswith:
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+      - '\mshta.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\msiexec.exe'
+  condition: share and (connected_or_copied or ran or loader)
+falsepositives:
+  - An administrator, or a deployment script, that copies files to the C$ of users' computers or
+    installs a package from a server's disk share.
+  - A backup script that copies to or from a server's disk by its administrative share.
+level: medium
+tags:
+  - attack.lateral-movement
+  - attack.t1021.002
+# CyberGuard extension (SPEC-040 §Data contracts §4): severity_id 3 = OCSF Medium
+# for level medium; final_score equals heuristic_score for a rule-only alert.
+cg:
+  heuristic_score: 0.5
+  severity_id: 3
+  cg_detection_source: rule
+  cg_mitre:
+    tactics:
+      - lateral-movement
+    techniques:
+      - T1021.002

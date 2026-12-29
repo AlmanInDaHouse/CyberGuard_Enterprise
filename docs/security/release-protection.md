@@ -75,3 +75,12 @@ The capture is on `main`, so every agent built from there has it, and no
 setting turns it off. The publishing change states what reads the two
 fields and where that landed. A release wanted before then has to leave the
 agent's second session out, which is a decision for Manuel to take then.
+
+**Where it stands (2026-12-29).** The condition is about two fields, and it
+is met for one. The command line has its readers: 23 rules, C1 to C23
+(SPEC-040 §Data contracts §4). The user's SID has none: no rule reads it,
+and the triage, which would, has not passed. The rule above stays in force
+until the SID has its reader too. Before the first release that captures
+it, Manuel decides: the triage, passed, reads it; a rule or a page gives it
+a use; or the agent does not send it (SPEC-040 §Operational §3 and *Open
+questions* 5).

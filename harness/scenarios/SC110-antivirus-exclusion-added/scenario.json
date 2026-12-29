@@ -1,0 +1,34 @@
+{
+  "id": "SC110",
+  "title": "Folder excluded from the antivirus",
+  "track": "rule",
+  "expected_detection_source": "rule",
+  "rule_id": "rule.antivirus_exclusion_added",
+  "description": "Positive: powershell.exe excludes a folder of ProgramData from Defender. rule.antivirus_exclusion_added matches, and exactly one alert is emitted with final_score 0.55; no other rule of the 69 fires. Run in CI by rules_ac_003 against the whole rule set.",
+  "input": {
+    "cges_events": [
+      {
+        "activity_id": 1,
+        "process_name": "cmd.exe",
+        "image_file_name": "C:\\Windows\\System32\\cmd.exe",
+        "process_pid": 11040,
+        "process_parent_pid": 1040
+      },
+      {
+        "activity_id": 1,
+        "process_name": "powershell.exe",
+        "image_file_name": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "process_command_line": "powershell.exe -Command Add-MpPreference -ExclusionPath C:\\ProgramData\\Example",
+        "process_pid": 11041,
+        "process_parent_pid": 11040
+      }
+    ]
+  },
+  "expected": {
+    "alert": true,
+    "alert_count": 1,
+    "rule_id": "rule.antivirus_exclusion_added",
+    "detection_source": "rule",
+    "final_score": 0.55
+  }
+}

@@ -5190,7 +5190,9 @@
   "rfusclient.exe": "rules",
   "meshagent.exe": "rules",
   "aa_v3.exe": "rules",
-  "supremo.exe": "rules"
+  "supremo.exe": "rules",
+  "ieexec.exe": "rules",
+  "imewdbld.exe": "rules"
  },
  "bare": {
   "AddInProcess": "windows",
@@ -5926,6 +5928,8 @@
   "meshagent": "rules",
   "aa_v3": "rules",
   "supremo": "rules",
+  "ieexec": "rules",
+  "imewdbld": "rules",
   "Add-AppProvisionedSharedPackageContainer": "powershell",
   "Add-AppSharedPackageContainer": "powershell",
   "Add-AppxPackage": "powershell",

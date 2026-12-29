@@ -37,8 +37,10 @@
 # port: PE's own hotspot address for PE, DC's on the lab's network for V-11), use a credential (one
 # trigger's new-credentials logon names a made-up identity, which Windows does not check, so that
 # it needs no domain), install a service or a scheduled task, or change the agent. A rule that no
-# trigger can reach on the endpoint alone, safely, is listed in $NotSimulated with its reason. Its
-# copies sit in folders of the run's own,
+# trigger can reach on the endpoint alone, safely, is listed in $NotSimulated with its reason.
+# A trigger of a rule that reads the command line carries a line of lines.json, beside this script,
+# and nothing that line names is done (*The lines*, below: SPEC-040 Data contracts 6). The
+# simulator's copies sit in folders of the run's own,
 # named cg-lab-sim-<run>, made with a DACL that admits Administrators and SYSTEM alone and checked
 # after they are made; each trigger's copies are removed after it and the run's folders at its
 # end, each path listed in manifest.txt before it is made, so that -Mode Cleanup removes what an
@@ -122,7 +124,8 @@ $script:TrustedSids = @($SystemSid, $AdminsSid,
 #   Rule      the id the rule must fire, the `id` of its rules/windows/<name>.yml.
 #   Branch    the part of the rule's condition the trigger meets.
 #   Kind      direct: a copy of System32's Copy (hostname.exe by default) renamed Name, which this
-#                     script runs with no argument; it prints the host's name and exits;
+#                     script runs with Arguments, or with none; it prints the host's name, or an
+#                     error when it is given any argument, and exits;
 #             chain:  a stand-in parent, a copy of cmd.exe renamed Parent, run with
 #                     `/d /c "<child>" <ChildArgs>`: it starts the child, waits for it and exits,
 #                     so the parent's Terminate follows the child's Launch, as SPEC-016's
@@ -136,10 +139,13 @@ $script:TrustedSids = @($SystemSid, $AdminsSid,
 #                     script's ScriptText is first written to the trigger's folder under that
 #                     name, and {Script} in Arguments names it. {AdminPortPeer} in Arguments is
 #                     the parameter file's e14AdminPortPeer.
-#   Subject   what the rule's alert cites, for a run: connection, the connection events of the
-#             run's process to DstPort (class 4001); logon, the logon events of LogonType with
-#             StatusId (1 a success, 2 a failure) in the trigger's window (class 3002). A direct
-#             trigger's alert cites its own Launch, a chain's or a script's the child's.
+#             Arguments, or a chain's ChildArgs, that are {Line} alone are the trigger's line in
+#             lines.json (*The lines*, below).
+#   Subject   what the rule's alert cites, for a run: self, its own Launch; connection, the
+#             connection events of the run's process to DstPort (class 4001); logon, the logon
+#             events of LogonType with StatusId (1 a success, 2 a failure) in the trigger's window
+#             (class 3002). A direct trigger's alert cites its own Launch, a chain's or a script's
+#             the child's.
 #   Folder    where the copies go: Work (C:\cg-lab\cg-lab-sim-<run>, the default), Temp (the
 #             user's %LOCALAPPDATA%\Temp), Archive (the user's %LOCALAPPDATA%\Temp, in a folder
 #             named 7zO<the run's folder>, as 7-Zip names the folder it opens a file in), Public
@@ -148,15 +154,16 @@ $script:TrustedSids = @($SystemSid, $AdminsSid,
 #             Archive), in a subfolder per trigger, and SubPath below it when given. In Startup,
 #             the copy sits in that subfolder, not in the Startup folder itself, and is removed
 #             right after it ran.
-#   Scenario  the harness scenario the trigger reproduces, when one does.
+#   Scenario  the harness scenario the trigger reproduces, when one does; for a trigger with a line,
+#             its rule's positive scenario, whose line is another.
 # Two triggers make a connection or a logon: remote_admin_port_from_unexpected_process connects
 # System32's curl.exe to e14AdminPortPeer's SMB port, 445 (PE's own address on the hotspot for PE,
 # where its own Server service listens, so that nothing of H1 opens; DC's on the lab's network for
 # V-11), and sends one HTTP request that the SMB server drops;
 # new_credentials_logon makes a new-credentials logon (type 9), which Windows grants without
 # checking the identity, a made-up one, or asking any domain controller, so that it runs on a
-# workgroup's PE as on the domain's V-11, and which nothing then uses. Each
-# trigger's process name is its own: the dedup key holds the process name.
+# workgroup's PE as on the domain's V-11, and which nothing then uses. The triggers of one rule
+# have different process names: the dedup key holds the rule and the process name.
 
 # new_credentials_logon's script: LogonUser with logon type 9 (LOGON32_LOGON_NEW_CREDENTIALS)
 # and the WINNT50 provider. Windows checks no part of the identity for this type: it would be
@@ -283,6 +290,86 @@ $Triggers = @(
     Scenario = 'SC074' }
   @{ Id = 'remote_access_tool_execution'; Rule = 'rule.remote_access_tool_execution'
     Kind = 'direct'; Branch = 'selection'; Name = 'anydesk.exe'; Scenario = 'SC075' }
+  # The rules over the command line (SPEC-040 Data contracts 4, C1 to C23), each with its line in
+  # lines.json. The first one's parent is File Explorer: a stand-in, as every parent here. The
+  # shell itself could start the program from a shortcut, but as the signed-in user, who may not be
+  # this elevated script's and cannot read the run's folder, and with nothing that tells this
+  # script the pid or the end of what it started.
+  @{ Id = 'pasted_command_from_explorer'; Rule = 'rule.pasted_command_from_explorer'
+    Kind = 'chain'; Branch = 'tool_with_an_address or runs_text'
+    Parent = 'explorer.exe'; Child = '{System32}\WindowsPowerShell\v1.0\powershell.exe'
+    ChildArgs = '{Line}'; Scenario = 'SC092' }
+  @{ Id = 'powershell_encoded_command'; Rule = 'rule.powershell_encoded_command'
+    Kind = 'run'; Branch = 'encoded_switch and powershell'
+    File = '{System32}\WindowsPowerShell\v1.0\powershell.exe'
+    Arguments = '{Line}'; Subject = 'self'; Scenario = 'SC094' }
+  @{ Id = 'powershell_hidden_window'; Rule = 'rule.powershell_hidden_window'
+    Kind = 'run'; Branch = 'no_policy_or_profile and hidden_window'
+    File = '{System32}\WindowsPowerShell\v1.0\powershell.exe'
+    Arguments = '{Line}'; Subject = 'self'; Scenario = 'SC096' }
+  @{ Id = 'powershell_downloads_and_runs'; Rule = 'rule.powershell_downloads_and_runs'
+    Kind = 'run'; Branch = 'downloads and runs'
+    File = '{System32}\WindowsPowerShell\v1.0\powershell.exe'
+    Arguments = '{Line}'; Subject = 'self'; Scenario = 'SC098' }
+  @{ Id = 'powershell_runs_decoded_text'; Rule = 'rule.powershell_runs_decoded_text'
+    Kind = 'run'; Branch = 'decodes and runs'
+    File = '{System32}\WindowsPowerShell\v1.0\powershell.exe'
+    Arguments = '{Line}'; Subject = 'self'; Scenario = 'SC100' }
+  @{ Id = 'windows_tool_downloads_file'; Rule = 'rule.windows_tool_downloads_file'
+    Kind = 'direct'; Branch = 'certutil and script_or_archive'
+    Name = 'certutil.exe'; Arguments = '{Line}'; Scenario = 'SC102' }
+  @{ Id = 'signed_tool_runs_remote_content'; Rule = 'rule.signed_tool_runs_remote_content'
+    Kind = 'direct'; Branch = 'msiexec'
+    Name = 'msiexec.exe'; Arguments = '{Line}'; Scenario = 'SC104' }
+  @{ Id = 'recovery_deleted_or_disabled'; Rule = 'rule.recovery_deleted_or_disabled'
+    Kind = 'direct'; Branch = 'copies_or_catalogue_deleted'
+    Name = 'vssadmin.exe'; Arguments = '{Line}'; Scenario = 'SC106' }
+  @{ Id = 'antivirus_turned_off'; Rule = 'rule.antivirus_turned_off'
+    Kind = 'direct'; Branch = 'service_stopped'
+    Name = 'sc.exe'; Arguments = '{Line}'; Scenario = 'SC108' }
+  @{ Id = 'antivirus_exclusion_added'; Rule = 'rule.antivirus_exclusion_added'
+    Kind = 'run'; Branch = 'preference_written and exclusion_named'
+    File = '{System32}\cmd.exe'
+    Arguments = '{Line}'; Subject = 'self'; Scenario = 'SC110' }
+  @{ Id = 'firewall_turned_off'; Rule = 'rule.firewall_turned_off'
+    Kind = 'direct'; Branch = 'state_off and profile_of_netsh'
+    Name = 'netsh.exe'; Arguments = '{Line}'; Scenario = 'SC112' }
+  @{ Id = 'event_logs_cleared_or_disabled'; Rule = 'rule.event_logs_cleared_or_disabled'
+    Kind = 'direct'; Branch = 'wevtutil_named and wevtutil_act'
+    Name = 'wevtutil.exe'; Arguments = '{Line}'; Scenario = 'SC114' }
+  @{ Id = 'credential_memory_dump_command'; Rule = 'rule.credential_memory_dump_command'
+    Kind = 'direct'; Branch = 'tool_command'
+    Name = 'rdrleakdiag.exe'; Arguments = '{Line}'; Scenario = 'SC116' }
+  @{ Id = 'credential_store_copied'; Rule = 'rule.credential_store_copied'
+    Kind = 'direct'; Branch = 'hive_key and key_saved'
+    Name = 'reg.exe'; Arguments = '{Line}'; Scenario = 'SC118' }
+  @{ Id = 'scheduled_task_runs_script'; Rule = 'rule.scheduled_task_runs_script'
+    Kind = 'direct'; Branch = 'task_written and task_action and powershell_word'
+    Name = 'schtasks.exe'; Arguments = '{Line}'; Scenario = 'SC120' }
+  @{ Id = 'service_runs_shell_or_user_file'; Rule = 'rule.service_runs_shell_or_user_file'
+    Kind = 'direct'; Branch = 'sc_program and shell_or_user_folder'
+    Name = 'sc.exe'; Arguments = '{Line}'; Scenario = 'SC122' }
+  @{ Id = 'autostart_registry_value_set'; Rule = 'rule.autostart_registry_value_set'
+    Kind = 'direct'; Branch = 'run_key and written'
+    Name = 'reg.exe'; Arguments = '{Line}'; Scenario = 'SC124' }
+  @{ Id = 'account_created_from_command_line'; Rule = 'rule.account_created_from_command_line'
+    Kind = 'direct'; Branch = 'user_cmdlet'
+    Name = 'dsadd.exe'; Arguments = '{Line}'; Scenario = 'SC126' }
+  @{ Id = 'account_added_to_administrators'; Rule = 'rule.account_added_to_administrators'
+    Kind = 'direct'; Branch = 'net_group and added'
+    Name = 'net.exe'; Arguments = '{Line}'; Scenario = 'SC128' }
+  @{ Id = 'command_run_on_another_computer'; Rule = 'rule.command_run_on_another_computer'
+    Kind = 'direct'; Branch = 'winrs and winrs_target'
+    Name = 'winrs.exe'; Arguments = '{Line}'; Scenario = 'SC130' }
+  @{ Id = 'admin_share_used'; Rule = 'rule.admin_share_used'
+    Kind = 'direct'; Branch = 'share and connected_or_copied'
+    Name = 'robocopy.exe'; Arguments = '{Line}'; Scenario = 'SC132' }
+  @{ Id = 'data_sent_from_command_line'; Rule = 'rule.data_sent_from_command_line'
+    Kind = 'direct'; Branch = 'curl and curl_file'
+    Name = 'curl.exe'; Arguments = '{Line}'; Scenario = 'SC134' }
+  @{ Id = 'tunnel_opened_from_command_line'; Rule = 'rule.tunnel_opened_from_command_line'
+    Kind = 'direct'; Branch = 'ssh_client and forward_switch'
+    Name = 'ssh.exe'; Arguments = '{Line}'; Scenario = 'SC136' }
 )
 
 # The rules of the build that no trigger exercises, each with its reason, one line: what the
@@ -414,6 +501,84 @@ function Get-TableMismatch($RuleIds) {
       [void]$why.Add('the not-simulated line of ' + $n.Rule + ' gives no reason')
     }
   }
+  foreach ($w in (Get-LineMismatch)) { [void]$why.Add($w) }
+  return , $why
+}
+
+# ---- The lines (SPEC-040 Data contracts 6): what a trigger of a rule over the command line has
+# for arguments, by its Id. They stand in lines.json, beside this script, because the antivirus
+# reads a script's text as it runs, and a line is data that no trigger does. It has one of
+# three forms, and no other:
+#   - for a copy of hostname.exe, whatever it says: the program prints an error and exits;
+#   - for Windows' own powershell.exe, a text that is `exit 0` or begins with `exit 0;`, or for its
+#     own cmd.exe the command `rem`: both end without doing the rest;
+#   - with a stand-in of the parent, a copy of cmd.exe that starts a program of the first two
+#     forms: the line then has none of the characters cmd acts on.
+# A line of another form is refused before the first trigger, as a rule without one is.
+# PowerShell's operators alone touch a line: the antivirus can read what a .NET method is given.
+$script:Lines = $null
+$CmdCharacters = '[&|<>^%]'
+$EndsFirst = '^-NoProfile -NonInteractive (-WindowStyle Hidden )?(-ExecutionPolicy Bypass )?' +
+  '(-EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes('exit 0')) + '\z' +
+  '|-Command (exit 0\z|"exit 0"\z|exit 0; |"exit 0; ))'
+
+function Test-HasLine($T) {
+  return ($T.Arguments -ceq '{Line}' -or $T.ChildArgs -ceq '{Line}')
+}
+
+# lines.json's entries, by their trigger's id; an entry given twice is refused.
+function Get-Lines {
+  if ($null -ne $script:Lines) { return $script:Lines }
+  $path = Join-Path $PSScriptRoot 'lines.json'
+  $data = Read-LabJson $path 'the file of the lines'
+  if ($null -eq $data) { Exit-Refused ('no ' + $path + ': copy it beside the simulator') }
+  $byId = @{}
+  foreach ($l in @($data.lines)) {
+    $id = [string]$l.trigger
+    if ($byId.ContainsKey($id)) { Exit-Refused ($path + ' gives ' + $id + ' two lines') }
+    $byId[$id] = $l
+  }
+  $script:Lines = $byId
+  return $script:Lines
+}
+
+# Why the line of a trigger is of none of the three forms, or $null. It never quotes the line.
+function Get-LineProblem($T, $Entry) {
+  if ($null -eq $Entry) { return 'has no line in lines.json' }
+  if ($Entry.rule -cne $T.Rule) { return 'has a line that lines.json gives to another rule' }
+  $text = [string]$Entry.arguments
+  if ($text -cnotmatch '^[\x20-\x7E]+\z') { return 'has a line that is empty or not of printable ASCII' }
+  if ($T.Kind -ceq 'chain' -and $text -match $CmdCharacters) { return 'has a line with a character cmd.exe acts on' }
+  if ($T.Copy -or $T.ChildCopy) { return 'gives its line to a copy of another program than hostname.exe' }
+  $own = $T.Child
+  if ($T.Kind -ceq 'run') { $own = $T.File }
+  elseif ($T.Kind -cne 'chain' -and $T.Kind -cne 'direct') { return 'takes no line: it is of the kind ' + $T.Kind }
+  if (-not $own) { return $null }
+  if ($own -ceq '{System32}\WindowsPowerShell\v1.0\powershell.exe') {
+    if ($text -cnotmatch $EndsFirst) { return 'has a line that does not tell PowerShell to end first' }
+    return $null
+  }
+  if ($own -ceq '{System32}\cmd.exe' -and $T.Kind -ceq 'run') {
+    if ($text -cnotmatch '^/d /c rem ' -or $text -match $CmdCharacters) { return 'has a line that is not cmd.exe''s rem' }
+    return $null
+  }
+  return 'gives its line to a program of Windows that would read it'
+}
+
+# What makes the table and lines.json disagree, or a line not harmless, each named.
+function Get-LineMismatch {
+  $why = New-Object System.Collections.ArrayList
+  $lines = Get-Lines
+  $with = @($Triggers | Where-Object { Test-HasLine $_ })
+  foreach ($t in $with) {
+    $problem = Get-LineProblem $t $lines[$t.Id]
+    if ($problem) { [void]$why.Add('trigger ' + $t.Id + ' ' + $problem) }
+  }
+  foreach ($id in @($lines.Keys | Sort-Object)) {
+    if (@($with | Where-Object { $_.Id -ceq $id }).Count -eq 0) {
+      [void]$why.Add('lines.json gives a line to ' + $id + ', which is no trigger that takes one')
+    }
+  }
   return , $why
 }
 
@@ -449,7 +614,8 @@ function Get-Chain($T) {
   if ($T.Child) { $childLeaf = Split-Path -Leaf $T.Child }
   if ($T.Kind -eq 'chain') { return ($T.Parent + ' > ' + $childLeaf) }
   if ($T.Kind -eq 'script') { return ('cscript.exe > ' + $childLeaf) }
-  if ($T.Kind -eq 'run') { return ((Split-Path -Leaf $T.File) + ', its ' + $T.Subject) }
+  if ($T.Kind -eq 'run' -and $T.Subject -ne 'self') { return ((Split-Path -Leaf $T.File) + ', its ' + $T.Subject) }
+  if ($T.Kind -eq 'run') { return (Split-Path -Leaf $T.File) }
   return $T.Name
 }
 
@@ -468,8 +634,10 @@ function Show-List {
     $folder = 'Work'
     if ($t.Folder) { $folder = $t.Folder }
     if ($t.ChildFolder) { $folder = $folder + ', child in ' + $t.ChildFolder }
+    $chain = Get-Chain $t
+    if (Test-HasLine $t) { $chain += ' with its line' }
     Write-Host ('{0,-34} {1,-7} {2,-40} {3,-6} {4} ({5})' -f $t.Rule, $what, $t.Id, $t.Kind,
-      (Get-Chain $t), $folder)
+      $chain, $folder)
   }
   foreach ($n in @($NotSimulated | Sort-Object { $_.Rule })) {
     Write-Host ('{0,-34} {1} {2}' -f $n.Rule, 'not simulated:', $n.Reason)
@@ -480,6 +648,7 @@ function Show-List {
   $notCount = @($NotSimulated).Count
   Write-Host ('every rule of the build has its trigger or its reason: ' + $ruleIds.Count + ' rules, ' +
     ($ruleIds.Count - $notCount) + ' triggered, ' + $notCount + ' not simulated')
+  Write-Host ('the lines: ' + (Get-Lines).Count + ', each of a form that does nothing')
   exit 0
 }
 
@@ -1214,6 +1383,7 @@ function Get-TriggerPlan($T) {
       $image = Join-Path $dir $T.Name
       [void]$copies.Add(@{ Source = (Join-Path $Sys32 $src); Target = $image })
       $plan.file = $image
+      if ($T.Arguments) { $plan.arguments = $T.Arguments }
       $plan.expect = [ordered]@{ subject = 'self'; image_suffix = '\' + $T.Name; parent_image_suffix = $null }
     }
     'chain' {
@@ -1296,7 +1466,7 @@ function Invoke-Trigger($T) {
     branch = $T.Branch; scenario = $T.Scenario
     status = 'pending'; error = $null
     start_utc = $null; start_ms = $null; end_utc = $null; end_ms = $null
-    launched = $null; expect = $null
+    launched = $null; expect = $null; also = $null
     copies = (New-Object System.Collections.ArrayList)
     children = (New-Object System.Collections.ArrayList)
     connections = (New-Object System.Collections.ArrayList)
@@ -1308,6 +1478,15 @@ function Invoke-Trigger($T) {
   try {
     $plan = Get-TriggerPlan $T
     $rec.expect = $plan.expect
+    # A line stands for {Line} at the start alone: the record and a dry run keep the token, and the
+    # record's SHA-256 of lines.json says which line it was. `also` names the older rules the
+    # trigger raises too, for verify.mjs.
+    $arguments = $plan.arguments
+    if (Test-HasLine $T) {
+      $entry = (Get-Lines)[$T.Id]
+      $rec.also = [string[]]@($entry.also)
+      $arguments = ($plan.arguments -split '\{Line\}') -join $entry.arguments
+    }
     foreach ($d in $plan.dirs) {
       # A folder below a root of the trigger's, made already and listed in the manifest: removing
       # that root removes it.
@@ -1355,7 +1534,7 @@ function Invoke-Trigger($T) {
     $start = Get-Now
     $rec.start_utc = Format-Utc $start
     $rec.start_ms = $start.ToUnixTimeMilliseconds()
-    $r = Start-Hidden $plan.file $plan.arguments 60
+    $r = Start-Hidden $plan.file $arguments 60
     $end = Get-Now
     $rec.end_utc = Format-Utc $end
     $rec.end_ms = $end.ToUnixTimeMilliseconds()
@@ -1389,8 +1568,21 @@ function Invoke-Trigger($T) {
   return $rec
 }
 
+# The trigger with a line that a Defender detection is of, by its time and its program, or $null:
+# Windows' own PowerShell and cmd.exe run from System32, and what Defender says of them names no
+# folder of the run. The next trigger starts $PauseSeconds after this one's end or later.
+function Get-LineTriggerAt($Triggered, [long]$Ms, [string]$Text) {
+  foreach ($t in $Triggered) {
+    if ($null -eq $t.also -or $null -eq $t.start_ms) { continue }
+    if ($Ms -lt ($t.start_ms - 1000) -or $Ms -ge ($t.start_ms + 1000 * $PauseSeconds)) { continue }
+    if ($Text.IndexOf($t.expect.image_suffix, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $t }
+  }
+  return $null
+}
+
 # E14 4.4: Microsoft Defender's detections since the run began whose resources or process name
-# lie in this run's folders (cg-lab-sim-<run>), each given to the trigger whose folder it names.
+# lie in this run's folders (cg-lab-sim-<run>), each given to the trigger whose folder it names,
+# and those of a trigger with a line that name no such folder (Get-LineTriggerAt).
 # Defender's own records, read as CIM objects; nothing of Defender is changed.
 function Add-DefenderDetections($Record) {
   $read = [ordered]@{
@@ -1413,7 +1605,12 @@ function Add-DefenderDetections($Record) {
       if ($when -lt $script:RunStart.AddSeconds(-60)) { continue }
       $resources = @($d.Resources | ForEach-Object { [string]$_ })
       $text = (@($resources) + @([string]$d.ProcessName)) -join [string][char]10
-      if ($text.IndexOf($script:SimName, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+      $owner = $null
+      if ($text.IndexOf($script:SimName, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        $ms = ([DateTimeOffset]$when).ToUnixTimeMilliseconds()
+        $owner = Get-LineTriggerAt $Record.triggers $ms $text
+        if ($null -eq $owner) { continue }
+      }
       $entry = [ordered]@{
         detection_id = [string]$d.DetectionID; threat_id = [string]$d.ThreatID
         threat_name = $names[[string]$d.ThreatID]
@@ -1422,8 +1619,8 @@ function Add-DefenderDetections($Record) {
         execution_status_id = $d.CurrentThreatExecutionStatusID
         process_name = [string]$d.ProcessName; resources = $resources
       }
-      $owner = $null
       foreach ($t in $Record.triggers) {
+        if ($null -ne $owner) { break }
         # Without a leading '\': Archive's folder is 7zOcg-lab-sim-<run>.
         $seg = $script:SimName + '\' + $t.trigger_id + '\'
         if ($text.IndexOf($seg, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $owner = $t; break }
