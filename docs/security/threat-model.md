@@ -1651,6 +1651,39 @@ about people is added.
 
 **Effect on other sections.** R22 to R27 stand as they are. R27's compromised reader loses the right to delete.
 
+## Amendment 2026-12-29 (SPEC-041): people see command lines, and the api can read them
+
+**Status.** Proposed by Claude Code on 2026-12-29, with the amendments of ADR-0020 and ADR-0015 of that date; ratified by Manuel the same day, in chat: "sí a los tres cambios", the three being this and the two that go with it. It is
+also his acceptance of what it lists as accepted. What it states as built is what SPEC-041's code
+brings: until that lands, nothing here changes. The threat model remains `Accepted`.
+
+**The amendment.**
+
+- **§8, *A compromised api reads neither*** (Amendment 2026-12-25, the third) reads: **a compromised api reads the command
+  lines, and not the users.** Through a second view, made as the first, it reads the line and the three markers of every
+  process start the store keeps: a year of them, at once, with no audit row and, if it hides its queries, none in
+  ClickHouse's log. `process_user_uid` and `subject_user_sid` stay out of both views, and it still changes no row and no
+  time-to-live. "No surface shows the two fields yet" ends for the line.
+- **The Amendment 2026-12-26 (ADR-0024),** where it says that a compromised api does not read "the events' command lines",
+  and that "the api's view has no command line", reads with this.
+- **§8 Storage layer** (Amendment 2026-10-15), updated in place by the commit that lands the code: `cg_api` is read-only on
+  two views of `cges_events`, one of its rows without the command line and one of the lines of process starts.
+- **The sentence on which reads write an audit row,** kept current in place, gains the three readings of command lines,
+  with that commit.
+- **§3 cg-api, Information Disclosure,** add: *a user of the client reads command lines.* An analyst or an admin, asking for
+  an alert's, an incident's or an event's, 60 times a minute at most. Each reading is recorded before it is sent, and what
+  is recorded has no line. A viewer is refused.
+- **§9 Dashboard, Tampering,** add: *a line written to deceive who reads it.* It is shown as text, with each hidden or
+  reordering character as its code. The copy is exact, so it can harm when pasted in a console; the page says so.
+- **R13,** read: the leg between the dashboard and the api also carries command lines.
+- **Threats explicitly accepted in MVP,** add:
+  - **A compromised api takes every command line the store keeps,** with the secrets the agent did not know. No quota that
+    leaves the analysts working bounds it (SPEC-041 §Security considerations).
+  - **An analyst or an admin reads what others ran without a case that calls for it.** The record shows it afterwards;
+    nothing stops it.
+
+**Effect on other sections.** None but those two sentences is restated. The email and the webhook carry no line, as before.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)

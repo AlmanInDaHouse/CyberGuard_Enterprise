@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-11
-- Last updated: 2026-12-26
+- Last updated: 2026-12-29
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -267,6 +267,30 @@ Proposed by Claude Code on 2026-12-25, and ratified by Manuel that day, in chat:
 4. **The evidence.** An investigation is not part of the evidence that an incident seals (ADR-0016), nor of its report: the text of a model is not proof.
 
 **Effect.** §4's "No surface shows the command line or the SID yet" reads with point 2. The rest of §4 stands. Status stays `Accepted`.
+
+## Amendment 2026-12-29 (SPEC-041): an analyst and an admin see the command line
+
+**Status.** Proposed by Claude Code on 2026-12-29; ratified by Manuel the same day, in chat: "sí a los tres cambios", the three being this and the two that go with it.
+
+**What surfaced it.** Manuel's decision of that day: "La línea de comandos la ven analistas y administradores en la
+alerta, el incidente y el explorador, y queda registrado quién la mira. Un viewer no la ve, y no sale por correo ni
+webhook." §4 leaves the first surface that shows the line to its own SPEC, and the Amendment 2026-12-26, point 2, says
+that no surface but an investigation of the AI, and the copy of what was sent, gains it.
+
+**The amendment.**
+
+1. **Three more surfaces.** An alert, an incident and the event explorer, with an incident's timeline, show an analyst
+   and an admin the stored line of a process's start and what its markers say, when they ask for it. A viewer is
+   refused. Each reading is recorded before the answer leaves, without the line.
+2. **Not the SID.** No surface gains the process's user.
+3. **Not the evidence.** The drill, the forensic export and the report still do not read the line, so §4's reconciliation
+   with the seal is not needed.
+4. **No copy.** The api and the browser keep none. No email, webhook, playbook record, alert, suppression or audit row
+   holds a line.
+
+**Effect.** §4's "No surface shows the command line or the SID yet" and point 2 of the Amendment 2026-12-26 read with
+this. SPEC-041 states the access rules that §Compliance asks for. The 365 days and the rest stand. Status stays
+`Accepted`.
 
 ## References
 

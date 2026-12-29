@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-05
-- Last updated: 2026-12-26
+- Last updated: 2026-12-29
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -256,6 +256,27 @@ their own for the excluded columns.
 **The amendment.** The bundle gains a ClickHouse user, `cg_ai`, for the reader of ADR-0024 §2, made as the Amendment 2026-12-25 made the api's: `readonly = 2`, `SELECT` on a view of its own and nothing else, the view defined by a user nobody signs in as, its columns named one by one, over classes 1007, 4001 and 3002. Unlike the api's, its view has a process's command line, its user's SID and their markers. A query's time has a ceiling in the user's profile.
 
 **Effect.** The api's view and rights do not change: it still reads no command line. What the api shows of an investigation it reads from PostgreSQL. Status stays `Accepted`.
+
+## Amendment 2026-12-29 (SPEC-041): the api reads command lines through a second view
+
+**Status.** Proposed by Claude Code on 2026-12-29; ratified by Manuel the same day, in chat: "sí a los tres cambios", the three being this and the two that go with it.
+
+**What surfaced it.** ADR-0020's amendment of the same date: an analyst and an admin see a process's command line. By the
+Amendment 2026-12-25 the api reads one view, which does not have it.
+
+**The amendment.** In the bundle `cg_api` also has `SELECT` on a second view, `cyberguard_api.process_command_lines`, made
+as the first: the rights of a user of its own, `cg_api_line_view`, as whom nobody signs in, with its row policy and its
+fixed settings. It has a process start's org, agent, id and time, its command line and the three markers, and not its
+user's SID. The first view does not change. The api reads the second in two ways, for the routes of SPEC-041: by the ids that alerts cite, from ids Postgres
+holds; and one event by its agent, its id and its time, which the request names. No search reaches it, and no request
+names a text to look for in a line.
+
+**Effect.** "On the view `cyberguard_api.cges_events` alone" (Amendment 2026-12-25) reads: on the two views alone. "It still
+reads no command line" (Amendment 2026-12-26) ends with this. Item 1 of the Amendment 2026-12-15 gains that third way to read, one
+event by the request's agent, id and time, for the second view alone. Items 2 to 7 stand for the searches. Status stays `Accepted`.
+
+**Alternatives.** The line in the first view, which every search could then name. A sign-in of its own for the second, with
+a quota: a new secret in the deployment, left open in SPEC-041.
 
 ## References
 
