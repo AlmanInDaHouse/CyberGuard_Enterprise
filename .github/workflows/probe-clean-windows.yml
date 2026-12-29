@@ -16,30 +16,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  look:
-    name: What the runner has, and the medium's address
+  gather:
+    name: Gather the names on a clean Windows
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      - name: The runner
-        run: |
-          grep PRETTY_NAME /etc/os-release
-          nproc
-          free -g
-          df -h
-          ls -l /dev/kvm || true
-          grep -m1 'model name' /proc/cpuinfo
-          grep -cE 'vmx|svm' /proc/cpuinfo || true
-
-      - name: The packages
+      - name: The tools
         run: |
           sudo apt-get update -qq
-          apt-cache policy qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools mtools dosfstools | grep -E '^[a-z]|Candidate|Installed'
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools mtools dosfstools >/dev/null
+          qemu-system-x86_64 --version | head -1
+          ls -l /usr/share/OVMF
+          sudo chmod 666 /dev/kvm
+          df -h /
 
-      - name: The medium's address
-        run: bash probe/clean-windows/iso-address.sh >/dev/null
+      - name: The medium
+        run: |
+          address=$(bash probe/clean-windows/iso-address.sh)
+          mkdir -p "$RUNNER_TEMP/medium"
+          curl -fsS --proto '=https' --retry 3 -o "$RUNNER_TEMP/medium/windows.iso" \
+            -w 'downloaded %{size_download} bytes in %{time_total} s\n' "$address"
+          digest=$(sha256sum "$RUNNER_TEMP/medium/windows.iso" | cut -d' ' -f1)
+          mkdir -p "$RUNNER_TEMP/result"
+          {
+            echo "address: ${address%%\?*}"
+            echo "bytes: $(stat -c %s "$RUNNER_TEMP/medium/windows.iso")"
+            echo "sha256: $digest"
+          } | tee "$RUNNER_TEMP/result/medium.txt"
+          # Microsoft's page on how to verify a medium: does it give this digest?
+          curl -fsSL --proto '=https' 'https://go.microsoft.com/fwlink/?LinkId=2382606' -o "$RUNNER_TEMP/verify.html" \
+            -w 'its page: %{url_effective}\n' || true
+          grep -ciF "$digest" "$RUNNER_TEMP/verify.html" || echo 'the digest is not on that page'
+
+      - name: Install, gather, turn off
+        run: |
+          export TMPDIR="$RUNNER_TEMP" GATHERING="$PWD/services/ai/src/words/gathering"
+          bash probe/clean-windows/make.sh "$RUNNER_TEMP/medium/windows.iso" "$RUNNER_TEMP/result" 60
+
+      - name: What came out
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/result"
+          wc -l sources/*.txt || true
+          for f in log/machine.json log/*.txt log/*.log; do
+            case "$f" in log/commands-by-module.txt) continue ;; esac
+            echo "--- $f"; cat "$f" || true
+          done
+
+      - name: Keep it
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clean-windows
+          path: ${{ runner.temp }}/result
+          if-no-files-found: error
+          retention-days: 7
