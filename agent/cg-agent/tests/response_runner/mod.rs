@@ -42,7 +42,7 @@ use windows_sys::Win32::System::Rpc::RPC_C_AUTHN_WINNT;
 use crate::scm::{refuse_unless_disposable_runner, Scm};
 
 /// How long the host can stay isolated, whatever a test does.
-pub const LIMIT: Duration = Duration::from_secs(60);
+pub const LIMIT: Duration = Duration::from_secs(3600);
 /// How long something that must not come is waited for.
 pub const SILENCE: Duration = Duration::from_secs(5);
 

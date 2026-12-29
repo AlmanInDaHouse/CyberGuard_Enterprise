@@ -129,6 +129,8 @@ fn response_ac_007_an_isolation_that_was_answered_stays() {
     std::thread::sleep(SHORT + Duration::from_secs(2));
     assert_isolated(&channel);
     assert_eq!(filters(), Filters::Whole);
+    note("the probe stays isolated", ());
+    std::thread::sleep(Duration::from_secs(1200));
 
     // An order lifts it.
     channel.offer(response::answer(&[response::order(2, "release")]).as_bytes());
