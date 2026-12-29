@@ -3,6 +3,7 @@
 import { EventRows } from "@/components/event-rows";
 import { Button } from "@/components/ui/button";
 import { canReadAi } from "@/lib/api/ai";
+import { canReadLines } from "@/lib/api/command-lines";
 import {
   EVENT_CLASSES,
   type ExplorerAddress,
@@ -302,6 +303,7 @@ export function EventExplorer({
             range={{ from: String(result.body.from), to: String(result.body.to) }}
             canOrder={canOrder(userRole)}
             canCopy={canReadAi(userRole)}
+            canReadLines={canReadLines(userRole)}
             hosts={Object.fromEntries((agents ?? []).map((a) => [a.agent_id, a]))}
           />
           {result.page.next_cursor !== null && (

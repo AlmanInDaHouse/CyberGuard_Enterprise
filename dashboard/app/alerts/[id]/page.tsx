@@ -2,6 +2,7 @@ import { AlertDetailView } from "@/components/alert-detail";
 import { AppShell } from "@/components/app-nav";
 import { canReadAgents, getAgent } from "@/lib/api/agents";
 import { canReadAi } from "@/lib/api/ai";
+import { canReadLines } from "@/lib/api/command-lines";
 import { canManageControls, getAlertDetail, getRule } from "@/lib/api/detection";
 import { agentsAtOnce, isBuiltInRule } from "@/lib/api/silence";
 import { UUID } from "@/lib/auth/mutations";
@@ -62,6 +63,7 @@ export default async function AlertPage({ params }: { params: Promise<{ id: stri
         canManage={canManageControls(user.role)}
         readsAgents={readsAgents}
         canCopy={canReadAi(user.role)}
+        canReadLines={canReadLines(user.role)}
         silenceIncidentId={silence?.incident_id}
       />
     </AppShell>

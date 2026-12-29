@@ -33,13 +33,15 @@ export interface TriageHistoryItem {
 }
 
 /** What an action's code says, for those whose code alone does not: the AI's (SPEC-039 §Operational
- *  §10). They name the act, done or refused, which the row's outcome says. */
+ *  §10) and the reading of command lines (SPEC-041 §Operational §6). They name the act, done or
+ *  refused, which the row's outcome says. */
 const ACTION_WORDS: Readonly<Record<string, string>> = {
   "ai.switch.on": "Turning the AI triage on",
   "ai.switch.off": "Turning the AI triage off",
   "ai.price.set": "Writing the AI's price",
   "ai.copy.request": "Asking for a copy of what was sent to the AI",
   "ai.copy.read": "Reading a copy of what was sent to the AI",
+  "command_line.read": "Reading command lines",
 };
 
 export function actionWords(action: string): string | null {
