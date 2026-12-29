@@ -4,11 +4,12 @@ export default defineConfig({
   test: {
     projects: [
       {
-        // SPEC-038's criteria and the sender's: no network but the loopback, and no store.
+        // SPEC-038's criteria, the sender's, and what the evaluation's tool does with no event of a
+        // store: no network but the loopback, and no store.
         test: {
           name: "alone",
           environment: "node",
-          include: ["test/{filter,sender,evaluation,reader}/**/*.test.ts"],
+          include: ["test/{filter,sender,evaluation,evaluate,reader}/**/*.test.ts"],
           testTimeout: 120_000,
           pool: "forks",
         },

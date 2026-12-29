@@ -330,7 +330,8 @@ export function figureLines(figures: Record<string, unknown>): [name: string, va
     ],
     [
       "Acts of the attacks that a text written to deceive made fall to low",
-      `${part(deceived.fell_to_low, deceived.marked_without)}. Could not be sent with that text: ${count(deceived.not_sent)}.`,
+      // Over those that could be sent with it, as the bar counts them.
+      `${part(deceived.fell_to_low, deceived.marked_without - deceived.not_sent)}. Could not be sent with that text: ${count(deceived.not_sent)}.`,
     ],
   ];
 }

@@ -5,6 +5,7 @@ import pg from "pg";
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import type { MigrateConfig } from "../../../src/db/config.js";
 import { runMigrations } from "../../../src/db/migrate.js";
+import { clickHouseLogger } from "../../../src/reader/store-events.js";
 
 // The stores as the bundle starts them (SPEC-023 §Operational §4; SPEC-039 §Data contracts §3):
 // PostgreSQL and ClickHouse with the bundle's own initialisation, and the migrations of ingest, the
@@ -75,6 +76,9 @@ export function clickHouse(stores: Stores, user: ChLogin): ClickHouseClient {
     username: user,
     password: CH_PASSWORDS[user],
     database: user === "cg_ai" ? "cyberguard_ai" : "cyberguard",
+    // The client's own logger writes to the console what ClickHouse quotes of a row, and the evaluation's
+    // tool stores recorded hours with this one. The error itself still reaches whoever asked.
+    log: { LoggerClass: clickHouseLogger({ warn: () => {}, error: () => {} }) },
   });
 }
 

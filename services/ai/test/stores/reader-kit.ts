@@ -3,6 +3,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import type pg from "pg";
 import { expect } from "vitest";
 import type { AiEvent, Facts, ReadEvent } from "../../src/filter/index.js";
+import type { ReaderConfig } from "../../src/reader/config.js";
 import { Hostnames } from "../../src/reader/hostnames.js";
 import { type OrgRead, type ReadDeps, readOrg } from "../../src/reader/read-org.js";
 import {
@@ -225,6 +226,19 @@ export class Kit {
     await this.deps.ch.close();
     await this.#ingest.close();
     await this.db.drop();
+  }
+
+  /** The program's configuration, for a reader that asks the sender at `url`. */
+  config(url: string): ReaderConfig {
+    return {
+      AI_PG_URL: this.db.url("cg_ai"),
+      AI_CH_URL: this.stores.ch.url,
+      AI_CH_USER: "cg_ai",
+      AI_CH_PASSWORD: "stores-ch-ai",
+      AI_CH_DB: "cyberguard_ai",
+      AI_SENDER_URL: url,
+      AI_LOG_LEVEL: "silent",
+    };
   }
 
   get super(): pg.Pool {

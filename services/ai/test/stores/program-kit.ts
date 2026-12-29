@@ -9,7 +9,7 @@ import type { Evaluation } from "../../src/reader/state.js";
 import { type Program, runProgram } from "../helpers/run-program.js";
 import { TEST_MODEL, type TestSender, startSender } from "../helpers/sender.js";
 import { type Vendor, startVendor } from "../helpers/vendor.js";
-import { type Stores, pgUrl } from "./helpers/backends.js";
+import type { Stores } from "./helpers/backends.js";
 import { Kit, SECOND, newOrg } from "./reader-kit.js";
 
 // The whole reader of a test: events in ClickHouse, SPEC-038's filter, the real sender, and the
@@ -74,15 +74,7 @@ export class Whole {
   }
 
   config(): ReaderConfig {
-    return {
-      AI_PG_URL: pgUrl(this.kit.stores, "cg_ai", this.kit.db.name),
-      AI_CH_URL: this.kit.stores.ch.url,
-      AI_CH_USER: "cg_ai",
-      AI_CH_PASSWORD: "stores-ch-ai",
-      AI_CH_DB: "cyberguard_ai",
-      AI_SENDER_URL: this.sender.url,
-      AI_LOG_LEVEL: "silent",
-    };
+    return this.kit.config(this.sender.url);
   }
 
   /** The reader in this process, with waits that a test can wait for. */
