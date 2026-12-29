@@ -4,6 +4,7 @@ import { registerAiRoutes } from "./ai/routes.js";
 import { appendAudit } from "./auth/audit.js";
 import { requestContext } from "./auth/context.js";
 import { registerAuthRoutes } from "./auth/routes.js";
+import { registerCommandLineRoutes } from "./command-lines/routes.js";
 import { registerDetectionRoutes } from "./detection/routes.js";
 import {
   AuthError,
@@ -88,9 +89,9 @@ function endConnectionsOnClose(app: FastifyInstance): void {
  * BadRequestError→400 and StoreUnavailableError→503 (SPEC-009 Amendment
  * 2026-10-14), NotFoundError→404 and ConflictError→409 (SPEC-008 Amendment
  * 2026-10-15), QueryLimitError→422 (SPEC-032 §Data contracts §4, a 429's `busy` too).
- * A 422 and a 5xx are logged with their cause, on the explorer's routes without its
- * message; no body carries internal detail. A request's line holds its path, never its
- * query string (SPEC-032 §Operational §5).
+ * A 422 and a 5xx are logged with their cause, on the explorer's, the command lines' and the
+ * AI's routes without its message; no body carries internal detail. A request's line holds its
+ * path, never its query string (SPEC-032 §Operational §5).
  * Each request gets a UUID as its id, the `reqId` of its log lines and the
  * `correlation_id` of its audit rows; an id the client sends is ignored.
  */
@@ -114,7 +115,7 @@ export function buildApp(
   });
 
   app.setErrorHandler(async (err, req, reply) => {
-    // What a line may say of an error on this route: on the explorer's, never its message.
+    // What a line may say of an error on this route: on a `quietErrors` one, never its message.
     const describe = req.routeOptions.config?.quietErrors ? redactedError : loggable;
     if (err instanceof AuthError) return reply.code(401).send({ error: err.code });
     if (err instanceof RateLimitError) return reply.code(429).send({ error: err.code });
@@ -179,6 +180,7 @@ export function buildApp(
   registerTriageRoutes(app, services);
   registerFleetRoutes(app, services);
   registerExploreRoutes(app, services, { ...EXPLORE_LIMITS, ...options.exploreLimits });
+  registerCommandLineRoutes(app, services);
   registerDetectionRoutes(app, services);
   registerOverviewRoutes(app, services);
   registerResponseRoutes(app, services);

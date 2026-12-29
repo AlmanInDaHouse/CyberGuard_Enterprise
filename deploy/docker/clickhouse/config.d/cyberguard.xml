@@ -44,7 +44,7 @@
     </text_log>
 
     <!-- A user reads the system database and information_schema only by a grant, which no
-         user but the administrator has: cg_api reads the view cyberguard_api.cges_events alone, and
+         user but the administrator has: cg_api reads the two views of cyberguard_api alone, and
          the system log tables, which hold other users' queries and errors, are not cg_ingest's
          or cg_api's to read (SPEC-023 §Operational §4). ClickHouse still leaves a few system
          tables (tables, columns, databases) to every user, filtered to what that user may

@@ -3,12 +3,12 @@
 # an empty data directory, as the image's user, the administrator cg_admin (CLICKHOUSE_USER).
 # The passwords come from the environment, each stored as its SHA-256. The tables do not
 # exist yet: the ingest-migrate one-shot creates them, and the grants, the row policies and
-# the api's view name them in advance.
+# the views name them in advance.
 #
 #   cg_ingest    SELECT and INSERT on the database cyberguard; reads every row, as the
 #                administrator does.
-#   cg_api       readonly = 2, SELECT on the view cyberguard_api.cges_events alone, and no
-#                right on the database cyberguard. Its settings profile, cg_api_limits: a
+#   cg_api       readonly = 2, SELECT on two views alone, cyberguard_api.cges_events and the one
+#                at the end of this file; no right on cyberguard. Its profile, cg_api_limits: a
 #                query's time is 300 s unless the query sends less, and one that sends more
 #                is refused (ADR-0015 Amendment 2026-12-15, item 2). ClickHouse 24.8 does not
 #                refuse one that resets the setting (debt #210).
@@ -124,5 +124,32 @@ FROM cyberguard.cges_events;
 CREATE USER IF NOT EXISTS cg_ai IDENTIFIED WITH sha256_hash BY '$ai_hash' DEFAULT DATABASE cyberguard_ai SETTINGS readonly = 2;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_ai_limits SETTINGS max_execution_time = 60 MAX 60 TO cg_ai;
 GRANT SELECT ON cyberguard_ai.cges_events TO cg_ai;
+SQL
+  # The api's second view, the command lines (SPEC-041 §Data contracts §1; ADR-0015 Amendment
+  # 2026-12-29), made as the first and for the same reasons. A view of its own, so that no query
+  # that carries a user's filters can name a line:
+  #
+  #   cg_api_line_view  the view's user, as whom nobody signs in. SELECT on a process start's org,
+  #                     agent, id and time, its command line and the three marks beside it: not its
+  #                     user. Rows of class 1007 alone, and the view gives a process's start alone.
+  #                     Its settings profile, cg_api_line_view_limits, fixes the two settings
+  #                     cg_api_view_limits fixes.
+  clickhouse-client --host 127.0.0.1 --multiquery <<SQL
+CREATE USER IF NOT EXISTS cg_api_line_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_line_view_limits SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_line_view;
+CREATE ROW POLICY IF NOT EXISTS cg_api_line_events ON cyberguard.cges_events FOR SELECT USING class_uid = 1007 TO cg_api_line_view;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, process_command_line,
+  process_cmd_line_redacted, process_cmd_line_possibly_truncated, process_kernel_record_unavailable
+) ON cyberguard.cges_events TO cg_api_line_view;
+CREATE VIEW IF NOT EXISTS cyberguard_api.process_command_lines (
+  org_id String, agent_id UUID, event_id UUID, time DateTime64(9, 'UTC'),
+  process_command_line String, process_cmd_line_redacted Bool,
+  process_cmd_line_possibly_truncated Bool, process_kernel_record_unavailable Bool
+) DEFINER = cg_api_line_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, time, process_command_line, process_cmd_line_redacted,
+  process_cmd_line_possibly_truncated, process_kernel_record_unavailable
+FROM cyberguard.cges_events WHERE class_uid = 1007 AND activity_id = 1;
+GRANT SELECT ON cyberguard_api.process_command_lines TO cg_api;
 SQL
 )

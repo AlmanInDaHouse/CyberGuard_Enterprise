@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
@@ -19,6 +20,21 @@ const INGEST_CLICKHOUSE_BOOTSTRAP = path.join(
   "../../../ingest/src/db/clickhouse-bootstrap.ts",
 );
 
+/** The dev stack's script that makes the api's view of the command lines (SPEC-041 §Data contracts
+ *  §1), whose statement the suite runs, as it runs ingest's own: it keeps no copy of either. */
+const DEV_COMMAND_LINES = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../../infra/dev/clickhouse/init/01-command-lines.sh",
+);
+
+/** The statement of the dev stack's script. */
+export function devCommandLinesView(): string {
+  const text = readFileSync(DEV_COMMAND_LINES, "utf8").replaceAll("\r", "");
+  const statement = /<<'SQL'\n([\s\S]*?);\nSQL\n/.exec(text)?.[1];
+  if (statement === undefined) throw new Error("no statement in the dev stack's script");
+  return statement;
+}
+
 function chClient(config: Config): ClickHouseClient {
   return createClient({
     url: config.API_CH_URL,
@@ -28,19 +44,25 @@ function chClient(config: Config): ClickHouseClient {
   });
 }
 
-/** Create ingest's ClickHouse tables (`heartbeats` and `cges_events`) in the api test ClickHouse. */
-export async function bootstrapIngestClickHouse(config: Config): Promise<void> {
+/** Create ingest's ClickHouse tables (`heartbeats` and `cges_events`) in the api test ClickHouse,
+ *  and the dev stack's view, before them as the image runs its script. `periods` are days that
+ *  differ from the retention's defaults. */
+export async function bootstrapIngestClickHouse(
+  config: Config,
+  periods: Record<string, number> = {},
+): Promise<void> {
   const { bootstrapClickHouseTables, RETENTION_DEFAULTS } = (await import(
     pathToFileURL(INGEST_CLICKHOUSE_BOOTSTRAP).href
   )) as {
     bootstrapClickHouseTables(ch: ClickHouseClient, retention: unknown): Promise<void>;
-    RETENTION_DEFAULTS: unknown;
+    RETENTION_DEFAULTS: Record<string, number>;
   };
   const ch = chClient(config);
   try {
     // The retention's defaults (SPEC-023 §Data contracts §3), ingest's own, as its
     // migration step sets them unless the operator says otherwise.
-    await bootstrapClickHouseTables(ch, RETENTION_DEFAULTS);
+    await ch.command({ query: devCommandLinesView() });
+    await bootstrapClickHouseTables(ch, { ...RETENTION_DEFAULTS, ...periods });
   } finally {
     await ch.close();
   }

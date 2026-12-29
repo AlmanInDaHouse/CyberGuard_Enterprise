@@ -436,7 +436,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     const quarantine = clickhouse("cg_api", apiPw, "SELECT count() FROM cyberguard.cges_quarantine");
     assert.notEqual(quarantine.status, 0, "cg_api read cges_quarantine");
     assert.match(quarantine.stderr, /ACCESS_DENIED/, quarantine.stderr);
-    // The view alone: not the system log tables, which hold other users' queries, and
+    // The two views alone: not the system log tables, which hold other users' queries, and
     // which the administrator reads. (ClickHouse leaves system.tables, columns and databases
     // to every user, filtered to what that user may see.)
     assert.equal(clickhouse("cg_admin", adminPw, "SYSTEM FLUSH LOGS").status, 0);
@@ -776,7 +776,12 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       assert.ok(check, "the documented check");
       const rights = ok("sh", ["-eu", "-c", check], { cwd: dir,
         env: { ...process.env, COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: "docker-compose.yml:docker-compose.test.yml" } });
-      assert.ok(upgrade.includes(`\n${rights}\n`), rights);
+      // The right to the second view is the next step's (cmdview_ac_009), as the document says there.
+      const second = "GRANT SELECT ON cyberguard_api.process_command_lines TO cg_api";
+      assert.ok(upgrade.includes(`a second line follows \`cg_api\`'s right, \`${second}\`.`));
+      const lines = rights.split("\n");
+      assert.equal(lines.filter((line) => line === second).length, 1, rights);
+      assert.ok(upgrade.includes(`\n${lines.filter((line) => line !== second).join("\n")}\n`), rights);
     });
 
     test("nobody signs in as the view's user", () => {
@@ -877,6 +882,120 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
         process.stdout.write(JSON.stringify(found));`;
       const found = JSON.parse(ok("docker", composeArgs(["exec", "-T", "api", "node", "--input-type=module", "-e", launch, ids.parent]), { cwd: dir }));
       assert.deepEqual(found, { agentId: agent, process: { pid: 700, created_time: "1798192800123456789", image_path: "C:\\Probe\\parent.exe" } });
+    });
+  });
+
+  // SPEC-041 §Data contracts §1 and §Operational §7.
+  describe("cmdview_ac_008 and cmdview_ac_009: the api's ClickHouse user reads the command lines through a second view", () => {
+    const agent = randomUUID();
+    const ids = { start: randomUUID(), end: randomUUID(), connection: randomUUID(), logon: randomUUID(), alert: randomUUID(), incident: randomUUID() };
+    const asApi = (query, ...options) => clickhouseAnswer(clickhouse("cg_api", env.get("CG_CH_API_PASSWORD"), query, ...options));
+    let session;
+    let time;
+    /** The three routes, and what each answers of the one start. */
+    const line = () => ({ agent_id: agent, event_id: ids.start, event_time: time, state: "line", command_line: "probe.exe --seen", redacted: true, possibly_truncated: false });
+    const routes = () => [
+      [`/v1/alerts/${ids.alert}/command-lines`, { items: [line()], more: false }],
+      [`/v1/incidents/${ids.incident}/command-lines`, { items: [line()], more: false }],
+      [`/v1/events/${ids.start}/command-line?${new URLSearchParams({ agent_id: agent, event_time: time })}`, line()],
+    ];
+    const assertRoutesAnswer = () => {
+      for (const [path, body] of routes()) {
+        const r = apiGet(path, session);
+        assert.equal(r.status, 200, `${path}: ${r.body}`);
+        assert.deepEqual(JSON.parse(r.body), body, path);
+      }
+    };
+
+    // One start, stored twice as a delivery repeated stores it, and an event of each other kind with a
+    // text where a line would be.
+    before(async () => {
+      asAdmin("SYSTEM STOP MERGES cyberguard.cges_events");
+      const row = (id, cls, activity, text) => `('${agent}', '${id}', ${cls}, ${activity}, 1, 'u', 'probe.exe', '${text}', true, false, now64(9))`;
+      asAdmin(`INSERT INTO cyberguard.cges_events
+        (agent_id, event_id, class_uid, activity_id, process_pid, process_uid, process_name, process_command_line, process_cmd_line_redacted, process_kernel_record_unavailable, time) VALUES
+        ${row(ids.start, 1007, 1, "probe.exe --seen")}, ${row(ids.end, 1007, 2, "an end")}, ${row(ids.connection, 4001, 1, "a connection")}, ${row(ids.logon, 3002, 1, "a logon")}`);
+      asAdmin(`INSERT INTO cyberguard.cges_events SELECT * REPLACE (arrived_at + INTERVAL 1 SECOND AS arrived_at) FROM cyberguard.cges_events WHERE agent_id = '${agent}'`);
+      assert.equal(asAdmin(`SELECT count() FROM cyberguard.cges_events WHERE agent_id = '${agent}'`), "8");
+      time = asAdmin(`SELECT DISTINCT toString(time) FROM cyberguard.cges_events WHERE event_id = '${ids.start}'`);
+      psql(`INSERT INTO ingest.agents (agent_id, org_id, pubkey, cert_pem, expires_at) VALUES ('${agent}', 'default', '\\x00', 'seeded', now() + interval '1 day')`);
+      const cited = [ids.start, ids.end, ids.connection, ids.logon].map((id) => `'${id}'`).join(", ");
+      psql(
+        `INSERT INTO ingest.alerts (alert_id, org_id, agent_id, title, severity_id, cg_detection_source, rule_id, source_events, heuristic_score, final_score, cg_mitre, dedup_key, event_time, status)
+         VALUES ('${ids.alert}', 'default', '${agent}', 'A probe', 4, 'rule', 'rule.cmdview_ac_008', ARRAY[${cited}]::uuid[], 0.9, 0.9, '{"tactics":["execution"],"techniques":["T1059.001"]}', '${agent}::rule::${ids.alert}', now(), 'new')`,
+      );
+      psql(
+        `INSERT INTO ingest.incidents (incident_id, org_id, agent_id, status, title, severity_id, cg_mitre, alert_ids, grouping_key, window_start)
+         VALUES ('${ids.incident}', 'default', '${agent}', 'open', 'A probe', 4, '{"tactics":["execution"],"techniques":["T1059.001"]}', ARRAY['${ids.alert}']::uuid[], 'default::${agent}::${ids.incident}', now())`,
+      );
+      const signedIn = await login();
+      assert.equal(signedIn.status, 200, signedIn.body);
+      session = cookiesOf(signedIn).get("__Host-cgsess");
+    });
+    after(() => asAdmin("SYSTEM START MERGES cyberguard.cges_events"));
+
+    test("cmdview_ac_008: the three routes answer, an event stored twice once, and each reading leaves its row without the line", () => {
+      assertRoutesAnswer();
+      const rows = psql(`SELECT target_id, detail->>'of', detail->>'agent_id', detail->>'events', detail->>'lines' FROM api.audit_log WHERE action = 'command_line.read' ORDER BY id`).split("\n");
+      assert.deepEqual(rows, [[ids.alert, "alert"], [ids.incident, "incident"], [ids.start, "event"]].map(([target, of]) => [target, of, agent, "1", "1"].join("|")));
+      assert.equal(psql("SELECT count(*) FROM api.audit_log AS t WHERE position('--seen' in t::text) > 0"), "0");
+    });
+
+    test("cmdview_ac_008: the second view gives the starts alone; neither view has a process's user, and the first no line", () => {
+      assert.equal(asApi(`SELECT DISTINCT event_id FROM cyberguard_api.process_command_lines WHERE agent_id = '${agent}'`), ids.start);
+      for (const column of ["process_user_uid", "subject_user_sid", "class_uid", "image_file_name"]) {
+        assert.equal(asApi(`SELECT ${column} FROM cyberguard_api.process_command_lines`), "UNKNOWN_IDENTIFIER", column);
+      }
+      for (const column of API_EXCLUDED_COLUMNS) {
+        assert.equal(asApi(`SELECT ${column} FROM cyberguard_api.cges_events`), "UNKNOWN_IDENTIFIER", column);
+      }
+      assert.equal(clickhouseAnswer(clickhouse("cg_api_line_view", "", "SELECT 1")), "AUTHENTICATION_FAILED");
+    });
+
+    // The administrator, who reads the table, is told by the same questions.
+    test("cmdview_ac_008: no setting tells what a column outside the second view holds", () => {
+      const column = "process_user_uid";
+      const asAdministrator = (query) => clickhouseAnswer(clickhouse("cg_admin", env.get("CG_CH_ADMIN_PASSWORD"), query, "--database", "cyberguard", "--log_queries", "0"));
+      assert.deepEqual(commandLineTold(asAdministrator, { column }), COMMAND_LINE_PLACES);
+      assert.deepEqual(commandLineTold((query) => asApi(query, "--database", "cyberguard_api", "--log_queries", "0"), { column, from: "process_command_lines" }), []);
+    });
+
+    test("cmdview_ac_009: a new installation has the rights the step's check prints; without the view the three routes answer 503 and the rest 200, and the step gives it back", () => {
+      const upgrade = readFileSync(join(REPO, "docs/operations/upgrade.md"), "utf8").replaceAll("\r", "");
+      const documented = (id) => {
+        const block = new RegExp(`<!-- upgrade: ${id} -->\\n\\n\x60\x60\x60sh\\n([\\s\\S]*?)\x60\x60\x60`).exec(upgrade)?.[1];
+        assert.ok(block, id);
+        return ok("sh", ["-eu", "-c", block], { cwd: dir,
+          env: { ...process.env, COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: "docker-compose.yml:docker-compose.test.yml" } });
+      };
+      const installed = documented("clickhouse-api-lines-check");
+      assert.ok(upgrade.includes(`\n${installed}\n`), installed);
+
+      // What an installation from before has: none of it. The view first, which its user defines.
+      for (const statement of [
+        "DROP VIEW cyberguard_api.process_command_lines",
+        "REVOKE SELECT ON cyberguard_api.process_command_lines FROM cg_api",
+        "DROP ROW POLICY cg_api_line_events ON cyberguard.cges_events",
+        "DROP USER cg_api_line_view",
+        "DROP SETTINGS PROFILE cg_api_line_view_limits",
+      ]) asAdmin(statement);
+      assert.equal(asAdmin("SHOW GRANTS FOR cg_api"), "GRANT SELECT ON cyberguard_api.cges_events TO cg_api");
+      for (const [path] of routes()) {
+        const r = apiGet(path, session);
+        assert.equal(r.status, 503, path);
+        assert.deepEqual(JSON.parse(r.body), { error: "unavailable" }, path);
+      }
+      const range = new URLSearchParams({ from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), agent_id: agent });
+      for (const path of [`/v1/alerts/${ids.alert}`, `/v1/incidents/${ids.incident}`, `/v1/incidents/${ids.incident}/events`, `/v1/events?${range}`, `/v1/events/timeline?${range}`]) {
+        assert.equal(apiGet(path, session).status, 200, path);
+      }
+
+      // Twice: a step changes nothing when it runs again.
+      for (let i = 0; i < 2; i++) {
+        assert.equal(documented("clickhouse-api-lines"), "");
+        assert.equal(documented("clickhouse-api-lines-check"), installed);
+      }
+      assertRoutesAnswer();
     });
   });
 

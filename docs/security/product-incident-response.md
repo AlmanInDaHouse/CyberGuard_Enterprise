@@ -36,7 +36,7 @@ The product raises no alert about its own compromise. These are the records an o
 | `heartbeat rejected` or `renewal rejected` with `agent_superseded` | Ingest's log | The same, or a restore from an older backup (`docs/operations/agent-identity.md:21-29`) |
 | `enroll rejected`, `rate_limited` among them | Ingest's log | Someone trying tokens |
 | An agent you did not enroll; a token's uses higher than the endpoints you enrolled | The agents page lists each agent with the token that enrolled it; the tokens page lists each token's uses (admin) | A leaked token (`docs/operations/install.md:340`) |
-| `auth.login.fail`, `access.denied`, `invitation.totp`, `user.reset`, `role.change`, `user.create`, `token.issue`, `agent.revoke`, `agent.always_on`, `audit.read` | The dashboard's audit view (admin) | Account attacks, an insider, a compromised api (`docs/operations/forensic-verification.md:78-86`) |
+| `auth.login.fail`, `access.denied`, `invitation.totp`, `user.reset`, `role.change`, `user.create`, `token.issue`, `agent.revoke`, `agent.always_on`, `audit.read`, `command_line.read` | The dashboard's audit view (admin) | Account attacks, an insider, a compromised api (`docs/operations/forensic-verification.md:78-86`) |
 | `command_signature_refused`, and *An order with a false signature reached this host* on the host's page | Ingest's log; the dashboard (admin, analyst); on the host, the agent's own log, which ingest cannot hide | Someone gives orders as the server, from the network path or from ingest; or the endpoint's command key was changed while an order waited (`docs/operations/response.md`, *The warning of a false signature*) |
 | `response.isolate`, `response.release` or `response.kill` with the outcome `denied`, or an order nobody admits to | The dashboard's audit view (admin); its **Response** page (admin, analyst) | A session in the wrong hands, guessing the code; with the order given, the user's authenticator too, or a compromised api |
 | A change of an incident's status or assignee with no matching audit row | The triage history beside the audit log | The api's credential used outside the api: the history keeps each change whether or not the api writes its audit row (`docs/adr/0022-single-node-production-deployment.md:203`) |
@@ -169,13 +169,13 @@ to isolate its host or end its processes, since it holds the key that signs the 
 (`docs/security/threat-model.md:1428-1431`); enroll agents within the tokens' caps, revoke
 every agent, withdraw every token, close or reassign incidents, change alerts' status, read the
 operators' activity and addresses and the host name each agent sends
-(`docs/security/threat-model.md:740`; `docs/adr/0022-single-node-production-deployment.md:198-204`).
-It cannot read the CA or write events.
+(`docs/security/threat-model.md:740`; `docs/adr/0022-single-node-production-deployment.md:198-204`); and read every event the store keeps, with the command line of every process start of the last year, at once and with no audit row (`docs/security/threat-model.md`, its Amendment 2026-12-29, SPEC-041).
+It cannot read the SID of a process's user or the CA, or write events.
 
 - Rebuild the host's trust first: if root or the Docker daemon may have been reached, it is a
   compromised host.
 - Otherwise: revoke every agent it enrolled; review the triage history against the audit log;
-  issue new tokens.
+  issue new tokens. Take the command lines as read: the agent hides the secrets it knows, and not every one (`docs/operations/data-protection.md`, *Which secrets are not*), so have the passwords and keys that may have been typed in one changed. The `command_line.read` rows show what was asked through the api, not what it read by itself.
 - Review the orders on the **Response** page against the audit log: an order's row is kept whether or
   not the api wrote its audit row. Release the hosts it isolated, on the host itself when the server
   is not trusted (`docs/operations/response.md`, *Release on the host itself*).

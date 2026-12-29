@@ -65,6 +65,16 @@ export interface QuerySettings {
   maxRowsToRead: number;
 }
 
+/** The two as ClickHouse takes them: a query that passes one fails. */
+export function limitSettings(settings: QuerySettings) {
+  return {
+    max_execution_time: settings.maxExecutionTime,
+    max_rows_to_read: String(settings.maxRowsToRead),
+    read_overflow_mode: "throw",
+    timeout_overflow_mode: "throw",
+  } as const;
+}
+
 /** §6: the parent's look-back, as detection's (`services/ingest/src/detect/types.ts`). */
 const PARENT_LOOKBACK_SECONDS = 86_400;
 
@@ -374,13 +384,7 @@ export async function readExplorerPage(
       query_params: params,
       query_id: opts.queryId,
       format: "JSONEachRow",
-      clickhouse_settings: {
-        ...EXCEPTION_AS_ROW,
-        max_execution_time: opts.settings.maxExecutionTime,
-        max_rows_to_read: String(opts.settings.maxRowsToRead),
-        read_overflow_mode: "throw",
-        timeout_overflow_mode: "throw",
-      },
+      clickhouse_settings: { ...EXCEPTION_AS_ROW, ...limitSettings(opts.settings) },
     });
     rows = await clickHouseRows<unknown>(rs);
   } catch (err) {

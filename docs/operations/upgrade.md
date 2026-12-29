@@ -373,7 +373,7 @@ CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USIN
 CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
 ```
 
-On an installation that already has [the step below](#the-apis-clickhouse-user-reads-no-command-line), the policy's line ends in `TO cg_api_view`. Stop if it prints anything else, and keep the writers stopped. Without this step the one below stops at the row policy it moves, and the api reads no event.
+On an installation that already has [the step below](#the-apis-clickhouse-user-reads-no-command-line), the policy's line ends in `TO cg_api_view`, and on one that has [the last](#the-apis-clickhouse-user-reads-the-command-lines-in-a-second-view), `cg_api_line_events` is among the row policies. Stop if it prints anything else, and keep the writers stopped. Without this step the one below stops at the row policy it moves, and the api reads no event.
 
 #### The api's ClickHouse user reads no command line
 
@@ -450,7 +450,63 @@ CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USIN
 1
 ```
 
-Stop if it prints anything else, and keep the writers stopped. If the first block failed, run it again: until it ends, `cg_api` may have nothing to read. Without this step the newer release's api starts, and answers `503` to each request that reads events, because its compose file names the view's database. From this bundle on, a release whose api reads a column more has a step here that adds it to the view and to its user's grant.
+On an installation that already has [the step below](#the-apis-clickhouse-user-reads-the-command-lines-in-a-second-view), a second line follows `cg_api`'s right, `GRANT SELECT ON cyberguard_api.process_command_lines TO cg_api`. Stop if it prints anything else, and keep the writers stopped. If the first block failed, run it again: until it ends, `cg_api` may have nothing to read. Without this step the newer release's api starts, and answers `503` to each request that reads events, because its compose file names the view's database. From this bundle on, a release whose api reads a column more has a step here that adds it to the view and to its user's grant.
+
+#### The api's ClickHouse user reads the command lines in a second view
+
+A bundle whose `clickhouse/initdb/10-users.sh` creates the view `cyberguard_api.process_command_lines` has the api show a process's command line to an analyst or an admin who asks for it (SPEC-041 §Data contracts §1). The view has the start of each process: its org, agent, id and time, its command line and the three marks beside it, and not the user it ran as. A query through it reads with the rights of a user of its own, `cg_api_line_view`, which nobody signs in as, and the view of [the step above](#the-apis-clickhouse-user-reads-no-command-line) does not change. On an upgrade to such a bundle, these statements create the user, its settings profile, its row policy and the view, and give the view to `cg_api`. They need the database and the user that the step above leaves:
+
+<!-- upgrade: clickhouse-api-lines -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+CREATE USER IF NOT EXISTS cg_api_line_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
+CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_line_view_limits SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_line_view;
+CREATE ROW POLICY IF NOT EXISTS cg_api_line_events ON cyberguard.cges_events FOR SELECT USING class_uid = 1007 TO cg_api_line_view;
+GRANT SELECT(
+  org_id, agent_id, event_id, class_uid, activity_id, time, process_command_line,
+  process_cmd_line_redacted, process_cmd_line_possibly_truncated, process_kernel_record_unavailable
+) ON cyberguard.cges_events TO cg_api_line_view;
+CREATE VIEW IF NOT EXISTS cyberguard_api.process_command_lines (
+  org_id String, agent_id UUID, event_id UUID, time DateTime64(9, 'UTC'),
+  process_command_line String, process_cmd_line_redacted Bool,
+  process_cmd_line_possibly_truncated Bool, process_kernel_record_unavailable Bool
+) DEFINER = cg_api_line_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, time, process_command_line, process_cmd_line_redacted,
+  process_cmd_line_possibly_truncated, process_kernel_record_unavailable
+FROM cyberguard.cges_events WHERE class_uid = 1007 AND activity_id = 1;
+GRANT SELECT ON cyberguard_api.process_command_lines TO cg_api;
+SQL
+```
+
+It prints nothing. Then check what ClickHouse holds:
+
+<!-- upgrade: clickhouse-api-lines-check -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+SHOW CREATE USER cg_api_line_view;
+SHOW GRANTS FOR cg_api;
+SHOW GRANTS FOR cg_api_line_view;
+SHOW CREATE SETTINGS PROFILE cg_api_line_view_limits;
+SHOW CREATE ROW POLICY cg_api_line_events ON cyberguard.cges_events;
+EXISTS VIEW cyberguard_api.process_command_lines;
+SQL
+```
+
+It prints the view's user, the rights of the api's user, which are the two views, and those of the view's, with the columns in alphabetical order, its profile, its row policy, and `1` for the view:
+
+```text
+CREATE USER cg_api_line_view IDENTIFIED WITH sha256_password HOST NONE
+GRANT SELECT ON cyberguard_api.cges_events TO cg_api
+GRANT SELECT ON cyberguard_api.process_command_lines TO cg_api
+GRANT SELECT(activity_id, agent_id, class_uid, event_id, org_id, process_cmd_line_possibly_truncated, process_cmd_line_redacted, process_command_line, process_kernel_record_unavailable, time) ON cyberguard.cges_events TO cg_api_line_view
+CREATE SETTINGS PROFILE `cg_api_line_view_limits` SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_line_view
+CREATE ROW POLICY cg_api_line_events ON cyberguard.cges_events FOR SELECT USING class_uid = 1007 TO cg_api_line_view
+1
+```
+
+Stop if it prints anything else, and keep the writers stopped. Without this step the newer release's api starts and answers `503` to each request for command lines, and nothing else changes. Before the upgrade, give the staff the notice of this release: it says that an analyst and an admin can read the command lines ([the template](../legal/employee-privacy-notice-template.md)).
 
 ## Upgrading the agent on an endpoint
 

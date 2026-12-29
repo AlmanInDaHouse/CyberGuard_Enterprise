@@ -248,10 +248,10 @@ export const ALERT_COLS = `alert_id, title, severity_id, status, rule_id, cg_mit
 
 /**
  * The incident's row and its alert rows, org-scoped: the one resolution the detail, the
- * drill and the report share (SPEC-013 Amendment 2026-10-16). Null when the incident does
- * not exist or is another org's.
+ * drill, the report and the command lines (SPEC-041) share (SPEC-013 Amendment 2026-10-16). Null
+ * when the incident does not exist or is another org's.
  */
-async function readIncidentRows(
+export async function readIncidentRows(
   pool: Db,
   orgId: string,
   id: string,
@@ -299,7 +299,7 @@ function detailOf(inc: IncidentDetailRow, alerts: AlertRow[]): IncidentDetail {
 }
 
 /** The event ids the alerts name, flattened and deduplicated in TS (SPEC-010). */
-function sourceEventIds(alerts: AlertRow[]): string[] {
+export function sourceEventIds(alerts: Pick<AlertRow, "source_events">[]): string[] {
   return [...new Set(alerts.flatMap((a) => a.source_events))];
 }
 
