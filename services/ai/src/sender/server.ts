@@ -21,7 +21,7 @@ import { LIST_DIGEST } from "../words/index.js";
 import type { SenderSettings } from "./config.js";
 import { type LimitFigures, createLimits } from "./limits.js";
 import { type SentLog, createSentLog } from "./log.js";
-import { type VendorOptions, createVendorClient } from "./vendor.js";
+import { type VendorClient, type VendorOptions, createVendorClient } from "./vendor.js";
 
 /**
  * How long the texts in flight have to end once the sender is told to stop. Docker kills a container
@@ -47,6 +47,10 @@ export interface SenderOptions {
   parts?: Partial<SenderParts>;
   limits?: Partial<LimitFigures> & { now?: () => number };
   vendor?: Pick<VendorOptions, "publicRoots" | "connectMs" | "totalMs">;
+  /** What carries the requests, in the place of the sender's own. The evaluation's tool gives one that
+   *  counts them (SPEC-039 Amendment 2026-12-29); the image's program gives none, and no variable,
+   *  argument or route names one. */
+  client?: VendorClient;
   log?: SentLog;
   stopMs?: number;
 }
@@ -86,7 +90,7 @@ export function buildSender(options: SenderOptions): Sender {
   };
   const { questionSet } = parts;
   const limits = createLimits(options.limits);
-  const vendor = createVendorClient({ ...settings, ...options.vendor });
+  const vendor = options.client ?? createVendorClient({ ...settings, ...options.vendor });
   const log = options.log ?? createSentLog();
   const stopping = new AbortController();
   let closing = false;

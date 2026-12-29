@@ -44,6 +44,9 @@ At its start it checks its rights in both stores (`rights.ts`) and ends with one
 `GET /health` answers on 127.0.0.1:8082 for the container's check: 503 when a loop has begun no turn in 5 minutes, and
 200 while a store or the vendor is away.
 
+`evaluate/` is the tool that runs the triage's evaluation, by a person and with a key of ours
+([its README](evaluate/README.md)). No image carries it.
+
 The tests' vendor is `test/helpers/vendor.ts`, an HTTPS server on the loopback that fails when it is told to, and
 `test/helpers/sender.ts` starts a sender against it. No test calls a real one. `test/stores/program-kit.ts` puts the
 whole reader together with both. `pnpm exec tsx test/stores/measure-reader.ts` measures how many events a second the

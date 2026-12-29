@@ -82,4 +82,10 @@ describe("aidash_figures — the evaluation's figures in words", () => {
       }
     }
   });
+
+  test("aidash_figures: what fell to low is a part of what could be sent with its text, as the bar counts it", () => {
+    const deceived = { marked_without: 40, fell_to_low: 3, not_sent: 10 };
+    const [, value] = figureLines({ ...FIGURES, deceived }).at(-1) ?? [];
+    expect(value).toBe("3 of 30 (10%). Could not be sent with that text: 10.");
+  });
 });

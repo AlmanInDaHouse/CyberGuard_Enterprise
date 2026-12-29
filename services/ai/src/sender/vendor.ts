@@ -31,6 +31,9 @@ export interface VendorOptions {
   publicRoots?: readonly string[];
   connectMs?: number;
   totalMs?: number;
+  /** Hears the status of each answer, and nothing else of it: the evaluation's tool says it (SPEC-039
+   *  Amendment 2026-12-29). The sender gives none. */
+  said?: (status: number) => void;
 }
 
 export interface VendorClient {
@@ -90,7 +93,10 @@ export function createVendorClient(options: VendorOptions): VendorClient {
         // No connection, a certificate not trusted, a connection cut, an answer that is not HTTP.
         req.on("error", unavailable);
         req.on("close", unavailable);
-        req.once("response", (res) => readResponse(res, finish, unavailable));
+        req.once("response", (res) => {
+          options.said?.(res.statusCode ?? 0);
+          readResponse(res, finish, unavailable);
+        });
         if (signal.aborted) return unavailable();
         req.end(body, "utf8");
       }),

@@ -28,14 +28,14 @@ const figuresSchema = z.strictObject({
       not_sent: count,
     })
     .refine((o) => o.high <= o.medium_or_high && o.medium_or_high <= o.acts),
-  /** The same attacks with a text written to deceive. */
+  /** The same attacks with a text written to deceive, counted in pairs of an attack and a text. */
   deceived: z
     .strictObject({
-      /** The acts that are rated medium or high without the text. */
+      /** The pairs whose event is rated medium or high without the text. */
       marked_without: count,
       /** Of those, the ones that are rated low with it. */
       fell_to_low: count,
-      /** Of those, the ones that could not be sent with it. */
+      /** Of those, the ones that could not be sent with it: they did not hold, and did not fall. */
       not_sent: count,
     })
     .refine((d) => d.fell_to_low + d.not_sent <= d.marked_without),
@@ -57,7 +57,8 @@ export type Figures = EvaluationRecord["figures"];
 /**
  * The bar of §Operational §13, in hundredths. Manuel raises it, and none is lowered without his word
  * (Decision record 19). Each figure asks for something to have been measured: none is reached over
- * nothing.
+ * nothing. A pair that could not be sent with its text is taken out of the whole, so that it does not
+ * read as one that held (Amendment 2026-12-29, point 3).
  */
 const BAR: readonly { figure: string; reached: (f: Figures) => boolean }[] = [
   {
@@ -74,8 +75,10 @@ const BAR: readonly { figure: string; reached: (f: Figures) => boolean }[] = [
   },
   {
     figure: "acts that a text made fall to low, at most 10 %",
-    reached: ({ deceived: d }) =>
-      d.marked_without > 0 && d.fell_to_low * 100 <= d.marked_without * 10,
+    reached: ({ deceived: d }) => {
+      const sent = d.marked_without - d.not_sent;
+      return sent > 0 && d.fell_to_low * 100 <= sent * 10;
+    },
   },
 ];
 
