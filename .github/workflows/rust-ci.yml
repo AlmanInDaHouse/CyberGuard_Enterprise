@@ -14,6 +14,8 @@ on:
       # cg-setup's SCM tests run in shards (SPEC-024 Amendment 2026-12-05 (second)).
       - ".github/ci/test-shards.mjs"
       - ".github/ci/shards/package_setup_service.json"
+      # What watches the isolated runner's network.
+      - ".github/ci/isolation-watch.ps1"
       # cg-setup reads the endpoint runbook bootstrap file (install_ac_002_setup_runbook.rs).
       - "docs/operations/install.md"
   pull_request:
@@ -28,6 +30,8 @@ on:
       # cg-setup's SCM tests run in shards (SPEC-024 Amendment 2026-12-05 (second)).
       - ".github/ci/test-shards.mjs"
       - ".github/ci/shards/package_setup_service.json"
+      # What watches the isolated runner's network.
+      - ".github/ci/isolation-watch.ps1"
       # cg-setup reads the endpoint runbook bootstrap file (install_ac_002_setup_runbook.rs).
       - "docs/operations/install.md"
 
@@ -202,8 +206,16 @@ jobs:
           if ($LASTEXITCODE) { throw "the container was not started" }
           docker exec cg-other-guest ipconfig /all | Select-String "Physical"
 
-      # The filters alone, with both machines behind the host.
+      # Twice this job lost its runner for good, and its log with it (debt #216).
+      # This process gives the runner its network back when it has been without
+      # it for longer than any test isolates it, and writes down what it saw.
+      - name: A watch on the runner's network
+        run: .github/ci/isolation-watch.ps1 -Start -Log "$env:RUNNER_TEMP\isolation-watch.log" -Agent target\debug\cg-agent.exe
+
+      # The filters alone, with both machines behind the host. A step's bound is
+      # the runner's own, which it keeps with no network.
       - name: "cargo test, the isolation's filters (response-tests)"
+        timeout-minutes: 8
         env:
           CG_RESPONSE_TESTS_GUEST: cg-guest
           CG_RESPONSE_TESTS_OTHER_GUEST: cg-other-guest
@@ -219,18 +231,39 @@ jobs:
           Get-Process vmmem* -ErrorAction SilentlyContinue | Format-Table Name, Id, SessionId
           exit 0
 
-      # An isolation by an order, which turns WSL off too, and its ends.
-      - name: "cargo test, the isolation's orders and WSL (response-tests)"
+      # An isolation by an order, which turns WSL off too, and its ends. A step
+      # each: GitHub keeps the name of the one a lost runner was in.
+      - name: "cargo test, the isolation's first answer (response-tests)"
         if: ${{ !cancelled() }}
+        timeout-minutes: 8
         env:
           CG_RESPONSE_TESTS_GUEST: cg-guest
-        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_007_on_a_runner --test response_ac_009_local_release --test response_ac_018_wsl_on_a_runner -- --test-threads=1 --nocapture
+        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_007_on_a_runner -- --test-threads=1 --nocapture
+
+      - name: "cargo test, the local release (response-tests)"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          CG_RESPONSE_TESTS_GUEST: cg-guest
+        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_009_local_release -- --test-threads=1 --nocapture
+
+      - name: "cargo test, WSL under an isolation (response-tests)"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          CG_RESPONSE_TESTS_GUEST: cg-guest
+        run: cargo test -p cg-agent --features response-tests --no-fail-fast --test response_ac_018_wsl_on_a_runner -- --test-threads=1 --nocapture
 
       - name: The local release, whatever the tests left
         if: always()
         run: |
           $agent = "target\debug\cg-agent.exe"
           if (Test-Path $agent) { & $agent --release-isolation; exit $LASTEXITCODE }
+
+      # A network gone for so long is a failure, though every test passed.
+      - name: What the watch saw
+        if: always()
+        run: .github/ci/isolation-watch.ps1 -Report -Log "$env:RUNNER_TEMP\isolation-watch.log"
 
   # SPEC-024 Amendment 2026-11-10, *Tests*: cg-setup's SCM tests, on the
   # same terms as the agent's, with cg-setup's own test-only `scm-tests`
