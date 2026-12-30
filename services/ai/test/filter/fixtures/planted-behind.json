@@ -1,0 +1,108 @@
+[
+  {
+    "name": "a word parted by a character that shows nothing",
+    "line": "946 shar\u2066pkatz",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d sharpkatz",
+    "word": "sharpkatz",
+    "apart": false,
+    "found": true
+  },
+  {
+    "name": "by a caret of cmd's",
+    "line": "echo qz & who^ami",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "by a backtick of PowerShell's",
+    "line": "pwsh -c who`ami",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "by half a character",
+    "line": "qz.exe WHO\ud800AMI",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "by two of them",
+    "line": "qz.exe w\u0000hoam\ufeffi",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "a number parted so",
+    "line": "qz.exe 9\u200b46",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d 946",
+    "word": "946",
+    "apart": false
+  },
+  {
+    "name": "a word parted so in a script",
+    "line": "pwsh -enc RwBlAHQALQBEAGEAdABlADsAIAB3AGgAbwAuIGEAbQBpAA==",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "a word in a script that is parted so",
+    "line": "pwsh -enc RwBlAHQALQBEAGEAdA\u200bBlADsAIAB3AGgAbwBhAG0AaQA=",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "a key that Windows runs from, parted so",
+    "line": "reg query HKCU\\qz\\R\u200bun",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "a quote of cmd's own, parted so from its switch",
+    "line": "cmd /c\u200b\"echo qz\"",
+    "secret": "qz.exe --password \"qz & whoami\"",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "two words with a blank of another alphabet",
+    "line": "qz.exe who\u00a0ami",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": true
+  },
+  {
+    "name": "two with a line break",
+    "line": "qz.exe who\nami",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": true
+  },
+  {
+    "name": "two with a quote",
+    "line": "qz.exe who\"ami\"",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": true
+  },
+  {
+    "name": "a word with a letter of another alphabet",
+    "line": "qz.exe wh\u043eami",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": true
+  },
+  {
+    "name": "a character that shows nothing in another word",
+    "line": "qz.exe q\u2066z",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": true
+  }
+]
