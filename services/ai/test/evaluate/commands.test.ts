@@ -55,6 +55,9 @@ describe("triage_ac_024 (the commands)", () => {
       ["run", "--part", "exam", "--of", "steady", "--out", bench.out, ...to],
       ["first-call", ...to, "--of", secret],
       ["first-call", ...to, "--most-requests", secret],
+      ["run", ...all, ...to, "--of", "attacks", "--most-per-minute", secret],
+      ["run", ...all, ...to, "--of", "attacks", "--most-per-minute", "0"],
+      ["run", ...all, ...to, "--of", "attacks", "--most-per-minute", "301"],
       ["texts"],
       ["report", ...all, ...ledger, "--price-in", "1"],
       ["report", ...all],
@@ -66,6 +69,19 @@ describe("triage_ac_024 (the commands)", () => {
       expect(out).toContain("usage:");
       expect(out).not.toContain(secret);
     }
+    for (const n of ["0", "301"]) {
+      const said = await bench.say([
+        "run",
+        ...all,
+        ...to,
+        "--of",
+        "attacks",
+        "--most-per-minute",
+        n,
+      ]);
+      expect(said.out).toContain("--most-per-minute goes from 1 to 300");
+    }
+    expect(bench.vendor.connections).toBe(0);
     // An exam judges the tree's weights.
     await bench.firstCall();
     mkdirSync(bench.out);

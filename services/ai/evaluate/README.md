@@ -86,7 +86,12 @@ ends. `--most-requests` and `--most-tokens` can only lower it. **Use one ledger 
 counts from zero and knows of no exam, begun or judged. An exam's report and its record ask for the ledger where it began.
 One run holds it at a time.
 
-A recorded hour goes only to the hosts of `recipient.ts`, OVHcloud's hosted models. Another recipient needs its owner's word.
+`--most-per-minute` keeps a run to what the vendor takes: TensorX takes 60 requests a minute from a new account, and the
+sender's own limit is 300. A request that waits for its minute is not in the ledger.
+
+A recorded hour goes only to the hosts of `recipient.ts`: OVHcloud's hosted models, and TensorX. Another recipient needs
+its owner's word. `unfiltered` is refused toward TensorX: its terms forbid code that does harm. The report multiplies every
+request by one price: with two vendors in the ledger, work the cost out apart.
 
 ## How it works
 

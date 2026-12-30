@@ -65,13 +65,22 @@ export function readRecipient(given: RecipientArguments): SenderSettings {
 }
 
 /**
- * The only recipients of a recorded hour: OVHcloud's hosted models, to which the owner said yes on
- * 2026-12-29. Another needs their word again, and a change here. `more` is a test's: the program gives
+ * The only recipients of a recorded hour: OVHcloud's hosted models, by the end of their names, and
+ * TensorX, by its whole name. The owner said yes to the first on 2026-12-29 and to the second on
+ * 2026-12-30. Another needs their word again, and a change here. `more` is a test's: the program gives
  * none, and no argument of it names one.
  */
-const RECORDED_HOSTS = [".endpoints.kepler.ai.cloud.ovh.net"];
+const RECORDED_ENDS = [".endpoints.kepler.ai.cloud.ovh.net"];
+const TENSORX = "api.tensorx.ai";
+const RECORDED_HOSTS = [TENSORX];
+
+const hostOf = (address: string): string => new URL(address).hostname.replace(/\.+$/, "");
 
 export function mayTakeRecorded(address: string, more: readonly string[] = []): boolean {
-  const host = new URL(address).hostname.replace(/\.+$/, "");
-  return more.includes(host) || RECORDED_HOSTS.some((suffix) => host.endsWith(suffix));
+  const host = hostOf(address);
+  return [...RECORDED_HOSTS, ...more].includes(host) || RECORDED_ENDS.some((e) => host.endsWith(e));
 }
+
+/** Whether what the filter has not touched may go there: TensorX's terms forbid code that does harm, and
+ *  the line of an attack can be that (Amendment 2026-12-30, point 2). */
+export const mayTakeUnfiltered = (address: string): boolean => hostOf(address) !== TENSORX;

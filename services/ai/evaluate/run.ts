@@ -46,6 +46,8 @@ export interface Asked {
   part: Part;
   kinds: ReadonlySet<Kind>;
   settings: SenderSettings;
+  /** Requests in a minute, when the vendor takes fewer than the sender's own limit. */
+  perMinute?: number;
   ledger: Ledger;
   results: RunResults;
   attacks: Form[];
@@ -93,7 +95,7 @@ class Asking {
   ) {}
 
   static async start(asked: Asked, place: Place): Promise<Asking> {
-    const carrier = new Carrier(createVendorClient(asked.settings), asked.ledger);
+    const carrier = new Carrier(createVendorClient(asked.settings), asked.ledger, asked.perMinute);
     return new Asking(asked, place, carrier, await startSender(asked.settings, carrier));
   }
 

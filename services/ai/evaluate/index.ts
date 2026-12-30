@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 import { ownDigests } from "../src/evaluation/digests.js";
 import { RECORD_FILE } from "../src/evaluation/index.js";
 import { QUESTION_SET, loadQuestionSet } from "../src/message/index.js";
+import { LIMITS } from "../src/sender/limits.js";
 import type { Stores } from "../test/stores/helpers/backends.js";
 import { CONTRACT, type ExamTerms, acceptedIn, lacksOfEvents, lacksOfHours } from "./exam.js";
 import { firstCall } from "./first-call.js";
@@ -32,7 +33,7 @@ import {
   overHour,
   overTexts,
 } from "./over.js";
-import { mayTakeRecorded, readRecipient } from "./recipient.js";
+import { mayTakeRecorded, mayTakeUnfiltered, readRecipient } from "./recipient.js";
 import { readByItsOwner, readRecording } from "./recording.js";
 import { Refusal, WrongArgument, nameOf } from "./refusal.js";
 import { type Price, judge, makeReport, withWeights, writeRecord, writeReport } from "./report.js";
@@ -45,7 +46,7 @@ const RECIPIENT =
 const USAGE = {
   "first-call": `first-call ${RECIPIENT}`,
   texts: "texts --recording <folder>...",
-  run: `run --part tune|exam --of ${KINDS.join(",")} --out <folder> ${RECIPIENT} [--recording <folder>...] [--events <folder>] [--without <file>]`,
+  run: `run --part tune|exam --of ${KINDS.join(",")} --out <folder> ${RECIPIENT} [--most-per-minute <n>] [--recording <folder>...] [--events <folder>] [--without <file>]`,
   report:
     "report --part tune|exam --out <folder> --ledger <file> [--weights <file>] [--price-in <USD> --price-out <USD>] [--recording <folder>...]",
   record: "record --out <folder> --ledger <file> [--without <file>]",
@@ -77,6 +78,7 @@ const OPTIONS = {
   ledger: TEXT,
   "most-requests": TEXT,
   "most-tokens": TEXT,
+  "most-per-minute": TEXT,
   part: TEXT,
   of: TEXT,
   out: TEXT,
@@ -101,7 +103,7 @@ const TO_ASK: Name[] = [
 const TAKES: Record<Command, readonly Name[]> = {
   "first-call": TO_ASK,
   texts: ["recording"],
-  run: [...TO_ASK, "part", "of", "out", "events", "recording", "without"],
+  run: [...TO_ASK, "most-per-minute", "part", "of", "out", "events", "recording", "without"],
   report: ["part", "out", "ledger", "weights", "price-in", "price-out", "recording"],
   record: ["out", "ledger", "without"],
 };
@@ -172,6 +174,14 @@ class Arguments {
       keyFile: this.must("key-file"),
       caFile: this.maybe("ca-file"),
     });
+  }
+  /** The vendor's own pace, when it takes fewer than the sender's limit. */
+  perMinute(): number | undefined {
+    const given = this.number("most-per-minute", /^\d{1,9}$/);
+    if (given !== undefined && (given < 1 || given > LIMITS.perMinute)) {
+      throw new WrongArgument(`--most-per-minute goes from 1 to ${LIMITS.perMinute}`);
+    }
+    return given;
   }
   ledger(create: boolean): Ledger {
     const most = (name: "most-requests" | "most-tokens", ceiling: number): number | undefined => {
@@ -291,9 +301,10 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
       throw new WrongArgument("`steady` asks tune's texts again, and never the exam's");
     }
     const settings = args.recipient();
+    const perMinute = args.perMinute();
     if (folders.length > 0 && !mayTakeRecorded(settings.address, world.recordedHosts)) {
       throw new Refusal(
-        "a recorded hour goes to OVHcloud's hosted models alone: another recipient needs its owner's word",
+        "a recorded hour goes to OVHcloud's hosted models or to TensorX alone: another recipient needs its owner's word",
       );
     }
     const all = part === "exam";
@@ -311,6 +322,10 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
       const read = readByItsOwner(recording, which(i, folders));
       return { recording, read, seen: overHour(recording) };
     });
+
+    if (kinds.has("unfiltered") && !mayTakeUnfiltered(settings.address)) {
+      throw new Refusal("nothing goes to TensorX without the filter: its terms forbid it");
+    }
 
     const terms = world.exam ?? CONTRACT;
     const ledger = args.ledger(false);
@@ -353,6 +368,7 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
             part,
             kinds,
             settings,
+            perMinute,
             ledger,
             results,
             attacks: forms.attacks,
