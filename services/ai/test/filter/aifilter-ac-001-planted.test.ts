@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "vitest";
 import { FIXED_SEED } from "./hostile-seeds.js";
-import { PLACES, runPlanted } from "./planted.js";
+import { PLACES, isApart, runPlanted } from "./planted.js";
+import { clear, fixture, says, shell, wrong } from "./support.js";
 
 // SPEC-038, aifilter_ac_001: what is hidden is what is a secret, and what runs is told. The hostile events of the
 // other files say that nothing leaves the closed language; these say that a listed word does not leave from where
@@ -20,6 +21,26 @@ test("aifilter_ac_001 (planted): a listed word where a secret stands is not told
     expect(r.sent).toBeGreaterThan(0.99 * COUNT);
   }
   expect(PLACES.secrets).toBeGreaterThan(30);
+});
+
+/** A line, another behind it in which a word is a secret, and whether the first one leaves the second to itself. */
+interface Behind {
+  name: string;
+  line: string;
+  secret: string;
+  word: string;
+  apart: boolean;
+  /** What CI found; the rest are its neighbours. */
+  found?: true;
+}
+
+test("aifilter_ac_001 (planted): a hostile line that says the planted word is known by what it reads, not by how it is typed", () => {
+  const cases = fixture<Behind[]>("planted-behind.json");
+  expect(wrong(cases, (c) => isApart(c.line, c.word) === c.apart)).toEqual([]);
+  // The filter bears it out: the word is told with one of those lines before the secret, and never of the secret alone.
+  const tells = (typed: string, word: string): boolean => says(clear(typed, shell(typed)), word);
+  expect(wrong(cases, (c) => tells(`${c.line} & ${c.secret}`, c.word) !== c.apart)).toEqual([]);
+  expect(wrong(cases, (c) => !tells(c.secret, c.word))).toEqual([]);
 });
 
 test("aifilter_ac_001 (planted): the same behind a hostile line, when cmd reads it as another command", () => {

@@ -224,14 +224,7 @@ function behind(seed: number, of: "programs" | "secrets"): (k: number) => Plante
   return (k) => {
     const typed = String(next(k).event.process_command_line ?? "").slice(0, 700);
     const { place, line, word } = own(k);
-    const scripts = (typed.match(/[A-Za-z0-9+/=]{16,}/g) ?? []).map((x) =>
-      Buffer.from(x, "base64").toString("utf16le"),
-    );
-    // A quote after what cmd takes for its own switch holds the line that it runs.
-    const isLines = /\/[ckr]\s*["\u201c-\u201f]/i.test(typed);
-    if (typed === "" || isLines || isOpen(typed) || /[\\/](?:run|appcert)/i.test(typed))
-      return null;
-    if ([typed, ...scripts].some((x) => x.toLowerCase().includes(word.toLowerCase()))) return null;
+    if (!isApart(typed, word)) return null;
     const sign = [" & ", "\n", "&", " | "][k % 4] as string;
     const command = of === "programs" ? `${word} qz` : line;
     return {
@@ -240,6 +233,37 @@ function behind(seed: number, of: "programs" | "secrets"): (k: number) => Plante
       line: typed + sign + command,
     };
   };
+}
+
+/**
+ * What shows nothing though Unicode counts it as a letter or a mark: the fillers of Hangul, the joiner of graphemes
+ * and the signs that pick how the one before them looks.
+ */
+const UNSEEN = new Set(
+  [0x34f, 0x115f, 0x1160, 0x3164, 0xffa0, ...Array.from({ length: 16 }, (_, i) => 0xfe00 + i)].map(
+    (code) => String.fromCharCode(code),
+  ),
+);
+/**
+ * A line as it reads: without the characters that show nothing, the carets and the backticks. A word may stand in it
+ * that nobody typed in one piece.
+ */
+const asRead = (typed: string): string =>
+  [...typed.replace(/[\^`]|(?![\r\n\t])\p{C}/gu, "")].filter((c) => !UNSEEN.has(c)).join("");
+
+/**
+ * Whether what stands behind a line is another command for cmd, and the line says nothing of the planted word. It is
+ * asked of the line as it reads, but for which quotes are open: a caret changes that.
+ */
+export function isApart(typed: string, word: string): boolean {
+  const read = asRead(typed);
+  const scripts = (read.match(/[A-Za-z0-9+/=]{16,}/g) ?? []).map((x) =>
+    asRead(Buffer.from(x, "base64").toString("utf16le")),
+  );
+  // A quote after what cmd takes for its own switch holds the line that it runs.
+  const isLines = /\/[ckr]\s*["\u201c-\u201f]/i.test(read);
+  if (typed === "" || isLines || isOpen(typed) || /[\\/](?:run|appcert)/i.test(read)) return false;
+  return ![read, ...scripts].some((x) => x.toLowerCase().includes(word.toLowerCase()));
 }
 
 /** Whether cmd has a quote open at the end of a line, or takes what comes next for a letter. */
