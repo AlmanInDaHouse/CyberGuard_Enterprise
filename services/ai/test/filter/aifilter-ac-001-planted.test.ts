@@ -37,7 +37,7 @@ interface Behind {
 test("aifilter_ac_001 (planted): a hostile line that says the planted word is known by what it reads, not by how it is typed", () => {
   const cases = fixture<Behind[]>("planted-behind.json");
   expect(wrong(cases, (c) => isApart(c.line, c.word) === c.apart)).toEqual([]);
-  // The filter answers the same: the word is told behind those lines alone, and never from where the secret stands.
+  // The filter bears it out: the word is told with one of those lines before the secret, and never of the secret alone.
   const tells = (typed: string, word: string): boolean => says(clear(typed, shell(typed)), word);
   expect(wrong(cases, (c) => tells(`${c.line} & ${c.secret}`, c.word) !== c.apart)).toEqual([]);
   expect(wrong(cases, (c) => !tells(c.secret, c.word))).toEqual([]);
