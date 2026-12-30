@@ -21,7 +21,11 @@ export interface Engine {
   /** Whether the rule counts several events, which one form's evaluation does not follow. */
   counts(rule: string): boolean;
   /** The places of the form's events that raise its rule or, for a rule that counts, that it selects. */
-  raisedBy(form: Form): number[];
+  raisedBy(form: Pick<Form, "rule" | "events">): number[];
+  /** The rules that one event raises, or that select it. */
+  raises(events: readonly FormEvent[], i: number): string[];
+  /** A command line as a rule reads it (SPEC-040 §Data contracts §1), empty when nothing is left of it. */
+  folded(line: string): string;
 }
 
 export async function loadEngine(): Promise<Engine> {
@@ -30,26 +34,30 @@ export async function loadEngine(): Promise<Engine> {
     evaluateRule(rule: Rule, event: Normalized): unknown;
     ruleSelects(rule: Rule, event: Normalized): boolean;
   };
+  const { foldCommandLine } = (await import(new URL("command-line.ts", INGEST).href)) as {
+    foldCommandLine(line: string): string | null;
+  };
   const rules = new Map(engine.loadRules(RULES).map((r) => [r.id, r]));
   const of = (id: string): Rule => {
     const rule = rules.get(id);
     if (rule === undefined) throw new Error(`no such rule: ${id}`);
     return rule;
   };
+  const sees = (rule: Rule, event: Normalized): boolean =>
+    rule.correlation === undefined
+      ? engine.evaluateRule(rule, event) !== null
+      : engine.ruleSelects(rule, event);
   return {
     ids: new Set(rules.keys()),
     counts: (id) => of(id).correlation !== undefined,
-    raisedBy(form) {
-      const rule = of(form.rule);
-      return form.events.flatMap((_, i) => {
-        const event = normalized(form.events, i);
-        const raised =
-          rule.correlation === undefined
-            ? engine.evaluateRule(rule, event) !== null
-            : engine.ruleSelects(rule, event);
-        return raised ? [i] : [];
-      });
+    raisedBy({ rule, events }) {
+      return events.flatMap((_, i) => (sees(of(rule), normalized(events, i)) ? [i] : []));
     },
+    raises(events, i) {
+      const event = normalized(events, i);
+      return [...rules.values()].filter((rule) => sees(rule, event)).map((rule) => rule.id);
+    },
+    folded: (line) => foldCommandLine(line) ?? "",
   };
 }
 

@@ -44,6 +44,7 @@ const formOf = (rule: string, ...events: EventResult[]): FormResult => ({
   form: 1,
   beyond: false,
   main: 0,
+  tells: rule.includes("refused"),
   events,
 });
 const pair = (rule: string, text: string, main: EventResult | null): PairResult => ({
@@ -71,6 +72,7 @@ describe("triage_ac_024 (the figures, by hand)", () => {
       unanswered: 1,
       events_not_sent: { cut: 1, refused_by_sender: 1, too_long: 1 },
       missed: { below: 1, cut: 1, refused_by_sender: 1, refused_by_vendor: 1 },
+      tell: 2,
       leading: { [SET.classes.process[0]?.id ?? ""]: { low: 2, medium: 1, high: 2 } },
     });
   });

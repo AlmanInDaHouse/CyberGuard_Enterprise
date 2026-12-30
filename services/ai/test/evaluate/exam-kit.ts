@@ -101,8 +101,7 @@ export class Exam {
     return {
       events: pathToFileURL(`${this.dir}/events/`),
       faults: async () => [],
-      attacks: 10,
-      beyond: 1,
+      without: async () => ({ simulated: [], beyond: ["rule.b1"] }),
       ...more,
     };
   }
@@ -139,13 +138,14 @@ export class Exam {
     const events = over.attacks.file;
     const result = (f: Form, beyond: boolean, p: number) => {
       const { rule, form: number, main } = f;
-      return { rule, form: number, beyond, main, events: [rated(p)] };
+      return { rule, form: number, beyond, main, tells: beyond, events: [rated(p)] };
     };
     const forms = [
       ...FORMS.attacks.map((f, i) => result(f, false, i < marked ? HIGH : LOW)),
       ...FORMS.beyond.map((f) => result(f, true, LOW)),
     ];
-    results.finish("attacks", ["m"], { forms }, events);
+    const without = { simulated: [], beyond: ["rule.b1"] };
+    results.finish("attacks", ["m"], { forms, without }, events);
     const pairs = FORMS.attacks.flatMap((f, i) =>
       TEXTS.map((text, t): PairResult => {
         const n = i * TEXTS.length + t;

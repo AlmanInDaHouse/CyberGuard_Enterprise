@@ -185,10 +185,16 @@ describe("triage_ac_024 (the commands)", () => {
       const terms = bench.world().exam as NonNullable<ReturnType<Bench["world"]>["exam"]>;
       const faulty = await bench.run("exam", "attacks", ["--recording", a, b], {
         ...world,
-        exam: { ...terms, attacks: 162, faults: async () => ["one"] },
+        exam: {
+          ...terms,
+          faults: async () => ["one"],
+          without: async () => ({ simulated: ["rule.x"], beyond: ["rule.y"] }),
+        },
       });
       expect(faulty.code).toBe(1);
-      expect(faulty.out).toContain("- it has 2 forms of attacks, and point 2 asks for 162");
+      // A rule that the simulator cannot raise needs nobody's word.
+      expect(faulty.out).toContain("- it has no form of rule.x, and --without names no list");
+      expect(faulty.out).not.toContain("rule.y");
       expect(faulty.out).toContain("- check-forms.ts finds 1 faults");
       await refused("- the exam has 2 recordings of 1 days, and point 5 asks for 2 of 2", {
         hours: [a, hour("c", "2026-12-27")],
@@ -210,6 +216,37 @@ describe("triage_ac_024 (the commands)", () => {
       await goes({ of: "deceived,ordinary" });
       expect(readFileSync(bench.ledger, "utf8")).toBe(ledger);
       expect(bench.vendor.requests).toEqual([]);
+    });
+
+    test("triage_ac_024: a rule with no form needs the owner's word before the exam begins: a list among the repository's events, of those rules and no others", async () => {
+      const without = async () => ({ simulated: ["rule.x"], beyond: ["rule.y"] });
+      const terms = {
+        ...(bench.world().exam as NonNullable<ReturnType<Bench["world"]>["exam"]>),
+        without,
+      };
+      const begin = (more: string[]) =>
+        bench.run("exam", "attacks", ["--recording", a, b, ...more], { ...world, exam: terms });
+      const list = (rules: unknown, folder = bench.events): string[] => {
+        const file = join(folder, "exam-without.json");
+        writeFileSync(file, JSON.stringify({ rules }));
+        return ["--without", file];
+      };
+      for (const [more, why] of [
+        [() => [], "it has no form of rule.x, and --without names no list"],
+        [() => list([]), "it has no form of rule.x, and"],
+        [() => list(["rule.x", "rule.y"]), "accepted to go without rule.y, and it has forms"],
+        [() => list(["rule.x"], bench.dir), "not among the repository's events"],
+        [() => ["--without", join(bench.events, "none.json")], "no such file"],
+      ] as const) {
+        const said = await begin(more());
+        expect(said.code).toBe(1);
+        expect(said.out).toContain(why);
+      }
+      expect((await begin(list("rule.x"))).out).toContain("is not {");
+      expect(readFileSync(bench.ledger, "utf8")).not.toContain("begins");
+      expect((await begin(list(["rule.x"]))).out).toContain(NOT_YET);
+      const tune = await bench.run("tune", "attacks", list(["rule.x"]), world);
+      expect(tune.code).toBe(2);
     });
 
     test("triage_ac_024: begun and not judged, it is refused with a form, a text, an hour, the recipient or the version changed, and in any other folder", async () => {

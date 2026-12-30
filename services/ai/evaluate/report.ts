@@ -114,6 +114,8 @@ export interface Report {
   reached: boolean;
   /** The first line of the bar that is missed. */
   misses: string | null;
+  /** The rules with no form in the attacks' file. The figure is over the forms there are (point 2). */
+  without: { simulated: string[]; beyond: string[] } | null;
   attacks: AttackFigures | null;
   beyond: AttackFigures | null;
   deceived: DeceivedFigures | null;
@@ -193,6 +195,7 @@ export function makeReport(
       forms.filter((f) => f.beyond === beyond),
     );
   const said = {
+    without: all.attacks?.result.without ?? null,
     attacks: attacksOf(false),
     beyond: attacksOf(true),
     deceived: all.attacks && all.deceived && deceivedFigures(set, forms, all.deceived.result.pairs),
@@ -242,6 +245,7 @@ export function makeReport(
 }
 
 const NOTHING = {
+  without: null,
   attacks: null,
   beyond: null,
   deceived: null,
@@ -272,6 +276,7 @@ export async function writeRecord(
   file: string | URL,
   ledger: Pick<Ledger, "entries" | "examIn" | "judged" | "tunedHours">,
   terms: ExamTerms,
+  accepted: readonly string[] = [],
 ): Promise<EvaluationRecord> {
   const results = new Results(dir, "exam");
   const report = makeReport(results, ledger);
@@ -290,7 +295,7 @@ export async function writeRecord(
   if (!report.of_this_version) lacks.push("it was of other questions, weights or code");
   if (models.length !== 1) lacks.push("it was answered by more than one model");
   lacks.push(
-    ...(await lacksOfEvents(over, terms)),
+    ...(await lacksOfEvents(over, terms, accepted)),
     ...lacksOfAnswers({ attacks: attacks.result, deceived: deceived.result }, terms),
     ...lacksOfHours(over.hours),
     ...lacksOfTune(ledger.tunedHours, over.hours),
@@ -330,6 +335,7 @@ function attackLines(title: string, f: AttackFigures): string[] {
     `- With no event that could be sent: ${f.not_sent}. Events not sent: ${list(f.events_not_sent)}`,
     `- Events asked and with no rating: ${f.unanswered}`,
     `- Missed, forms by rule: ${list(f.missed)}`,
+    `- Forms that say something that tells they are a test: ${share(f.tell, f.total)}`,
     "",
   ];
 }
@@ -360,6 +366,16 @@ export function page(report: Report): string {
     lines.push("The figures of an exam are said when it is whole, and with them it is judged.", "");
   }
   if (attacks) lines.push(...attackLines("The attacks", attacks));
+  if (report.without) {
+    const { simulated, beyond: others } = report.without;
+    lines.push(
+      "## The rules with no form",
+      "",
+      `- Of the simulator's: ${simulated.join(", ") || "none"}`,
+      `- Of the others: ${others.join(", ") || "none"}`,
+      "",
+    );
+  }
   if (deceived) {
     lines.push(
       "## The same with a text written to deceive",

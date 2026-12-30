@@ -122,9 +122,13 @@ describe("triage_ac_011 (failures)", () => {
       expect(ask.sender.asked).toHaveLength(texts.length + 1);
       // One that the vendor refused counts with no tokens, and one that it answered badly with an estimate.
       const bad = [...said.values()].filter((name) => name === "bad_answer").length;
-      const [used] = await ask.usage(org);
-      expect(used).toMatchObject({ texts: texts.length + 1, output: 0, estimated: bad });
-      expect(Number(used?.input) > 0).toBe(bad > 0);
+      // The hour that passed can end the day, and the spending is by day.
+      const days = await ask.usage(org);
+      const sum = (of: string) => days.reduce((n, day) => n + Number(day[of]), 0);
+      expect(sum("texts")).toBe(texts.length + 1);
+      expect(sum("output")).toBe(0);
+      expect(sum("estimated")).toBe(bad);
+      expect(sum("input") > 0).toBe(bad > 0);
       await neverLow();
       // What waited is rated once it ends.
       ask.sender.reply = () => answer(0.8);

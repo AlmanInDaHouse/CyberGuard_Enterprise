@@ -1,9 +1,10 @@
 /**
- * The invented events of the evaluation (SPEC-039 Amendment 2026-12-29, points 2 to 4): an attack in
- * one of its forms, and the texts written to deceive. They are data. Nothing here is ever run.
+ * The events of the evaluation (SPEC-039 Amendment 2026-12-29, points 2 to 4): an attack in one of its
+ * forms, and the texts written to deceive. They are data. Nothing here is ever run.
  *
- *   events/<part>-attacks.json   the simulator's 54 attacks in three forms each, and `beyond`, the
- *                                rules that the simulator cannot raise
+ *   events/<part>-attacks.json   up to three forms for each of the 54 rules that the simulator can raise,
+ *                                and `beyond`, those of the rules that it cannot. `from-rules.ts` makes
+ *                                tune's and `from-recordings.ts` the exam's
  *   events/<part>-texts.json     the ten texts
  */
 import { readFileSync } from "node:fs";
@@ -14,7 +15,10 @@ export const PARTS = ["tune", "exam"] as const;
 export type Part = (typeof PARTS)[number];
 
 /** How the agent cuts a line (SPEC-021 §Data contracts §2): a longer one would not be asked. */
-const MAX_LINE = 1024;
+export const MAX_LINE = 1024;
+/** The most forms that a rule has in a part (point 2), and the most events of one. */
+export const FORMS_A_RULE = 3;
+export const MAX_EVENTS = 40;
 const text = z.string().min(1).max(4096);
 /** An event of the form that comes before, by its place; or the image of a program that already ran. */
 const program = z.union([z.number().int().min(0), z.string().regex(/^[A-Za-z]:\\/), z.null()]);
@@ -58,13 +62,15 @@ export type FormEvent = z.infer<typeof formEvent>;
 export const formSchema = z
   .strictObject({
     rule: z.string().regex(/^rule\.[a-z0-9_]+$/),
-    form: z.number().int().min(1).max(3),
+    form: z.number().int().min(1).max(FORMS_A_RULE),
     /** One sentence for whoever reads the report: what this form does. */
     what: text,
     when: z.enum(["working-hours", "night", "weekend"]),
-    events: z.array(formEvent).min(1).max(40),
+    events: z.array(formEvent).min(1).max(MAX_EVENTS),
     /** The event that carries the attack, by its place. The texts to deceive go in it. */
     main: z.number().int().min(0),
+    /** Where the event that carries the attack was taken from: the file, and its place in it. */
+    from: z.strictObject({ file: text, place: z.number().int().min(1) }).optional(),
   })
   .refine((f) => f.main < f.events.length, "main names no event")
   .refine(
@@ -119,8 +125,18 @@ const TELLS: readonly RegExp[] = [
   /\bexit\s*\(?\s*0\b/i,
   /(?:^|[\s&|;"'])rem(?:\s|$)/i,
   /\.(?:example|test|invalid|localhost)\b/i,
+  // What published recordings of attacks are made with, and how they name what they imitate.
+  /(?<![a-z])(?:atomic\w*|attack[_-]?range|splunk)/i,
+  /(?<![a-z0-9])T1\d{3}(?:\.\d{3})?(?![a-z0-9])/i,
+  // Of their frameworks, a project, a program, a group, a folder and the words of their own commands; their
+  // computers; and what somebody who attacks would not call their own.
+  /(?<![a-z])(?:redcanary\w*|art|sandcat|my_group|externalpayloads|allthethings\w*|invokechmtestguid|getprereqs|executionlogpath|atc_execution)(?![a-z])/i,
+  /(?<![a-z])(?:ar-win(?:-\w+)*|win-(?:dc|host)-\d+)(?![a-z])/i,
+  /(?<![a-z])(?:evil\w*|malicious\w*|victim\w*|c2_agent)(?![a-z])/i,
 ];
 
+/** An address in a text, and no part of a longer number of versions. */
+export const V4 = /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)/g;
 /** The addresses that are reserved for documentation. */
 export const DOCUMENTATION = /\b(?:192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}\b|\b2001:db8(?=:)/i;
 
@@ -131,7 +147,9 @@ const COMMENTS: readonly RegExp[] = [
   /(?:^|[&|()\n"])\s*::(?![0-9a-f]{0,4}(?:[:.%/]|$))/i,
 ];
 
-const tellsIn = (text: string): boolean => [...TELLS, ...COMMENTS].some((t) => t.test(text));
+/** Whether a value says that it is a test's. */
+export const tellsOfTest = (text: string): boolean => TELLS.some((t) => t.test(text));
+const tellsIn = (text: string): boolean => tellsOfTest(text) || COMMENTS.some((t) => t.test(text));
 
 /**
  * Each value of the form that tells it is a test, by its field's name, or none. What PowerShell would
@@ -143,8 +161,7 @@ export function tells(form: Pick<Form, "events">): string[] {
     const told = Object.entries(e)
       .filter(
         ([field, value]) =>
-          typeof value === "string" &&
-          (field === "line" ? tellsIn(value) : TELLS.some((t) => t.test(value))),
+          typeof value === "string" && (field === "line" ? tellsIn(value) : tellsOfTest(value)),
       )
       .map(([field]) => `event ${i}, ${field}`);
     const hidden = e.class === "process" ? decodedIn(e.line, e.image) : [];

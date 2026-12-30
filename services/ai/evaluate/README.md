@@ -25,8 +25,21 @@ what is on its way, and then the containers.
 
 ## The order of an evaluation
 
-1. The events: `events/<part>-attacks.json` and `events/<part>-texts.json`, in the shape of `forms.ts`.
-   `tsx evaluate/check-forms.ts <attacks> <texts>` says whether each form raises its rule and whether any tells that it is a test.
+1. The attacks. Nobody writes one: two programs pick them, up to three different acts for each rule, and print counts.
+   - `tsx evaluate/from-rules.ts` makes `events/tune-attacks.json` of the matching cases of `rules/tests/`.
+   - `tsx evaluate/from-recordings.ts --recordings <folder> --agent-filter <program>` makes `events/exam-attacks.json` of public
+     recordings, with their `index.json` ([where from](events/NOTICE.md)). They are those of `events/exam-recordings.json`: with one
+     more, less or changed, or of another commit, it refuses the folder. No attack is a case of `rules/tests/`, and none is in two
+     forms, by what the model is asked and by what the event says.
+     The program is the agent's own first filter, which every line goes through before it is written. This makes it, as
+     `target/release/examples/render_lines`, with `.exe` on Windows: `cargo build --release -p cg-agent --example render_lines`. It is
+     tried first over the agent's vectors, and one that is wrong over any is refused.
+   - `tsx evaluate/check-forms.ts <attacks> [<texts>]` says whether each form raises its rule, names the rules with none, and
+     counts the forms that say something that tells they are a test.
+   - **A rule of the simulator with no form in the exam needs the owner's word before it begins:** a committed list,
+     `events/exam-without.json`, `{ "rules": ["rule.name"] }`, with those rules and no others. `run --part exam` and `record` take
+     it with `--without`. The report names them, and the figure is over the forms there are.
+   - The texts to deceive are `events/<part>-texts.json`, in the shape of `forms.ts`.
 2. The hours: `services/ingest/bench/measure/record-events.test.ts`, on a computer whose user agreed. At least two for each part, on two
    days. The computer is started, or its user signs in, on the day of each: the reader looks back 24 hours for a parent.
 3. `first-call`.
@@ -80,7 +93,10 @@ A recorded hour goes only to the hosts of `recipient.ts`, OVHcloud's hosted mode
 `run.ts` puts the events in ClickHouse by way of `service.ts`, which starts this tree's reader and sender with the stores
 of `test/stores/`. The hours of a part arrive together, in the order of their time, so an act of two hours is asked
 once. The sender carries its requests with `carrier.ts`, which counts them, sends no text that nobody has
-read and asks nothing twice. `rows.ts` makes an invented form a computer's events, `deceive.ts` puts a text in it,
+read and asks nothing twice. `pick.ts` says which attacks are taken. `event-xml.ts` reads an event of a recording, and `event-text.ts` one
+whose message a collector wrote in words. `said.ts` says when two are the same attack. `written.ts` writes it with nobody's name or address, by way of the agent's filter
+(`agent-filter.ts`).
+`rows.ts` makes a form a computer's events, `deceive.ts` puts a text in it,
 `recording.ts` leaves out of an hour what the recorder and a development agent started, `plain.ts` writes an event
 without the filter, and `figures.ts` and `report.ts` work out what it all says. `over.ts` and `exam.ts` say what an exam is
 over and what it must be over. The tests are in `test/evaluate/` and `test/stores/evaluate-*.test.ts` (triage_ac_024).

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
-import { CONTRACT, type ExamTerms, POINT_2 } from "../../evaluate/exam.js";
+import { CONTRACT, type ExamTerms } from "../../evaluate/exam.js";
 import { writeRecord } from "../../evaluate/report.js";
 import { Results } from "../../evaluate/results.js";
 import { readEvaluation } from "../../src/evaluation/index.js";
@@ -119,7 +119,7 @@ describe("triage_ac_024 (the record)", () => {
     );
   });
 
-  it("triage_ac_024: not of events that are not the repository's, nor of a file with faults or of another size, and each lack has its line", async () => {
+  it("triage_ac_024: not of events that are not the repository's, nor of a file with faults or without a rule's form, and each lack has its line", async () => {
     exam.asked();
     exam.writeEvents({ ...FORMS, attacks: FORMS.attacks.slice(1) });
     await refused(/the attacks are not those of the repository's exam-attacks\.json/);
@@ -133,7 +133,7 @@ describe("triage_ac_024 (the record)", () => {
     await refused(/the repository has no exam-attacks\.json/);
     exam.writeEvents();
     await refused(/check-forms\.ts finds 2 faults/, { faults: async () => ["one", "two"] });
-    // The contract's own numbers, over the ten forms of this test, and its own check of each form.
+    // The contract's own check, over the forms of this test: each of the simulator's 54 rules has none.
     const lacks = await writeRecord(exam.out, exam.file, exam.ledger, {
       ...CONTRACT,
       events: exam.terms().events,
@@ -141,11 +141,25 @@ describe("triage_ac_024 (the record)", () => {
       () => [],
       (e: Error) => e.message.split("\n"),
     );
-    expect(POINT_2).toEqual({ simulated: 54, beyond: 15, forms: 3 });
-    expect(lacks).toContain("- it has 10 forms of attacks, and point 2 asks for 162");
-    expect(lacks).toContain("- it has 1 forms beyond the simulator, and point 2 asks for 45");
+    const unsaid = lacks.find((line) => line.startsWith("- it has no form of ")) ?? "";
+    expect(unsaid.match(/rule\.[a-z0-9_]+/g)).toHaveLength(54);
     expect(lacks.some((line) => /^- check-forms\.ts finds \d+ faults/.test(line))).toBe(true);
     expect(existsSync(exam.file)).toBe(false);
+  });
+
+  it("triage_ac_024: a rule with no form needs the owner's word, and the list is of those rules and no others", async () => {
+    exam.asked();
+    const without = async () => ({ simulated: ["rule.x", "rule.z"], beyond: ["rule.y"] });
+    const asked = (accepted: string[]) =>
+      writeRecord(exam.out, exam.file, exam.ledger, exam.terms({ without }), accepted);
+    await expect(asked([])).rejects.toThrow(/it has no form of rule\.x, rule\.z, and/);
+    await expect(asked(["rule.z"])).rejects.toThrow(/it has no form of rule\.x, and/);
+    await expect(asked(["rule.x", "rule.z", "rule.a"])).rejects.toThrow(
+      /accepted to go without rule\.a, and it has forms/,
+    );
+    expect(existsSync(exam.file)).toBe(false);
+    await asked(["rule.z", "rule.x"]);
+    expect(existsSync(exam.file)).toBe(true);
   });
 
   it("triage_ac_024: every form and every pair of the file must have been asked, or be counted as not sent", async () => {

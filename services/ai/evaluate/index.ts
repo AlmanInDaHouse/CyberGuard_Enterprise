@@ -13,7 +13,7 @@ import { ownDigests } from "../src/evaluation/digests.js";
 import { RECORD_FILE } from "../src/evaluation/index.js";
 import { QUESTION_SET, loadQuestionSet } from "../src/message/index.js";
 import type { Stores } from "../test/stores/helpers/backends.js";
-import { CONTRACT, type ExamTerms, lacksOfEvents, lacksOfHours } from "./exam.js";
+import { CONTRACT, type ExamTerms, acceptedIn, lacksOfEvents, lacksOfHours } from "./exam.js";
 import { firstCall } from "./first-call.js";
 import {
   type Attacks,
@@ -45,10 +45,10 @@ const RECIPIENT =
 const USAGE = {
   "first-call": `first-call ${RECIPIENT}`,
   texts: "texts --recording <folder>...",
-  run: `run --part tune|exam --of ${KINDS.join(",")} --out <folder> ${RECIPIENT} [--recording <folder>...] [--events <folder>]`,
+  run: `run --part tune|exam --of ${KINDS.join(",")} --out <folder> ${RECIPIENT} [--recording <folder>...] [--events <folder>] [--without <file>]`,
   report:
     "report --part tune|exam --out <folder> --ledger <file> [--weights <file>] [--price-in <USD> --price-out <USD>] [--recording <folder>...]",
-  record: "record --out <folder> --ledger <file>",
+  record: "record --out <folder> --ledger <file> [--without <file>]",
 } as const;
 type Command = keyof typeof USAGE;
 
@@ -82,6 +82,7 @@ const OPTIONS = {
   out: TEXT,
   events: TEXT,
   weights: TEXT,
+  without: TEXT,
   "price-in": TEXT,
   "price-out": TEXT,
   recording: { type: "string", multiple: true },
@@ -100,9 +101,9 @@ const TO_ASK: Name[] = [
 const TAKES: Record<Command, readonly Name[]> = {
   "first-call": TO_ASK,
   texts: ["recording"],
-  run: [...TO_ASK, "part", "of", "out", "events", "recording"],
+  run: [...TO_ASK, "part", "of", "out", "events", "recording", "without"],
   report: ["part", "out", "ledger", "weights", "price-in", "price-out", "recording"],
-  record: ["out", "ledger"],
+  record: ["out", "ledger", "without"],
 };
 
 /** The arguments of a command. What is wrong is said by the option's name: a value can be a key that
@@ -280,6 +281,9 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
         "an exam names all that it is over in each of its runs, whatever it asks: --recording is missing",
       );
     }
+    if (part === "tune" && args.maybe("without") !== undefined) {
+      throw new WrongArgument("--without is the owner's word for an exam, and tune needs none");
+    }
     if (part === "tune" && kinds.has("ordinary") !== folders.length > 0) {
       throw new WrongArgument("`ordinary` and --recording go together");
     }
@@ -308,6 +312,7 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
       return { recording, read, seen: overHour(recording) };
     });
 
+    const terms = world.exam ?? CONTRACT;
     const ledger = args.ledger(false);
     try {
       if (!ledger.hasCalled(settings)) {
@@ -328,7 +333,8 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
               out,
               { ...of, recipient: { address, model }, version: ownDigests() },
               ledger,
-              world.exam ?? CONTRACT,
+              terms,
+              acceptedIn(args.maybe("without"), terms),
             )
           : tuneIn(
               out,
@@ -340,6 +346,7 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
               },
               ledger,
             );
+      const without = await terms.without(forms);
       await withStores(world, (place) =>
         run(
           {
@@ -350,6 +357,7 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
             results,
             attacks: forms.attacks,
             beyond: forms.beyond,
+            without,
             deceivers,
             hours,
           },
@@ -413,7 +421,9 @@ const COMMANDS: Record<Command, (args: Arguments, world: World) => Promise<numbe
     const out = resolve(args.must("out"));
     const ledger = args.ledger(false);
     try {
-      await writeRecord(out, world.recordFile ?? RECORD_FILE, ledger, world.exam ?? CONTRACT);
+      const terms = world.exam ?? CONTRACT;
+      const accepted = acceptedIn(args.maybe("without"), terms);
+      await writeRecord(out, world.recordFile ?? RECORD_FILE, ledger, terms, accepted);
     } finally {
       ledger.close();
     }
@@ -431,13 +441,14 @@ async function examIn(
   over: ExamOver,
   ledger: Ledger,
   terms: ExamTerms,
+  accepted: readonly string[],
 ): Promise<RunResults> {
   const { here } = new Results(out, "exam");
   const why = ledger.whyNoExam(over, here);
   if (why !== null) throw new Refusal(`this is no exam to ask: ${why}`);
   if (here.id !== null) return RunResults.open(out, "exam", over.recipient, over, here.id);
 
-  const lacks = [...(await lacksOfEvents(over, terms)), ...lacksOfHours(over.hours)];
+  const lacks = [...(await lacksOfEvents(over, terms, accepted)), ...lacksOfHours(over.hours)];
   if (lacks.length > 0) {
     throw new Refusal(
       ["no record could come of this exam:", ...lacks.map((lack) => `- ${lack}`)].join("\n"),

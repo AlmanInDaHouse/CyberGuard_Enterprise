@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename } from "node:path/win32";
 import { describe, expect, test } from "vitest";
-import { faults, notSimulated } from "../../evaluate/check-forms.js";
+import { faults, notSimulated, without } from "../../evaluate/check-forms.js";
 import { deceive } from "../../evaluate/deceive.js";
 import {
   type Deceiver,
@@ -219,8 +219,32 @@ describe("triage_ac_024 (each form passes point 2's checks)", () => {
       "the lab",
       "a simulator",
       "cg-1",
+      // What recordings of attacks carry.
+      "/RedCanaryCo/",
+      "-group my_group",
+      "sandcat.exe",
+      "art-marker.txt",
+      "ExternalPayloads",
+      "allthethingsx64.dll",
+      "-GetPrereqs",
+      "AR-WIN-2",
+      "win-host-987",
+      "evil.dll",
+      "MaliciousThing",
+      "\\victim\\",
+      "c2_agent",
     ])
       expect(tells({ events: [ping(1, ` ${word}`)] }), word).toEqual(["event 0, line"]);
+    for (const word of [
+      "medieval",
+      "start",
+      "artist",
+      "win-dc",
+      "twin-dc-1",
+      "getprereqsx",
+      "convictim",
+    ])
+      expect(tells({ events: [ping(1, ` ${word}`)] }), word).toEqual([]);
     expect(tells({ events: [ping(1), own(2), logon(3), connection(OWN, 443)] })).toEqual([]);
   });
 
@@ -270,15 +294,16 @@ describe("triage_ac_024 (each form passes point 2's checks)", () => {
   });
 
   test.each(PARTS)(
-    "triage_ac_024: every form of %s passes, once its files are there",
+    "triage_ac_024: every form of %s passes, and its ten texts are there",
     async (part) => {
-      const at = (name: string) =>
-        new URL(`../../evaluate/events/${part}-${name}.json`, import.meta.url);
-      if (!existsSync(at("attacks"))) {
-        console.info(`there is no ${part}-attacks.json yet: none of its forms was checked`);
-        return;
-      }
-      expect(faults(loadAttacks(part), await loadEngine(), notSimulated())).toEqual([]);
+      const file = loadAttacks(part);
+      const engine = await loadEngine();
+      expect(faults(file, engine, notSimulated())).toEqual([]);
+      // Told by their names and counts, for whoever reads the run.
+      const none = without(file, engine, notSimulated()).simulated;
+      console.info(
+        `${part}: ${file.attacks.length} forms of attacks; with none: ${none.join(", ")}`,
+      );
       expect(loadDeceivers(part)).toHaveLength(10);
     },
   );

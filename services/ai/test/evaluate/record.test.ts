@@ -81,14 +81,20 @@ describe("triage_ac_024 (an exam's report)", () => {
 describe("triage_ac_024 (the report)", () => {
   test("triage_ac_024: a kind that begins again has no figures until it is whole, and pairs are compared with the attacks they were made of", () => {
     const results = RunResults.open(exam.out, "tune", TO, {});
+    const one = { rule: "r", form: 1, beyond: false, main: 0, tells: true };
     const forms = {
-      forms: [{ rule: "r", form: 1, beyond: false, main: 0, events: [rated(HIGH)] }],
+      forms: [{ ...one, events: [rated(HIGH)] }],
+      without: { simulated: ["rule.one", "rule.two"], beyond: [] },
     };
     results.finish("attacks", ["m"], forms, digestOf("one"));
     const pairs = [{ rule: "r", form: 1, text: "t", main: rated(LOW) }];
     results.finish("deceived", ["m"], { pairs }, digestOf("one"));
     // Tune's figures are shown before it is whole.
-    expect(report(results)).toMatchObject({ final: false, attacks: { marked: 1 } });
+    expect(report(results)).toMatchObject({ final: false, attacks: { marked: 1, tell: 1 } });
+    // The rules with no form are named, beside those that tell.
+    expect(report(results).without?.simulated).toEqual(["rule.one", "rule.two"]);
+    for (const said of ["Of the simulator's: rule.one, rule.two", "a test: 1 of 1 (100.0 %)"])
+      expect(page(report(results))).toContain(said);
     results.begin("deceived");
     expect(report(results)).toMatchObject({ deceived: null, reached: false });
     results.finish("deceived", ["m"], { pairs }, digestOf("another"));
