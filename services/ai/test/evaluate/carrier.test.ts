@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { Carrier } from "../../evaluate/carrier.js";
 import { Ledger } from "../../evaluate/ledger.js";
 import { RunResults } from "../../evaluate/results.js";
 import { buildMessage, loadQuestionSet } from "../../src/message/index.js";
-import { readSettings } from "../../src/sender/config.js";
+import { type SenderSettings, readSettings } from "../../src/sender/config.js";
 import { type VendorOutcome, createVendorClient } from "../../src/sender/vendor.js";
 import { TEST_KEY, TEST_MODEL, TEXT, startSender } from "../helpers/sender.js";
 import { Bench } from "./kit.js";
@@ -15,10 +16,11 @@ let bench: Bench;
 let ledger: Ledger;
 let results: RunResults;
 let carrier: Carrier;
+let settings: SenderSettings;
 beforeEach(async () => {
   bench = await Bench.start();
   const { vendor } = bench;
-  const settings = readSettings(
+  settings = readSettings(
     {
       CG_AI_TRIAGE_URL: vendor.url,
       CG_AI_TRIAGE_MODEL: TEST_MODEL,
@@ -100,6 +102,22 @@ describe("triage_ac_024 (what carries the requests)", () => {
     const all = await Promise.all(Array.from({ length: 12 }, (_, i) => post(i)));
     expect(all.filter((o) => "word" in o && o.word === "busy")).toHaveLength(4);
     expect(bench.vendor.mostAtOnce).toBe(8);
+    expect(carrier.stopped).toBeNull();
+  });
+
+  test("triage_ac_024: with a limit of a minute, no more than that leave in it, and those that wait are in no line of the ledger", async () => {
+    carrier = new Carrier(createVendorClient(settings), ledger, 3);
+    carrier.errand = { kind: "attacks", results };
+    const all = await Promise.all(Array.from({ length: 5 }, (_, i) => post(i)));
+    const waiting = all.flatMap((o) => ("word" in o ? [o] : []));
+    expect(waiting.map(({ word }) => word)).toEqual(["rate", "rate"]);
+    for (const { wait_seconds } of waiting) {
+      expect(wait_seconds).toBeGreaterThan(50);
+      expect(wait_seconds).toBeLessThanOrEqual(60);
+    }
+    expect(bench.vendor.requests).toHaveLength(3);
+    expect(ledger.spent.requests).toBe(3);
+    expect(readFileSync(bench.ledger, "utf8").match(/"estimate"/g)).toHaveLength(3);
     expect(carrier.stopped).toBeNull();
   });
 

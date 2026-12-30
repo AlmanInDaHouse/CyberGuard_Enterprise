@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
+import type { Waits } from "../../evaluate/service.js";
 import {
   Bench,
   OWN,
@@ -171,6 +172,19 @@ describe("triage_ac_024 (the invented events)", () => {
     expect(await bench.run("tune", "attacks", [], world())).toMatchObject({ code: 0 });
     expect(bench.vendor.requests).toHaveLength(9);
     expect((await bench.report("tune")).attacks).toMatchObject({ total: 7, marked: 4 });
+  });
+
+  it("triage_ac_024: a run keeps to the limit of a minute that it is given", async () => {
+    bench.vendor.answer(says);
+    bench.writeForms("tune", ATTACKS, BEYOND);
+    // The third request would leave a minute later: the run gives up before.
+    const { waits } = bench.world();
+    const soon = { ...world(), waits: { ...(waits as Waits), stillMs: 4_000 } };
+    const ran = await bench.run("tune", "attacks", ["--most-per-minute", "2"], soon);
+    expect(ran.code).toBe(1);
+    expect(bench.vendor.requests).toHaveLength(2);
+    // The first call was one.
+    expect(ran.out).toContain("the ledger: 3 of");
   });
 
   it("triage_ac_024: without the filter the attacks are asked in clear and through the same count, and with a recorded hour nothing is sent", async () => {

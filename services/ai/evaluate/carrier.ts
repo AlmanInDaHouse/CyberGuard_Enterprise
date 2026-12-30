@@ -7,7 +7,7 @@
 import type { EventClass } from "../src/filter/index.js";
 import { type Answer, readAnswer } from "../src/message/index.js";
 import { estimatedTokens } from "../src/reader/line.js";
-import { createLimits } from "../src/sender/limits.js";
+import { LIMITS, type Limits, createLimits } from "../src/sender/limits.js";
 import type { VendorClient, VendorOutcome } from "../src/sender/vendor.js";
 import { ANSWERED, type Ledger } from "./ledger.js";
 import { type Answered, type Kind, type RunResults, digestOf } from "./results.js";
@@ -59,13 +59,17 @@ export class Carrier implements VendorClient {
   sent = 0;
   private none = 0;
   /** One for every kind: the sender starts its own count again with each run and knows of no other. */
-  private readonly limits = createLimits();
+  private readonly limits: Limits;
   private readonly onTheirWay = new Map<string, Promise<VendorOutcome>>();
 
   constructor(
     private readonly vendor: VendorClient,
     private readonly ledger: Ledger,
-  ) {}
+    /** What the vendor takes in a minute, when it is less than the sender's own limit. */
+    perMinute: number = LIMITS.perMinute,
+  ) {
+    this.limits = createLimits({ perMinute });
+  }
 
   async post(message: string, signal: AbortSignal): Promise<VendorOutcome> {
     const { errand } = this;

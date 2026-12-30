@@ -168,15 +168,20 @@ describe("triage_ac_024 (the key and the recipient)", () => {
     }
   });
 
-  test("triage_ac_024: a recorded hour goes to OVHcloud's hosted models and to nobody else, and to this computer only when a test says so", async () => {
+  test("triage_ac_024: a recorded hour goes to OVHcloud's hosted models, to TensorX and to nobody else, and to this computer only when a test says so", async () => {
     const ovh = "endpoints.kepler.ai.cloud.ovh.net";
     expect(mayTakeRecorded(`https://clef-flash.${ovh}/v1`)).toBe(true);
+    expect(mayTakeRecorded("https://api.tensorx.ai/v1/decisions")).toBe(true);
     expect(mayTakeRecorded(bench.vendor.url)).toBe(false);
     expect(mayTakeRecorded(bench.vendor.url, ["127.0.0.1"])).toBe(true);
     for (const address of [
       `https://${ovh}/`,
       `https://clef.${ovh}.example.org/`,
       `https://clef${ovh}/`,
+      "https://tensorx.ai/v1/decisions",
+      "https://eu.api.tensorx.ai/v1/decisions",
+      "https://not-api.tensorx.ai/v1/decisions",
+      "https://api.tensorx.ai.example.org/v1/decisions",
       "https://another-vendor.example.org/v1",
       "https://localhost/v1",
       "https://[::1]:8/v1",
@@ -196,6 +201,7 @@ describe("triage_ac_024 (the key and the recipient)", () => {
     ]);
     expect(said).toMatchObject({ code: 1 });
     expect(said.out).toContain("OVHcloud");
+    expect(said.out).toContain("TensorX");
     expect(said.out).not.toContain(hour);
     // As the program is run, the vendor of the tests is nobody either.
     const program = await bench.say(
@@ -207,5 +213,17 @@ describe("triage_ac_024 (the key and the recipient)", () => {
     expect(program).toMatchObject({ code: 1 });
     expect(program.out).toContain("OVHcloud");
     expect(bench.vendor.requests).toEqual([]);
+  });
+
+  test("triage_ac_024: nothing goes to TensorX without the filter, whose terms forbid code that does harm", async () => {
+    bench.writeForms("tune", []);
+    const args = ["run", "--part", "tune", "--of", "attacks,unfiltered", "--out", bench.out];
+    const said = await bench.say([
+      ...[...args, "--events", bench.events],
+      ...without("--address", "https://api.tensorx.ai/v1/decisions"),
+    ]);
+    expect(said).toMatchObject({ code: 1 });
+    expect(said.out).toContain("nothing goes to TensorX without the filter");
+    expect(existsSync(bench.out)).toBe(false);
   });
 });
