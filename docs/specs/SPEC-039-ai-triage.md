@@ -533,6 +533,26 @@ Each changes in the pull request that makes it true.
 
 No figure of the bar changes. §Requirements, §Data contracts and the other criteria stand. Status stays `Accepted`.
 
+## Amendment 2026-12-30: the evaluation also asks TensorX
+
+**What surfaced it.** Over `tune`, Clef-flash at OVHcloud marked 157 of 159 attacks and 94.9 % of the ordinary acts of one recorded hour, where the bar allows 5 %. OVHcloud serves the small Clef alone (ADR-0024 §Context 3). TensorX, in Ireland, serves Clef-2, and Amendment 2026-12-29 lets a recorded hour go to OVHcloud alone.
+
+**Manuel's consent, 2026-12-30.** To Clef-2 at TensorX, knowing that its data-processing agreement allows the United Kingdom: "te doy el sí. Vamos a usar clef 2". It covered `tune`'s attacks and the first recorded hour of 2026-12-29. That evening he read what would leave of the first hour of 2026-12-30: "puedes enviar los textos ya filtrados de tu hora de hoy". Asked about the second hour of 2026-12-29, which is `exam`'s: "Sí, puedes enviar, te doy permiso para todo". Told what point 2 says of the terms, and asked whether the filtered attacks go there all the same, `tune`'s and `exam`'s: "Sí, hazlo". The hour still to be recorded is read by him first, as point 5 of Amendment 2026-12-29 asks. On what may be spent there: "El límite yo le he puesto 6 euros. No se puede exceder de ahí".
+
+**What TensorX's own pages said on 2026-12-30.** The service runs "exclusively on EU-sovereign infrastructure physically located in Dublin and Helsinki", and the agreement lets data be processed in the EEA "and/or the United Kingdom" with no further consent (DPA, its introduction and §2.1.5). It keeps no prompt and no answer, and trains on none (terms §9.4, DPA §2.2.3 and §2.2.4); it keeps the times, the counts and the key's name. A key may send 60 requests a minute. Clef-2 costs 0.24 USD a million tokens in and nothing out, and reads up to 16,384 tokens, which no message of SPEC-038 reaches. The terms forbid sending "any Virus", which they define as code that may do harm, and other harmful material (§3.3.3), and make no exception for a defence.
+
+**The amendment.**
+
+1. **A recorded hour may also go to TensorX,** to the host `api.tensorx.ai` by its whole name. OVHcloud's hosted models stay, and no other host may take one.
+2. **What the terms forbid.** The filter hides names and secrets, and keeps the command, its switches and a decoded script (SPEC-038 §Data contracts §2): the filtered text of an attack can still be a command that does harm where it is run. It is sent to be classified, and nobody runs it; the terms do not say whether that is allowed, and TensorX has not been asked. Manuel accepted that risk to the account for the evaluation's filtered attacks. **Point 7 of Amendment 2026-12-29, without the filter, is not done there:** that point leaves it out where the terms forbid it, and the tool refuses it.
+3. **The pace is the vendor's.** A run takes `--most-per-minute`, from 1 to the sender's own 300 (§Operational §2). A request that waits for its minute is not written in the ledger, since it has not left.
+4. **The ledger and its ceiling are the same ones:** what OVHcloud was asked counts. At TensorX the tool is run with `--most-tokens 24300000`, which leaves 20 million there: 4.80 USD before taxes, inside Manuel's limit. That argument is given by hand; what holds without it is the account's own credit, which is paid before it is used. The report multiplies every request by one price, so with two vendors in the ledger the cost is worked out apart.
+5. **The first call at TensorX** was made on 2026-12-30: `https://api.tensorx.ai/v1/decisions`, model `cloudflare/clef-2`, the answer in the form of SPEC-038 §Data contracts §7, 1,711 tokens. SPEC-038 does not change.
+
+**What stays open.** The service's own limit of 300 texts a minute is five times what a new account of TensorX takes. The recommended values (§Data contracts §1), that limit and what the form says of the vendor (§Operational §6) change only if the evaluation ends with Clef-2, by an amendment of its own and with Manuel's word where it is his. So does ADR-0024, whose §8 has Clef-flash at OVHcloud and whose §9 compares Clef-flash, Clef and Jev. **No client sends a text to TensorX before it has said in writing that the filtered text of an attack may be sent to be classified.**
+
+**Effect.** triage_ac_024 gains four cases: a recorded hour goes to `api.tensorx.ai` and not to a host whose name only ends or begins like it; a run without the filter toward that host is refused with nothing sent; `--most-per-minute` over 300, or 0, is refused with nothing sent; and with a limit of a minute, no more requests than that leave in it, and those that wait are in no line of the ledger. No figure of the bar changes. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0024](../adr/0024-ai-analyst-on-hosted-models.md), [ADR-0002](../adr/0002-language-per-component.md), [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md), [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md), [ADR-0017](../adr/0017-incident-email-notification.md), [ADR-0020](../adr/0020-process-command-line-and-user.md), [ADR-0022](../adr/0022-single-node-production-deployment.md)
