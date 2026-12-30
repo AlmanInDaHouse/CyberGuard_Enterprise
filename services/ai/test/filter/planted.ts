@@ -236,14 +236,24 @@ function behind(seed: number, of: "programs" | "secrets"): (k: number) => Plante
 }
 
 /**
+ * What shows nothing though Unicode counts it as a letter or a mark: the fillers of Hangul, the joiner of graphemes
+ * and the signs that pick how the one before them looks.
+ */
+const UNSEEN = new Set(
+  [0x34f, 0x115f, 0x1160, 0x3164, 0xffa0, ...Array.from({ length: 16 }, (_, i) => 0xfe00 + i)].map(
+    (code) => String.fromCharCode(code),
+  ),
+);
+/**
  * A line as it reads: without the characters that show nothing, the carets and the backticks. A word may stand in it
  * that nobody typed in one piece.
  */
-const asRead = (typed: string): string => typed.replace(/[\^`]|(?![\r\n\t])\p{C}/gu, "");
+const asRead = (typed: string): string =>
+  [...typed.replace(/[\^`]|(?![\r\n\t])\p{C}/gu, "")].filter((c) => !UNSEEN.has(c)).join("");
 
 /**
  * Whether what stands behind a line is another command for cmd, and the line says nothing of the planted word. It is
- * asked of the line as it reads, but for the quotes, which a caret changes.
+ * asked of the line as it reads, but for which quotes are open: a caret changes that.
  */
 export function isApart(typed: string, word: string): boolean {
   const read = asRead(typed);

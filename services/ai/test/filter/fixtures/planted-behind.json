@@ -29,6 +29,20 @@
     "apart": false
   },
   {
+    "name": "by a sign that picks how the one before it looks",
+    "line": "qz.exe WHO\ufe0fAMI",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
+    "name": "by a filler that counts as a letter",
+    "line": "qz.exe WHO\u3164AMI",
+    "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
+    "word": "whoami",
+    "apart": false
+  },
+  {
     "name": "by two of them",
     "line": "qz.exe w\u0000hoam\ufeffi",
     "secret": "reg add HKLM\\qz /v DefaultPassword /d whoami",
