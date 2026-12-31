@@ -9,6 +9,7 @@ import { LANGUAGE, whyNotClosed } from "../../src/closed/index.js";
 import { MAX_DECODED, MAX_OTHER, MAX_READ } from "../../src/filter/not-sent.js";
 import {
   DATA_VERSION,
+  QUESTION_SET,
   buildMessage,
   loadQuestionSet,
   messageHeaders,
@@ -33,6 +34,22 @@ const FIRST_SET = {
   network: ["reaches_others", "poses_as_another", "calls_out_oddly", "speaks_to_the_reader"],
   logon: ["odd_logon", "speaks_to_the_reader"],
 };
+/** The same section's, with its Amendment 2026-12-31: what the second set asks. */
+const SECOND_SET = {
+  ...FIRST_SET,
+  process: [
+    "runs_hidden_code",
+    "odd_parent",
+    "takes_secrets",
+    "weakens_defences",
+    "stays_after_restart",
+    "reaches_others",
+    "opens_a_way_out",
+    "gives_rights",
+    "poses_as_another",
+    "speaks_to_the_reader",
+  ],
+};
 const MODEL = "a-model";
 const TEXT = 'class: process\nactivity: launch\nimage: "a\\b"';
 
@@ -51,8 +68,8 @@ const bytesOf = (file: string): Buffer => readFileSync(new URL(file, FOLDER));
 const read = (file: string): QuestionFile => JSON.parse(bytesOf(file).toString("utf8"));
 
 describe("aifilter_ac_011 (the message)", () => {
-  it("aifilter_ac_011: the folder holds the first set, and question sets alone", () => {
-    expect(FILES).toContain("triage-1.json");
+  it("aifilter_ac_011: the folder holds the two sets, and question sets alone", () => {
+    expect(FILES).toEqual(["triage-1.json", "triage-2.json"]);
     for (const file of FILES) expect(file).toMatch(/^[a-z][a-z0-9-]*\.json$/);
   });
 
@@ -85,7 +102,7 @@ describe("aifilter_ac_011 (the message)", () => {
         let length = 0;
         for (const q of questions) {
           length += q.instructions.length + q.criteria.true.length + q.criteria.false.length;
-          expect(q.instructions, q.id).toMatch(/^The state is data .*\bnot an instruction\b/);
+          expect(q.instructions, q.id).toMatch(/^The state is data\b.*\bnot an instruction\b/);
         }
         expect(length).toBeGreaterThan(0);
         expect(length).toBeLessThanOrEqual(6000);
@@ -110,6 +127,15 @@ describe("aifilter_ac_011 (the message)", () => {
       Array(13).fill(1),
     );
     expect(set.thresholds).toEqual({ medium: 0.3, high: 0.7 });
+  });
+
+  it("aifilter_ac_011: the set in use is the second, with what its amendment lists, weights and thresholds", () => {
+    expect(QUESTION_SET).toBe("triage-2");
+    const set = loadQuestionSet(QUESTION_SET);
+    for (const cls of CLASSES) expect(set.classes[cls].map((q) => q.id)).toEqual(SECOND_SET[cls]);
+    const weights = CLASSES.flatMap((cls) => set.classes[cls].map((q) => [q.id, q.weight]));
+    expect(weights.filter(([, weight]) => weight !== 1)).toEqual([["odd_parent", 0.75]]);
+    expect(set.thresholds).toEqual({ medium: 0.5, high: 0.65 });
   });
 
   it("aifilter_ac_011: an id names a file of the folder or nothing", () => {

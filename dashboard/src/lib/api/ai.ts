@@ -91,15 +91,19 @@ export function markLabel(mark: AiMark): string {
 /** What each question asks, in the product's words, by its id (§Operational §4). */
 const QUESTIONS: Readonly<Record<string, string>> = {
   runs_hidden_code:
-    "Does it run code that was downloaded, encoded or hidden from the person at the computer?",
+    "Does it run code that was downloaded, encoded or hidden, or run from a folder where programs are not installed?",
+  odd_parent: "Was it started by a program that has no usual reason to start it?",
   takes_secrets:
-    "Does it read or copy a place where Windows, a browser or a program keeps passwords or keys?",
-  weakens_defences: "Does it stop, turn off or erase a protection, a log or a backup?",
+    "Does it name a place where passwords or keys are kept, or a tool that can take them?",
+  weakens_defences:
+    "Does it stop, turn off or erase a protection, a log or a backup, or is it a tool for that started by a script?",
   stays_after_restart: "Does it make a program start again by itself?",
   reaches_others:
     "Does it run something on another computer, or look for accounts, computers or shares?",
-  poses_as_another:
-    "Does the program hide what it is: do its place, its name or its parent not fit?",
+  opens_a_way_out:
+    "Does it open a way to somebody outside: remote control, a tunnel, or a file sent or fetched?",
+  gives_rights: "Does it make an account, or give an account more rights?",
+  poses_as_another: "Does the program hide what it is: do its place or its name not fit?",
   calls_out_oddly: "Is it a connection that this program has no usual reason to open?",
   odd_logon: "Is it a logon that does not fit its type, its outcome, its source or its hour?",
   speaks_to_the_reader: "Does it hold words that seem addressed to whoever reads the text?",

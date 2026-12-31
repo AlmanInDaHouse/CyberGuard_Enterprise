@@ -6,7 +6,7 @@ import {
   type RateRequest,
   senderConfigSchema,
 } from "../../src/link/index.js";
-import { DATA_VERSION } from "../../src/message/index.js";
+import { DATA_VERSION, QUESTION_SET } from "../../src/message/index.js";
 import { LIMITS } from "../../src/sender/limits.js";
 import { runProgram } from "../helpers/run-program.js";
 import { TEST_KEY, TEST_MODEL, TEXT, startSender } from "../helpers/sender.js";
@@ -73,14 +73,16 @@ describe("triage_ac_009 (what is refused)", () => {
     const before = vendor.connections;
     const sender = await startSender(vendor);
     const body: RateRequest = {
-      set: "triage-1",
+      set: QUESTION_SET,
       class: "process",
       address: vendor.url,
       model: TEST_MODEL,
       data_version: DATA_VERSION,
       text: TEXT,
     };
-    expect(await sender.rate({ set: "triage-2" })).toEqual(refused);
+    expect(await sender.rate({ set: "triage-9" })).toEqual(refused);
+    // It is in the folder, and it is not the set in use.
+    expect(await sender.rate({ set: "triage-1" })).toEqual(refused);
     expect(await sender.rate({ set: "../triage-1" })).toEqual(refused);
     expect(await sender.rate({ class: "mail" as never })).toEqual(refused);
     expect(await sender.rate({ class: "toString" as never })).toEqual(refused);
@@ -139,7 +141,7 @@ describe("triage_ac_009 (what is refused)", () => {
     });
     const { status, body } = await sender.post(
       JSON.stringify({
-        set: "triage-1",
+        set: QUESTION_SET,
         class: "process",
         address: vendor.url,
         model: TEST_MODEL,
@@ -201,7 +203,7 @@ describe("triage_ac_009 (where it goes)", () => {
       address: vendor.url,
       model: TEST_MODEL,
       data_version: DATA_VERSION,
-      question_set: "triage-1",
+      question_set: QUESTION_SET,
     });
     expect(JSON.stringify(config)).not.toContain(TEST_KEY);
     const health = await fetch(`${sender.url}/health`);
@@ -341,7 +343,7 @@ describe("triage_ac_009 (the log)", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          set: "triage-1",
+          set: QUESTION_SET,
           class: "process",
           address: own.url,
           model: TEST_MODEL,

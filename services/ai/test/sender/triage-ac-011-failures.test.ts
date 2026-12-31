@@ -1,5 +1,6 @@
 import dns from "node:dns";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { QUESTION_SET } from "../../src/message/index.js";
 import { STOP_MS } from "../../src/sender/server.js";
 import { CONNECT_MS, TOTAL_MS } from "../../src/sender/vendor.js";
 import { runProgram } from "../helpers/run-program.js";
@@ -230,7 +231,7 @@ describe("triage_ac_011 (the sender stops)", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        set: "triage-1",
+        set: QUESTION_SET,
         class: "process",
         address,
         model: TEST_MODEL,

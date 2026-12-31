@@ -14,12 +14,12 @@ import {
   digestOf,
 } from "../../evaluate/results.js";
 import { choose } from "../../evaluate/run.js";
-import { loadQuestionSet } from "../../src/message/index.js";
+import { QUESTION_SET, loadQuestionSet } from "../../src/message/index.js";
 
 // triage_ac_024, the figures that no run of a test reaches (SPEC-039 Amendment 2026-12-29, points 2,
 // 3 and 11), over answers written by hand. The thresholds are the tree's.
 
-const SET = loadQuestionSet("triage-1");
+const SET = loadQuestionSet(QUESTION_SET);
 const { medium, high } = SET.thresholds;
 
 let texts = 0;

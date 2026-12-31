@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rootCertificates } from "node:tls";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { DATA_VERSION } from "../../src/message/index.js";
+import { DATA_VERSION, QUESTION_SET } from "../../src/message/index.js";
 import { readSettings } from "../../src/sender/config.js";
 import { runProgram } from "../helpers/run-program.js";
 import { TEST_KEY, TEST_MODEL, TEXT, startSender } from "../helpers/sender.js";
@@ -268,7 +268,7 @@ describe("triage_ac_001 (whose certificate is trusted)", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        set: "triage-1",
+        set: QUESTION_SET,
         class: "process",
         address: other.url,
         model: TEST_MODEL,
