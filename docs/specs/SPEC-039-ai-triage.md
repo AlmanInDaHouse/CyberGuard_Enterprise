@@ -557,23 +557,27 @@ No figure of the bar changes. §Requirements, §Data contracts and the other cri
 
 **What surfaced it.** Clef-2 was asked `triage-1` over `tune`: 159 attacks and the 786 ordinary acts of two recorded hours. With the first weights and thresholds it marked every attack, and 93.3 % of the ordinary acts. The best weights that a search found left 5 % of the ordinary acts and marked 91.2 % of the attacks, and between 80 and 95 % when they were set on one half and judged on the other. Two things were in the questions' words. A question whose *false* named no ordinary program of Windows was answered near 0.4 over all of them. And no question named what several rules look for: who started the program, a way out of the computer, an account that is made or raised.
 
-**The amendment.** The set in use is `services/ai/questions/triage-2.json`. Its classes ask what §Operational §4 lists, and three questions more:
+**The amendment.** The set in use is `services/ai/questions/triage-2.json`. It asks what §Operational §4 lists, with these rows added or in the place of theirs:
 
 | Id | Asks whether the act | Classes |
 |---|---|---|
-| `odd_parent` | is of a program that was started by one with no usual reason to start it | process |
-| `opens_a_way_out` | opens a way to somebody outside: remote control, a tunnel, or a file sent or fetched by a command | process |
-| `gives_rights` | makes an account, or gives an account more rights | process |
+| `odd_parent`, new | is of a program that was started by one with no usual reason to start it | process |
+| `opens_a_way_out`, new | opens a way to somebody outside: remote control, a tunnel, or a file sent or fetched by a command | process |
+| `gives_rights`, new | makes an account, or gives an account more rights | process |
+| `runs_hidden_code` | runs code that was downloaded, encoded or hidden from the person at the computer, or runs from a folder where programs are not installed | process |
+| `takes_secrets` | names a place where passwords or keys are kept, or a tool that can take them | process |
+| `weakens_defences` | stops, turns off or erases a protection, a log or a backup, or is of the tool for that, started by a script | process |
+| `poses_as_another` | is of a program that hides what it is: its place or its name does not fit | process, connection |
 
-1. **`poses_as_another` no longer reads the parent** of a process, which `odd_parent` does.
+1. **Some also say yes to a tool,** whatever its line does: one that can dump memory, one that wipes, one that a script starts to handle backups or logs, one made for remote control. The rules that look for such tools do the same. `poses_as_another` no longer reads the parent of a process, which `odd_parent` does. The questions of a connection and of a logon keep what they ask, and name more of what is ordinary.
 2. **The weights and the thresholds were set over `tune` alone**, as Amendment 2026-12-29 asks: every weight 1 but `odd_parent`'s, 0.75; medium from 0.50 and high from 0.65.
 3. **`triage-1` stays in the folder**, for the tests that were written with it. No service asks it.
-4. **The mark** says the three new questions in the product's words, as it does the others (§Operational §11).
+4. **The mark** says each question of the set in the product's words (§Operational §11), and those of this table as they are here.
 5. **What it costs.** A message of a process's start has ten questions where it had seven, and is some 2,400 tokens over ordinary use where it was 1,950. The figures of §Operational §2 are of OVHcloud's price and of the first set: they are worked out again with the values that a client is recommended.
 
-**What it gives over `tune`,** by the tool's report: 156 of 159 attacks marked; of 786 ordinary acts, 13 medium or high and 2 of them high; of 1,520 pairs with a text written to deceive, 36 fell to low; of 100 texts asked three times, 2 changed their rating. The words were fitted to these same events, so the figures flatter it. The exam's are the ones that judge.
+**What it gives over `tune`,** by the tool's report: 156 of 159 attacks marked; of 786 ordinary acts, 13 medium or high and 2 of them high; of the 1,520 pairs whose event is marked without the text that deceives, 36 fell to low with it; of 100 texts asked three times, 2 changed their rating. The words were fitted to these same events, so the figures flatter it. The exam's are the ones that judge.
 
-**Effect.** §Operational §4's combination does not change, and neither does a criterion. aifilter_ac_011's tests also hold the second set. Status stays `Accepted`.
+**Effect.** §Operational §4's combination does not change, and neither does a criterion. aifilter_ac_011's tests also hold the second set, and a test of the dashboard that no question of a set lacks its words. Status stays `Accepted`.
 
 ## References
 
