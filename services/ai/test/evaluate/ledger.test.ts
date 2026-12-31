@@ -10,7 +10,7 @@ import {
   readLedger,
 } from "../../evaluate/ledger.js";
 import { RunResults } from "../../evaluate/results.js";
-import { buildMessage, loadQuestionSet } from "../../src/message/index.js";
+import { QUESTION_SET, buildMessage, loadQuestionSet } from "../../src/message/index.js";
 import type { VendorClient } from "../../src/sender/vendor.js";
 import { TEXT } from "../helpers/sender.js";
 import { Bench } from "./kit.js";
@@ -88,7 +88,10 @@ describe("triage_ac_024 (the ceiling)", () => {
       async post() {
         seen.push(lines());
         const answers = Object.fromEntries(
-          loadQuestionSet("triage-1").classes.process.map((q) => [q.id, { type: "noul", noul: 0 }]),
+          loadQuestionSet(QUESTION_SET).classes.process.map((q) => [
+            q.id,
+            { type: "noul", noul: 0 },
+          ]),
         );
         const usage = { input_tokens: 1234, output_tokens: 6 };
         const body = JSON.stringify({ model: "m", answers, usage });
@@ -99,7 +102,7 @@ describe("triage_ac_024 (the ceiling)", () => {
     const to = { address: bench.vendor.url, model: "m" };
     const results = RunResults.open(bench.out, "tune", to, {});
     carrier.errand = { kind: "attacks", results };
-    const set = loadQuestionSet("triage-1");
+    const set = loadQuestionSet(QUESTION_SET);
     const message = buildMessage({ set, class: "process", model: "m", text: TEXT });
     await carrier.post(message, new AbortController().signal);
     const bytes = Buffer.byteLength(message);

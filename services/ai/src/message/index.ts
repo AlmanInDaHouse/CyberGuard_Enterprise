@@ -8,7 +8,7 @@ export { type Answer, MAX_ANSWER_BYTES, readAnswer } from "./answer.js";
 export { type Question, type QuestionSet, loadQuestionSet } from "./questions.js";
 
 /** The question set of this version (SPEC-039 §Operational §4). */
-export const QUESTION_SET = "triage-1";
+export const QUESTION_SET = "triage-2";
 
 /** What kind of data leaves (§Data contracts §8). 2: a SID says which of Windows' own groups it is. */
 export const DATA_VERSION = 2;

@@ -434,7 +434,7 @@ describe("the ai image's files", () => {
   test("publishes no port and runs the reader; the sender and the one-shot are beside it", () => {
     assert.equal(inspect(image).Config.ExposedPorts, undefined);
     assert.deepEqual(inspect(image).Config.Cmd, ["node", "dist/reader/index.js"]);
-    const r = docker(["run", "--rm", "--entrypoint", "ls", image, "/app/dist/reader/index.js", "/app/dist/sender/index.js", "/app/dist/db/migrate.js", "/app/questions/triage-1.json", "/app/dist/words/words.json"]);
+    const r = docker(["run", "--rm", "--entrypoint", "ls", image, "/app/dist/reader/index.js", "/app/dist/sender/index.js", "/app/dist/db/migrate.js", "/app/questions/triage-1.json", "/app/questions/triage-2.json", "/app/dist/words/words.json"]);
     assert.equal(r.status, 0, r.stderr);
   });
 
@@ -444,7 +444,7 @@ describe("the ai image's files", () => {
       const { loadDailyEvents } = await import("/app/dist/reader/daily.js");
       process.stdout.write(loadQuestionSet(QUESTION_SET).id + " " + loadDailyEvents().length);`);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout, "triage-1 12");
+    assert.equal(r.stdout, "triage-2 12");
   });
 
   test("uid 1000 can write nothing of /app", () => {

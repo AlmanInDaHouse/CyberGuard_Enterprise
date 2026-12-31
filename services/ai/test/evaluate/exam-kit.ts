@@ -15,13 +15,13 @@ import {
   digestOf,
 } from "../../evaluate/results.js";
 import { ownDigests } from "../../src/evaluation/digests.js";
-import { loadQuestionSet } from "../../src/message/index.js";
+import { QUESTION_SET, loadQuestionSet } from "../../src/message/index.js";
 import { form, ping, texts } from "./kit.js";
 
 // An exam whose answers are written by hand, for the tests of its report and its record (triage_ac_024).
 // The thresholds are the tree's.
 
-const SET = loadQuestionSet("triage-1");
+const SET = loadQuestionSet(QUESTION_SET);
 const { medium, high } = SET.thresholds;
 export const HIGH = high;
 export const LOW = medium - 0.01;

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { Carrier } from "../../evaluate/carrier.js";
 import { Ledger } from "../../evaluate/ledger.js";
 import { RunResults } from "../../evaluate/results.js";
-import { buildMessage, loadQuestionSet } from "../../src/message/index.js";
+import { QUESTION_SET, buildMessage, loadQuestionSet } from "../../src/message/index.js";
 import { type SenderSettings, readSettings } from "../../src/sender/config.js";
 import { type VendorOutcome, createVendorClient } from "../../src/sender/vendor.js";
 import { TEST_KEY, TEST_MODEL, TEXT, startSender } from "../helpers/sender.js";
@@ -38,7 +38,7 @@ afterEach(async () => {
   await bench.stop();
 });
 
-const set = loadQuestionSet("triage-1");
+const set = loadQuestionSet(QUESTION_SET);
 const text = (n: number): string => `${TEXT}\ncommand_line: ping.exe -n ${n}`;
 const post = (n: number): Promise<VendorOutcome> =>
   carrier.post(

@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import type { RateReply, RateRequest } from "../../src/link/index.js";
-import { DATA_VERSION } from "../../src/message/index.js";
+import { DATA_VERSION, QUESTION_SET } from "../../src/message/index.js";
 import { readSettings } from "../../src/sender/config.js";
 import { createSentLog } from "../../src/sender/log.js";
 import { type SenderOptions, buildSender } from "../../src/sender/server.js";
@@ -77,7 +77,7 @@ export async function startSender(
   const url = `http://127.0.0.1:${(sender.app.server.address() as AddressInfo).port}`;
 
   const request = (change: Partial<RateRequest> = {}): RateRequest => ({
-    set: "triage-1",
+    set: QUESTION_SET,
     class: "process",
     address: settings.address,
     model: settings.model,
