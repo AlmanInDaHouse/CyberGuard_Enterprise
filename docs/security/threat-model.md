@@ -1684,6 +1684,82 @@ brings: until that lands, nothing here changes. The threat model remains `Accept
 
 **Effect on other sections.** None but those two sentences is restated. The email and the webhook carry no line, as before.
 
+## Amendment 2026-12-31 (ADR-0025): the agent on Linux, its account, its key and what it does not see
+
+**Status.** Proposed by Claude Code on 2026-12-31, with ADR-0025 and the amendments that come with it, and
+ratified by Manuel the same day ("Sí, a las 8", the eight being ADR-0025's Open questions). What it states as
+built is what the code of that agent brings: until it lands there is no agent for Linux, and nothing here changes. The
+threat model remains `Accepted`.
+
+**Context.** §1 was written for Windows, and defers the key's storage on Linux. ADR-0025 is an agent for Linux servers. It
+says that the server is alive, and it tells, from the system's journal, who entered by SSH and who used sudo. It takes no
+orders, and it sees no program start, no connection and no file.
+
+**The amendment.**
+
+- **§1 Agent, trust boundary**, add: on Linux the agent runs as an account that is only its own, which nobody signs in as,
+  with no capability at all. The one thing it is given is the group that reads the journal (ADR-0025 §5). "Holds private
+  key material in OS-protected storage" is Windows': on Linux the key is in a file, and not in storage that the system
+  protects.
+- **§1, Spoofing**: "mitigated by OS-protected key storage; not mitigated against root-level local compromise" reads, on
+  Linux: mitigated by the file's mode, against another ordinary account of the server; not mitigated against root nor
+  against the others that R28 names, a list wider than root alone.
+- **§1, assets at risk**, add, on Linux: the journal, which holds what every service writes, and some write what they
+  should not. The agent asks for a part of it and could read it all.
+- **§1, Information Disclosure**: "Linux and macOS keyring deferred per ADR-0002 Rule 2" reads: on Linux the key is a file
+  with mode `0600` in a folder `0700`, on the server's disk and not encrypted (ADR-0025 §6). That protects it from another
+  ordinary account of the server, and from a program in a container that does not share the folder. R28 says from whom
+  it does not. macOS's keychain stays deferred.
+- **§1, Information Disclosure**, add: *a password typed where a name goes.* It happens at SSH and at sudo. The agent
+  withholds the name of an account that does not exist, and the account that somebody asks sudo for when the server does
+  not have it. It never sends the command given to sudo, which can hold a password: the command stands in the line that
+  the agent reads, and is dropped in its memory (ADR-0025 §3).
+- **§1, Tampering**, add: *a line forged in the journal.* Any local user can write one that says it is `sshd`'s or
+  `sudo`'s. A line counts by the user that the kernel gives it, which was false in no try on the two systems, and by its
+  program's path, which helps and does not prove; never by its own name. So one of `sshd`'s takes root to forge, and one
+  of sudo's speaks only of whoever forged it. One that does not pass is counted and not sent (ADR-0025 §2).
+- **§1, Elevation of Privilege**, add: on Linux, whoever finds a fault in the agent gets the journal and the agent's key,
+  and not the server.
+- **§1, not mitigated**, add, on Linux (R29):
+  - *What an attack on a web page does.* Somebody who gets in through the application, without SSH or sudo, is not seen.
+  - *A refusal by sudo-rs of somebody whom its rules do not let use it, or of an account that does not exist.* It leaves no
+    trace that the agent can read.
+  - *A refused key of an account that exists.* It is not told as a refusal unless every try of the connection is spent. On
+    a server that takes keys alone, tries at `root` or at any other real account are hardly seen.
+  - *A local user and its own lines.* It can hide its own use of sudo, classic or sudo-rs, and can forge one that speaks of
+    itself. It can make the journal drop its lines by writing too many at once, which the journal does not always say. All
+    of it was done on 2026-12-31, on a machine of each system (ADR-0025 Context 5).
+  - *An account of a directory* (LDAP, SSSD). It is told by half, the name without the number or the number without the
+    name, and is withheld when it is the one that somebody turns into.
+  - *`sshd` inside a container.* It does not usually write in the server's journal, and is then not seen.
+  - *Logons while the agent is stopped.* They are lost.
+- **R11**, read: a logon of Linux holds the account's name and number, for SSH the address it came from, and for sudo the
+  account it turned into. A viewer reads the number alone (ADR-0015 Amendment 2026-12-31). A server on the Internet has
+  refused logons all day, and each is a row with an address, for the period of its class. How many is not measured.
+- **R18**, read: on Linux it does not take the disk's image. A copy of the agent's files alone carries its identity (R28).
+- **New risks.**
+  - **R28 — On Linux the agent's key is in clear on the server's disk.** Root reads it. So does whoever may give orders to
+    Docker, which is the same as root; whoever has a backup, a snapshot or an image of the disk; whoever hosts the machine;
+    and whoever takes over the agent's own process. Any of them can copy it and speak as that server until it is revoked.
+    Encrypting it would not change that: on a machine with no TPM, the key that opens it stays on the same disk. What
+    limits the damage: each server has a key of its own, which opens nothing on the other servers nor in the dashboard; it
+    is renewed; a revocation stops it at once; and a copy used beside the original is marked (SPEC-025). Destination:
+    ADR-0025 Open question 4, reopened by machines that have a TPM.
+  - **R29 — A Linux server is watched in part.** What the list above names is not seen, or not whole: a server can be
+    taken while its page shows nothing. Destination: for programs and connections, the test and the ADR of ADR-0025 §10;
+    for the rest, accepted.
+- **Threats explicitly accepted in MVP**, add:
+  - **R28 and R29,** as above.
+  - Manuel's ratification of this amendment is their acceptance.
+- **References**, add: ADR-0025.
+
+**Effect on other sections.** The accepted *Root-level local compromise* stands, and on Linux root is also whoever may give
+orders to Docker. *An agent kept alive but blinded* (Amendment 2026-12-18) and *A forged goodbye* (Amendment 2026-12-25, the
+second) stand, for whoever has root on a Linux server. R20 and R21 do not reach it, since it takes no orders. *Out of
+scope*'s line on build dependencies stands, with the target and the C compiler that building the package gains (ADR-0025
+§7). What the Amendment 2026-10-15 says of the agent as built, and of a logon's fields, gains Linux's half in place, by the
+commit that lands the code it describes.
+
 ## References
 
 - [ADR-0001](../adr/0001-monorepo-layout.md) — Monorepo layout (defines components in scope)
@@ -1698,5 +1774,6 @@ brings: until that lands, nothing here changes. The threat model remains `Accept
 - [ADR-0020](../adr/0020-process-command-line-and-user.md) — Process command line and user (the assets and mitigations of the Amendment 2026-10-13)
 - [ADR-0021](../adr/0021-soar-mvp-playbook-executor.md) — SOAR for the MVP, in-process in cg-ingest (the trust boundary and mitigations of the Amendment 2026-10-14)
 - [ADR-0009](../adr/0009-event-delivery-and-buffer.md), [ADR-0010](../adr/0010-agent-privilege-model-mvp.md), [ADR-0012](../adr/0012-normalize-before-correlate-pipeline.md) — the agent's in-memory buffer, its privilege model, the in-process detection (cited by the Amendment 2026-10-15)
+- [ADR-0025](../adr/0025-linux-agent.md) — The agent for Linux: its account, its key and what it reads (the Amendment 2026-12-31)
 - [SPEC-024](../specs/SPEC-024-agent-installer-service.md) — the agent's installer and service (cited by the Amendment 2026-11-03)
 - [Foundational Blueprint](../product/blueprint.md) — §7 (protocol), §10 (RBAC roles), §17 (non-goals)

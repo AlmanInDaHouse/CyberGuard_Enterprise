@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-10
-- Last updated: 2026-11-04
+- Last updated: 2026-12-31
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -241,6 +241,26 @@ Rejected for v0.1: the agent would hold state across records and choose between 
 2. **Open question 1 stays open, with a new reopen condition:** F3's agents page (`docs/product/roadmap.md:419-421`), or a buyer's requirement (SPEC-024:661-662). A change to this ADR's boundary needs Manuel's explicit yes (SPEC-024:663-664).
 
 **Effect.** §Decision, §Compliance and §Out of scope: none. On a host that does not audit logons the Security log still gives the agent no logon, and the agent does not say so; the installation evidence records it. Open question 1: its reopen condition is replaced by item 2, and the question stays open. Open question 2, resolved by the Amendment 2026-10-19: unchanged. Proposed by Claude Code on 2026-11-03 (debt #141), and ratified by Manuel on 2026-11-04, in chat: "doy mi si a los textos 141". Status stays `Accepted`.
+
+## Amendment 2026-12-31 (ADR-0025): logons on Linux, by SSH and by sudo
+
+**What surfaced it.** ADR-0025, the agent for Linux. §Compliance says that "Another event, account set or field needs an amendment to this ADR or a successor ADR" (`:174`), and §Out of scope leaves out "capture on non-Windows platforms" (`:185`).
+
+**The amendment.**
+
+1. **§2 to §5 are Windows'. For Linux, ADR-0025 §2 and §3 decide the same points:**
+
+   | Section | On Windows | On Linux |
+   |---|---|---|
+   | §2, the events | 4624 and 4625 | Each logon by SSH and each use of sudo, accepted or refused, in a line that those programs write and whose author is the one that ADR-0025 §2 asks for |
+   | §3, whose | People's accounts, and every failure | Every account, those of services too |
+   | §4, the fields | Its table, and no other | The account's name, and its number when it is known; for SSH, the address it came from; the method and the time; the account that sudo turns into; for a refusal, one word of four. Never the command given to sudo, its directory or terminal, the fingerprint of the key, the source port or the line itself |
+   | §5, what is withheld | The name and the domain of a failed logon, unless its code names an account that exists | The name, when the account does not exist; and the account that sudo turns into, when the server does not have it |
+
+2. **§Compliance.** On Linux, "MUST follow §2–§8" reads: ADR-0025 §2 and §3 in place of §2 to §5, and of the rest what *Effect* says. "Unless §5 allows it" reads: unless ADR-0025 §3 does. Another event, account set or field of Linux needs an amendment as one of Windows does.
+3. **§Out of scope.** Its "capture on non-Windows platforms" no longer covers the logons of Linux.
+
+**Effect.** §1, the Security log and its API, is Windows': on Linux the source is the journal (ADR-0025 §2). §6 and §10 are Windows' too; what the agent of Linux rests on was read on both systems on 2026-12-31 (ADR-0025 Context 4 to 6), and what was not read is in its §11. §7, §8 and §9 hold on both systems: the rows of `cges_events`, capture live only, no logon in the agent's own log, and the period, which is the operator's. Nothing that the agent of Windows collects, stores or reports changes. Proposed by Claude Code on 2026-12-31, with ADR-0025, and ratified by Manuel the same day ("Sí, a las 8", the eight being ADR-0025's Open questions). Status stays `Accepted`.
 
 ## References
 

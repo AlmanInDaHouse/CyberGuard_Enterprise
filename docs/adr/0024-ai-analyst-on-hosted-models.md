@@ -2,7 +2,7 @@
 
 - Status: Accepted — ratified by Manuel on 2026-12-26 ("A la segunda respuesta, digo que sí")
 - Date: 2026-12-26
-- Last updated: 2026-12-29
+- Last updated: 2026-12-31
 - Deciders: Manuel (project owner; ratifies), Claude Code (proposal and implementation)
 
 **Owned by Manuel.** The whole ADR is on his list (CLAUDE.md, *Decision authority*): a new component, new trust boundaries, what data about people leaves the client's server, new secrets and configuration of the deployment, and the end of a rejection that ADR-0002 made. Its Open questions were his, and he answered them with the ADR.
@@ -254,6 +254,16 @@ Manuel answered the three with his "sí" of 2026-12-26, each as it was recommend
 2. **§4, the placeholders.** For such a SID the placeholder says which group it is, by a name of a fixed set that SPEC-038 lists. An account's SID says its kind alone, as before, the built-in accounts' too.
 
 **Effect.** It is a kind of text more in what leaves, so `data_version` goes up and an admin confirms again (§3). No text has left with the one before. SPEC-038's Amendment 2026-12-29, point 13, has the set. Nothing else changes. Status stays `Accepted`.
+
+## Amendment 2026-12-31 (ADR-0025): the triage rates the events of Windows
+
+**Status.** Proposed by Claude Code on 2026-12-31, with ADR-0025, and ratified by Manuel the same day ("Sí, a las 8", the eight being ADR-0025's Open questions).
+
+**What surfaced it.** ADR-0025 brings the first events that are not of Windows, and they are of class 3002, which the triage rates. Its evaluation (§9) was over events of Windows alone.
+
+**The amendment.** §1, the triage: "each *distinct* new event of the classes detection reads (1007, 4001, 3002)" reads: each distinct new event of those classes that comes from Windows. An event of Linux is not sent and is shown as *not rated*, with why, and never as low. Its computer's page does not warn of it, since the reason says nothing against the computer.
+
+**Effect.** §10's last row, whose warning is for an event that breaks the filter, is refused, is too long, or has a command line that was cut or not read, stands for those. The filter, the questions and the evaluation do not change, and no new kind of data leaves. This amendment is of the triage: the investigator (§1, second bullet) is not built, and what it reads is left as it stands. Status stays `Accepted`.
 
 ## References
 

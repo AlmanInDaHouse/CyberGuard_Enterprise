@@ -2,9 +2,9 @@
 
 - **ID:** SPEC-042
 - **Title:** The platform of an event: the server tells Linux from Windows
-- **Status:** Accepted for part A. It refuses events that are taken today (§Data contracts §3 says which); Manuel gave his yes to the code of Linux on 2026-12-31 ("Y tienes mi sí para programarlo. Todo lo de Linux"). **Parts B and C are Proposed:** they wait for ADR-0025, whose text he ratifies, and no code of theirs lands before
+- **Status:** Accepted. Part A refuses events that are taken today (§Data contracts §3 says which); Manuel gave his yes to the code of Linux on 2026-12-31 ("Y tienes mi sí para programarlo. Todo lo de Linux"). Parts B and C rest on ADR-0025, which he ratified the same day
 - **Depends on:**
-  - ADR-0025 (the Linux agent, what data about people it sends, and the amendments that come with it), for parts B and C. Until it is ratified its text is on the branch `docs/adr-0025-linux-agent` and not on `main`.
+  - ADR-0025 (the Linux agent, what data about people it sends, and the amendments that come with it), for parts B and C.
   - SPEC-016, SPEC-018, SPEC-030 and SPEC-034 (the rules, the reads and the correlations); SPEC-020 (a logon); SPEC-025 and SPEC-026 (the agent's row, and its pages); SPEC-036 (the silent agent); SPEC-032 (the explorer); SPEC-039 (the AI's reader).
 - **Authors:** Claude Code (drafts), Manuel (owner)
 
@@ -28,8 +28,8 @@ Read at `8d6939b1`, and each line cited here again at `e19c9cf5`.
 | Part | What | Waits for |
 |---|---|---|
 | **A** | The platform of an agent and of each event; a rule reads the events of its own platform; what each platform may send | The elevated gate |
-| **B** | A Linux logon: its user, its outcome, its service and the account that sudo turns into. **With it, the AI's reader leaves Linux out and says so,** so that no version takes a Linux logon and lets the AI read it | ADR-0025; the elevated gate |
-| **C** | The explorer shows a Linux logon, and the agents' pages the platform of the enrollment; the rest of the dashboard's words | ADR-0025 |
+| **B** | A Linux logon: its user, its outcome, its service and the account that sudo turns into. **With it, the AI's reader leaves Linux out and says so,** so that no version takes a Linux logon and lets the AI read it | The elevated gate |
+| **C** | The explorer shows a Linux logon, and the agents' pages the platform of the enrollment; the rest of the dashboard's words | Part B |
 
 **Out of scope:**
 
@@ -93,7 +93,7 @@ One more shape of class 3002, told from Windows' two by `service`, which this on
 | `user.name` | The account, up to 256 characters; `-` when it is not known; `<withheld>` when it does not exist |
 | `user.domain` | `-` |
 | `logon_type_id` | `10` (Remote Interactive) for `ssh`, `99` (Other) for `sudo` |
-| `auth_protocol` | For `ssh`, the method as the server's program names it: `publickey`, `password`, `keyboard-interactive/pam`; up to 64 characters of `a` to `z`, `0` to `9`, `-` and `/`. For `sudo`, `-` |
+| `auth_protocol` | For `ssh`, the method as the server's program names it: `publickey`, `password`, `keyboard-interactive/pam`; up to 64 characters of `a` to `z`, `0` to `9`, `-` and `/`. It is `-` when the line names none, as that of a refused key of an account that does not exist (ADR-0025 Context 4). For `sudo`, `-` |
 | `auth_protocol_id` | `99` for `ssh`, `0` for `sudo` |
 | `src_endpoint.ip` | For `ssh`, the address, absent when there is none. `sudo` has no `src_endpoint` |
 | `cg_logon_outcome` | On a refusal and only there: `no_such_account`, `wrong_credential`, `not_allowed` or `unknown` |
@@ -101,8 +101,8 @@ One more shape of class 3002, told from Windows' two by `service`, which this on
 | `status_code`, `status_detail`, `cg_elevated_token` | Never. They are Windows' |
 
 - **With `no_such_account` the name must be `<withheld>`,** or the request is refused: people type passwords in that field, and the server does not take one from an agent with a fault.
-- **The target of a sudo is text that somebody types too,** and a line of sudo has it whether or not the account exists (ADR-0025 Context 4). No word of the request tells the server which it is, so here the agent alone answers for `<withheld>` (ADR-0025 §3), and the agent's SPEC tests it.
-- **An account that the agent does not find in the server's own list,** as those of a directory (LDAP, SSSD), comes by half: from `ssh` and from classic sudo, the name with `-` for `user.uid`; from sudo-rs, the number with `-` for `user.name`. Both `-` is taken as well.
+- **The target of a sudo is text that somebody types too,** and a line of classic sudo has it whether or not the account exists (ADR-0025 Context 4). No word of the request tells the server which it is, so here the agent alone answers for `<withheld>` (ADR-0025 §3), and the agent's SPEC tests it.
+- **An account that the agent does not find in the server's own list,** as those of a directory (LDAP, SSSD), comes by half: from `ssh`, the name with `-` for `user.uid`; from sudo, classic or sudo-rs, the number with `-` for `user.name`. Both `-` is taken as well.
 - **CGES gains the three members and changes none.** `status_detail` is defined as a hexadecimal code of Windows (`schemas/cges/v0.1/classes/3002_authentication.json`), and words there would change what it means. `service` is OCSF's name for it; the two `cg_*` are extensions (ADR-0006). An example of each service joins `schemas/cges/v0.1/examples/`.
 
 They are stored in three more columns, by the same `ALTER`:
@@ -256,7 +256,19 @@ An event whose platform is not `windows` gets the mark `not_rated` with a new re
 - **The amendments of the ADRs** are ADR-0025's, *Effect on other documents*.
 - **With the code:** `docs/operations/upgrade.md`; `docs/security/data-inventory.md:241` (the agent's platform) and its logons; `docs/operations/data-protection.md` (what a Linux logon holds); `rules/linux/README.md`; `schemas/cges/v0.1/`; both catalogs.
 
+## Amendment 2026-12-31: what the code of part A found
+
+No requirement changes. Five sentences named less than there is:
+
+1. *Harness*, on `eval.ts`: `services/ai/evaluate/raises.ts` builds events for ingest's evaluator too, and gains `platform: "windows"`. It is outside the paths that the exam's record is tied to (§6).
+2. *Harness*, on the bundle's two lists of columns: a third is `EXCLUDED` in `services/api/test/explore-ac-010-readonly-user.test.ts`, and goes as `API_EXCLUDED_COLUMNS` does.
+3. *Effect on other documents*, *With the code*: `docs/operations/agent-identity.md` too, whose list of the reasons for a refusal is closed; and `docs/operations/data-protection.md` gains the agent's platform with part A, not with the logon alone.
+4. platform_ac_002: the evaluator's half is in `rules-ac-002-fixtures.test.ts`, where the fixtures become events, and the loader's in `rules-ac-001-loader-contract.test.ts`.
+5. platform_ac_009: `detect_ac_001` gains one assertion, that its rows read `windows`.
+
+**A limit of §Operational §2.** The line that says that an agent speaks of another platform is written once its row is updated. An agent whose every request is refused never gets it: each of its refusals is in the log with `event_not_of_platform` and the platform of its enrollment.
+
 ## References
 
-- ADR-0025 (*Depends on*), and the documents named above in [the ADR catalog](../adr/README.md) and [the SPEC catalog](README.md).
+- [ADR-0025](../adr/0025-linux-agent.md), and the documents named above in [the ADR catalog](../adr/README.md) and [the SPEC catalog](README.md).
 - [Threat model](../security/threat-model.md). [Roadmap](../product/roadmap.md), *On servers of his own*.

@@ -156,6 +156,18 @@ Any other failure to take the lock ends the start with code 1 and `cg-agent: ins
 
 Proposed by Claude Code on 2026-11-03 (debt #141), and ratified by Manuel on 2026-11-04, in chat: "doy mi si a los textos 141". Status stays `Accepted`.
 
+## Amendment 2026-12-31 (ADR-0025): on Linux, an account with no privilege, and the journal in place of the session
+
+**What surfaced it.** ADR-0025, the agent for Linux. §Decision part 1 asks for an elevated user and permits LocalSystem, and §Compliance finds the lack of that privilege at the first ETW session. None of the three is Linux's.
+
+**The amendment.**
+
+1. **§Decision part 1.** On Linux the agent runs as an account that is only its own, which nobody signs in as, with no capability at all. The one thing it is given is the group that reads the journal (ADR-0025 §5). The elevated user and LocalSystem are Windows'.
+2. **§Compliance, first line.** On Linux the agent finds that it lacks privilege when it cannot read the journal, in place of the first attempt to open the ETW session. It stops with a clear line, and never goes on with less without saying so (ADR-0025 §Compliance).
+3. **§Compliance, third line.** On Linux, "privileges beyond 'elevated user'" reads: anything beyond that group. The agent runs there with an empty capability set.
+
+**Effect.** §Decision part 1's rule, to detect the lack at the start and to stop cleanly, holds on both systems; its line of text names ETW and is Windows'. Part 2, which the packaging SPEC superseded, and part 3, on CI, are Windows' and do not change; the package and the unit of Linux are ADR-0025 §5 and §7. §Consequences, *Neutral*'s line on DPAPI is Windows'. The Amendments 2026-10-19, 2026-11-02 and 2026-11-03 speak of ETW, of Windows' tokens and of LocalSystem, and do not change. §Compliance's other lines stand. Proposed by Claude Code on 2026-12-31, with ADR-0025, and ratified by Manuel the same day ("Sí, a las 8", the eight being ADR-0025's Open questions). Status stays `Accepted`.
+
 ## References
 
 - [ADR-0001](0001-monorepo-layout.md) — Monorepo layout. The agent lives at `agent/cg-agent/`; the privilege model attaches to its process.

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-19
-- Last updated: 2026-12-26
+- Last updated: 2026-12-31
 - Deciders: Manuel (project owner), Claude Code (proposal and implementation)
 
 ## Context
@@ -366,6 +366,16 @@ creation, and cannot change an alert's suppression or matched attributes.
 **What a compromised ingest can now do,** besides what the threat model lists: nothing more. It can run the function as often as it likes, and deletes nothing before its end.
 
 **Effect.** The rest of §4 and §5, and of the Amendment 2026-12-26 (ADR-0024), stands. deploy_ac_004 asserts the right. Status stays `Accepted`.
+
+## Amendment 2026-12-31 (ADR-0025): the release carries the agent for Linux
+
+**Status.** Proposed by Claude Code on 2026-12-31, with ADR-0025, and ratified by Manuel the same day ("Sí, a las 8", the eight being ADR-0025's Open questions).
+
+**What surfaced it.** §7 says that the release "also carries the agent's executable, built on a Windows runner". ADR-0025 is an agent for Linux, with a package of its own.
+
+**The amendment.** §7, second bullet, gains: the release also carries the agent's package for Linux, a `.deb` for x86-64, with its SHA-256 and a build-provenance attestation (ADR-0025 §7).
+
+**Effect.** §7's other bullets stand, with what the first release waits for. The server's bundle and its images do not change. Status stays `Accepted`.
 
 ## References
 

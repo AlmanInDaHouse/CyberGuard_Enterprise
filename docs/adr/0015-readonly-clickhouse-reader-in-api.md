@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-05
-- Last updated: 2026-12-29
+- Last updated: 2026-12-31
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -277,6 +277,20 @@ event by the request's agent, id and time, for the second view alone. Items 2 to
 
 **Alternatives.** The line in the first view, which every search could then name. A sign-in of its own for the second, with
 a quota: a new secret in the deployment, left open in SPEC-041.
+
+## Amendment 2026-12-31 (ADR-0025): the account that sudo turned into
+
+**Status.** Proposed by Claude Code on 2026-12-31, with ADR-0025, and ratified by Manuel the same day ("Sí, a las 8", the eight being ADR-0025's Open questions).
+
+**What surfaced it.** On Linux a use of sudo is a row of class 3002 with two accounts in it: who used it, and whom it turned
+into. Item 4 of the Amendment 2026-12-15 withholds from a viewer a logon's name and its domain, and knows no other.
+
+**The amendment.** Item 4 holds for the name of the account that sudo turned into as it does for `user_name` and
+`user_domain`: an admin's and an analyst's answer carry it, and a viewer's does not. A viewer reads the `user_uid` alone,
+which in a logon of Linux is the account's number and not a SID.
+
+**Effect.** In §Compliance, the line that the Amendment 2026-12-15 added on a viewer's answer reads with this. Items 1 to 3
+and 5 to 7, and the later amendments, stand. Status stays `Accepted`.
 
 ## References
 

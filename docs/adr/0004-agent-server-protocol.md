@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-05-20
-- Last updated: 2026-12-25
+- Last updated: 2026-12-31
 - Deciders: Manuel (project owner), Claude (architecture advisor), Claude Code (implementation)
 
 ## Context
@@ -247,6 +247,19 @@ Cross-reference convention applied: each rewritten bullet cites SPEC-003 §Drift
 - The reason is the agent's word, signed like the rest of the body. The server checks it, on the agent's return, against how long each had been running.
 
 **Effect on other sections.** No check of §Server validation order changes. An older agent sends no such member and an older server ignores it. Status stays `Accepted`.
+
+## Amendment 2026-12-31 (ADR-0025): on Linux, the key is a file and the body speaks of the system
+
+**Status.** Proposed by Claude Code on 2026-12-31, with ADR-0025, and ratified by Manuel the same day ("Sí, a las 8", the eight being ADR-0025's Open questions).
+
+**What surfaced it.** ADR-0025 is the agent for Linux. This ADR leaves the key's storage there for later, and since the Amendment 2026-12-25, the second, it names Windows in what every body says.
+
+**The amendment.**
+
+- **§Enrollment, step 3.** "Linux keyring and macOS Keychain are deferred per ADR-0002 Rule 2" reads: on Linux the private key is a file with mode `0600`, in a folder `0700`, that the agent's account alone reads, on the server's disk and not encrypted. It is not storage that the system protects: root reads it, and so do the others that ADR-0025 §6 names, with what limits the damage. macOS's Keychain stays deferred.
+- **§Heartbeat and degraded mode, as the Amendment 2026-12-25, the second, has it.** On Linux, "how long Windows and the agent have been running" reads how long the system and the agent have, and "a shutdown of Windows" reads a shutdown of the system. How the agent there tells a stop from a shutdown is ADR-0025 §4.
+
+**Effect on other sections.** §Decision's "OS-backed local key storage" and the "OS-native protected stores" of §Consequences, *Positive*, are Windows'. On Linux the file's mode is what keeps the key from another ordinary account, which is what §Context, point 3, asks; an account that may give orders to Docker is the same as root there, and is not kept from it. The enrollment, the certificate, its renewal, its revocation and the mark of a copy (Amendment 2026-11-20) are the same on both systems. No check of the server's changes. Status stays `Accepted`.
 
 ## References
 

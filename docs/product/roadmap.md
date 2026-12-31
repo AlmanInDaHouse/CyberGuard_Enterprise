@@ -960,10 +960,20 @@ What the repository holds for it, and what it does not:
 - **People's data.** A server that others use has their data in its events: the notices and the records of
   [data protection](../operations/data-protection.md) come before its agent.
 
-The order, which he confirmed that day: the server first, with the Windows computers he already has, so that it
-runs for days on real use; the ADR and a first Linux agent (starts of programs, connections, logons by SSH); then
-the three servers, one at a time. The server is a fourth machine, for CyberGuard alone ("me parece bien un cuarto
-servidor solo para CyberGuard"), so that whoever enters one of the three cannot turn off what watches it.
+The server is a fourth machine, for CyberGuard alone ("me parece bien un cuarto servidor solo para CyberGuard"), so
+that whoever enters one of the three cannot turn off what watches it.
+
+**The order is ADR-0025's** (its §11), which he ratified that day ("Sí, a las 8"). It takes the place of the one he had
+confirmed first, in which the first Linux agent had the starts of programs and the connections already, and the three
+servers waited for them:
+
+1. **The server,** with the Windows computers he already has, so that it runs for days on real use.
+2. **The first Linux agent:** that a server is alive, who enters it by SSH and who uses sudo. Before it, the server
+   learns to tell Linux from Windows (SPEC-042), and the agent gets its SPEC, on what was read on 2026-12-31 on a
+   machine of each system. It goes on CyberGuard's own server and then, once it has been quiet there for a week, on
+   the three servers, one at a time. The first rules over those logons are ADR-0025's Open question 8.
+3. **The test of programs and connections** on a throwaway machine (ADR-0025 §10), and then an ADR of their own.
+4. **Programs and connections,** as that ADR decides.
 
 ## Out of this plan (post-MVP deferrals — not phases)
 
