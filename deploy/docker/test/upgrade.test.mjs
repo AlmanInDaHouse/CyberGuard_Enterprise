@@ -513,6 +513,10 @@ test("upgrade: both migration commands finish before writers restart, and a fail
       }
     };
     assertStopped();
+    // SPEC-042 §Operational §6: the older release's events have none of its columns, so the accounts' step
+    // below makes the AI's view with the platform before the migrations give it to the table.
+    compose(newer, ["exec", "-T", "clickhouse", "clickhouse-client", "--user", "cg_admin", "--password", readEnv(newer).get("CG_CH_ADMIN_PASSWORD"), "-q",
+      "ALTER TABLE cyberguard.cges_events DROP COLUMN platform, DROP COLUMN logon_service, DROP COLUMN logon_outcome, DROP COLUMN logon_target_user"]);
     ok("sh", ["-eu", "-c", command("backup")], { cwd: newer });
     const backups = readdirSync(join(newer, "backups"));
     assert.equal(backups.filter((f) => f.endsWith(".gpg")).length, 2);
@@ -580,6 +584,8 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     }
     assert.deepEqual(commandLineTold(asApi("cyberguard")), COMMAND_LINE_PLACES);
     assert.equal(clickhouse("cg_ai", "CG_CH_AI_PASSWORD", "cyberguard_ai", "SELECT count(process_command_line) FROM cges_events"), "1");
+    // platform_ac_010: made before the column was there, the view reads it once the migrations have run.
+    assert.equal(clickhouse("cg_ai", "CG_CH_AI_PASSWORD", "cyberguard_ai", "SELECT platform FROM cges_events"), "windows");
     assert.equal(clickhouse("cg_ai", "CG_CH_AI_PASSWORD", "cyberguard", "SELECT count() FROM cges_events"), "ACCESS_DENIED");
     assert.equal(asApi("cyberguard_api")("SELECT count() FROM cges_events"), "UNKNOWN_DATABASE");
     // Twice: a step changes nothing when it runs again. The step before it changes nothing after it.

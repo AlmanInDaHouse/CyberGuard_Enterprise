@@ -292,7 +292,7 @@ silences below. The heartbeats show as much while they are kept
 An event that ClickHouse refused to store is kept apart, whole, as its JSON text in base64, with
 its agent, org, sequence number, id, class and the error
 (`services/ingest/src/db/clickhouse-bootstrap.ts:199-215`). It is kept as long as its class's
-events are (`:274-277`), and a process event, whose text holds its command line and its user, 365
+events are (`:278-281`), and a process event, whose text holds its command line and its user, 365
 days at the most; only the server's administrator reads it.
 
 ## Retention as implemented
@@ -309,8 +309,8 @@ days at the most; only the server's administrator reads it.
 
 - The defaults and the bounds, 7 to 3650 days, are
   `services/ingest/src/db/clickhouse-bootstrap.ts:12-21`; the rules are ClickHouse time-to-live
-  rules per class (`:258-279`), applied to rows already stored when a period changes
-  (`:289-308`).
+  rules per class (`:262-283`), applied to rows already stored when a period changes
+  (`:293-312`).
 - ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
   (`docs/operations/data-protection.md:282`).
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,
