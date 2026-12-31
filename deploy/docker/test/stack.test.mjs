@@ -440,6 +440,14 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
     // which the administrator reads. (ClickHouse leaves system.tables, columns and databases
     // to every user, filtered to what that user may see.)
     assert.equal(clickhouse("cg_admin", adminPw, "SYSTEM FLUSH LOGS").status, 0);
+    // SPEC-023 Amendment 2026-12-31: each system log table that exists keeps seven days, one that a
+    // later image adds too. The flush above has made them all. A column of metric_log's is named after
+    // a TTL, so the clause is matched whole.
+    const tables = clickhouse("cg_admin", adminPw, "SELECT name, match(create_table_query, ' TTL (event|finish)_date \\\\+ toIntervalDay\\\\(7\\\\)') FROM system.tables WHERE database = 'system' AND engine LIKE '%MergeTree' ORDER BY name");
+    assert.equal(tables.status, 0, tables.stderr);
+    const kept = tables.stdout.trim().split("\n").map((line) => line.split("\t"));
+    assert.ok(kept.some(([name]) => name === "metric_log"), `the tables: ${tables.stdout}`);
+    assert.deepEqual(kept.filter(([, seven]) => seven !== "1").map(([name]) => name), [], "tables without seven days");
     for (const table of ["system.query_log", "system.text_log"]) {
       assert.equal(clickhouse("cg_admin", adminPw, `EXISTS TABLE ${table}`).stdout.trim(), "1", table);
       const r = clickhouse("cg_api", apiPw, `SELECT count() FROM ${table}`);
