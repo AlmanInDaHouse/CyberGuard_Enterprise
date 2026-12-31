@@ -826,6 +826,18 @@ So a status of 1 of `up --wait` does not say that the product is down. What says
 
 **Effect.** With no key, one container more runs at each start and ends. No published port and no value that an operator had set changes. *Discarded:* a wait for `ai-migrate` to end well, by which the AI could stop detection; and `restart: on-failure` for the sender with an exit code of 0, by which a sender that ended would not start again, and `up --wait` ends with 1 all the same.
 
+## Amendment 2026-12-31: every system log table of ClickHouse has a period
+
+**What surfaced it.** The preparation of the first installation on a real server, whose disk is of 80 GB. §Operational §4 says that the server keeps its system log tables for seven days and names four. The image's own configuration turns on others that the bundle never named, and gives most of them no period. Two of them write all the time: `metric_log` takes a row of 997 columns each second, and `asynchronous_metric_log` some six hundred rows each second. Measured on 2026-12-31 for 100 seconds on the bundle's ClickHouse with nothing connected to it, they took 144 KB and 24 KB on disk, merged; if a day went on like those seconds, some 140 MB a day, or 50 GB a year, for tables that nothing in the product reads. That day is an extrapolation from a short run, and a high one, since a larger part compresses better.
+
+**The amendment.** §Operational §4's sentence names every table. The server keeps each system log table that the image's configuration makes for seven days, by a time-to-live in the bundle's configuration: `query_log`, `query_thread_log`, `query_views_log`, `part_log`, `text_log`, `trace_log`, `metric_log`, `asynchronous_metric_log`, `error_log`, `processors_profile_log`, `asynchronous_insert_log`, `backup_log`, `blob_storage_log`, `s3queue_log`, `crash_log` and `opentelemetry_span_log`. The image kept `asynchronous_insert_log` for 3 days and `blob_storage_log` for 30; both take the same seven as the rest.
+
+**Acceptance criteria.** deploy_ac_007 gains one: once the logs are flushed, no table of the database `system` with an engine of the MergeTree family is without a time-to-live of seven days. It reads the tables that exist and not a list, so that a later image which adds one fails it.
+
+**Effect.** The data-protection document's row *ClickHouse's other system log tables* goes, and its row of four names them all; `security/data-inventory.md` cites the configuration's new lines. No variable is added. ClickHouse renames a system log table whose definition changed, and keeps the old one under a new name with its rows: an installation made before this change would keep them until its administrator drops them. There is none, since no version has been released and the laboratory's were taken down, so `upgrade.md` gains no step.
+
+**Decided by Claude Code.** Discarded: turning off the tables that nothing in the product reads, which would save the writes too; they are what tells why ClickHouse was slow or short of memory in the week before, and the first installations are when that is asked.
+
 ## References
 
 - ADR-0022, the Amendments 2026-10-19 of ADR-0001, ADR-0003, ADR-0004, ADR-0016 and ADR-0019, and the Amendments 2026-10-23 of ADR-0003 and ADR-0020; ADR-0010, ADR-0014, ADR-0015.
