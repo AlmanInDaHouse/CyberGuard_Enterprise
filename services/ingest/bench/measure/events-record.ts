@@ -10,7 +10,8 @@ import { createClient } from "@clickhouse/client";
 import type { Config } from "../../src/config.js";
 
 /** The columns of the view `cyberguard_ai.cges_events` (SPEC-039 §Data contracts §3), but for the
- *  org, the agent and the arrival, which the evaluation gives anew. */
+ *  org, the agent and the arrival, which the evaluation gives anew, and the platform (SPEC-042), whose
+ *  default is a recording's: Windows'. */
 export const RECORDED_COLUMNS = [
   "event_id",
   "class_uid",

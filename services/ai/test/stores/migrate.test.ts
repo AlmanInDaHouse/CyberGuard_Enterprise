@@ -7,13 +7,19 @@ import { afterEach, describe, expect, inject, test } from "vitest";
 import { loadMigrateConfig } from "../../src/db/config.js";
 import { MIGRATION_LOCK_KEY, migrateFatalLine, runMigrations } from "../../src/db/migrate.js";
 import { type Database, PASSWORDS, RETENTION, freshDatabase } from "./helpers/backends.js";
-import { DAY, insertText } from "./helpers/rows.js";
+import { DAY, insertMark, insertText } from "./helpers/rows.js";
 
 // The one-shot `ai-migrate` (SPEC-039 §Data contracts §2 and §5, §Operational §12), run as
 // `cg_ai_owner` on a database as the bundle's initialisation leaves it.
 
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const MIGRATIONS = ["0001_schema", "0002_retention", "0003_runtime_grants", "0004_ended_switch"];
+const MIGRATIONS = [
+  "0001_schema",
+  "0002_retention",
+  "0003_runtime_grants",
+  "0004_ended_switch",
+  "0005_other_platform",
+];
 
 let db: Database | undefined;
 afterEach(async () => {
@@ -164,6 +170,31 @@ describe("the migrations", () => {
     expect(await ofTheCursors()).toEqual([]);
     for (let i = 0; i < 2; i += 1) await up(owner);
     expect(await named()).toEqual(whole);
+  });
+
+  test("0005_other_platform, back and forth: its down takes the reason and its marks away, its up gives it back, the other marks stay, and each can run twice", async () => {
+    const on = await empty();
+    await run(on);
+    const whole = await shape(on);
+    const ai = on.as("cg_ai");
+    const reasons = async () =>
+      (
+        await ai.query<{ reason: string }>("SELECT reason FROM event_marks ORDER BY reason")
+      ).rows.map((row) => row.reason);
+    await insertMark(ai, { org: "a", reason: "cut" });
+    await insertMark(ai, { org: "a", reason: "other_platform" });
+    const { up, down } = await import("../../src/db/migrations/0005_other_platform.js");
+    const pool = on.as("cg_ai_owner");
+    const owner = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
+    for (let i = 0; i < 2; i += 1) await down(owner);
+    expect(await reasons()).toEqual(["cut"]);
+    await expect(insertMark(ai, { org: "a", reason: "other_platform" })).rejects.toMatchObject({
+      constraint: "event_marks_reason",
+    });
+    for (let i = 0; i < 2; i += 1) await up(owner);
+    await insertMark(ai, { org: "a", reason: "other_platform" });
+    expect(await reasons()).toEqual(["cut", "other_platform"]);
+    expect(await shape(on)).toEqual(whole);
   });
 
   test("the command waits for the lock another session holds, then migrates and exits 0", async () => {

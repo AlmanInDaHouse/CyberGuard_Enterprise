@@ -33,7 +33,8 @@ const named = (text: string) =>
   text.replace(/\b(?:cg_ai[a-z_]*|cyberguard_ai)\b/g, (name) => `t_${name}_${SUFFIX}`);
 const AI_DB = named("cyberguard_ai");
 
-/** The columns §Data contracts §3 lists. Written here: no workflow runs on a change to a SPEC alone. */
+/** The columns §Data contracts §3 lists, and SPEC-042's `platform` (its §Data contracts §6). Written here:
+ *  no workflow runs on a change to a SPEC alone. */
 const COLUMNS = [
   "org_id",
   "agent_id",
@@ -67,6 +68,7 @@ const COLUMNS = [
   "status_detail",
   "auth_protocol",
   "src_hostname",
+  "platform",
 ];
 
 /** The statements of the bundle's `10-users.sh` for the AI, as this run's. */
@@ -149,7 +151,7 @@ afterAll(async () => {
 });
 
 test("triage_ac_004: cg_ai reads every column of its view, and the three classes alone", async () => {
-  expect(COLUMNS).toHaveLength(32);
+  expect(COLUMNS).toHaveLength(33);
   expect(
     await answer(
       user,

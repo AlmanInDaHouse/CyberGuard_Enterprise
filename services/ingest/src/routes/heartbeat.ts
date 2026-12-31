@@ -89,6 +89,17 @@ function stringNanosToChDateTime(nanos: string): string {
 }
 
 /**
+ * Whether an agent of `platform` may send `event` (SPEC-042 §Data contracts §3): one of `linux` the
+ * logons of Linux alone, one of `windows` all but those, and any other nothing. A user of digits
+ * alone is an account of Linux: Windows' is a SID.
+ */
+function maySend(platform: AgentPlatform, event: CgesEvent): boolean {
+  const linuxLogon = event.class_uid === 3002 && event.service !== undefined;
+  if (platform !== "windows") return platform === "linux" && linuxLogon;
+  return !linuxLogon && !(event.class_uid === 3002 && /^[0-9]+$/.test(event.user.uid));
+}
+
+/**
  * One `cges_events` row for one events[] element, by its class (SPEC-019 §Data
  * contracts). A Process Activity row sets the process columns, its line, its user's SID and
  * the three markers among them (SPEC-021 §Data contracts §4); a marker its element lacks is
@@ -107,7 +118,10 @@ function cgesEventRow(
 ): Record<string, unknown> {
   if (cgesEvent.class_uid === 3002) {
     // SPEC-020 §Data contracts: the process columns without a default are set
-    // empty; the source's address goes to src_ip, beside SPEC-019's.
+    // empty; the source's address goes to src_ip, beside SPEC-019's. A logon of Linux has
+    // three columns of its own, and none of Windows' codes, token or host name (SPEC-042
+    // §Data contracts §4).
+    const ofLinux = cgesEvent.service !== undefined;
     return {
       agent_id: agentId,
       org_id: orgId,
@@ -124,12 +138,15 @@ function cgesEventRow(
       user_domain: cgesEvent.user.domain,
       logon_type_id: cgesEvent.logon_type_id,
       status_id: cgesEvent.status_id,
-      status_code: cgesEvent.status_id === 2 ? cgesEvent.status_code : "",
-      status_detail: cgesEvent.status_id === 2 ? cgesEvent.status_detail : "",
+      status_code: cgesEvent.status_code ?? "",
+      status_detail: cgesEvent.status_detail ?? "",
       auth_protocol: cgesEvent.auth_protocol,
       auth_protocol_id: cgesEvent.auth_protocol_id,
-      src_hostname: cgesEvent.src_endpoint?.hostname ?? "",
-      elevated_token: cgesEvent.status_id === 1 ? (cgesEvent.cg_elevated_token ?? null) : null,
+      src_hostname: ofLinux ? "" : (cgesEvent.src_endpoint?.hostname ?? ""),
+      elevated_token: cgesEvent.cg_elevated_token ?? null,
+      logon_service: cgesEvent.service?.name ?? "",
+      logon_outcome: ofLinux ? (cgesEvent.cg_logon_outcome ?? "") : "",
+      logon_target_user: ofLinux ? (cgesEvent.cg_target_user?.name ?? "") : "",
       time: stringNanosToChDateTime(cgesEvent.time),
     };
   }
@@ -261,9 +278,9 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     if (checked === null) return reply;
     const { row, presented } = checked;
 
-    // SPEC-042 §Data contracts §3: an agent sends the events its platform may, which are none yet
-    // but for `windows`. One it may not refuses the request whole, before anything is written.
-    const refused = row.enrolled_platform === "windows" ? undefined : env.body.events[0];
+    // SPEC-042 §Data contracts §3: an agent sends the events its platform may. One it may not refuses
+    // the request whole, before anything is written.
+    const refused = env.body.events.find((event) => !maySend(row.enrolled_platform, event));
     if (refused !== undefined) {
       req.log.warn(
         {

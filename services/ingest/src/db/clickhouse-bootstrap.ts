@@ -179,12 +179,16 @@ export async function bootstrapClickHouseTables(
   });
   await expireCommandLine(ch);
 
-  // SPEC-042 §Data contracts §2 — the platform the event's agent enrolled as, by the same idempotent
-  // ALTER. Every row stored before is of Windows, and reads so with no part of the table rewritten.
+  // SPEC-042 §Data contracts §2 and §4 — the platform the event's agent enrolled as, and the service,
+  // the outcome and the target of a Linux logon, '' in every other row, by the same idempotent ALTER.
+  // Every row stored before is of Windows, and reads so with no part of the table rewritten.
   await ch.command({
     query: `
       ALTER TABLE cges_events
-        ADD COLUMN IF NOT EXISTS platform String DEFAULT 'windows'
+        ADD COLUMN IF NOT EXISTS platform          String DEFAULT 'windows',
+        ADD COLUMN IF NOT EXISTS logon_service     String DEFAULT '',
+        ADD COLUMN IF NOT EXISTS logon_outcome     String DEFAULT '',
+        ADD COLUMN IF NOT EXISTS logon_target_user String DEFAULT ''
     `,
   });
 

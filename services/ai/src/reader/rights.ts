@@ -88,15 +88,25 @@ const lacks = (right: string, on: string): string =>
 
 /** ClickHouse's codes for a refusal: no such user or password, no right, no such view or database. */
 const CH_REFUSED = new Set(["516", "497", "60", "81"]);
+/** And for a name that the view does not have. */
+const CH_NO_COLUMN = "47";
 
+/** Asks for every column that the view has, and by its name for the one that a view of before
+ *  SPEC-042 lacks: without it the reader would not know a Linux event from one of Windows. */
 export async function checkClickHouse(ch: ClickHouseClient): Promise<void> {
   try {
-    const result = await ch.query({ query: "SELECT * FROM cges_events LIMIT 0" });
+    const result = await ch.query({ query: "SELECT *, platform FROM cges_events LIMIT 0" });
     await result.text();
   } catch (err) {
-    if (!CH_REFUSED.has(codeOf(err))) throw err;
+    const code = codeOf(err);
+    if (code === CH_NO_COLUMN) {
+      throw new MissingRightError(
+        `the view cges_events of AI_CH_DB lacks the column platform (${code}): the upgrade's step that adds it was not run`,
+      );
+    }
+    if (!CH_REFUSED.has(code)) throw err;
     throw new MissingRightError(
-      `the account of AI_CH_USER lacks SELECT on the view cges_events of AI_CH_DB (${codeOf(err)})`,
+      `the account of AI_CH_USER lacks SELECT on the view cges_events of AI_CH_DB (${code})`,
     );
   }
 }

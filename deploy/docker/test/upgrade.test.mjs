@@ -2,11 +2,11 @@
 // stopped through both migrations. Exercise the runbook, using the current
 // images in two directories; this is not evidence for a future version pair.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { cpSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { buildPassedImage, removeImage, stackOf, startVendor, until, writeKey } from "./ai-stack.mjs";
+import { buildPassedImage, makeStack, removeImage, stackOf, startVendor, until, writeKey } from "./ai-stack.mjs";
 import {
   API_EXCLUDED_COLUMNS,
   COMMAND_LINE_PLACES,
@@ -15,6 +15,7 @@ import {
   clickhouseAnswer,
   commandLineTold,
   copyBundle,
+  enrolledAgent,
   freePort,
   makeDashboardTls,
   ok,
@@ -86,14 +87,20 @@ function withoutAi(dir) {
   rewrite("setup.sh", (text) => text.replaceAll(/ ?\bCG_(PG|CH)_AI_[A-Z_]+/g, ""));
   rewrite("clickhouse/initdb/10-users.sh", (text) => dropLines(text.replace(/^  # The accounts of the AI's reader [\s\S]*?^SQL\n/m, "")));
 }
+/** `text`, 10-users.sh, as the version before SPEC-042's part B has it: the AI's view has no platform. */
+function withoutPlatform(text) {
+  const older = text.replaceAll(", platform\n", "\n").replace(", platform String\n", "\n");
+  assert.doesNotMatch([...older.matchAll(/<<SQL\n([\s\S]*?)SQL\n/g)].map((m) => m[1]).join(""), /platform/);
+  return older;
+}
 const columnsOf = (list) => list.split(",").map((column) => column.trim());
-/** The columns of cg_ai's view, as SPEC-039 §Data contracts §3 lists them. Written here: no workflow runs on
- *  a change to a SPEC alone. */
+/** The columns of cg_ai's view, as SPEC-039 §Data contracts §3 lists them, and SPEC-042's `platform` (its
+ *  §Data contracts §6). Written here: no workflow runs on a change to a SPEC alone. */
 const AI_COLUMNS = columnsOf(`org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at, process_pid, process_uid,
   process_name, image_file_name, process_parent_pid, process_command_line, process_user_uid,
   process_cmd_line_redacted, process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction, user_uid, user_name, user_domain,
-  logon_type_id, status_id, status_code, status_detail, auth_protocol, src_hostname`);
+  logon_type_id, status_id, status_code, status_detail, auth_protocol, src_hostname, platform`);
 
 const install = readFileSync(join(REPO, "docs/operations/install.md"), "utf8").replaceAll("\r", "");
 const configuration = readFileSync(join(REPO, "docs/operations/configuration.md"), "utf8").replaceAll("\r", "");
@@ -392,7 +399,7 @@ test("triage_ac_019: the step of the AI's accounts comes after the backup and be
 });
 
 test("triage_ac_004: cg_ai's view has the columns of SPEC-039, and the statements of the api's are not its", () => {
-  assert.equal(AI_COLUMNS.length, 32);
+  assert.equal(AI_COLUMNS.length, 33);
   const [granted] = aiInitialisation.flatMap((s) => /^GRANT SELECT\(([^)]*)\) ON cyberguard\.cges_events TO cg_ai_view;$/.exec(s)?.[1] ?? []);
   assert.deepEqual(columnsOf(granted), AI_COLUMNS);
   const view = aiInitialisation.map((s) => /^CREATE VIEW IF NOT EXISTS cyberguard_ai\.cges_events \(\n([\s\S]*)\n\) DEFINER = cg_ai_view SQL SECURITY DEFINER AS SELECT\n([\s\S]*)\nFROM cyberguard\.cges_events;$/.exec(s)).find(Boolean);
@@ -401,6 +408,26 @@ test("triage_ac_004: cg_ai's view has the columns of SPEC-039, and the statement
   assert.deepEqual(columnsOf(view[2]), AI_COLUMNS, "the columns it selects");
   assert.deepEqual(aiInitialisation.filter((s) => /cg_api|cyberguard_api|cg_ingest/.test(s)), []);
   assert.deepEqual(initialisation.filter((s) => /cg_ai|cyberguard_ai/.test(s)), []);
+});
+
+test("platform_ac_010: the step of the AI's view is the grant and the view of a new installation, after the accounts' step and before the start", () => {
+  const text = document.replaceAll("\r", "");
+  const step = statementsOf(/<<'SQL'\n([\s\S]*)SQL\n$/.exec(command("clickhouse-ai-platform"))[1]);
+  const view = aiInitialisation.find((s) => s.startsWith("CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events "));
+  assert.deepEqual(step, [
+    "GRANT SELECT(platform) ON cyberguard.cges_events TO cg_ai_view;",
+    view.replace("CREATE VIEW IF NOT EXISTS", "CREATE OR REPLACE VIEW"),
+  ]);
+  const steps = section(text, "### Steps a release adds");
+  const order = ["ai-clickhouse", "clickhouse-api-lines", "clickhouse-ai-platform", "clickhouse-ai-platform-check"].map((id) => steps.indexOf(`<!-- upgrade: ${id} -->`));
+  assert.ok(order.every((at) => at > 0), JSON.stringify(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  // What its check prints, and the accounts' step's: ClickHouse sorts the columns.
+  const granted = `\nGRANT SELECT(${[...AI_COLUMNS].sort().join(", ")}) ON cyberguard.cges_events TO cg_ai_view\n`;
+  assert.equal(text.split(granted).length, 3);
+  // The line it says that the reader ends with is the reader's own.
+  const line = /throw new MissingRightError\(\s*`(the view [^`]+)`/.exec(readFileSync(join(REPO, "services/ai/src/reader/rights.ts"), "utf8"))[1];
+  assert.ok(section(steps, "#### The AI's reader reads the platform of an event").includes(`\`cg-ai: fatal: ${line.replace("${code}", "47")}\``), line);
 });
 
 test("triage_ac_019: the older bundle of the test below has nothing of the AI, and the runbook's order is the one it runs", () => {
@@ -583,6 +610,10 @@ test("upgrade: both migration commands finish before writers restart, and a fail
       assert.equal(asApi("cyberguard_api")("SELECT process_command_line FROM cges_events"), "UNKNOWN_IDENTIFIER");
       assert.equal(asApi("cyberguard_api")("SELECT process_user_uid FROM process_command_lines"), "UNKNOWN_IDENTIFIER");
     }
+    // platform_ac_010: the accounts' step made the AI's view with the platform, and the view's own changes nothing.
+    assert.equal(ok("sh", ["-eu", "-c", command("clickhouse-ai-platform")], { cwd: newer }), "");
+    const platform = ok("sh", ["-eu", "-c", command("clickhouse-ai-platform-check")], { cwd: newer });
+    assert.ok(document.replaceAll("\r", "").includes(`\n${platform}\n`), platform);
     assertStopped();
     ok("sh", ["-c", command("start")], { cwd: newer });
     for (const service of ["ingest", "api", "dashboard", "proxy"]) {
@@ -615,5 +646,84 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     run("docker", ["compose", "--profile", "ai", "down", "-v", "--remove-orphans"], { cwd: newer });
     if (passed) removeImage(passed);
     run("docker", ["compose", "down", "-v", "--remove-orphans"], { cwd: older });
+  }
+});
+
+// SPEC-042 §Operational §6. The images are this commit's: the version before is its initialisation of
+// ClickHouse, and the stores with what its migrations did not have taken away.
+test("platform_ac_010: a server as the version before left it goes on after the migrations alone, and the AI's reader after its step", {
+  skip: !(IS_ROOT && process.env.CG_TEST_STACK === "1") && "set CG_TEST_STACK=1 as POSIX root",
+  timeout: 15 * 60_000,
+}, async () => {
+  const stack = await makeStack();
+  const block = (id) => ok("sh", ["-eu", "-c", command(id)], { cwd: stack.dir, env: stack.env });
+  const platforms = () => stack.clickhouse("SELECT DISTINCT platform FROM cyberguard.cges_events ORDER BY platform");
+  const base = (class_uid) => ({ event_id: randomUUID(), class_uid, activity_id: 1, time: String(BigInt(Date.now()) * 1_000_000n) });
+  const processStart = () => {
+    const e = base(1007);
+    return { ...e, process: { pid: 4321, uid: `probe:${e.time}`, name: "probe.exe", created_time: e.time, parent_pid: 4, command_line: "probe.exe", image_file_name: "C:\\Probe\\probe.exe" } };
+  };
+  let vendor;
+  let passed;
+  try {
+    writeFileSync(join(stack.dir, "clickhouse/initdb/10-users.sh"), withoutPlatform(users));
+    stack.up();
+    await stack.createAdmin();
+    await stack.signIn();
+    const before = await stack.detects();
+    const windows = await enrolledAgent(stack.composeOk, stack.ports);
+    assert.equal((await windows([processStart()])).status, 200);
+    block("stop");
+    stack.clickhouse("ALTER TABLE cyberguard.cges_events DROP COLUMN platform, DROP COLUMN logon_service, DROP COLUMN logon_outcome, DROP COLUMN logon_target_user");
+    stack.psql(`ALTER TABLE ingest.agents DROP COLUMN enrolled_platform; DELETE FROM ingest.kysely_migration WHERE name >= '0019';
+      ALTER TABLE ai.event_marks DROP CONSTRAINT event_marks_reason; DELETE FROM ai.ai_kysely_migration WHERE name >= '0005'`);
+
+    // The migrations alone: detection and the heartbeats go on, and what was there is of Windows.
+    for (const id of ["migrate", "ai-migrate"]) block(id);
+    assert.equal(platforms(), "windows");
+    assert.equal(stack.psql("SELECT DISTINCT enrolled_platform FROM ingest.agents"), "windows");
+    block("start");
+    stack.healthy();
+    assert.equal((await windows([processStart()])).status, 200);
+    const after = await stack.detects();
+    assert.equal(platforms(), "windows");
+
+    // Without the step, the reader ends with the line that names what it lacks, and nothing else does.
+    [vendor, passed] = [await startVendor(), buildPassedImage()];
+    stack.useImage(passed);
+    writeKey(stack.dir, vendor);
+    block("ai-start");
+    vendor.join(`${stack.project}_ai-net`);
+    const says = () => `${stack.logs("ai")}\n${stack.logs("ai-out")}`;
+    await until(() => stack.logs("ai").includes("cg-ai: fatal: the view cges_events of AI_CH_DB lacks the column platform (47)"), 90, says);
+    stack.turnOn();
+    const unread = stack.quietEvent();
+    for (const detected of [before, after]) await stack.pagesOpen(detected);
+    stack.healthy();
+    assert.equal(stack.markOf(unread), "");
+
+    // With it, twice, the rights are a new installation's, and Docker starts the reader again by itself.
+    for (let i = 0; i < 2; i++) {
+      assert.equal(block("clickhouse-ai-platform"), "");
+      const rights = block("clickhouse-ai-platform-check");
+      assert.ok(document.replaceAll("\r", "").includes(`\n${rights}\n`), rights);
+    }
+    assert.match(await stack.marked(unread, 180), /^rated\|low\|$/);
+
+    // An agent of Linux: its logon is stored, and the AI leaves it out and says so.
+    const linux = await enrolledAgent(stack.composeOk, stack.ports, "linux");
+    const logon = {
+      ...base(3002), category_uid: 3, status_id: 2, user: { uid: "-", name: "<withheld>", domain: "-" }, service: { name: "ssh" },
+      logon_type_id: 10, auth_protocol: "password", auth_protocol_id: 99, src_endpoint: { ip: "203.0.113.24" }, cg_logon_outcome: "no_such_account",
+    };
+    assert.equal((await linux([logon])).status, 200);
+    assert.equal((await linux([processStart()])).status, 400);
+    assert.equal(platforms(), "linux\nwindows");
+    await until(() => stack.markOf(logon.event_id) === "not_rated||other_platform", 60, () => `'${stack.markOf(logon.event_id)}'\n${says()}`);
+    stack.healthy();
+  } finally {
+    vendor?.stop();
+    stack.down();
+    if (passed) removeImage(passed);
   }
 });

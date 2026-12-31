@@ -1,18 +1,12 @@
 import { afterAll, beforeAll, expect, inject, test } from "vitest";
 import type { Config } from "../src/config.js";
-import { issueToken } from "./helpers/db.js";
-import { EVENT_TEXTS, storedRows, wireEvents } from "./helpers/platform.js";
+import { EVENT_TEXTS, enrolledAs, storedRows, wireEvents } from "./helpers/platform.js";
 import { type RenewHarness, agentRow, errorOf, startRenewHarness } from "./helpers/renew.js";
 import { channelRow, commandState, heartbeat } from "./helpers/response.js";
-import {
-  type AgentIdentity,
-  buildSignedEnvelope,
-  enroll,
-  postHeartbeat,
-} from "./helpers/test-client.js";
+import { type AgentIdentity, buildSignedEnvelope, postHeartbeat } from "./helpers/test-client.js";
 
-// SPEC-042 platform_ac_006 (a platform it does not know), part A, with §Data contracts §3's row of
-// `linux` until part B and §Operational §1's order of the checks. An agent that enrolls with any
+// SPEC-042 platform_ac_006 (a platform it does not know), part A, with the events of Windows that an
+// agent of `linux` may not send (§Data contracts §3) and §Operational §1's order of the checks. An agent that enrolls with any
 // text but `windows` or `linux` is `other`: its heartbeats are taken and move its `last_seen`, and a
 // request of its with an event is refused whole, with the reason in the log and nothing of the
 // event. The check comes after the signature and before anything is written.
@@ -28,9 +22,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await harness?.close();
 });
-
-const enrolledAs = async (platform: string): Promise<AgentIdentity> =>
-  enroll(harness.enrollUrl, await issueToken(config), { platform });
 
 const lastSeen = async (identity: AgentIdentity): Promise<number | undefined> =>
   ((await agentRow(config, identity.agentId))?.last_seen as Date | null)?.getTime();
@@ -92,16 +83,16 @@ test.each([
 ])(
   "platform_ac_006: an agent that enrolls as %s is other: seen alive, and any event refused",
   async (_name, text) => {
-    await heardAndRefused(await enrolledAs(text), "other");
+    await heardAndRefused(await enrolledAs(harness, config, text), "other");
   },
 );
 
-test("platform_ac_006: an agent that enrolls as linux is seen alive, and until part B any event of its is refused", async () => {
-  await heardAndRefused(await enrolledAs("linux"), "linux");
+test("platform_ac_006: an agent that enrolls as linux is seen alive, and each event of Windows' that it sends is refused", async () => {
+  await heardAndRefused(await enrolledAs(harness, config, "linux"), "linux");
 });
 
 test("platform_ac_006: a refused request writes nothing of the response channel, and spends its nonce", async () => {
-  const identity = await enrolledAs("macos");
+  const identity = await enrolledAs(harness, config, "macos");
   const post = (envelope: Record<string, unknown>, tamperSignature = false) =>
     postHeartbeat(harness.heartbeatUrl, {
       caCertPem: harness.caCertPem,

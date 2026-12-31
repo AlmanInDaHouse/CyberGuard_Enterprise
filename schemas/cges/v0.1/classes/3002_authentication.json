@@ -64,6 +64,29 @@
     "cg_elevated_token": {
       "type": "boolean",
       "description": "CGES extension (ADR-0006, ADR-0019 §4): whether the logon's token is elevated (Windows ElevatedToken). Present on successful logons whose source carries it; OCSF 1.3 maps no field to it."
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 }
+      },
+      "required": ["name"],
+      "description": "OCSF's name for the service that was logged on to: 'ssh' or 'sudo' on Linux (SPEC-042 §Data contracts §4). A logon of Windows has none."
+    },
+    "cg_logon_outcome": {
+      "type": "string",
+      "enum": ["no_such_account", "wrong_credential", "not_allowed", "unknown"],
+      "description": "CGES extension (ADR-0006, SPEC-042 §Data contracts §4): why a logon of Linux was refused. Present on its refusals alone; Windows' are in status_code and status_detail."
+    },
+    "cg_target_user": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 }
+      },
+      "required": ["name"],
+      "description": "CGES extension (ADR-0006, SPEC-042 §Data contracts §4): the account that a use of sudo turns into; '-' when it is not known, '<withheld>' when the server does not have it."
     }
   },
   "required": ["category_uid", "class_uid", "activity_id", "user"]

@@ -84,8 +84,10 @@ SQL
   #                profile, cg_ai_limits: a query's time is 60 s, as the default and the maximum.
   #   cg_ai_view   the view's user, as whom nobody signs in. SELECT on the columns the triage
   #                reads: unlike the api's, a process's command line and user, and the markers
-  #                beside them. Rows of classes 1007, 4001 and 3002 alone. Its settings profile,
-  #                cg_ai_view_limits, fixes the two settings cg_api_view_limits fixes.
+  #                beside them; and the platform of the event's agent, by which the reader leaves
+  #                Linux out (SPEC-042 §Data contracts §6). Rows of classes 1007, 4001 and 3002
+  #                alone. Its settings profile, cg_ai_view_limits, fixes the two settings
+  #                cg_api_view_limits fixes.
   clickhouse-client --host 127.0.0.1 --multiquery <<SQL
 CREATE DATABASE IF NOT EXISTS cyberguard_ai;
 CREATE USER IF NOT EXISTS cg_ai_view IDENTIFIED WITH sha256_hash BY '0000000000000000000000000000000000000000000000000000000000000000' HOST NONE;
@@ -98,7 +100,7 @@ GRANT SELECT(
   process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, src_hostname
+  auth_protocol, src_hostname, platform
 ) ON cyberguard.cges_events TO cg_ai_view;
 CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
   org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
@@ -111,7 +113,7 @@ CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
   net_protocol String, net_direction String,
   user_uid String, user_name String, user_domain String, logon_type_id UInt8,
   status_id UInt8, status_code String, status_detail String,
-  auth_protocol String, src_hostname String
+  auth_protocol String, src_hostname String, platform String
 ) DEFINER = cg_ai_view SQL SECURITY DEFINER AS SELECT
   org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
   process_pid, process_uid, process_name, image_file_name, process_parent_pid,
@@ -119,7 +121,7 @@ CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
   process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, src_hostname
+  auth_protocol, src_hostname, platform
 FROM cyberguard.cges_events;
 CREATE USER IF NOT EXISTS cg_ai IDENTIFIED WITH sha256_hash BY '$ai_hash' DEFAULT DATABASE cyberguard_ai SETTINGS readonly = 2;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_ai_limits SETTINGS max_execution_time = 60 MAX 60 TO cg_ai;

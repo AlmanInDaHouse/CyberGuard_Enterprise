@@ -27,6 +27,8 @@ const refusedBy = (p: Promise<unknown>): Promise<string | null | undefined> =>
 
 /** SPEC-038 §Data contracts §2's five, which have no text. */
 const NOT_SENT = ["cut", "unavailable", "too_long", "not_closed", "filter_failed"];
+/** The reader's own, for an event that the filter is not asked about (SPEC-042 §Data contracts §6). */
+const NOT_ASKED = "other_platform";
 /** Those of a text that was made and got no rating. */
 const NOT_RATED = [
   "refused_by_sender",
@@ -57,12 +59,14 @@ describe("the schema ai", () => {
   });
 
   test("the reasons are the contract's and no other", async () => {
-    for (const reason of [...NOT_SENT, ...NOT_RATED]) await insertMark(ai, { org: "a", reason });
+    for (const reason of [...NOT_SENT, NOT_ASKED, ...NOT_RATED]) {
+      await insertMark(ai, { org: "a", reason });
+    }
     for (const reason of NOT_RATED) await insertText(ai, { org: "a", reason });
     expect(await refusedBy(insertMark(ai, { org: "a", reason: "other" }))).toBe(
       "event_marks_reason",
     );
-    for (const reason of [...NOT_SENT, "other"]) {
+    for (const reason of [...NOT_SENT, NOT_ASKED, "other"]) {
       expect(await refusedBy(insertText(ai, { org: "a", reason }))).toBe("texts_reason");
     }
   });

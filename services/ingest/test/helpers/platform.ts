@@ -1,8 +1,14 @@
+import { expect } from "vitest";
 import type { Config } from "../../src/config.js";
+import { issueToken } from "./db.js";
+import type { LogLine, RenewHarness } from "./renew.js";
+import { heartbeat } from "./response.js";
+import { type AgentIdentity, enroll } from "./test-client.js";
 import { withChClient } from "./throwaway.js";
 
-// SPEC-042 — what an agent of Windows sends, one element of each shape the wire takes, and what the
-// store holds of an agent. The addresses are of the documentation ranges and the account is made up.
+// SPEC-042 — what an agent of Windows sends, one element of each shape the wire takes; what one of
+// Linux sends, a logon by SSH and a use of sudo; and what the store holds of an agent. The addresses
+// are of the documentation ranges and the accounts are made up.
 
 /** An `events[]` element. */
 export type WireEvent = Record<string, unknown> & { event_id: string; class_uid: number };
@@ -15,6 +21,8 @@ export const EVENT_TEXTS = [
   "PLATFORM-WS",
   "192.0.2.42",
   "198.51.100.42",
+  "platform.linux",
+  "platform.target",
 ] as const;
 
 /** A process, a connection, a logon that succeeded and one that failed, a minute old. */
@@ -68,6 +76,59 @@ export function wireEvents(): WireEvent[] {
   ];
 }
 
+/** What the three classes' elements share, a minute old, with an id of its own. */
+const linuxBase = () => ({
+  event_id: globalThis.crypto.randomUUID(),
+  class_uid: 3002,
+  category_uid: 3,
+  activity_id: 1,
+  time: String(BigInt(Date.now() - 60_000) * 1_000_000n),
+  user: { uid: "1000", name: "platform.linux", domain: "-" },
+});
+
+/** A logon by SSH that was accepted, as SPEC-042 §Data contracts §4 writes it. */
+export function sshLogon(members: Record<string, unknown> = {}): WireEvent {
+  return {
+    ...linuxBase(),
+    status_id: 1,
+    service: { name: "ssh" },
+    logon_type_id: 10,
+    auth_protocol: "publickey",
+    auth_protocol_id: 99,
+    src_endpoint: { ip: "192.0.2.42" },
+    ...members,
+  };
+}
+
+/** One that was refused, for a wrong password unless it says another word. */
+export const sshRefusal = (members: Record<string, unknown> = {}): WireEvent =>
+  sshLogon({
+    status_id: 2,
+    auth_protocol: "password",
+    cg_logon_outcome: "wrong_credential",
+    ...members,
+  });
+
+/** A use of sudo that was accepted. */
+export function sudoUse(members: Record<string, unknown> = {}): WireEvent {
+  return {
+    ...linuxBase(),
+    status_id: 1,
+    service: { name: "sudo" },
+    logon_type_id: 99,
+    auth_protocol: "-",
+    auth_protocol_id: 0,
+    cg_target_user: { name: "platform.target" },
+    ...members,
+  };
+}
+
+/** `event` without the member `name`. */
+export function without(event: WireEvent, name: string): WireEvent {
+  const { [name]: _omitted, ...rest } = event;
+  return rest as WireEvent;
+}
+
 /** The platforms of the agent's stored events, each once. */
 export async function storedPlatforms(config: Config, agentId: string): Promise<string[]> {
   return withChClient(config, config.INGEST_CH_DB, async (ch) => {
@@ -95,4 +156,39 @@ export async function storedRows(
     });
     return rs.json<Record<string, unknown>>();
   });
+}
+
+/** An agent that said `platform` when it enrolled. */
+export const enrolledAs = async (
+  harness: RenewHarness,
+  config: Config,
+  platform: string,
+): Promise<AgentIdentity> => enroll(harness.enrollUrl, await issueToken(config), { platform });
+
+/**
+ * Asserts that a request of the agent's with `events` is refused whole: `400`, nothing of it stored,
+ * the good events among them included, and nothing of an event in the log. The agent has stored
+ * nothing before. Returns the log's one line of the refusal.
+ */
+export async function refusedWhole(
+  harness: RenewHarness,
+  config: Config,
+  identity: AgentIdentity,
+  events: WireEvent[],
+): Promise<LogLine> {
+  const from = harness.logs.length;
+  expect(await heartbeat(harness, identity, { events })).toEqual({
+    status: 400,
+    body: { error: "invalid_request" },
+  });
+  expect(await storedRows(config, "cges_events", identity.agentId)).toEqual([]);
+  expect(await storedRows(config, "heartbeats", identity.agentId)).toEqual([]);
+  const lines = harness.logs.slice(from);
+  const logged = JSON.stringify(lines);
+  for (const text of [...EVENT_TEXTS, ...events.map((e) => e.event_id)]) {
+    expect(logged, text).not.toContain(text);
+  }
+  const refusals = lines.filter((line) => line.msg === "heartbeat rejected");
+  expect(refusals).toHaveLength(1);
+  return refusals[0] as LogLine;
 }
