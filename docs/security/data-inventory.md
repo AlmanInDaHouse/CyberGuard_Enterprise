@@ -107,8 +107,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | Column | What it holds | Source |
 |---|---|---|
 | `agent_id` | The agent the server assigned at enrollment | The server, from the agent's client certificate |
-| `org_id` | The organisation; always `default` in the MVP, which has one org (`docs/security/threat-model.md:305`) | The server, from the agent's row |
-| `platform` | The platform the agent enrolled as. Always `windows` in this version, which takes no event from an agent that enrolled as another (SPEC-042 §Data contracts §3) | The server, from the agent's row |
+| `org_id`, `platform` | The organisation; always `default` in the MVP, which has one org (`docs/security/threat-model.md:305`). The platform the agent enrolled as; always `windows` in this version, which takes no event from an agent that enrolled as another (SPEC-042 §Data contracts §3) | The server, from the agent's row |
 | `event_id` | A UUIDv7 the agent generates when it captures the event | The agent |
 | `class_uid`, `activity_id` | The class and the activity, below | The agent |
 | `time` | The event's time, in nanoseconds, as the endpoint's clock gave it | The source's timestamp |
@@ -239,8 +238,7 @@ What the agent leaves out before anything leaves the endpoint
 | Datum | Where it is stored | Retention |
 |---|---|---|
 | Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:47-59`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
-| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:459-466`) | No period |
-| The platform the agent said when it enrolled: `windows`, `linux`, or `other` for any other text. Nothing changes it later. The server takes events from an agent that enrolled as `windows`, and from another its heartbeats alone; one that says another platform afterwards is named in ingest's log | The agent's row in Postgres (`enrolled_platform`) | No period |
+| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat; and, apart, the platform it said when it enrolled: `windows`, `linux`, or `other` for any other text. Nothing changes that one later: the server takes events from an agent that enrolled as `windows`, and from another its heartbeats alone, and ingest's log names an agent that says another platform in a heartbeat it takes | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:459-466`); the platform of the enrollment as that word alone (`enrolled_platform`) | No period |
 | What the agent says of the computer with every heartbeat (`host_state`): whether it is a server or a workstation (`host_kind`), and, when it may not be heard again, why: a stop of its service, a shutdown of Windows or a suspend (`leaving`). The whole seconds since Windows and since the agent's process started come with them, are compared on arrival and are not kept | The agent's row in Postgres, the last values only (`services/ingest/src/silence/reading.ts`) | No period |
 | The agent's last silence of 5 minutes or more: when it began and ended, what the agent had said before it, how it ended (Windows had restarted, the agent had, neither, or not known), and whether the scan for silent agents took it (`last_silence_*`) | The agent's row in Postgres, the last one only | No period |
 | Whether an admin marked the computer as always on or not (`always_on`), and the silence last listed in each part of the daily summary (`summary_*_since`) | The agent's row in Postgres | No period |
@@ -258,7 +256,7 @@ silences below. The heartbeats show as much while they are kept
 An event that ClickHouse refused to store is kept apart, whole, as its JSON text in base64, with
 its agent, org, sequence number, id, class and the error
 (`services/ingest/src/db/clickhouse-bootstrap.ts:195-211`). It is kept as long as its class's
-events are (`:265-268`), and a process event, whose text holds its command line and its user, 365
+events are (`:274-277`), and a process event, whose text holds its command line and its user, 365
 days at the most; only the server's administrator reads it.
 
 ## Retention as implemented
@@ -275,8 +273,8 @@ days at the most; only the server's administrator reads it.
 
 - The defaults and the bounds, 7 to 3650 days, are
   `services/ingest/src/db/clickhouse-bootstrap.ts:12-21`; the rules are ClickHouse time-to-live
-  rules per class (`:249-270`), applied to rows already stored when a period changes
-  (`:280-299`).
+  rules per class (`:258-279`), applied to rows already stored when a period changes
+  (`:289-308`).
 - ClickHouse deletes a row at a merge, so a row can outlive its period by the time a merge takes
   (`docs/operations/data-protection.md:262`).
 - **What has no period:** every Postgres row (users, invitations, the audit log, alerts,

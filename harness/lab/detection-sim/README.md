@@ -158,7 +158,7 @@ Every executable a trigger runs is one of two things:
 A copy of `hostname.exe` prints the host's name and exits; given any argument, it prints an error
 and exits. A parent is a stand-in: a copy of
 `cmd.exe` renamed after the parent, as the detect_ac_001 marquee builds its `winword.exe`
-(`services/ingest/test/detect-ac-001-marquee.test.ts:225-239`). It runs with
+(`services/ingest/test/detect-ac-001-marquee.test.ts:228-242`). It runs with
 `/d /c "<child>" <arguments>`, starts the child, waits for it and exits. So the parent's Launch
 comes before the child's, and its Terminate after, which SPEC-016's termination check needs
 (`docs/specs/SPEC-016-detection-rule-set-v1.md:378`). A copy named after a tool is the tool's
