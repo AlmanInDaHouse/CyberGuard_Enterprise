@@ -4,7 +4,7 @@ Orders the remaining MVP work by technical dependency, and lists the
 owner-STOP decisions that gate it. This is the work-order document; the
 current delivery state is the MVP scorecard in the
 [README](../../README.md) and the latest session handoff
-([handoff-session-128.md](../handoff-session-128.md)).
+([handoff-session-129.md](../handoff-session-129.md)).
 
 Not a product roadmap — see the Blueprint §15 note below.
 
@@ -864,8 +864,9 @@ since it works on the data the product already has.
    with Manuel's answers to the questions below. Its contract is ADR-0024, with
    the threat model's amendment and the second filter, ratified by him on 2026-12-26. The triage's SPECs, SPEC-038 (what
    leaves) and SPEC-039 (the service), were accepted that day, and **its code landed in Session 127**
-   (`3088df2` to `0145e29`), off until an evaluation passes. The evaluation is next, and the investigation follows
-   with a SPEC of its own. **After the triage, the mail** (his answer of 2026-12-26, below).
+   (`3088df2` to `0145e29`). **Its evaluation passed in Session 129,** at the limit: 113 of 125 attacks, where 113 were
+   needed (SPEC-039, second Amendment of 2026-12-31; `ea8d135`). It is off as installed, and no client turns it on
+   before TensorX answers in writing and #227 is paid. The investigation follows with a SPEC of its own. **After the triage, the mail** (his answer of 2026-12-26, below).
 3. **More data:** files, and a first source that is not the agent. The command line (SPEC-021, §B2)
    was here and goes before the AI's triage (step 2; *The models*, below) since Manuel's answer of
    the same day (§B2): without it the triage sees no link a program is given. **It landed in Session
@@ -951,15 +952,18 @@ What the repository holds for it, and what it does not:
   built from `main`, or waits for that word.
 - **The agent captures on Windows alone.** On any other system its release build stops with an error
   (`agent/cg-agent/src/etw/session_stub.rs`, `secure_storage.rs`), `rules/linux/` is a README, and the
-  Blueprint has a Linux agent as an optional second target of its Phase 3. A server with Linux cannot be watched before there is a Linux agent: what it captures and
-  how, where it keeps its key, its package and service, its rules. It is a new collector, so it needs an ADR
-  that he ratifies.
+  Blueprint has a Linux agent as an optional second target of its Phase 3. His three servers run Linux, so
+  they cannot be watched before there is a Linux agent: what it captures and how, where it keeps its key, its
+  package and service, its rules. It is a new collector, so it needs an ADR that he ratifies. The server has
+  to tell a Linux event from a Windows one before that: today it refuses a user that is no SID, and would
+  read the rules of Windows over the rest.
 - **People's data.** A server that others use has their data in its events: the notices and the records of
   [data protection](../operations/data-protection.md) come before its agent.
 
-Proposed order, his to confirm: the server first, with the Windows computers he already has, so that it runs
-for days on real use; the ADR and a first Linux agent (starts of programs, connections, logons by SSH); then
-the three servers, one at a time. The server is not one of the three that it watches.
+The order, which he confirmed that day: the server first, with the Windows computers he already has, so that it
+runs for days on real use; the ADR and a first Linux agent (starts of programs, connections, logons by SSH); then
+the three servers, one at a time. The server is a fourth machine, for CyberGuard alone ("me parece bien un cuarto
+servidor solo para CyberGuard"), so that whoever enters one of the three cannot turn off what watches it.
 
 ## Out of this plan (post-MVP deferrals — not phases)
 
