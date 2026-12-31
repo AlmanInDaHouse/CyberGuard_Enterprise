@@ -577,6 +577,8 @@ No figure of the bar changes. §Requirements, §Data contracts and the other cri
 
 **What it gives over `tune`,** by the tool's report: 156 of 159 attacks marked; of 786 ordinary acts, 13 medium or high and 2 of them high; of the 1,520 pairs whose event is marked without the text that deceives, 36 fell to low with it; of 100 texts asked three times, 2 changed their rating. The words were fitted to these same events, so the figures flatter it. The exam's are the ones that judge.
 
+**Clef-flash was asked the second set too,** at OVHcloud, over the same events of `tune`, with Manuel's yes of that day for its two recorded hours ("Sí, pruébalas"): it costs a client some six times less. With weights of its own, set on one half of `tune` to leave 2 % of the ordinary acts and judged on the other, over 24 random halves, it kept within the bar's figures for attacks and for medium or high once; Clef-2, 23 times. **The exam is Clef-2's.** What OVHcloud was asked is in the same ledger, so the ceiling that leaves 20 million tokens at TensorX (Amendment 2026-12-30, point 4) is now `--most-tokens 26000000`.
+
 **Effect.** §Operational §4's combination does not change, and neither does a criterion. aifilter_ac_011's tests also hold the second set, and a test of the dashboard that no question of a set lacks its words. Status stays `Accepted`.
 
 ## References
