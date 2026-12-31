@@ -268,6 +268,18 @@ No requirement changes. Five sentences named less than there is:
 
 **A limit of §Operational §2.** The line that says that an agent speaks of another platform is written once its row is updated. An agent whose every request is refused never gets it: each of its refusals is in the log with `event_not_of_platform` and the platform of its enrollment.
 
+## Amendment 2026-12-31, the second: what the code of part B found
+
+No requirement changes. What the text left open, or named short:
+
+1. **§Data contracts §4.** A member that the table does not name is dropped and not refused, as from Windows (the source's host name, for one). The lengths are in characters and not in the units of UTF-16.
+2. **§Data contracts §6,** on the computer's page. SPEC-039 §Operational §11 calls an agent an old one when half of its events not rated had no command line. That half is now of the events that the page warns of, without `other_platform`.
+3. **§Operational §6,** the step of the AI's view. *The accounts of the schema `ai`*, the step that runs before the migrations, has what a new installation has, so it gains the column too. On an installation that has the accounts already it grants the column and leaves the view without it, and its check prints what a new installation prints. So the new step is needed there all the same, and its own check looks at the view. The statements were run on ClickHouse 24.8.14.39 on 2026-12-31: over a store as `main` left it, twice; over one with no account of the AI; and over a new one. The rights and the view came out the same each time.
+4. **The reader's check at its start** asks for the column by its name beside whatever there is, and not in its place: a right that is missing on another column still ends it.
+5. *Harness*, on the bundle's lists of columns: a fourth is `COLUMNS` in `services/api/test/triage-ac-004-clickhouse-user.test.ts`, and goes from 32 to 33 as `AI_COLUMNS` does.
+6. **platform_ac_008 asks for no code,** as *Context* 6 says: it passes on part A, and stays to hold it.
+7. **platform_ac_010** brings up a stack of its own with the initialisation of ClickHouse as the version before has it, and takes from the stores what the version before did not have. Its images are the commit's: it is no evidence of an upgrade between two releases.
+
 ## References
 
 - [ADR-0025](../adr/0025-linux-agent.md), and the documents named above in [the ADR catalog](../adr/README.md) and [the SPEC catalog](README.md).

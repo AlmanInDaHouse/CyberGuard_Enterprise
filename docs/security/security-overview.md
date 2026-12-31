@@ -128,7 +128,7 @@ test of the repository reads the proxy's outbound traffic.
   reads for an analyst or an admin who asks, each reading recorded (SPEC-041); neither has the SID of a process's user (SPEC-021 §Data contracts §7); each query the api sends runs within 300 s, and it writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
   (`docs/adr/0022-single-node-production-deployment.md:48-50`, `:189-196`;
-  `deploy/docker/clickhouse/initdb/10-users.sh:42-78`, `:128-154`).
+  `deploy/docker/clickhouse/initdb/10-users.sh:42-78`, `:130-156`).
 
 ## Secrets custody
 
@@ -143,7 +143,7 @@ test of the repository reads the proxy's outbound traffic.
   (SPEC-028; `services/api/src/sealed.ts:10-22`, `:48-50`; threat model R10 closed,
   `docs/security/threat-model.md:974-976`).
 - **Stored as hashes only**: passwords (Argon2id), enrollment tokens and invitation tokens
-  (SHA-256) (`services/api/src/auth/password.ts:9-11`; `docs/operations/data-protection.md:192`,
+  (SHA-256) (`services/api/src/auth/password.ts:9-11`; `docs/operations/data-protection.md:212`,
   `:150`).
 - **`.env` is the master secret**: whoever holds it with a backup can decrypt the backup and the
   keys inside it (`docs/operations/backup-and-restore.md:24-30`).
@@ -155,7 +155,7 @@ test of the repository reads the proxy's outbound traffic.
   common receivers carry theirs in its path and which ingest writes to no log, and the TLS keys,
   are the operator's to change (`docs/operations/configuration.md:458-511`).
 - **Not encrypted by CyberGuard**: the stores' volumes, the container logs and `.env` itself.
-  Disk encryption is the operator's (`docs/operations/data-protection.md:319-325`). The threat
+  Disk encryption is the operator's (`docs/operations/data-protection.md:339-345`). The threat
   model accepts at-rest encryption at the storage layer as operational
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
@@ -177,7 +177,7 @@ test of the repository reads the proxy's outbound traffic.
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
 | Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
-| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:210` |
+| Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:230` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
 | Secrets in Postgres | AES-256-GCM, scrypt-derived keys (N 32768, r 8, p 1), one context per key | `services/api/src/sealed.ts:18-50`; `services/ingest/src/sealed.ts:37`, `:98` |
 | Forensic evidence | A SHA-256 chain over the canonical timeline, its head signed with a dedicated Ed25519 key | `docs/adr/0016-forensic-evidence-hash-chain.md` §3, §5 |
@@ -262,13 +262,13 @@ The first admin is created with a command on the server host (`docs/operations/i
   accepted) and each price written for it, each copy of what the AI sent, when it is asked for and before it
   is given, each read of the audit view and of the detection controls' history, and requests
   refused for their role or CSRF token (`services/api/src/auth/audit.ts:1-10`;
-  `docs/operations/data-protection.md:191`).
+  `docs/operations/data-protection.md:211`).
   Each row has the time, the acting user, the action, the target, the outcome, the request id and
   the client address where the action has them.
 - **Append-only by grant** for the api's runtime role, which has `INSERT` and `SELECT` and no
   `UPDATE` or `DELETE` (`docs/security/threat-model.md:302`). The triage history and the
   detection controls' history are written by triggers and refuse change or deletion
-  (`docs/operations/data-protection.md:194`, `:198`).
+  (`docs/operations/data-protection.md:214`, `:218`).
 - **Limits.** The superuser and the owner roles can change or delete rows: there is no signed or
   external mirror of the audit log (`docs/security/threat-model.md:309`). A read writes no row,
   except the audit view's, the triage history's, the detection controls' history's, the

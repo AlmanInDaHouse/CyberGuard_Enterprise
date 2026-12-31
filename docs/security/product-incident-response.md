@@ -55,7 +55,7 @@ forwarding of the audit log and of these lines to the client's SIEM is not built
 2. **Preserve before you change anything** (next section). A `docker compose down`, a container
    recreated by `docker compose up`, or an upgrade removes evidence: Docker deletes a container's
    logs with the container, and the ClickHouse server's own log lives only in its container
-   (`docs/operations/data-protection.md:289`).
+   (`docs/operations/data-protection.md:309`).
 3. **Scope**: which of the scenarios below applies. When in doubt between a compromised process
    and a compromised host, treat it as the host.
 4. **Contain** with the steps the scenario gives.
@@ -100,7 +100,7 @@ On an endpoint, before a purge or a reinstallation, as an elevated administrator
 
 - copy `%ProgramData%\CyberGuard\agent\logs\` (the agent's log and its archives), the Application
   log's entries of the source `CyberGuardAgent`, and the setup's Burn log
-  (`docs/operations/data-protection.md:44`; `docs/operations/install.md`, *Burn's log*);
+  (`docs/operations/data-protection.md:45`; `docs/operations/install.md`, *Burn's log*);
 - the purge removes the agent's own logs, and the threat model accepts that it leaves no local
   evidence but Burn's log and the Application log (`docs/security/threat-model.md:487`).
 
@@ -136,7 +136,7 @@ process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
 ### A stolen operator account or session
 
 - **Contain**: another admin disables the user on the users page; that deletes the user's
-  sessions and withdraws the open invitation (`docs/operations/data-protection.md:378`). A role
+  sessions and withdraws the open invitation (`docs/operations/data-protection.md:398`). A role
   change or a reset deletes the sessions too (`services/api/src/auth/service.ts:351-377`).
 - **Recover the account**: an admin resets it, which issues a new invitation; hand the link over
   a private channel (`docs/operations/install.md`, *Later users*).

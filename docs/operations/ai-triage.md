@@ -1,6 +1,6 @@
 # The AI triage
 
-The triage reads each new process start, connection and logon, filters it, asks a hosted model several narrow questions about each act it has not rated in 30 days, and marks the event low, medium or high (ADR-0024, SPEC-038, SPEC-039). It changes no alert, closes nothing and orders nothing. **It is off as installed.** This document is for the operator of the server: the key that turns it on, the host's firewall, a version whose AI does not run, and the removal of the key. Commands run as root, in the directory that holds `docker-compose.yml` and `.env`.
+The triage reads each new process start, connection and logon of a Windows computer, filters it, asks a hosted model several narrow questions about each act it has not rated in 30 days, and marks the event low, medium or high (ADR-0024, SPEC-038, SPEC-039). It changes no alert, closes nothing and orders nothing. **It is off as installed.** This document is for the operator of the server: the key that turns it on, the host's firewall, a version whose AI does not run, and the removal of the key. Commands run as root, in the directory that holds `docker-compose.yml` and `.env`.
 
 ## What runs
 
