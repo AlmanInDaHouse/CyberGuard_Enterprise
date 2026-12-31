@@ -937,6 +937,30 @@ mailboxes' own API (Microsoft 365, Google), then a gateway in front of the mail 
 of its own. The sandbox and the reports are no phase before he gives them a place.
 A new ADR, ADR-0002's amendment and the threat model's still need his "sí" before any code.
 
+### On servers of his own (Manuel, 2026-12-31)
+
+His decision of 2026-12-31: CyberGuard is hosted on a server now, and watches three virtual servers of his
+own ("Yo creo que es lo mejor empezar ya a ver en sistemas reales que va funcionando"). When the triage's
+evaluation ends the project is consolidated, and the investigator with Mistral is thought through after it.
+
+What the repository holds for it, and what it does not:
+
+- **The server** runs on Linux with Compose, and `docs/operations/install.md` installs it. No version has
+  been released: the freeze of version tags stands until Manuel lifts it
+  ([release protection](../security/release-protection.md)), so a first installation of his own takes images
+  built from `main`, or waits for that word.
+- **The agent captures on Windows alone.** On any other system its release build stops with an error
+  (`agent/cg-agent/src/etw/session_stub.rs`, `secure_storage.rs`), `rules/linux/` is a README, and the
+  Blueprint has a Linux agent as an optional second target of its Phase 3. A server with Linux cannot be watched before there is a Linux agent: what it captures and
+  how, where it keeps its key, its package and service, its rules. It is a new collector, so it needs an ADR
+  that he ratifies.
+- **People's data.** A server that others use has their data in its events: the notices and the records of
+  [data protection](../operations/data-protection.md) come before its agent.
+
+Proposed order, his to confirm: the server first, with the Windows computers he already has, so that it runs
+for days on real use; the ADR and a first Linux agent (starts of programs, connections, logons by SSH); then
+the three servers, one at a time. The server is not one of the three that it watches.
+
 ## Out of this plan (post-MVP deferrals — not phases)
 
 - Event firehose (Go, `services/pipeline/`) — see the Scope section
