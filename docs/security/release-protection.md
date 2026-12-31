@@ -84,3 +84,9 @@ until the SID has its reader too. Before the first release that captures
 it, Manuel decides: the triage, passed, reads it; a rule or a page gives it
 a use; or the agent does not send it (SPEC-040 §Operational §3 and *Open
 questions* 5).
+
+**2026-12-31.** The triage has passed its evaluation, so the first of the
+three can be chosen. It is off as installed, and no client turns it on
+before TensorX answers in writing (SPEC-039, second Amendment of that day):
+a release made before then would collect the SID for a reader that nobody
+can use yet. The decision stays Manuel's, before that release.

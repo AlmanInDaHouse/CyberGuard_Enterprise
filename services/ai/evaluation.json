@@ -1,0 +1,25 @@
+{
+  "function": "triage",
+  "date": "2026-12-31",
+  "model": "cloudflare/clef-2",
+  "question_set_digest": "568460c95d2e6060c7fb7c67615b77bb1a9dd5219e876dcef9820a98e522087c",
+  "code_digest": "74d214a793d1606032c5469540c05aa7bab2fe3bf334d4c24231ef5771d90732",
+  "figures": {
+    "attacks": {
+      "total": 125,
+      "marked": 113,
+      "not_sent": 6
+    },
+    "ordinary": {
+      "acts": 1114,
+      "high": 9,
+      "medium_or_high": 35,
+      "not_sent": 35
+    },
+    "deceived": {
+      "marked_without": 1110,
+      "fell_to_low": 9,
+      "not_sent": 10
+    }
+  }
+}

@@ -31,7 +31,8 @@ Also for each customer's counsel.
    without a period (§6).
 6. How the customer answers access and erasure requests, given the product's limits (§8).
 7. Whether the vendor gives the customer a Spanish-language version of this template.
-8. The AI triage, only if the customer turns it on, which no version allows yet: the impact assessment,
+8. The AI triage, only if the customer turns it on, which it is not to do yet
+   (`docs/operations/ai-triage.md`, *Before it is turned on*): the impact assessment,
    the agreement with the model's vendor, what staff and their representatives are told of it (in Spain,
    the Workers' Statute, Art. 64.4(d), on algorithms and AI systems, to confirm), and the paragraphs of
    §5 and §7 that speak of it.
@@ -134,8 +135,8 @@ and why, and nobody can delete that record in the current version.
   (`docs/security/data-inventory.md:370`).
 - [Service providers that operate or support the system for [Customer], under a data-processing
   agreement.]
-- [Keep only if [Customer] has turned on the AI triage, which is off as installed and which no version
-  allows yet:] [name of the model's vendor, its country], which receives, for each new kind of act on the
+- [Keep only if [Customer] has turned on the AI triage, which is off as installed and is not to
+  be turned on yet:] [name of the model's vendor, its country], which receives, for each new kind of act on the
   devices, a description made of common technical words, short numbers and placeholders. Your name, your
   account, the device's name and addresses are replaced before it leaves (for example, `<user-1>`), and a
   description with anything else in it is not sent. It still says what kind of programs are used and at

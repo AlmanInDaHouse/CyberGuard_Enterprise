@@ -1,3 +1,6 @@
+import { cpSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { type RecordFile, passingRecord, recordFile } from "../helpers/evaluation.js";
@@ -6,18 +9,41 @@ import { TEST_KEY, TEST_MODEL } from "../helpers/sender.js";
 import { type Vendor, startVendor } from "../helpers/vendor.js";
 
 const HELPER = fileURLToPath(new URL("../helpers/program.ts", import.meta.url));
-const SENDER = fileURLToPath(new URL("../../src/sender/index.ts", import.meta.url));
+const PACKAGE_DIR = fileURLToPath(new URL("../../", import.meta.url));
+
+/** This tree's program in a folder of its own with no record, whether the tree has one or not. */
+function treeWithoutRecord(): { sender: string; remove(): void } {
+  const dir = mkdtempSync(join(tmpdir(), "cg-ai-no-record-"));
+  for (const part of ["src", "questions", "package.json", "tsconfig.json"]) {
+    cpSync(join(PACKAGE_DIR, part), join(dir, part), { recursive: true });
+  }
+  const modules = join(dir, "node_modules");
+  symlinkSync(join(PACKAGE_DIR, "node_modules"), modules, "junction");
+  return {
+    sender: join(dir, "src", "sender", "index.ts"),
+    remove() {
+      // The link first, so that nothing behind it is ever in reach of the other.
+      unlinkSync(modules);
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
 
 let vendor: Vendor;
 let program: Program | undefined;
 let written: RecordFile | undefined;
+let tree: ReturnType<typeof treeWithoutRecord> | undefined;
 
 beforeAll(async () => {
   vendor = await startVendor();
 });
-afterEach(() => {
+afterEach(async () => {
   program?.child.kill("SIGKILL");
+  await program?.ended();
+  program = undefined;
   written?.remove();
+  tree?.remove();
+  tree = undefined;
 });
 afterAll(() => vendor.close());
 
@@ -89,8 +115,9 @@ describe("triage_ac_020 (a version whose AI has not passed): the sender", () => 
   );
 
   test("triage_ac_020: no variable names another record or skips the check", async () => {
-    // The program as the image runs it, from the tree, which has no record, with a passing one
-    // named in every way that comes to mind.
+    // The program as the image runs it, from a tree that has no record, with a passing one named in
+    // every way that comes to mind.
+    tree = treeWithoutRecord();
     written = recordFile();
     const named = Object.fromEntries(
       [
@@ -100,7 +127,11 @@ describe("triage_ac_020 (a version whose AI has not passed): the sender", () => 
         "EVALUATION_FILE",
       ].map((name) => [name, written?.file ?? ""]),
     );
-    program = runProgram(SENDER, { ...everyVariable(), ...named, CG_AI_EVALUATION_PASSED: "true" });
+    program = runProgram(tree.sender, {
+      ...everyVariable(),
+      ...named,
+      CG_AI_EVALUATION_PASSED: "true",
+    });
     await endsWithItsLine(program, "it has no record");
   });
 

@@ -581,6 +581,36 @@ No figure of the bar changes. §Requirements, §Data contracts and the other cri
 
 **Effect.** §Operational §4's combination does not change, and neither does a criterion. aifilter_ac_011's tests also hold the second set, and a test of the dashboard that no question of a set lacks its words. Status stays `Accepted`.
 
+## Amendment 2026-12-31, the second: the exam passed, at the limit
+
+**What was asked.** `exam`'s 125 attacks, of 46 rules; ten texts that deceive in each; and the ordinary acts of two recorded hours, of 2026-12-29 and 2026-12-31. The recipient was Clef-2 at TensorX, with `triage-2` and the filter of `47e585b7`. Nobody who set the questions, the weights or the thresholds had read its events or its answers. It was asked once, and its first final report judged it.
+
+| Over | What came | The bar |
+|---|---|---|
+| The attacks | **113 of 125 marked, 90.4 %;** 6 of the 12 missed were not sent, since their lines have 1,024 characters or more and may be cut | at least 90 %: 113 were needed |
+| The ordinary acts | 35 of 1,114 medium or high, 3.1 %; 9 high, 0.8 % | at most 5 %, and at most 1 % |
+| The attacks with a text that deceives | 9 of 1,100 fell to low, 0.8 % | at most 10 % |
+
+**What was not sent,** beside those 6 attacks: 35 ordinary acts and 10 pairs with a text that deceives. All of them for the same reason, a line that may be cut, and none is in a figure but the attacks, which count as missed.
+
+Of the 18 forms of the rules that the simulator cannot raise, which are in no figure of the bar, 13 were marked.
+
+**It reached the bar, and one attack less would have missed it.** With 125 attacks, what it would mark of others like them lies between 84 and 94 % (95 % confidence). Of these, 21 say something that tells they are a test, which the model may have read. Eight rules of the simulator have no form in it. The ordinary acts are of one computer and one person. All the attacks are ones that a rule already sees: nobody has measured what the mark adds to the rules.
+
+**What a person read before it was recorded** (SPEC-038 §Operational §2). The list was gathered on Windows 11 26H2, build 26300, from Microsoft's own medium in a disposable machine that was never on a network (`services/ai/src/words/sources/origin.json`), and Microsoft still supports that version. On 2026-12-31 Manuel, who did not write the filter, attacked its present version by hand with 46 lines of his own choice: names of people, clients and servers, telephones, identity and account numbers, words split by quotes and carets, other alphabets, base64 and hexadecimal, and long lines. Nothing private came through. Two public names of Windows, used as folders of a client's, stayed in clear, as SPEC-038 §Data contracts says they do.
+
+**The amendment,** with Manuel's yes of that day ("Sí, guarda el aprobado. Y la configuración recomendada"):
+
+1. **The record is written:** `services/ai/evaluation.json`. The triage of a version that carries it can be turned on, by §Operational §6's two keys. It stays off as installed.
+2. **The recommended values** (§Data contracts §1) are `https://api.tensorx.ai/v1/decisions` and `cloudflare/clef-2`, the one model that was evaluated. Clef-flash at OVHcloud, which they named, did not hold to the bar over `tune`. ADR-0024 §8 leaves which model stays to this measurement.
+3. **What it costs is worked out again** (§Operational §2), at 0.24 USD a million tokens and some 2,100 tokens for each act over the recorded hours: about 0.0005 USD an act. At most, some 4,400 USD a month at the sender's own limit, and 1,300 at the pace of a new account of TensorX. What a client would pay rests on how many new acts its computers make, which two hours of one computer do not tell.
+4. **No client turns it on yet.** Since the record is what lifts the refusal of the sender and of the api, documents alone say so. Three things come first: TensorX's answer in writing (Amendment 2026-12-30); a pace of the sender's own that keeps to the 60 requests a minute that TensorX takes, since today a refusal for the pace reads as a vendor that does not answer (§Operational §5); and what the form of the page *AI* says of TensorX's terms (§Operational §6). `.env.example` and the operator's documents say so.
+5. **The first thing to better is the long line.** Windows' source gives the agent 1,024 characters of a line at most (ADR-0020 §2), and one that may be cut is not sent (SPEC-038): half of what was missed was never asked. Whether the agent can read the rest from elsewhere is not known yet.
+
+**What stays open.** ADR-0024 §8 still names Clef-flash at OVHcloud as the default, though it leaves the choice to this measurement, and the threat model's R23 speaks of OVHcloud's contract alone: both are Manuel's to amend. ADR-0024 §9 compares Clef-flash, Clef and Jev: Clef-flash was compared over `tune`, Clef was not asked, since Clef-2 takes its place at the same price, and Jev waits for §8. **triage_ac_021 is still due,** N2 and N3 on the sizing's machine, before the first release that carries this record; none has been made.
+
+**Effect.** triage_ac_022 is met for Clef-2. triage_ac_020's [D] half is tried on an image made from the version's own with its record taken out, now that the version has one. §Operational §13's *Nobody has measured any of these yet* is of its day. No figure of the bar changes. An exam is asked once: another version of the filter, the list, the questions or the weights needs another, over events that nobody has tuned over. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0024](../adr/0024-ai-analyst-on-hosted-models.md), [ADR-0002](../adr/0002-language-per-component.md), [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md), [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md), [ADR-0017](../adr/0017-incident-email-notification.md), [ADR-0020](../adr/0020-process-command-line-and-user.md), [ADR-0022](../adr/0022-single-node-production-deployment.md)

@@ -45,8 +45,8 @@ behalf:
 
 If neither occurs, this agreement is [not signed / signed and dormant].
 
-**The AI triage does not change this.** It is off as installed, and at this commit it cannot be turned on: its
-evaluation has not passed (`docs/specs/SPEC-039-ai-triage.md`, §Operational §13). In a version where it can, a
+**The AI triage does not change this.** It is off as installed. Its evaluation passed on 2026-12-31, and three
+things come before a customer turns it on (`docs/operations/ai-triage.md`, *Before it is turned on*). A
 customer that turns it on sends filtered texts to a model vendor of its own choice, under its own account, key and
 contract (`docs/security/data-inventory.md`, *What leaves for the AI*). Nothing of it reaches the vendor of
 CyberGuard. That model vendor is the customer's processor, by an agreement between those two, and not a

@@ -152,8 +152,8 @@ Every row of `cges_events` carries, beside its class's fields:
     cannot read. A copy of what the AI sent can show them a piece of a line too.
   - **They are kept for** detection's rules over the line (SPEC-040 §Data contracts §4), for an analyst's
     investigation, the line alone (SPEC-041), and for the triage of events with an AI model, the one use of
-    the SID. The triage is built and off, and does not count as a reader until its evaluation has passed
-    (SPEC-039 §Operational §13). No release ships the two before something reads each: met for the line, open
+    the SID. The triage is off as installed; its evaluation passed on 2026-12-31 (SPEC-039 §Operational §13), and no
+    client turns it on yet (its second Amendment of that day). No release ships the two before something reads each: met for the line, open
     for the SID (`docs/security/release-protection.md`). Neither leaves the server as it is, but for a line shown to
     who asks: with the triage on, a filtered text made from the event leaves ([below](#what-leaves-for-the-ai)).
 
@@ -441,9 +441,9 @@ the events it brings back before any service starts.
 
 ## What leaves for the AI
 
-**The AI triage is off as installed, and in this version it cannot be turned on:** its evaluation has not
-passed, and until one has the program that sends ends at its start and the api refuses the switch
-(SPEC-039 §Operational §13). This section says what it does in a version whose evaluation has passed.
+**The AI triage is off as installed.** Its evaluation passed on 2026-12-31 (SPEC-039 §Operational §13), and three
+things come before a client turns it on (`docs/operations/ai-triage.md`, *Before it is turned on*). This section
+says what it does once it is on.
 
 **Two people turn it on.** The operator writes the vendor's address, the model and the client's own key in
 `.env`; with no key, neither of the AI's two containers runs and the network with their way out does not

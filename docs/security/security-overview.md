@@ -285,9 +285,10 @@ A hosted model can mark each new act on an endpoint as low, medium or high
 ([ADR-0024](../adr/0024-ai-analyst-on-hosted-models.md), SPEC-038, SPEC-039). What leaves and what is kept,
 datum by datum, is in [data-inventory.md](data-inventory.md#what-leaves-for-the-ai).
 
-- **Off as installed, and not to be turned on in this version.** Each version carries the record of its own
-  evaluation. Without one that reaches the bar, the program that sends ends at its start and the api refuses
-  the switch. No setting skips the check (SPEC-039 §Operational §13).
+- **Off as installed.** Each version carries the record of its own evaluation. Without one that reaches the bar,
+  the program that sends ends at its start and the api refuses the switch. No setting skips the check
+  (SPEC-039 §Operational §13). This version's passed on 2026-12-31, at the limit, and three things come before a
+  client turns it on ([ai-triage.md](../operations/ai-triage.md#before-it-is-turned-on)).
 - **Then two keys.** The operator writes the vendor's address, model and key in `.env`; an admin turns it on for
   the organisation, with a fresh code, for that recipient, that model and that kind of data. A change of any of
   the three turns it off until an admin confirms again, even if what they had confirmed comes back.
