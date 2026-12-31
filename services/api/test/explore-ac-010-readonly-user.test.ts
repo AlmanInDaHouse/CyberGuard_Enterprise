@@ -64,7 +64,7 @@ const ORG = `explore-010-${SUFFIX}`;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-/** SPEC-021 §Data contracts §7: the columns the api's user does not read. */
+/** SPEC-021 §Data contracts §7, SPEC-042 §Data contracts §7: the columns the api's user does not read. */
 const EXCLUDED = [
   "process_command_line",
   "process_user_uid",
@@ -72,6 +72,7 @@ const EXCLUDED = [
   "process_cmd_line_redacted",
   "process_cmd_line_possibly_truncated",
   "process_kernel_record_unavailable",
+  "platform",
 ];
 
 /** The api's sources that read a view of the bundle's. The tests below run each one's queries, but

@@ -108,7 +108,7 @@ export async function enroll(
       enrollment_token: token,
       agent_pubkey: await rawPubkeyB64url(keyPair),
       agent_hostname: opts.hostname ?? "TEST-PC",
-      agent_platform: opts.platform ?? "linux",
+      agent_platform: opts.platform ?? "windows",
       agent_version: opts.version ?? "0.1.0",
     }),
   });
@@ -144,7 +144,7 @@ export async function buildSignedEnvelope(
       agent: {
         agent_id: agentId,
         agent_version: "0.1.0",
-        agent_platform: "linux",
+        agent_platform: "windows",
         agent_hostname: opts.hostname ?? "TEST-PC",
         ...opts.agent,
       },

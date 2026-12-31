@@ -42,6 +42,14 @@ export function agentRowText(text: string): string {
   return cutAgentText(text).replaceAll(NUL, REPLACEMENT);
 }
 
+/** The platforms an agent may have enrolled as (SPEC-042 §Data contracts §1). */
+export type AgentPlatform = "windows" | "linux" | "other";
+
+/** What an agent's text says of its platform: a word of the two when it is exactly that. */
+export function agentPlatform(text: string): AgentPlatform {
+  return text === "windows" || text === "linux" ? text : "other";
+}
+
 /** The agent's row as a request reads it (§Operational §2). */
 export interface AgentRequestRow {
   pubkey: Buffer;
@@ -58,6 +66,10 @@ export interface AgentRequestRow {
   command_sequence: string | null;
   isolation: string | null;
   isolation_since: Date | null;
+  /** What the agent enrolled as, which its events are judged by, and the last text it sent of its
+   *  platform (SPEC-042 §Data contracts §1). */
+  enrolled_platform: AgentPlatform;
+  platform: string | null;
 }
 
 /** The certificate a request presented, and the key its envelope is verified under. */
@@ -224,7 +236,7 @@ export async function authenticateAgentRequest(args: {
     const found = await pool.query<AgentRequestRow>(
       `SELECT pubkey, cert_pem, pending_cert_pem, org_id, revoked_at, process_started_at,
               previous_process_started_at, duplicate_signal, command_key_id, command_sequence,
-              isolation, isolation_since
+              isolation, isolation_since, enrolled_platform, platform
          FROM agents WHERE agent_id = $1`,
       [agentId],
     );

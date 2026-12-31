@@ -71,6 +71,8 @@ interface ReadRow {
   src_hostname: string;
   user_uid: string;
   user_name: string;
+  /** SPEC-042 §Data contracts §2. */
+  platform: string;
   event_time: string;
   arrived_at: string;
 }
@@ -168,7 +170,8 @@ function minusSeconds(time: string, seconds: number): string {
  * which holds nothing (ADR-0020 §3), and a logon's user_domain, elevated_token and
  * auth_protocol_id, which no rule field reads (SPEC-030 §Data contracts §1). A logon's
  * user_uid and user_name are projected for SPEC-031's suppressions and matched attributes
- * alone (its §Operational §2 step 2); no rule field reads them either.
+ * alone (its §Operational §2 step 2); no rule field reads them either. The platform the row's agent
+ * enrolled as is projected for every class: a rule reads its own's alone (SPEC-042 §Data contracts §5).
  */
 export async function readNewEvents(
   config: DetectConfig,
@@ -184,7 +187,8 @@ export async function readNewEvents(
                process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
                src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
                logon_type_id, status_id, status_code, status_detail, auth_protocol,
-               src_hostname, user_uid, user_name, toString(time) AS event_time, arrived_at
+               src_hostname, user_uid, user_name, platform, toString(time) AS event_time,
+               arrived_at
         FROM cges_events
         WHERE org_id = {org:String}
           AND class_uid IN (1007, 4001, 3002)
@@ -248,6 +252,7 @@ function normalize(
     agentId: row.agent_id,
     activityId: row.activity_id,
     time: row.event_time,
+    platform: row.platform,
   };
   if (row.class_uid === 4001) {
     const actor = actors.get(row) ?? null;
@@ -548,6 +553,7 @@ const WINDOW_COLUMNS = [
   "src_hostname",
   "user_uid",
   "user_name",
+  "platform",
 ] as const;
 
 /**
@@ -759,6 +765,7 @@ export async function readCorrelationWindow(
           src_hostname: r.w_src_hostname,
           user_uid: r.w_user_uid,
           user_name: r.w_user_name,
+          platform: r.w_platform,
           event_time: r.w_event_time,
           arrived_at: r.w_arrived_at,
         },

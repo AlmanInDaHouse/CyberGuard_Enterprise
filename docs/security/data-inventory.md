@@ -7,8 +7,8 @@ alerts, the suppressions, the explorer, the period report and the webhook restat
 (SPEC-030 to SPEC-033, SPEC-014's Amendment 2026-12-15), its lines on a process's name and
 image restated for an end (SPEC-017's second Amendment 2026-12-24), its lines on the orders to
 an agent written with SPEC-037's code, its lines on the silent agents with SPEC-036's, its
-lines on the command line and the user of a process with SPEC-021's, SPEC-040's and SPEC-041's, and its lines on the AI triage
-with SPEC-038's and SPEC-039's; a later commit can make a line
+lines on the command line and the user of a process with SPEC-021's, SPEC-040's and SPEC-041's, its lines on the AI triage
+with SPEC-038's and SPEC-039's, and its lines on the platform of an agent and of an event with SPEC-042's part A; a later commit can make a line
 untrue, and the commit that changes what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
 advice, and nothing here is a contractual commitment until counsel has turned it into one.
@@ -66,7 +66,7 @@ be corrected.
 2. Each batch travels inside an envelope signed with the agent's Ed25519 key, over TLS 1.3 with
    mutual authentication, to ingest ([security-overview.md](security-overview.md)).
 3. Ingest writes each event as one row of ClickHouse's `cges_events` table, with the agent's id,
-   the org and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:99-176`).
+   the org, the platform the agent enrolled as and the time the row arrived (`services/ingest/src/routes/heartbeat.ts:102-183`).
    Detection reads those rows and writes alerts and incidents to Postgres.
 4. People reach the data through the dashboard, which calls the api; the api reads Postgres and,
    from ClickHouse, the events of classes 1007, 4001 and 3002 (below).
@@ -108,6 +108,7 @@ Every row of `cges_events` carries, beside its class's fields:
 |---|---|---|
 | `agent_id` | The agent the server assigned at enrollment | The server, from the agent's client certificate |
 | `org_id` | The organisation; always `default` in the MVP, which has one org (`docs/security/threat-model.md:305`) | The server, from the agent's row |
+| `platform` | The platform the agent enrolled as. Always `windows` in this version, which takes no event from an agent that enrolled as another (SPEC-042 §Data contracts §3) | The server, from the agent's row |
 | `event_id` | A UUIDv7 the agent generates when it captures the event | The agent |
 | `class_uid`, `activity_id` | The class and the activity, below | The agent |
 | `time` | The event's time, in nanoseconds, as the endpoint's clock gave it | The source's timestamp |
@@ -131,7 +132,7 @@ Every row of `cges_events` carries, beside its class's fields:
 | `process.subject_user_sid` | `subject_user_sid` | None | **Always empty.** Only an older agent sends it, and the server stores nothing of it |
 
 - **Purpose.** Detection: 44 of the 69 rules read a process's image path, its parent's or both, and
-  23 its command line (`services/ingest/src/detect/read-model.ts:163-172`; `rules/windows/`); an alert
+  23 its command line (`services/ingest/src/detect/read-model.ts:165-175`; `rules/windows/`); an alert
   one raises keeps the process's image path and its parent's (below); the incident's timeline,
   forensic export and report, which show the events an incident's alerts cite; and the explorer,
   which searches the org's events for every role, each search recorded in the audit log
@@ -224,7 +225,7 @@ What the agent leaves out before anything leaves the endpoint
   failures (`rules/windows/`). Two of them count by the account's name; an alert one raises keeps
   the logon's SID and source address, never its user name (below). Detection also reads the
   account's SID and name, outside the rules, to compare them with a suppression's conditions, and
-  keeps the name in memory alone (`services/ingest/src/detect/read-model.ts:169`). The api
+  keeps the name in memory alone (`services/ingest/src/detect/read-model.ts:171`). The api
   returns a logon where an incident's alert cites it and to the explorer's searches, the user's
   name and domain to an analyst or an admin alone and its SID to every role, and, on the page of
   an alert it raised, the user's name to an analyst or an admin alone; the server's administrator
@@ -238,7 +239,8 @@ What the agent leaves out before anything leaves the endpoint
 | Datum | Where it is stored | Retention |
 |---|---|---|
 | Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:47-59`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
-| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:435-442`) | No period |
+| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:459-466`) | No period |
+| The platform the agent said when it enrolled: `windows`, `linux`, or `other` for any other text. Nothing changes it later. The server takes events from an agent that enrolled as `windows`, and from another its heartbeats alone; one that says another platform afterwards is named in ingest's log | The agent's row in Postgres (`enrolled_platform`) | No period |
 | What the agent says of the computer with every heartbeat (`host_state`): whether it is a server or a workstation (`host_kind`), and, when it may not be heard again, why: a stop of its service, a shutdown of Windows or a suspend (`leaving`). The whole seconds since Windows and since the agent's process started come with them, are compared on arrival and are not kept | The agent's row in Postgres, the last values only (`services/ingest/src/silence/reading.ts`) | No period |
 | The agent's last silence of 5 minutes or more: when it began and ended, what the agent had said before it, how it ended (Windows had restarted, the agent had, neither, or not known), and whether the scan for silent agents took it (`last_silence_*`) | The agent's row in Postgres, the last one only | No period |
 | Whether an admin marked the computer as always on or not (`always_on`), and the silence last listed in each part of the daily summary (`summary_*_since`) | The agent's row in Postgres | No period |
@@ -255,7 +257,7 @@ silences below. The heartbeats show as much while they are kept
 
 An event that ClickHouse refused to store is kept apart, whole, as its JSON text in base64, with
 its agent, org, sequence number, id, class and the error
-(`services/ingest/src/db/clickhouse-bootstrap.ts:186-202`). It is kept as long as its class's
+(`services/ingest/src/db/clickhouse-bootstrap.ts:195-211`). It is kept as long as its class's
 events are (`:265-268`), and a process event, whose text holds its command line and its user, 365
 days at the most; only the server's administrator reads it.
 
@@ -298,7 +300,7 @@ days at the most; only the server's administrator reads it.
 
 | Reader | What it reads | Basis |
 |---|---|---|
-| Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, for the suppressions' conditions and for the two rules that count by the name; of a process's start, also its command line, which 23 rules read, and its user's SID, which none does | `services/ingest/src/detect/read-model.ts:163-172` |
+| Detection, in ingest | Events of classes 1007, 4001 and 3002; of a logon, also its SID and user name, for the suppressions' conditions and for the two rules that count by the name; of a process's start, also its command line, which 23 rules read, and its user's SID, which none does | `services/ingest/src/detect/read-model.ts:165-175` |
 | A signed-in user of any role (viewer, analyst, admin) | The events of the three classes an incident's alerts cite, and the org's events the explorer finds, by a search or a host's timeline, each search recorded in the audit log before it runs: ids, agent, class, activity and time, and each class's members; of a logon, its SID, and its user's name and domain to an analyst or an admin alone | `services/api/src/read/routes.ts:100`; `services/api/src/explore/routes.ts:141-149`; `docs/operations/data-protection.md:236` |
 | An analyst or an admin | The same events an incident's alerts cite, in a signed forensic export or a PDF report that leaves the server, each one recorded in the audit log; on the page of an alert a logon raised, the user name of that logon; and, when they ask, the command lines of the process starts an alert or an incident cites, or of one event, never the user, each reading recorded in the audit log before it is sent | `services/api/src/read/routes.ts:40`, `:121-168`; `services/api/src/detection/routes.ts:103`; `services/api/src/command-lines/routes.ts` |
 | The api, when an analyst or an admin orders the end of a process | Of that process's start: the agent, the process id, the creation time the kernel recorded and the image path, which it signs into the order | `services/api/src/response/launch.ts` |

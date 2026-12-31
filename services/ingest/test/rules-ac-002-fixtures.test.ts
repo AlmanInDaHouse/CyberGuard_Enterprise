@@ -42,6 +42,9 @@ import { lineFixtureGaps } from "./helpers/line-fixtures.js";
 // `CommandLine`, a string or null; null, or its absence, is a line not known. The fixture of a rule
 // that reads the line meets minimums of its own (helpers/line-fixtures.ts), beside those of its
 // category.
+//
+// SPEC-042 platform_ac_002, the evaluator's half (§Data contracts §5): over its own fixture, a rule
+// and an event of two platforms select nothing of each other.
 
 const RULES_TESTS_DIR = join(RULES_WINDOWS_DIR, "..", "tests");
 
@@ -579,6 +582,25 @@ test.each(
     for (const c of cases) {
       const matched = evaluateRule(rule, caseEvent(category, c.event)) !== null;
       expect(matched, c.name).toBe(c.expected_match);
+    }
+  },
+);
+
+test.each(rules.map((rule) => [rule.id, rule] as const))(
+  "platform_ac_002: %s selects nothing of its positive cases once its product is linux, nor of them as another platform's",
+  (_id, rule) => {
+    const category = categoryOf(rule);
+    const positives = readFixture(ruleName(rule)).cases.flatMap((c) => {
+      if ("events" in c) return c.fires_at.length > 0 ? expandEvents(category, c) : [];
+      return c.expected_match ? [caseEvent(category, c.event)] : [];
+    });
+    const selected = (r: SigmaRule, events: NormalizedEvent[]) =>
+      events.filter((e) => ruleSelects(r, e));
+    expect(selected(rule, positives).length).toBeGreaterThan(0);
+    expect(selected({ ...rule, product: "linux" }, positives)).toEqual([]);
+    for (const platform of ["linux", "other"]) {
+      const elsewhere = positives.map((e) => ({ ...e, platform }));
+      expect(selected(rule, elsewhere), platform).toEqual([]);
     }
   },
 );

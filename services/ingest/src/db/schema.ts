@@ -55,6 +55,8 @@ export interface AgentsTable {
   summary_silent_since: Date | null;
   summary_announced_since: Date | null;
   summary_unheard_since: Date | null;
+  /** SPEC-042 §Data contracts §1 (migration 0019): written at the enrollment alone. */
+  enrolled_platform: Generated<"windows" | "linux" | "other">;
 }
 
 export type TokenState = "issued" | "consumed" | "expired";

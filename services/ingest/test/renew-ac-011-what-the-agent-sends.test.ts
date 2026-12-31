@@ -36,10 +36,13 @@ test("renew_ac_011: the enrollment's host name, platform and version are kept, a
   const res = await postHeartbeat(harness.heartbeatUrl, {
     caCertPem: harness.caCertPem,
     identity,
-    envelope: await buildSignedEnvelope(identity, { hostname: "RENEW-011-B" }),
+    envelope: await buildSignedEnvelope(identity, {
+      hostname: "RENEW-011-B",
+      agent: { agent_platform: "linux" },
+    }),
   });
   expect(res.status, res.bodyText).toBe(200);
-  // The test client's agent block carries platform "linux" and version "0.1.0".
+  // The test client's agent block carries version "0.1.0".
   expect(await agentRow(config, identity.agentId)).toMatchObject({
     hostname: "RENEW-011-B",
     platform: "linux",

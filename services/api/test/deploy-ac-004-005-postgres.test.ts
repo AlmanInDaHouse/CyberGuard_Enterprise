@@ -1115,6 +1115,23 @@ describe("deploy_ac_004 — the roles", () => {
     );
   });
 
+  // SPEC-042 §Data contracts §1: what an agent enrolled as is written at its enrollment alone.
+  test("agents.enrolled_platform: cg_ingest's INSERT and SELECT, nobody's UPDATE, and the api does not read it", async () => {
+    const ingest = as("cg_ingest", "ingest");
+    const api = as("cg_api", "api");
+    const agentId = globalThis.crypto.randomUUID();
+    await allowed(
+      ingest,
+      `INSERT INTO agents (agent_id, org_id, pubkey, cert_pem, enrolled_at, expires_at, enrolled_platform)
+       VALUES ('${agentId}', 'deploy-004', '\\x00', 'c', now(), now() + interval '1 day', 'linux')`,
+    );
+    await allowed(ingest, "SELECT enrolled_platform FROM agents");
+    await refused(ingest, "UPDATE agents SET enrolled_platform = 'windows'");
+    await refused(api, "UPDATE ingest.agents SET enrolled_platform = 'windows'");
+    await refused(api, "SELECT enrolled_platform FROM ingest.agents");
+    await refused(as("cg_ai", "ai"), "SELECT enrolled_platform FROM ingest.agents");
+  });
+
   // SPEC-039 §Operational §9: ingest's record of the AI's notices it sent.
   test("ai_notice_sends: cg_ingest's SELECT, INSERT and UPDATE of what became of a notice; nobody else's, and no DELETE", async () => {
     const ingest = as("cg_ingest", "ingest");
@@ -1316,9 +1333,9 @@ describe("deploy_ac_004 — the roles", () => {
 
   // Ingest's latest migrations run again over its own schema, the roles present, change none of
   // the runtime roles' rights on ingest's tables (SPEC-031 §Data contracts §1, SPEC-037 §Data
-  // contracts §4, SPEC-036 Amendment 2026-12-25 §3), its functions' included, nor its indexes
-  // (SPEC-033 §Data contracts §2).
-  test("0013_detection_controls to 0018_ai_notice_sends run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
+  // contracts §4, SPEC-036 Amendment 2026-12-25 §3, SPEC-042 §Data contracts §1), its functions'
+  // included, nor its indexes (SPEC-033 §Data contracts §2).
+  test("0013_detection_controls to 0019_agent_platform run again as cg_ingest_owner leave the runtime roles' rights and the indexes as they were", async () => {
     const rights = async () =>
       (
         await as("postgres").query<{ g: string; t: string; c: string | null; p: string }>(
@@ -1427,6 +1444,11 @@ describe("deploy_ac_004 — the roles", () => {
       "cg_ingest INSERT table",
       "cg_ingest SELECT table",
     ]);
+    // SPEC-042's one right: ingest's, at the enrollment.
+    expect(before.filter((r) => r.c === "enrolled_platform").map((r) => `${r.g} ${r.p}`)).toEqual([
+      "cg_ingest INSERT",
+      "cg_ingest SELECT",
+    ]);
     const indexes = async () =>
       (
         await as("postgres").query<{ indexname: string; indexdef: string }>(
@@ -1448,9 +1470,9 @@ describe("deploy_ac_004 — the roles", () => {
     );
     // The ledger's last rows, so that the run has them pending in their order.
     const removed = await as("postgres").query(
-      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel', '0016_agent_silences', '0017_ai_reader_rights', '0018_ai_notice_sends')",
+      "DELETE FROM ingest.kysely_migration WHERE name IN ('0013_detection_controls', '0014_overview_indexes', '0015_response_channel', '0016_agent_silences', '0017_ai_reader_rights', '0018_ai_notice_sends', '0019_agent_platform')",
     );
-    expect(removed.rowCount).toBe(6);
+    expect(removed.rowCount).toBe(7);
     const ingest = (await import(pathToFileURL(INGEST_MIGRATE).href)) as {
       runPgMigrations(config: { INGEST_PG_URL: string }): Promise<boolean>;
     };

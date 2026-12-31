@@ -75,6 +75,7 @@ function normalized(events: readonly FormEvent[], i: number): Normalized {
     eventId: `${i}`,
     agentId: "a",
     activityId: 1,
+    platform: "windows",
     time: "2026-01-01 00:00:00.000000000",
   };
   if (e.class === "process") {
