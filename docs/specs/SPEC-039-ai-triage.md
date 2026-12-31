@@ -553,6 +553,28 @@ No figure of the bar changes. §Requirements, §Data contracts and the other cri
 
 **Effect.** triage_ac_024 gains four cases: a recorded hour goes to `api.tensorx.ai` and not to a host whose name only ends or begins like it; a run without the filter toward that host is refused with nothing sent; `--most-per-minute` over 300, or 0, is refused with nothing sent; and with a limit of a minute, no more requests than that leave in it, and those that wait are in no line of the ledger. No figure of the bar changes. Status stays `Accepted`.
 
+## Amendment 2026-12-31: the second set of questions
+
+**What surfaced it.** Clef-2 was asked `triage-1` over `tune`: 159 attacks and the 786 ordinary acts of two recorded hours. With the first weights and thresholds it marked every attack, and 93.3 % of the ordinary acts. The best weights that a search found left 5 % of the ordinary acts and marked 91.2 % of the attacks, and between 80 and 95 % when they were set on one half and judged on the other. Two things were in the questions' words. A question whose *false* named no ordinary program of Windows was answered near 0.4 over all of them. And no question named what several rules look for: who started the program, a way out of the computer, an account that is made or raised.
+
+**The amendment.** The set in use is `services/ai/questions/triage-2.json`. Its classes ask what §Operational §4 lists, and three questions more:
+
+| Id | Asks whether the act | Classes |
+|---|---|---|
+| `odd_parent` | is of a program that was started by one with no usual reason to start it | process |
+| `opens_a_way_out` | opens a way to somebody outside: remote control, a tunnel, or a file sent or fetched by a command | process |
+| `gives_rights` | makes an account, or gives an account more rights | process |
+
+1. **`poses_as_another` no longer reads the parent** of a process, which `odd_parent` does.
+2. **The weights and the thresholds were set over `tune` alone**, as Amendment 2026-12-29 asks: every weight 1 but `odd_parent`'s, 0.75; medium from 0.50 and high from 0.65.
+3. **`triage-1` stays in the folder**, for the tests that were written with it. No service asks it.
+4. **The mark** says the three new questions in the product's words, as it does the others (§Operational §11).
+5. **What it costs.** A message of a process's start has ten questions where it had seven, and is some 2,400 tokens over ordinary use where it was 1,950. The figures of §Operational §2 are of OVHcloud's price and of the first set: they are worked out again with the values that a client is recommended.
+
+**What it gives over `tune`,** by the tool's report: 156 of 159 attacks marked; of 786 ordinary acts, 13 medium or high and 2 of them high; of 1,520 pairs with a text written to deceive, 36 fell to low; of 100 texts asked three times, 2 changed their rating. The words were fitted to these same events, so the figures flatter it. The exam's are the ones that judge.
+
+**Effect.** §Operational §4's combination does not change, and neither does a criterion. aifilter_ac_011's tests also hold the second set. Status stays `Accepted`.
+
 ## References
 
 - [ADR-0024](../adr/0024-ai-analyst-on-hosted-models.md), [ADR-0002](../adr/0002-language-per-component.md), [ADR-0005](../adr/0005-detection-rules-and-ml-in-parallel.md), [ADR-0015](../adr/0015-readonly-clickhouse-reader-in-api.md), [ADR-0017](../adr/0017-incident-email-notification.md), [ADR-0020](../adr/0020-process-command-line-and-user.md), [ADR-0022](../adr/0022-single-node-production-deployment.md)
