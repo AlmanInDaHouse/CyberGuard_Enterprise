@@ -116,9 +116,9 @@ Act, which cannot be excluded by contract; counsel to word.]
   issuer) have a route off the host as installed (`docs/security/data-inventory.md:25-47`). The Software
   sends nothing to the Vendor and gives the Vendor no access to the installation
   (`docs/security/data-inventory.md:45-47`).
-- **The AI triage** is off as installed, and [at this commit it cannot be turned on: its evaluation has
-  not passed (`docs/specs/SPEC-039-ai-triage.md`, §Operational §13); update this line when one has]. If
-  the Customer turns it on, the Server sends filtered texts to a model vendor that the Customer chooses
+- **The AI triage** is off as installed, and its evaluation passed on 2026-12-31
+  (`docs/specs/SPEC-039-ai-triage.md`, second Amendment of that day) [three things come before a customer turns
+  it on, `docs/operations/ai-triage.md`: update this line when they are met]. If the Customer turns it on, the Server sends filtered texts to a model vendor that the Customer chooses
   and pays, under the Customer's own account and contract, and not to the Vendor
   (`docs/security/data-inventory.md`, *What leaves for the AI*). The Customer answers for that choice, for
   that vendor's terms, for its cost, which has no ceiling in the Software, and for any impact assessment.

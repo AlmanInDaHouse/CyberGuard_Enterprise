@@ -184,7 +184,7 @@ One attempt is made, with no retry. A failure is logged at `warn` by ingest, `in
 
 ### The AI triage
 
-A model outside the server can mark each new act as low, medium or high. **It is off as installed, and in this version it cannot be turned on:** its evaluation has not passed, so with a key written the sender ends at its start with one line that says so, and the dashboard refuses the switch. Leave the four empty. What they turn on, and how to turn it off, is in [ai-triage.md](ai-triage.md). What leaves, what is kept and who sees it is in [data-protection.md](data-protection.md#the-ai-triage).
+A model outside the server can mark each new act as low, medium or high. **It is off as installed.** Its evaluation passed on 2026-12-31 for one model, `cloudflare/clef-2`, and three things come before a client uses it ([ai-triage.md](ai-triage.md#before-it-is-turned-on)): until they are met, leave the four empty. What they turn on, and how to turn it off, is in [ai-triage.md](ai-triage.md). What leaves, what is kept and who sees it is in [data-protection.md](data-protection.md#the-ai-triage).
 
 | Variable | Default | Meaning |
 |---|---|---|

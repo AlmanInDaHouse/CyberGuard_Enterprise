@@ -137,7 +137,7 @@ For three uses: detection's rules, the triage of events with an AI model, and an
 
 A model outside the server can mark each new act on an endpoint as low, medium or high (ADR-0024, SPEC-038, SPEC-039).
 
-**It is off as installed, and in this version it cannot be turned on.** Its evaluation has not passed: until one has, the program that sends ends at its start, and the dashboard refuses the switch. Nothing is sent, and nothing below is kept. The rest of this section is what the record of processing needs before the organisation turns it on in a version whose evaluation has passed.
+**It is off as installed.** While it is off nothing is sent, and nothing below is kept. Its evaluation passed on 2026-12-31, and three things come before a client turns it on ([ai-triage.md](ai-triage.md#before-it-is-turned-on)). The rest of this section is what the record of processing needs before the organisation does.
 
 ### Who turns it on
 

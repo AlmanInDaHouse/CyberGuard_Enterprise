@@ -6,23 +6,23 @@
 // workspace's packages installed. The tests run in order, each on what the one before leaves.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { KEY, PRODUCT, VENDOR_NAME, buildPassedImage, makeOutside, makeStack, reached, removeImage, runbook, sleep, startVendor, subnetOf, until, writeKey } from "./ai-stack.mjs";
-import { IS_ROOT, REPO, ok, run, setEnv } from "./lib.mjs";
+import { KEY, PRODUCT, VENDOR_NAME, buildNotPassedImage, buildPassedImage, makeOutside, makeStack, reached, removeImage, runbook, sleep, startVendor, subnetOf, until, writeKey } from "./ai-stack.mjs";
+import { IS_ROOT, ok, run, setEnv } from "./lib.mjs";
 
 const ENABLED = process.env.CG_TEST_STACK === "1" && IS_ROOT;
 const LONG_RUNNING = [...PRODUCT, "postgres", "clickhouse", "redis"];
 const ONE_SHOTS = ["ingest-migrate", "api-migrate", "ai-migrate"];
 const NOT_PASSED = "cg-ai-out: fatal: this version's AI has not passed its evaluation: it has no record";
-/** From an evaluation that passes on, the commit's own image runs its AI. */
-const HAS_RECORD = existsSync(join(REPO, "services", "ai", "evaluation.json"));
 
 describe("the AI in the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root, with the images built" }, () => {
   let stack;
   let vendor;
   let passed;
+  /** The commit's own image runs its AI once an evaluation has passed: this one never does. */
+  let notPassed;
   let outside;
   const network = (name) => `${stack.project}_${name}`;
   const networks = () => ok("docker", ["network", "ls", "--format", "{{.Name}}"]).split("\n").filter((n) => n.startsWith(`${stack.project}_`));
@@ -36,12 +36,13 @@ describe("the AI in the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=
   before(async () => {
     [stack, vendor] = [await makeStack(), await startVendor()];
     passed = buildPassedImage();
+    notPassed = buildNotPassedImage();
   });
   after(() => {
     stack?.down();
     vendor?.stop();
     outside?.stop();
-    if (passed) removeImage(passed);
+    for (const image of [passed, notPassed]) if (image) removeImage(image);
   });
 
   test("triage_ac_002: as installed, what runs is what ran and ai-migrate, which ends well; there is no ai-net; the pages open", async () => {
@@ -170,7 +171,7 @@ describe("the AI in the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=
     });
   });
 
-  describe("triage_ac_020: a version whose AI has not passed", { skip: HAS_RECORD && "this version's AI has a record" }, () => {
+  describe("triage_ac_020: a version whose AI has not passed", () => {
     let made;
     let between;
     test("the sender ends with its one line and the vendor gets nothing; the rest runs; what waited is turned off and the marks made stay", async () => {
@@ -184,7 +185,7 @@ describe("the AI in the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=
       vendor.say("heal");
       const before = vendor.connections;
 
-      stack.useImage(null);
+      stack.useImage(notPassed);
       // Compose, the third of the Risks: the rest of the stack starts when the sender ends at once.
       restart();
       const waited = stack.compose(["up", "-d", "--wait", "--wait-timeout", "300"]);

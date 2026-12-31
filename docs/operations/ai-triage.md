@@ -14,6 +14,18 @@ The triage reads each new process start, connection and logon, filters it, asks 
 
 Nothing else waits for these three. Detection, the alerts, the notices, the response and the dashboard start and go on whatever they do.
 
+## Before it is turned on
+
+This version's AI passed its evaluation on 2026-12-31, with the model `cloudflare/clef-2` at TensorX. It marked 113 of 125 attacks, where 113 were needed. Of 1,114 ordinary acts of one computer it marked 35 medium or high, 9 of them high. So a low mark clears nothing, and a high one can be ordinary use.
+
+**Three things come first, and none is met yet.** Until they are, leave the triage's variables empty:
+
+- **The vendor's word.** TensorX's terms forbid sending harmful code and make no exception for a defence, and the filtered text of an attack can still hold its command. TensorX has to say in writing that such a text may be sent to be classified.
+- **The pace.** A new account of TensorX takes 60 requests a minute, and the sender can send 300. TensorX refuses what is over, the page *AI* then says that the vendor has not answered, and the events wait.
+- **What the form says.** The form on which an admin turns the triage on says that CyberGuard has not read this vendor's terms. What they say is for the organisation to read first: the data stay in the European Economic Area or the United Kingdom, no text is kept, and none trains a model.
+
+With another model the triage runs all the same, and the page says that it is not the one that was evaluated. Clef-flash, tried with the same questions, marked too much of the ordinary use.
+
 ## Turning it on
 
 Two keys, in this order. With one alone nothing is read and nothing is sent.

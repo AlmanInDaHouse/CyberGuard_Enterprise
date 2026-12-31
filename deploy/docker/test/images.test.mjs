@@ -17,6 +17,7 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { apkbuildSources, imageEntries, rootFacts, sandboxImage } from "../../../.github/scripts/image-sources.mjs";
 import { parseBuildInfo, readCommitted } from "../../../.github/scripts/proxy-notices.mjs";
+import { buildNotPassedImage, removeImage } from "./ai-stack.mjs";
 import { copyBundle, imageLayers, makeDashboardTls, tlsHandshake } from "./lib.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -472,12 +473,18 @@ describe("the ai image's files", () => {
     else assert.notEqual(carried.status, 0, "the image carries a record that the tree has not");
   });
 
-  test("triage_ac_020: with no record of its own the sender ends with its one line, whatever it is given", { skip: existsSync(join(REPO, "services", "ai", "evaluation.json")) && "this version has a record" }, () => {
+  test("triage_ac_020: with no record of its own the sender ends with its one line, whatever it is given", () => {
     const given = { CG_AI_TRIAGE_URL: "https://vendor.invalid/v1", CG_AI_TRIAGE_MODEL: "clef-test", CG_AI_TRIAGE_KEY: "a-key-of-the-tests", CG_AI_TRIAGE_CA_FILE: "",
       CG_AI_INVESTIGATOR_URL: "https://vendor.invalid/v1", CG_AI_INVESTIGATOR_MODEL: "clef-test", CG_AI_INVESTIGATOR_KEY: "a-key-of-the-tests" };
-    const r = docker(["run", "--rm", "--network", "none", ...HARDENED, ...Object.entries(given).flatMap(([k, v]) => ["-e", `${k}=${v}`]), image, "node", "dist/sender/index.js"]);
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /^cg-ai-out: fatal: this version's AI has not passed its evaluation: it has no record\n$/);
+    // This version's own, with its record taken out where it has one.
+    const without = buildNotPassedImage();
+    try {
+      const r = docker(["run", "--rm", "--network", "none", ...HARDENED, ...Object.entries(given).flatMap(([k, v]) => ["-e", `${k}=${v}`]), without, "node", "dist/sender/index.js"]);
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr, /^cg-ai-out: fatal: this version's AI has not passed its evaluation: it has no record\n$/);
+    } finally {
+      removeImage(without);
+    }
   });
 });
 

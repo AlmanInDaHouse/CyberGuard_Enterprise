@@ -111,6 +111,22 @@ export function buildPassedImage() {
   }
   return image;
 }
+
+/** This version's image with its record taken out: a version whose AI has not passed. Never pushed. */
+export function buildNotPassedImage() {
+  const base = `cyberguard-ai:${TAG}`;
+  const user = ok("docker", ["image", "inspect", "--format", "{{.Config.User}}", base]).trim();
+  assert.notEqual(user, "", "the image names no user");
+  const dir = mkdtempSync(join(tmpdir(), "cg-ai-not-passed-"));
+  const image = `cyberguard-ai:not-passed-${randomBytes(4).toString("hex")}`;
+  try {
+    writeFileSync(join(dir, "Dockerfile"), `FROM ${base}\nUSER 0\nRUN rm -f /app/evaluation.json\nUSER ${user}\n`);
+    ok("docker", ["build", "-q", "-t", image, dir]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return image;
+}
 export const removeImage = (image) => run("docker", ["image", "rm", "-f", image]);
 
 /** Puts the triage's variables in a bundle's .env, and the vendor's authority in its ai-ca/. */
