@@ -2,7 +2,7 @@
 
 - Status: Accepted — ratified by Manuel on 2026-12-31 ("Sí, a las 8", its eight Open questions)
 - Date: 2026-12-31
-- Last updated: 2026-12-31
+- Last updated: 2027-01-01
 - Deciders: Manuel (project owner; ratifies), Claude Code (proposal and implementation)
 
 **Owned by Manuel.** The whole ADR is on his list (CLAUDE.md, *Decision authority*): a new collector, the agent's privileges, what data about people it collects, where its key lives and how it is packaged. Its Open questions were his, and he answered them with the ADR. ADR-0008 leaves other platforms to an ADR of their own (`docs/adr/0008-etw-crate-selection.md:109`): this is Linux's. ADR-0019 leaves capture off Windows out of its scope (`docs/adr/0019-cges-authentication-v0-1.md:185`), and asks for an amendment or a successor for any other event, set of accounts or field (`:174`): that amendment comes with this ADR (*Effect on other documents*).
@@ -278,6 +278,16 @@ Each was Manuel's. He answered the eight on 2026-12-31, each as it was recommend
 6. **The AI's triage leaves Linux out, and says so?** Recommended: yes. *Yes:* the exam it passed keeps its worth. *No:* a new list, new questions and a new exam before the first Linux event.
 7. **The first machine: CyberGuard's own server?** Recommended: yes. *Yes:* it runs CyberGuard and nothing else, so no service that other people use is at stake. It is not empty: by then it holds the events of the Windows computers of the roadmap's first step, which this agent has no right to read. Its limit is that whoever takes that server also silences its agent. *No:* one of the servers in use, on which nothing has been tried.
 8. **The first two rules: somebody who enters by SSH after failing several times, and root who enters from the Internet?** Recommended: yes, after a week of real logons, with a SPEC of their own. **The first one sees less than it seems, as was read on 2026-12-31.** A wrong password is told, and so is a try at an account that does not exist. A refused key of an account that exists is not (Context 4). On a server that takes keys alone it is left, almost, with whoever tries names that do not exist before getting in. The second one loses nothing. *No:* the logons are on the page and raise nothing by themselves. A burst of failures alone raises nothing in either case, since a server on the Internet has them all day.
+
+## Amendment 2027-01-01 (SPEC-043): from which side a refusal of SSH is read
+
+Ratified by Manuel on 2027-01-01 ("sí, corrige esa frase del diseño").
+
+**What surfaced it.** §2 says that a refusal of SSH "is read from its end, where the address is". The code of the reader, and OpenSSH's source for 9.6 and 10.2, showed two things that Context 4 did not have. OpenSSH gives the journal 500 bytes of a line and cuts the rest. And a refused key's line ends with a text of the key's, or of the client's with `hostbased`. So whoever makes a certificate long enough chooses how the line of its refusal ends, and read from the end that line says a false address. It was seen in a test with a made line, and not tried on a machine.
+
+**Decision.** The address of a refusal is read from the end only where the account's name is anybody's to write: a try at an account that does not exist, and a password or an answer to a question. Elsewhere the account exists, its name holds no address, and the line is read from its start, as an acceptance is. What makes no whole form that way is counted and gives no event. The rest of §2 stands: who wrote a line is still proved by its user and its path, and every text is still hostile.
+
+**Effect.** No data that §3 does not name is sent, and no right changes. SPEC-043's Amendment 2027-01-01, item 4, has the rules form by form.
 
 ## References
 
