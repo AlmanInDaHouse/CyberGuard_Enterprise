@@ -43,7 +43,7 @@ afterEach(() => {
 
 const SENTENCE = "The AI rates the events of Windows alone. Nothing was sent.";
 
-/** A refused logon of Linux by SSH as the api of this version gives its row. */
+/** A refused logon of Linux by SSH, as the api answers its row. */
 const linuxLogon = (n: number): ExplorerEvent => ({
   ...eventOf(n),
   class_uid: 3002,
@@ -63,6 +63,8 @@ const linuxLogon = (n: number): ExplorerEvent => ({
   logon_type_id: 10,
   status_id: 2,
   auth_protocol_id: 99,
+  logon_service: "ssh",
+  logon_outcome: "wrong_credential",
 });
 
 describe("platform_ac_007: the mark", () => {

@@ -72,6 +72,9 @@ const ROW = (n: number, classUid: number) => ({
   status_id: classUid === 3002 ? 1 : null,
   auth_protocol_id: null,
   elevated_token: null,
+  logon_service: null,
+  logon_outcome: null,
+  logon_target_user: null,
 });
 
 const fetchMock = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response(null));

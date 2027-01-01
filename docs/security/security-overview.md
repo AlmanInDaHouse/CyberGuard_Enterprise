@@ -128,7 +128,7 @@ test of the repository reads the proxy's outbound traffic.
   reads for an analyst or an admin who asks, each reading recorded (SPEC-041); neither has the SID of a process's user (SPEC-021 §Data contracts §7); each query the api sends runs within 300 s, and it writes nothing; in Valkey each service reaches only its own
   key prefixes, and the default user is off
   (`docs/adr/0022-single-node-production-deployment.md:48-50`, `:189-196`;
-  `deploy/docker/clickhouse/initdb/10-users.sh:42-78`, `:130-156`).
+  `deploy/docker/clickhouse/initdb/10-users.sh:42-81`, `:133-159`).
 
 ## Secrets custody
 
@@ -230,7 +230,7 @@ Three fixed roles, enforced by the api on every route
 |---|---|---|---|---|
 | Sign in, sign out, change own password | yes | yes | yes | `services/api/src/auth/routes.ts:61-104` |
 | Read incidents, alerts, an incident's events and playbook records | yes | yes | yes | `services/api/src/read/routes.ts:68-110`, `:169`, `:183` |
-| Search the org's events and read a host's timeline, each search recorded before it runs; a logon's user name and domain withheld from a viewer, who cannot search by them | yes | yes | yes | `services/api/src/explore/routes.ts:141-149` |
+| Search the org's events and read a host's timeline, each search recorded before it runs; a logon's user name and domain, and the account that a use of sudo turned into, withheld from a viewer, who cannot search by them | yes | yes | yes | `services/api/src/explore/routes.ts:141-149` |
 | Read the rules with their states, the suppressions, and an alert's detail with its matched attributes; a logon's user name and a `user_name` condition withheld from a viewer | yes | yes | yes | `services/api/src/detection/routes.ts:50-58`, `:67-74`, `:103` |
 | Read the overview, the ATT&CK coverage and the org's playbook executions; download the period report, which names no person | yes | yes | yes | `services/api/src/overview/routes.ts:30-56` |
 | Read the command lines of an alert's or an incident's processes, or of one event, each reading recorded before it is sent | no | yes | yes | `services/api/src/command-lines/routes.ts` |
@@ -370,7 +370,7 @@ amendments). The main ones for a buyer:
 | Item | State |
 |---|---|
 | R9, the agent sets each event's time | Open: no bound against arrival (`docs/security/threat-model.md:324`) |
-| R11, logons and connections are personal data | Open: kept 365 days by default; detection, the explorer, the drill, the forensic export and report, and an alert's page read them, a logon's user name and domain shown to an admin or an analyst alone (`docs/security/threat-model.md:326`) |
+| R11, logons and connections are personal data | Open: kept 365 days by default; detection, the explorer, the drill, the forensic export and report, and an alert's page read them, a logon's user name and domain, and the account that a use of sudo turned into, shown to an admin or an analyst alone (`docs/security/threat-model.md:326`) |
 | R19, data about people kept in Postgres without a period | Open: an alert's matched attributes, a suppression's conditions, an explorer search's audit row, and an order's reason and the image path of a process ordered ended outlive the event; a period is roadmap step 9's (`docs/security/threat-model.md:1221-1229`) |
 | R20, what the dashboard says of a response passes through ingest | Open: a compromised ingest can show a host as isolated that is not, or hide the warning of a forged order, which the agent's own log keeps; with R6's destination, debt #99 (`docs/security/threat-model.md:1403-1408`) |
 | R21, an isolation is not a physical disconnection | Open: names asked of the host's resolvers, a virtual machine bridged to the network, one with a hardware address of its own in the three cases of the runbook (`docs/operations/response.md`, *Virtual machines, WSL and containers*), a kernel driver and another product's filters can still carry traffic; the filters do not cut WSL with its mirrored networking, as read on a real machine (`docs/product/validation-plan.md`, *Results of the lab of 2026-12-26*, E15), so an isolation turns WSL off with Microsoft's policy, and a host where that policy is not set to off, or where WSL's machine still runs, reads *Partly isolated*; WSL's own containers, the virtual machines of other products than Hyper-V but for a bridged VirtualBox one, which is not cut, and what the start of Windows lets through are not read (`docs/security/threat-model.md:1409-1424`, `:1590-1618`) |

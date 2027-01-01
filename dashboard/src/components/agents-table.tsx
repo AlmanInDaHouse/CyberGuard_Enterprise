@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/incidents-table";
 import { IsolationMark, OrdersMark } from "@/components/response-state";
 import { PresenceMark, PresenceSince } from "@/components/silences";
 import { Timestamp } from "@/components/ui/badges";
-import type { AgentItem } from "@/lib/api/agents";
+import { type AgentItem, enrolledAs } from "@/lib/api/agents";
 import { kindLabel } from "@/lib/api/silence";
 import { CircleCheck, CircleSlash, Copy } from "lucide-react";
 import Link from "next/link";
@@ -82,7 +82,8 @@ function PresenceCell({ agent }: { agent: AgentItem }) {
 
 /**
  * The agents list (SPEC-026 §Operational §9, phase 3): one row per agent with its host name,
- * presence with its last heartbeat, platform, version, kind of computer (SPEC-036 Amendment
+ * presence with its last heartbeat, platform (and the one it enrolled as, when it is another:
+ * SPEC-042 §Operational §4), version, kind of computer (SPEC-036 Amendment
  * 2026-12-25 §5), certificate's end, enrollment and token, state with its
  * revocation, and the copy flag of SPEC-025; with `canRevoke`, an admin's page (§Operational §1),
  * each active agent's revocation. What the endpoint sends, its host name, platform and version,
@@ -200,6 +201,11 @@ export function AgentsTable({
                 <span translate="no" className="cg-data block">
                   {a.platform ?? "—"}
                 </span>
+                {enrolledAs(a) !== null && (
+                  <span className="block whitespace-nowrap text-[12px] text-ink-muted">
+                    {enrolledAs(a)}
+                  </span>
+                )}
                 <span translate="no" className="cg-data block text-ink-muted">
                   {a.agent_version ?? "—"}
                 </span>

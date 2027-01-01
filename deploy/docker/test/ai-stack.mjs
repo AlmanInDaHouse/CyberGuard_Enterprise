@@ -282,6 +282,14 @@ export async function makeStack() {
         assert.equal(r.status, 200, `${page}: ${r.status} ${r.headers.location ?? ""}`);
       }
     },
+    /** A search of the explorer's for the admin who signed in, over the last hour, as its page sends it. */
+    async searches(filter = {}) {
+      const r = await request("POST", "/api/events/search", {
+        headers: { Origin: `https://${HOST}:${ports.https}`, "Content-Type": "application/json", Cookie: cookies },
+        body: JSON.stringify({ from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), ...filter }),
+      });
+      return { status: r.status, body: JSON.parse(r.body) };
+    },
     /** A page of an object that is not there says so, and a 200 above that it was found. */
     async noPageOf(absent) {
       for (const page of pagesOf(absent)) {

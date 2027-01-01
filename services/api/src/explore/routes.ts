@@ -67,7 +67,7 @@ export class SearchSlots {
   }
 }
 
-/** A logon's user name and domain are an admin's and an analyst's (§Operational §1, a1). */
+/** A logon's names are an admin's and an analyst's (§Operational §1, a1; SPEC-042 §Data contracts §7). */
 function readsUserNames(role: string | undefined): boolean {
   return role === "admin" || role === "analyst";
 }

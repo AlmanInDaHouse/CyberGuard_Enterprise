@@ -52,8 +52,7 @@ export const SECRETS = [
   "CG_BACKUP_PASSPHRASE",
 ];
 
-/** The columns of cges_events that the view the api's queries read does not have (SPEC-021 §Data contracts §7; SPEC-042 §Data contracts §7,
- *  the last three until its part C). */
+/** The columns of cges_events that the view the api's queries read does not have (SPEC-021 §Data contracts §7; SPEC-042 §Data contracts §7). */
 export const API_EXCLUDED_COLUMNS = [
   "process_command_line",
   "process_user_uid",
@@ -62,9 +61,6 @@ export const API_EXCLUDED_COLUMNS = [
   "process_cmd_line_possibly_truncated",
   "process_kernel_record_unavailable",
   "platform",
-  "logon_service",
-  "logon_outcome",
-  "logon_target_user",
 ];
 
 /** What clickhouse-client answered in `r`: its output, or its error's name. */

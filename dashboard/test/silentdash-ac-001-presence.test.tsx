@@ -102,7 +102,7 @@ describe("silentdash_ac_001 — the presence, in words", () => {
 
   test.each([
     ["asleep", /going to sleep.*screen turns off/],
-    ["shut_down", /Windows was shutting down or restarting/],
+    ["shut_down", /The agent said the computer was shutting down or restarting\./],
     [
       "stopped",
       /^The agent's service was told to stop, or ended itself\. A High alert is raised for one that is not back in 5 minutes\.$/,
@@ -162,10 +162,10 @@ describe("silentdash_ac_001 — an agent's silences", () => {
   test.each<[SilenceItem["ended"], RegExp]>([
     [
       "reached_again",
-      /Back, with no restart seen By the agent's own count, neither it nor Windows had started again\. The computer may have been asleep or without a network; an agent that was paused, or ended and started again within a minute of its last heartbeat, reads the same\./,
+      /Back, with no restart seen By the agent's own count, neither it nor the computer had started again\. The computer may have been asleep or without a network; an agent that was paused, or ended and started again within a minute of its last heartbeat, reads the same\./,
     ],
-    ["windows_started", /Back after Windows started.*had been off, or was restarted/],
-    ["agent_started", /Back after the agent started again.*Windows had not stopped.*ended it/],
+    ["windows_started", /Back after the computer started.*had been off, or was restarted/],
+    ["agent_started", /Back after the agent started again.*The computer had not stopped.*ended it/],
     ["unknown", /Back, not known how/],
   ])("one that ended %s says how, when, and how long it was", async (ended, words) => {
     await agentPage({
@@ -192,7 +192,7 @@ describe("silentdash_ac_001 — an agent's silences", () => {
   test.each<[SilenceItem["leaving"], string]>([
     [null, "Said nothing"],
     ["stop", "Said its service was stopping"],
-    ["shutdown", "Said Windows was shutting down"],
+    ["shutdown", "Said the computer was shutting down"],
     ["suspend", "Said the computer was going to sleep"],
   ])("what the agent had said, %s, is in words", async (leaving, words) => {
     await agentPage({ silences: [silenceOf({ leaving })] });
@@ -227,7 +227,7 @@ describe("silentdash_ac_001 — an agent's silences", () => {
   // long, from the end or from the agent's revocation.
   test("the page says which silences are kept and for how long, with none and with an announced one", async () => {
     const kept =
-      "Kept here: a silence of 15 minutes or more that the agent gave no reason for, one of 5 or more after its service stopped, and any of 5 or more that ended with the agent started again while Windows had not, announced or not. No other shutdown or sleep that the agent announced is kept here. The last 20 are listed. One that raised no alert is deleted 30 days after it ended or the agent was revoked, whichever came first.";
+      "Kept here: a silence of 15 minutes or more that the agent gave no reason for, one of 5 or more after its service stopped, and any of 5 or more that ended with the agent started again while the computer had not, announced or not. No other shutdown or sleep that the agent announced is kept here. The last 20 are listed. One that raised no alert is deleted 30 days after it ended or the agent was revoked, whichever came first.";
     await agentPage({ silences: [] });
     expect(region("Silences")).toHaveTextContent("No silences.");
     expect(text(screen.getByTestId("silences-kept"))).toBe(kept);
@@ -236,7 +236,7 @@ describe("silentdash_ac_001 — an agent's silences", () => {
     await agentPage({
       silences: [silenceOf({ ...announced, resumed_at: "2026-12-24T10:01:00.000Z" })],
     });
-    expect(rows()[0]).toHaveTextContent("Said Windows was shutting down");
+    expect(rows()[0]).toHaveTextContent("Said the computer was shutting down");
     expect(text(screen.getByTestId("silences-kept"))).toBe(kept);
   });
 });

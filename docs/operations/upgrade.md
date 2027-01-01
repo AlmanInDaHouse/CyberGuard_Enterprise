@@ -394,7 +394,8 @@ GRANT SELECT(
   process_exit_code, process_kernel_created_time,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token,
+  logon_service, logon_outcome, logon_target_user
 ) ON cyberguard.cges_events TO cg_api_view;
 CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events (
   org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
@@ -406,14 +407,16 @@ CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events (
   net_protocol String, net_direction String,
   user_uid String, user_name String, user_domain String, logon_type_id UInt8,
   status_id UInt8, status_code String, status_detail String,
-  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool)
+  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool),
+  logon_service String, logon_outcome String, logon_target_user String
 ) DEFINER = cg_api_view SQL SECURITY DEFINER AS SELECT
   org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
   process_pid, process_uid, process_name, image_file_name, process_parent_pid,
   process_exit_code, process_kernel_created_time,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token,
+  logon_service, logon_outcome, logon_target_user
 FROM cyberguard.cges_events;
 ALTER USER cg_api DEFAULT DATABASE cyberguard_api;
 ALTER SETTINGS PROFILE cg_api_limits SETTINGS max_execution_time = 300 MAX 300;
@@ -443,7 +446,7 @@ It prints the two users, their rights, with the columns in alphabetical order, t
 CREATE USER cg_api IDENTIFIED WITH sha256_password DEFAULT DATABASE cyberguard_api SETTINGS readonly = 2
 CREATE USER cg_api_view IDENTIFIED WITH sha256_password HOST NONE
 GRANT SELECT ON cyberguard_api.cges_events TO cg_api
-GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api_view
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_outcome, logon_service, logon_target_user, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api_view
 CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
 CREATE SETTINGS PROFILE `cg_api_view_limits` SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_api_view
 CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_api_view
@@ -564,6 +567,64 @@ DEFINER = cg_ai_view SQL SECURITY DEFINER
 ```
 
 Stop if it prints anything else, and keep the writers stopped. The check of the first step does not tell whether this one was run: on an installation that has the accounts already, that step grants the column and leaves the view as it was. Without this step the AI's reader, where the AI is on, ends with `cg-ai: fatal: the view cges_events of AI_CH_DB lacks the column platform (47): the upgrade's step that adds it was not run`; no event gets a mark, and nothing else changes. Run late, with the stack up, the step is enough: Docker starts the reader again by itself, and it goes on from where it was.
+
+#### The api's ClickHouse user reads what a Linux logon adds
+
+A bundle whose `clickhouse/initdb/10-users.sh` gives the view `cyberguard_api.cges_events` the columns `logon_service`, `logon_outcome` and `logon_target_user` has the explorer, and an incident's timeline, say whether a logon of a Linux server was by SSH or a use of sudo, how it ended and, to an analyst or an admin, the account that sudo turned into (SPEC-042 §Data contracts §7). The migrations add the columns to the table; a view keeps the columns it was made with. On an upgrade to such a bundle, these statements grant the three to the view's user, `cg_api_view`, and make the view again with them. They need the view and the user that [its own step](#the-apis-clickhouse-user-reads-no-command-line) makes. Run them whether or not a Linux server has an agent:
+
+<!-- upgrade: clickhouse-api-linux-logons -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+GRANT SELECT(logon_service, logon_outcome, logon_target_user) ON cyberguard.cges_events TO cg_api_view;
+CREATE OR REPLACE VIEW cyberguard_api.cges_events (
+  org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
+  time DateTime64(9, 'UTC'), arrived_at DateTime64(3, 'UTC'),
+  process_pid UInt32, process_uid String, process_name String, image_file_name String,
+  process_parent_pid Nullable(UInt32), process_exit_code Nullable(Int32),
+  process_kernel_created_time Nullable(DateTime64(9, 'UTC')),
+  src_ip String, src_port UInt16, dst_ip String, dst_port UInt16,
+  net_protocol String, net_direction String,
+  user_uid String, user_name String, user_domain String, logon_type_id UInt8,
+  status_id UInt8, status_code String, status_detail String,
+  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool),
+  logon_service String, logon_outcome String, logon_target_user String
+) DEFINER = cg_api_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_exit_code, process_kernel_created_time,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token,
+  logon_service, logon_outcome, logon_target_user
+FROM cyberguard.cges_events;
+SQL
+```
+
+It prints nothing. Then check what ClickHouse holds:
+
+<!-- upgrade: clickhouse-api-linux-logons-check -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+SHOW GRANTS FOR cg_api;
+SHOW GRANTS FOR cg_api_view;
+SELECT extract(create_table_query, 'DEFINER = \w+ SQL SECURITY \w+') FROM system.tables WHERE database = 'cyberguard_api' AND name = 'cges_events';
+SELECT count() FROM system.columns WHERE database = 'cyberguard_api' AND table = 'cges_events' AND name IN ('logon_service', 'logon_outcome', 'logon_target_user');
+SQL
+```
+
+It prints the rights of the api's user, which are its two views, and those of the view's, with the columns in alphabetical order; whose rights the view reads with; and `3` for the columns:
+
+```text
+GRANT SELECT ON cyberguard_api.cges_events TO cg_api
+GRANT SELECT ON cyberguard_api.process_command_lines TO cg_api
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, auth_protocol_id, class_uid, dst_ip, dst_port, elevated_token, event_id, image_file_name, logon_outcome, logon_service, logon_target_user, logon_type_id, net_direction, net_protocol, org_id, process_exit_code, process_kernel_created_time, process_name, process_parent_pid, process_pid, process_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_api_view
+DEFINER = cg_api_view SQL SECURITY DEFINER
+3
+```
+
+Stop if it prints anything else, and keep the writers stopped. The check of the view's own step does not tell whether this one was run: on an installation that has the view already, that step grants the columns and leaves the view as it was. Without this step the newer release's api starts, and answers `503` to every search of the explorer and to an incident's timeline; the alerts, the incidents and the rest answer as before. Run late, with the stack up, the step is enough: nothing needs a restart.
 
 ## Upgrading the agent on an endpoint
 

@@ -39,7 +39,7 @@ const FILTERS = [
   { name: "port", label: "Port", hint: "1 to 65535" },
   { name: "process_uid", label: "Process uid", hint: "The whole uid" },
   { name: "logon_type_id", label: "Logon type", hint: "0 to 255" },
-  { name: "user_uid", label: "User uid", hint: "The whole SID" },
+  { name: "user_uid", label: "User uid", hint: "The whole SID, or the number on Linux" },
 ] as const;
 const USER_FILTERS = [
   { name: "user_name", label: "User name", hint: "The whole name, any case" },
@@ -272,7 +272,8 @@ export function EventExplorer({
                     value={filters[f.name] ?? ""}
                     onChange={(e) => setFilters((was) => ({ ...was, [f.name]: e.target.value }))}
                     placeholder={f.hint}
-                    className={`${input} cg-data w-[13rem]`}
+                    // A SID is long, and so is what its field says that it takes.
+                    className={`${input} cg-data ${f.name === "user_uid" ? "w-[20rem]" : "w-[13rem]"}`}
                   />
                 </label>
               ))}

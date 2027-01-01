@@ -87,10 +87,14 @@ function withoutAi(dir) {
   rewrite("setup.sh", (text) => text.replaceAll(/ ?\bCG_(PG|CH)_AI_[A-Z_]+/g, ""));
   rewrite("clickhouse/initdb/10-users.sh", (text) => dropLines(text.replace(/^  # The accounts of the AI's reader [\s\S]*?^SQL\n/m, "")));
 }
-/** `text`, 10-users.sh, as the version before SPEC-042's part B has it: the AI's view has no platform. */
+/** What SPEC-042's part C gives the api's view (its §Data contracts §7). */
+const LINUX_LOGON = ["logon_service", "logon_outcome", "logon_target_user"];
+/** `text`, 10-users.sh, as the version before SPEC-042 has it: the AI's view has no platform, and the api's
+ *  nothing of a Linux logon. */
 function withoutPlatform(text) {
-  const older = text.replaceAll(", platform\n", "\n").replace(", platform String\n", "\n");
-  assert.doesNotMatch([...older.matchAll(/<<SQL\n([\s\S]*?)SQL\n/g)].map((m) => m[1]).join(""), /platform/);
+  const older = text.replaceAll(", platform\n", "\n").replace(", platform String\n", "\n")
+    .replaceAll(`,\n  ${LINUX_LOGON.join(", ")}\n`, "\n").replace(`,\n  ${LINUX_LOGON.map((c) => `${c} String`).join(", ")}\n`, "\n");
+  assert.doesNotMatch([...older.matchAll(/<<SQL\n([\s\S]*?)SQL\n/g)].map((m) => m[1]).join(""), /platform|logon_(service|outcome|target_user)/);
   return older;
 }
 const columnsOf = (list) => list.split(",").map((column) => column.trim());
@@ -430,6 +434,25 @@ test("platform_ac_010: the step of the AI's view is the grant and the view of a 
   assert.ok(section(steps, "#### The AI's reader reads the platform of an event").includes(`\`cg-ai: fatal: ${line.replace("${code}", "47")}\``), line);
 });
 
+test("platform_ac_010: the step of the api's view is the grant and the view of a new installation, after the view's own and before the start", () => {
+  const text = document.replaceAll("\r", "");
+  const step = statementsOf(/<<'SQL'\n([\s\S]*)SQL\n$/.exec(command("clickhouse-api-linux-logons"))[1]);
+  const view = initialisation.find((s) => s.startsWith("CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events "));
+  assert.deepEqual(step, [
+    `GRANT SELECT(${LINUX_LOGON.join(", ")}) ON cyberguard.cges_events TO cg_api_view;`,
+    view.replace("CREATE VIEW IF NOT EXISTS", "CREATE OR REPLACE VIEW"),
+  ]);
+  const steps = section(text, "### Steps a release adds");
+  const order = ["clickhouse-api-columns", "clickhouse-api-lines", "clickhouse-api-linux-logons", "clickhouse-api-linux-logons-check"].map((id) => steps.indexOf(`<!-- upgrade: ${id} -->`));
+  assert.ok(order.every((at) => at > 0), JSON.stringify(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  // What its check prints, and the view's own step's: ClickHouse sorts the columns.
+  const columns = columnsOf(/^GRANT SELECT\(([^)]*)\) ON cyberguard\.cges_events TO cg_api_view;$/m.exec(initialisation.join("\n"))[1]);
+  assert.deepEqual(columns.slice(-3), LINUX_LOGON);
+  const granted = `\nGRANT SELECT(${[...columns].sort().join(", ")}) ON cyberguard.cges_events TO cg_api_view\n`;
+  assert.equal(text.split(granted).length, 3);
+});
+
 test("triage_ac_019: the older bundle of the test below has nothing of the AI, and the runbook's order is the one it runs", () => {
   const dir = copyBundle();
   renameSync(join(dir, "docker-compose.test.yml"), join(dir, "docker-compose.override.yml"));
@@ -596,8 +619,8 @@ test("upgrade: both migration commands finish before writers restart, and a fail
       const rights = ok("sh", ["-eu", "-c", command("clickhouse-api-columns-check")], { cwd: newer });
       assert.ok(document.replaceAll("\r", "").includes(`\n${rights}\n`), rights);
       // The one event, with every column the view's user reads.
-      const row = asApi("cyberguard_api")("SELECT * FROM cges_events SETTINGS final = 1");
-      assert.equal(row.split("\t").length, columnsOf(/^GRANT SELECT\(([^)]*)\)/m.exec(users)[1]).length, row);
+      const row = asApi("cyberguard_api")("SELECT * FROM cges_events SETTINGS final = 1 FORMAT JSONCompactEachRow");
+      assert.equal(JSON.parse(row).length, columnsOf(/^GRANT SELECT\(([^)]*)\)/m.exec(users)[1]).length, row);
       for (const column of ["event_id", ...API_EXCLUDED_COLUMNS]) {
         assert.equal(asApi("cyberguard")(`SELECT ${column} FROM cges_events`), "ACCESS_DENIED", column);
       }
@@ -620,6 +643,11 @@ test("upgrade: both migration commands finish before writers restart, and a fail
     assert.equal(ok("sh", ["-eu", "-c", command("clickhouse-ai-platform")], { cwd: newer }), "");
     const platform = ok("sh", ["-eu", "-c", command("clickhouse-ai-platform-check")], { cwd: newer });
     assert.ok(document.replaceAll("\r", "").includes(`\n${platform}\n`), platform);
+    // And the step of the api's view made it with a Linux logon's three, which the one of its own leaves so.
+    assert.equal(ok("sh", ["-eu", "-c", command("clickhouse-api-linux-logons")], { cwd: newer }), "");
+    const logons = ok("sh", ["-eu", "-c", command("clickhouse-api-linux-logons-check")], { cwd: newer });
+    assert.ok(document.replaceAll("\r", "").includes(`\n${logons}\n`), logons);
+    for (const column of LINUX_LOGON) assert.equal(asApi("cyberguard_api")(`SELECT count(${column}) FROM cges_events`), "1", column);
     assertStopped();
     ok("sh", ["-c", command("start")], { cwd: newer });
     for (const service of ["ingest", "api", "dashboard", "proxy"]) {
@@ -657,7 +685,7 @@ test("upgrade: both migration commands finish before writers restart, and a fail
 
 // SPEC-042 §Operational §6. The images are this commit's: the version before is its initialisation of
 // ClickHouse, and the stores with what its migrations did not have taken away.
-test("platform_ac_010: a server as the version before left it goes on after the migrations alone, and the AI's reader after its step", {
+test("platform_ac_010: a server as the version before left it goes on after the migrations alone, and the AI's reader and the explorer each after its step", {
   skip: !(IS_ROOT && process.env.CG_TEST_STACK === "1") && "set CG_TEST_STACK=1 as POSIX root",
   timeout: 15 * 60_000,
 }, async () => {
@@ -694,7 +722,12 @@ test("platform_ac_010: a server as the version before left it goes on after the 
     const after = await stack.detects();
     assert.equal(platforms(), "windows");
 
-    // Without the step, the reader ends with the line that names what it lacks, and nothing else does.
+    // Without the api's step every search is a 503, and the alerts and the incidents open all the same.
+    const refused = { status: 503, body: { error: "unavailable" } };
+    assert.deepEqual(await stack.searches(), refused);
+    for (const detected of [before, after]) await stack.pagesOpen(detected);
+
+    // Without the AI's, the reader ends with the line that names what it lacks, and nothing else does.
     [vendor, passed] = [await startVendor(), buildPassedImage()];
     stack.useImage(passed);
     writeKey(stack.dir, vendor);
@@ -726,6 +759,29 @@ test("platform_ac_010: a server as the version before left it goes on after the 
     assert.equal((await linux([processStart()])).status, 400);
     assert.equal(platforms(), "linux\nwindows");
     await until(() => stack.markOf(logon.event_id) === "not_rated||other_platform", 60, () => `'${stack.markOf(logon.event_id)}'\n${says()}`);
+
+    // The api's step, twice: the rights are a new installation's, and the explorer answers with no restart.
+    // What was there before says nothing of a Linux logon; the new one says what it is.
+    assert.deepEqual(await stack.searches(), refused);
+    for (let i = 0; i < 2; i++) {
+      assert.equal(block("clickhouse-api-linux-logons"), "");
+      const rights = block("clickhouse-api-linux-logons-check");
+      assert.ok(document.replaceAll("\r", "").includes(`\n${rights}\n`), rights);
+    }
+    const sudo = {
+      ...base(3002), category_uid: 3, status_id: 1, user: { uid: "1000", name: "made.up", domain: "-" }, service: { name: "sudo" },
+      logon_type_id: 99, auth_protocol: "-", auth_protocol_id: 0, cg_target_user: { name: "root" },
+    };
+    assert.equal((await linux([sudo])).status, 200);
+    const found = await stack.searches();
+    assert.equal(found.status, 200, JSON.stringify(found.body));
+    const members = new Map(found.body.items.map((e) => [e.event_id, LINUX_LOGON.map((name) => e[name])]));
+    assert.deepEqual(members.get(logon.event_id), ["ssh", "no_such_account", null]);
+    assert.deepEqual(members.get(sudo.event_id), ["sudo", null, "root"]);
+    const others = [...members].filter(([id]) => id !== logon.event_id && id !== sudo.event_id);
+    assert.ok(others.length >= 4, String(others.length));
+    for (const [id, values] of others) assert.deepEqual(values, [null, null, null], id);
+    for (const detected of [before, after]) await stack.pagesOpen(detected);
     stack.healthy();
   } finally {
     vendor?.stop();

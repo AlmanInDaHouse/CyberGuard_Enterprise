@@ -328,6 +328,9 @@ test("each row holds its class's members, the others null", async () => {
     status_id: null,
     auth_protocol_id: null,
     elevated_token: null,
+    logon_service: null,
+    logon_outcome: null,
+    logon_target_user: null,
   });
   expect(byId.get(E.n1)).toMatchObject({
     class_uid: 4001,

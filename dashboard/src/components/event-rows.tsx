@@ -8,12 +8,15 @@ import {
   className,
   eventsHref,
   hostWindow,
+  logonOutcomeText,
+  logonServiceName,
 } from "@/lib/api/events";
 import { type KnownHost, isStart } from "@/lib/api/response";
 import type { ReactNode } from "react";
 
 // SPEC-032 §Operational §6, the results: each row its time, its agent, its class, its activity and
-// its class's members; a viewer's logon shows the uid, the api having withheld the name. The
+// its class's members; a viewer's logon shows the uid, the api having withheld the name. A Linux
+// logon says what it is in words, and not the numbers it is stored with (SPEC-042 §Operational §4). The
 // pivots are links to `/events` whose address carries the mode, the agent, the range and a
 // process's uid alone (§5). Used by `/events` and by an incident's Timeline tab. A process's start
 // has *End process* for an admin or an analyst (SPEC-037 §Operational §10).
@@ -67,35 +70,69 @@ function NetworkMembers({ e }: { e: ExplorerEvent }) {
   );
 }
 
+/** `value`, or null when there is none: a logon writes `-` for what it does not know. */
+const known = (value: string | null): string | null =>
+  value === null || value === "" || value === "-" ? null : value;
+
+/** What a Windows logon says beside its user: its type, its status with its codes, where from, how and
+ *  whether it was elevated. */
+function WindowsLogon({ e }: { e: ExplorerEvent }) {
+  return (
+    <>
+      <Detail caption="Logon type">{e.logon_type_id ?? "—"}</Detail>
+      <Detail caption="Status">
+        {e.status_id ?? "—"}
+        {e.status_code ? ` ${e.status_code}` : ""}
+        {e.status_detail ? ` ${e.status_detail}` : ""}
+      </Detail>
+      <Detail caption="From">
+        {e.src_ip || "—"}
+        {e.src_hostname ? ` (${e.src_hostname})` : ""}
+      </Detail>
+      <Detail caption="Protocol">{e.auth_protocol || e.auth_protocol_id || "—"}</Detail>
+      {e.elevated_token !== null && (
+        <Detail caption="Elevated">{e.elevated_token ? "yes" : "no"}</Detail>
+      )}
+    </>
+  );
+}
+
+/** What a Linux logon says beside its user: SSH or sudo and how it ended; for sudo the account it turns
+ *  into, when the answer holds it (an admin's and an analyst's), and else where from and how. */
+function LinuxLogon({ e, service }: { e: ExplorerEvent; service: string }) {
+  return (
+    <>
+      <span className="font-medium">{logonServiceName(service)}</span>
+      <span>{logonOutcomeText(e)}</span>
+      {service === "sudo" ? (
+        e.logon_target_user !== null && (
+          <Detail caption="to">{known(e.logon_target_user) ?? "—"}</Detail>
+        )
+      ) : (
+        <>
+          <Detail caption="From">{e.src_ip || "—"}</Detail>
+          <Detail caption="Method">{known(e.auth_protocol) ?? "—"}</Detail>
+        </>
+      )}
+    </>
+  );
+}
+
 /** The members of a logon row: the user's domain and name when the answer holds them (an
  *  admin's and an analyst's), its uid always. */
 function LogonMembers({ e }: { e: ExplorerEvent }) {
-  const named = e.user_name !== null && e.user_name !== "";
+  const name = known(e.user_name);
+  const domain = known(e.user_domain);
   return (
     <>
       <p className="font-semibold">
-        {named ? (
-          <span className="cg-data">
-            {e.user_domain ? `${e.user_domain}\\${e.user_name}` : e.user_name}
-          </span>
-        ) : null}{" "}
-        <span className="cg-data text-ink-muted">{e.user_uid || "—"}</span>
+        {name !== null && (
+          <span className="cg-data">{domain === null ? name : `${domain}\\${name}`}</span>
+        )}{" "}
+        <span className="cg-data text-ink-muted">{known(e.user_uid) ?? "—"}</span>
       </p>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
-        <Detail caption="Logon type">{e.logon_type_id ?? "—"}</Detail>
-        <Detail caption="Status">
-          {e.status_id ?? "—"}
-          {e.status_code ? ` ${e.status_code}` : ""}
-          {e.status_detail ? ` ${e.status_detail}` : ""}
-        </Detail>
-        <Detail caption="From">
-          {e.src_ip || "—"}
-          {e.src_hostname ? ` (${e.src_hostname})` : ""}
-        </Detail>
-        <Detail caption="Protocol">{e.auth_protocol || e.auth_protocol_id || "—"}</Detail>
-        {e.elevated_token !== null && (
-          <Detail caption="Elevated">{e.elevated_token ? "yes" : "no"}</Detail>
-        )}
+        {e.logon_service ? <LinuxLogon e={e} service={e.logon_service} /> : <WindowsLogon e={e} />}
       </p>
     </>
   );

@@ -22,8 +22,9 @@ import { PRESENCE, type Presence, type SilenceItem, readAgentSilences } from "./
  * SPEC-026 §Data contracts §3, *Agents*: the inventory of the org's agents, an admin's and an
  * analyst's, and an agent's revocation, an admin's (§Operational §1). The inventory answers §Data
  * contracts §1's `SELECT` grant on `agents`, `org_id` aside, what the agent says of its
- * response channel (SPEC-037 §Data contracts §7), and whether it is there, what kind of computer it
- * is and whether an admin marked it as always on (SPEC-036 Amendment 2026-12-25 §5): never an
+ * response channel (SPEC-037 §Data contracts §7), whether it is there, what kind of computer it
+ * is and whether an admin marked it as always on (SPEC-036 Amendment 2026-12-25 §5), and the
+ * platform it enrolled as (SPEC-042 §Data contracts §7): never an
  * agent's key or certificate, which the api's runtime role cannot read. A revocation, and a mark,
  * commits with its `audit_log` row (ADR-0022 Amendment 2026-11-20, §Operational §5): a failure of
  * the row rolls it back and answers 503. A revocation is write-once in the database, which takes its
@@ -47,7 +48,7 @@ export const AlwaysOnBody = z.object({ always_on: z.boolean().nullable() }).stri
 
 /** §1's `SELECT` grant on `agents`, `org_id` aside: what the inventory answers. */
 const AGENT_COLUMNS = `agent_id, enrolled_at, expires_at, last_seen, enrolled_by_token_id,
-              hostname, platform, agent_version, revoked_at, revocation_reason,
+              hostname, platform, enrolled_platform, agent_version, revoked_at, revocation_reason,
               duplicate_signal, duplicate_signal_at, command_key_id, isolation, isolation_since,
               command_state_at, command_signature_refused_at, host_kind, always_on,
               ${PRESENCE} AS presence`;
@@ -68,7 +69,10 @@ export interface AgentItem {
   last_seen: string | null;
   enrolled_by_token_id: string | null;
   hostname: string | null;
+  /** The last text the agent sent of its platform. */
   platform: string | null;
+  /** What it enrolled as, which its events are judged by: `windows`, `linux` or `other`. */
+  enrolled_platform: string;
   agent_version: string | null;
   revoked_at: string | null;
   revocation_reason: string | null;
@@ -110,6 +114,7 @@ function agentItem(row: AgentRow, commandKey: CommandKey): AgentItem {
     enrolled_by_token_id: row.enrolled_by_token_id,
     hostname: row.hostname,
     platform: row.platform,
+    enrolled_platform: row.enrolled_platform,
     agent_version: row.agent_version,
     revoked_at: iso(row.revoked_at),
     revocation_reason: row.revocation_reason,

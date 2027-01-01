@@ -8,7 +8,8 @@ import { listPath } from "./incidents";
 // tab reads the timeline from the page's server.
 
 /** §Data contracts §3: a row, its members the columns' names; a member its class does not fill
- *  is `null`, and a viewer's logon carries no user name nor domain. */
+ *  is `null`, and a viewer's logon carries no user name nor domain, nor the account that sudo turned
+ *  into. */
 export interface ExplorerEvent {
   event_id: string;
   agent_id: string;
@@ -38,6 +39,10 @@ export interface ExplorerEvent {
   status_id: number | null;
   auth_protocol_id: number | null;
   elevated_token: boolean | null;
+  /** A Linux logon's three, `null` when they do not apply (SPEC-042 §Data contracts §7). */
+  logon_service: string | null;
+  logon_outcome: string | null;
+  logon_target_user: string | null;
 }
 
 export interface ExplorerPage {
@@ -73,6 +78,32 @@ const ACTIVITIES: Record<number, Record<number, string>> = {
 
 export function activityName(classUid: number, activityId: number): string {
   return ACTIVITIES[classUid]?.[activityId] ?? String(activityId);
+}
+
+/** What the page calls the service of a Linux logon (SPEC-042 §Operational §4). */
+const LOGON_SERVICES: Readonly<Record<string, string>> = { ssh: "SSH", sudo: "sudo" };
+
+export function logonServiceName(service: string): string {
+  return LOGON_SERVICES[service] ?? service;
+}
+
+/** Why a Linux logon was refused, by the api's code. */
+const LOGON_OUTCOMES: Readonly<Record<string, string>> = {
+  no_such_account: "no such account",
+  wrong_credential: "wrong password or key",
+  not_allowed: "not allowed",
+  unknown: "reason not known",
+};
+
+/** How a Linux logon ended, in words. Only a refusal has an outcome. */
+export function logonOutcomeText({
+  status_id,
+  logon_outcome,
+}: Pick<ExplorerEvent, "status_id" | "logon_outcome">): string {
+  if (logon_outcome !== null) {
+    return `Refused: ${LOGON_OUTCOMES[logon_outcome] ?? logon_outcome}`;
+  }
+  return status_id === 1 ? "Accepted" : "Refused";
 }
 
 /** A logon's user name and domain, and the filters on them, are an admin's and an analyst's

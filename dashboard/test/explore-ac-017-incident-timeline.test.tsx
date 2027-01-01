@@ -89,6 +89,9 @@ const event = (eventId: string, time: string, name: string) => ({
   status_id: null,
   auth_protocol_id: null,
   elevated_token: null,
+  logon_service: null,
+  logon_outcome: null,
+  logon_target_user: null,
 });
 
 const fetchMock = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response(null));

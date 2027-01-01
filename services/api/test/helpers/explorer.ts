@@ -46,6 +46,11 @@ export interface EventRow {
   authProtocolId?: number;
   srcHostname?: string;
   elevatedToken?: boolean | null;
+  /** What the event's agent enrolled as, and a Linux logon's three (SPEC-042 §Data contracts §2, §4). */
+  platform?: string;
+  logonService?: string;
+  logonOutcome?: string;
+  logonTargetUser?: string;
 }
 
 export function chClient(config: Config): ClickHouseClient {
@@ -93,6 +98,10 @@ export async function insertEvents(config: Config, rows: EventRow[]): Promise<vo
         auth_protocol_id: r.authProtocolId ?? 0,
         src_hostname: r.srcHostname ?? "",
         elevated_token: r.elevatedToken ?? null,
+        platform: r.platform ?? "windows",
+        logon_service: r.logonService ?? "",
+        logon_outcome: r.logonOutcome ?? "",
+        logon_target_user: r.logonTargetUser ?? "",
       })),
       format: "JSONEachRow",
     });
@@ -189,6 +198,7 @@ export async function eventRowsOf(config: Config, userId: string): Promise<Audit
 
 export interface QueryLogRow {
   type: string;
+  query: string;
   columns: string[];
   settings: Record<string, string>;
   exception_code: number;
@@ -200,7 +210,7 @@ export async function queryLogOf(config: Config, queryId: string): Promise<Query
   try {
     await ch.command({ query: "SYSTEM FLUSH LOGS" });
     const rs = await ch.query({
-      query: `SELECT toString(type) AS type, columns, Settings AS settings, exception_code
+      query: `SELECT toString(type) AS type, query, columns, Settings AS settings, exception_code
                 FROM system.query_log WHERE query_id = {id:String} ORDER BY event_time_microseconds`,
       query_params: { id: queryId },
       format: "JSONEachRow",
