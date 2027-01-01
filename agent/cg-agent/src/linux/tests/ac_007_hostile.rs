@@ -351,6 +351,31 @@ fn linux_ac_007_a_later_part_that_waited_to_be_read() {
     );
 }
 
+/// A `journalctl` that ends between the two parts: the next one may not be
+/// there to give the later one in time, so the target is not known. One that
+/// sudo says is absent stays so.
+#[test]
+fn linux_ac_007_a_source_that_ends_before_the_later_part() {
+    let absent = Entry::sudo(
+        &NOBLE,
+        1002,
+        354,
+        "     bob : unknown user dave ; PWD=/ ; USER=dave ;",
+    );
+    let refused = refusal(353, NOT_IN, "/home/bob", "root", "/usr/bin/true");
+    let mut bench = Bench::new();
+    assert_eq!(bench.at(0, &refused[0]), []);
+    assert_eq!(bench.at(1, &absent), []);
+    bench.reader.source_ended();
+    assert_eq!(
+        bench.wait(2_001),
+        [
+            sudo("bob", "1002", "-", NOT_ALLOWED),
+            sudo("bob", "1002", "<withheld>", UNKNOWN)
+        ]
+    );
+}
+
 #[test]
 fn linux_ac_007_a_target_is_told_only_when_the_line_has_one() {
     let cases = [
