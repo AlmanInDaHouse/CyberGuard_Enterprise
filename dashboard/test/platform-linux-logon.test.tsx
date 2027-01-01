@@ -218,6 +218,21 @@ describe("SPEC-042 §Operational §4 — a Linux logon's row", () => {
     expect(within(none).getByText("made.up")).toBeInTheDocument();
     expect(none).not.toHaveTextContent(/\\/);
   });
+
+  test("a logon of Windows whose name is not known keeps its domain, and shows neither when it has none", async () => {
+    // The agent writes `-` for a name that Windows left out, beside the domain it gave.
+    const element = await explorerRow(windowsOf({ user_name: "-" }));
+    expect(element).toHaveTextContent("LAB\\- S-1-5-21-111-222-333-1001");
+    cleanup();
+    const neither = await explorerRow(windowsOf({ user_name: "-", user_domain: "-" }));
+    expect(within(neither).getByText("S-1-5-21-111-222-333-1001")).toBeInTheDocument();
+    expect(within(neither).queryByText("-")).toBeNull();
+    expect(neither).not.toHaveTextContent(/\\/);
+    cleanup();
+    const viewers = await explorerRow(windowsOf({ user_name: null, user_domain: null }), "viewer");
+    expect(within(viewers).getByText("S-1-5-21-111-222-333-1001")).toBeInTheDocument();
+    expect(viewers).not.toHaveTextContent(/\\/);
+  });
 });
 
 describe("SPEC-042 §Operational §4 — the fields that name a user", () => {

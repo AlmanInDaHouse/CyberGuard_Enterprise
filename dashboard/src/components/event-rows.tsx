@@ -119,16 +119,15 @@ function LinuxLogon({ e, service }: { e: ExplorerEvent; service: string }) {
 }
 
 /** The members of a logon row: the user's domain and name when the answer holds them (an
- *  admin's and an analyst's), its uid always. */
+ *  admin's and an analyst's), its uid always. A name that is not known stays as `-` beside a
+ *  domain that is, which only a logon of Windows has. */
 function LogonMembers({ e }: { e: ExplorerEvent }) {
-  const name = known(e.user_name);
   const domain = known(e.user_domain);
+  const user = e.user_name && domain !== null ? `${domain}\\${e.user_name}` : known(e.user_name);
   return (
     <>
       <p className="font-semibold">
-        {name !== null && (
-          <span className="cg-data">{domain === null ? name : `${domain}\\${name}`}</span>
-        )}{" "}
+        {user !== null && <span className="cg-data">{user}</span>}{" "}
         <span className="cg-data text-ink-muted">{known(e.user_uid) ?? "—"}</span>
       </p>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
