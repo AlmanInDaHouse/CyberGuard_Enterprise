@@ -1,0 +1,461 @@
+//! `journalctl`, which the agent runs to read the journal (SPEC-043 §Data
+//! contracts §3). One question is the start's, whether it can be read at all
+//! (§Operational §1, check 5). The other follows it while the agent runs, and
+//! fills the queue with the logons that its lines tell. When `journalctl` ends
+//! another goes on from its last line, and when it has ended too often the
+//! agent gives up: it never goes on without reading (§Operational §3).
+
+use std::collections::VecDeque;
+use std::fs::File;
+use std::future::pending;
+use std::io::{self, Read as _};
+use std::os::fd::AsFd as _;
+use std::os::unix::process::ExitStatusExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::io::AsyncReadExt as _;
+use tokio::process::{Child, ChildStdout, Command};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::{sleep_until, timeout, Instant};
+
+use super::line::{SSH_NAMES, SSH_PATHS, SUDO_NAMES, SUDO_PATHS};
+use super::logon::LinuxLogon;
+use super::reader::Reader;
+use super::service::EXIT_WRONG_RIGHTS;
+use super::tally::Tally;
+use super::{Environment, Refusal};
+use crate::etw::EventRing;
+use crate::service::EXIT_JOURNAL;
+
+/// How long the journal has to answer the question of the start.
+const ANSWER_BOUND: Duration = Duration::from_secs(10);
+/// From the end of a `journalctl` to the start of the next.
+const AGAIN_AFTER: Duration = Duration::from_secs(1);
+/// How many times it may end, and in how long, before the agent gives up.
+const ENDS: usize = 5;
+const WITHIN: Duration = Duration::from_secs(5 * 60);
+/// How often the log counts what was read (§Operational §9).
+const CHECK_EVERY: Duration = Duration::from_secs(60);
+/// What a `journalctl` that has closed its output, or was ended, may take to
+/// be gone. None takes it: it is for a pipe that somebody else holds.
+const GONE_BOUND: Duration = Duration::from_millis(500);
+/// How much is read at once: what a pipe holds.
+const BUFFER: usize = 64 * 1024;
+
+/// Why the agent ends when it gives up.
+pub(super) const LOST: &str =
+    "cg-agent: journalctl ended 5 times within 5 minutes: the journal is not read";
+
+const FIELDS: &str =
+    "--output-fields=MESSAGE,_UID,_EXE,_PID,SYSLOG_IDENTIFIER,_SOURCE_REALTIME_TIMESTAMP";
+
+/// `journalctl` with no shell, no input, its errors to nowhere and one
+/// variable. It ends with what holds it.
+fn journalctl(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(["--quiet", "--no-pager"])
+        .env_clear()
+        .env("LC_ALL", "C.UTF-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    command
+}
+
+/// Check 5: the journal gives one line of root's, its last, whose cursor this
+/// is. Code 9 without one, as for an account that may not read it, and 17
+/// when there is no answer in time.
+pub(super) async fn can_be_read(program: &Path) -> Result<String, Refusal> {
+    let cannot = |reason: String| {
+        let reason = format!("the journal cannot be read: {reason}");
+        Refusal::new(EXIT_WRONG_RIGHTS, reason)
+    };
+    let asked = journalctl(program)
+        .args(["--lines=1", "--output=json", "--output-fields=_UID"])
+        .arg("_UID=0")
+        .spawn()
+        .map_err(|e| cannot(format!("{} does not run: {e}", program.display())))?;
+    match timeout(ANSWER_BOUND, asked.wait_with_output()).await {
+        Ok(Ok(output)) => cursor_of(&output.stdout).ok_or_else(|| {
+            let end = how_it_ended(output.status);
+            cannot(format!(
+                "journalctl gave no line ({end}); the unit gives the agent the group \
+                 systemd-journal"
+            ))
+        }),
+        Ok(Err(e)) => Err(cannot(e.to_string())),
+        Err(_) => Err(Refusal::new(
+            EXIT_JOURNAL,
+            "journalctl has not answered in 10 seconds",
+        )),
+    }
+}
+
+/// The cursor of the first line of `output`.
+fn cursor_of(output: &[u8]) -> Option<String> {
+    let line = output.split(|byte| *byte == b'\n').next()?;
+    let line: Value = serde_json::from_slice(line).ok()?;
+    line.get("__CURSOR")?.as_str().map(String::from)
+}
+
+/// A program's end, as the log gives it.
+fn how_it_ended(status: ExitStatus) -> String {
+    match (status.code(), status.signal()) {
+        (Some(code), _) => format!("code {code}"),
+        (None, Some(signal)) => format!("signal {signal}"),
+        (None, None) => "no code".to_string(),
+    }
+}
+
+/// The journal, followed by a task of its own.
+pub(super) struct Journal {
+    stop: oneshot::Sender<()>,
+    lost: oneshot::Receiver<()>,
+    task: JoinHandle<()>,
+}
+
+impl Journal {
+    /// Follow it from now on, into `queue`. `last` is the cursor of its last
+    /// line, by [`can_be_read`].
+    pub(super) fn follow(environment: &Environment, last: String, queue: Arc<EventRing>) -> Self {
+        let (stop, stopped) = oneshot::channel();
+        let (given_up, lost) = oneshot::channel();
+        let mut follower = Follower {
+            program: environment.journalctl.clone(),
+            reader: Reader::new(&environment.accounts),
+            queue,
+            tally: Tally::default(),
+            last,
+            ends: Ends::default(),
+            running: None,
+            again_at: None,
+        };
+        // Before this returns, so that it follows when the service is ready.
+        follower.start(&["--lines=0"]);
+        let task = tokio::spawn(follower.run(stopped, given_up));
+        Journal { stop, lost, task }
+    }
+
+    /// Resolves when the agent cannot go on reading it.
+    pub(super) async fn lost(&mut self) {
+        // A task that ended by itself does not read either.
+        let _ = (&mut self.lost).await;
+    }
+
+    /// End `journalctl`, and tell what is held.
+    pub(super) async fn stop(self) {
+        let _ = self.stop.send(());
+        let _ = self.task.await;
+    }
+}
+
+/// What reads it.
+struct Follower {
+    program: PathBuf,
+    reader: Reader,
+    queue: Arc<EventRing>,
+    tally: Tally,
+    /// The cursor that the next `journalctl` starts after, until a line is
+    /// read.
+    last: String,
+    ends: Ends,
+    running: Option<Running>,
+    again_at: Option<Instant>,
+}
+
+/// A `journalctl` that follows.
+struct Running {
+    process: Child,
+    output: ChildStdout,
+    /// The same pipe, to see what is in it now.
+    pipe: File,
+}
+
+impl Running {
+    fn of(mut process: Child) -> io::Result<Self> {
+        let output = process.stdout.take().expect("its output is a pipe");
+        let pipe = File::from(output.as_fd().try_clone_to_owned()?);
+        Ok(Running {
+            process,
+            output,
+            pipe,
+        })
+    }
+
+    /// What is in the pipe now, if anything is. It does not wait: the runtime
+    /// made the pipe so.
+    fn read_now(&mut self, buffer: &mut [u8]) -> usize {
+        self.pipe.read(buffer).unwrap_or(0)
+    }
+}
+
+impl Follower {
+    /// Until `stop`, or until whoever would send it is gone.
+    async fn run(mut self, mut stop: oneshot::Receiver<()>, given_up: oneshot::Sender<()>) {
+        let mut given_up = Some(given_up);
+        let mut buffer = vec![0; BUFFER];
+        let mut check_at = Instant::now() + CHECK_EVERY;
+        self.tell(Vec::new());
+        loop {
+            // Not a turn of its own below, where lines that never cease would
+            // leave it none.
+            if Instant::now() >= check_at {
+                self.tally.check(self.reader.counts());
+                check_at = Instant::now() + CHECK_EVERY;
+            }
+            let due = self.reader.next_due().map(Instant::from_std);
+            tokio::select! {
+                biased;
+                _ = &mut stop => break,
+                read = read_from(&mut self.running, &mut buffer) => match read {
+                    Ok(read @ 1..) => {
+                        let now = Instant::now().into_std();
+                        let told = self.reader.read(&buffer[..read], now);
+                        self.tell(told);
+                    }
+                    Ok(0) | Err(_) => self.ended().await,
+                },
+                () = at(due) => {
+                    // What arrived is read before what is due is told
+                    // (Amendment 2027-01-01, item 6). The turn above may not
+                    // know of it yet: a process that was stopped and goes on
+                    // hears of its timers first.
+                    let waits = match &mut self.running {
+                        Some(running) => running.read_now(&mut buffer),
+                        None => 0,
+                    };
+                    let now = Instant::now().into_std();
+                    let told = self.reader.read(&buffer[..waits], now);
+                    self.tell(told);
+                }
+                () = at(self.again_at) => {
+                    let last = self.reader.cursor().unwrap_or(&self.last);
+                    let after = format!("--after-cursor={last}");
+                    self.start(&[&after]);
+                }
+                () = sleep_until(check_at) => {}
+            }
+            if self.ends.are_too_many() {
+                if let Some(given_up) = given_up.take() {
+                    let _ = given_up.send(());
+                }
+            }
+        }
+        self.end(&mut buffer).await;
+    }
+
+    /// Start a `journalctl` that follows, from where `from` says. One that
+    /// does not start has ended.
+    fn start(&mut self, from: &[&str]) {
+        self.again_at = None;
+        let started = journalctl(&self.program)
+            .arg("--follow")
+            .args(from)
+            .args(["--output=json", FIELDS])
+            .args(
+                SSH_PATHS
+                    .iter()
+                    .chain(&SUDO_PATHS)
+                    .map(|path| format!("_EXE={path}")),
+            )
+            .arg("+")
+            .args(
+                SSH_NAMES
+                    .iter()
+                    .chain(&SUDO_NAMES)
+                    .map(|name| format!("SYSLOG_IDENTIFIER={name}")),
+            )
+            .spawn()
+            .and_then(Running::of);
+        match started {
+            Ok(running) => self.running = Some(running),
+            Err(e) => self.one_more_end(&e.to_string()),
+        }
+    }
+
+    /// The running one has closed its output.
+    async fn ended(&mut self) {
+        self.reader.source_ended();
+        let Some(Running { mut process, .. }) = self.running.take() else {
+            return;
+        };
+        let end = match timeout(GONE_BOUND, process.wait()).await {
+            Ok(Ok(status)) => how_it_ended(status),
+            Ok(Err(e)) => e.to_string(),
+            // It goes on with nowhere to write. It is ended as it is let go.
+            Err(_) => "its output closed".to_string(),
+        };
+        self.one_more_end(&end);
+    }
+
+    /// Count an end, and start another unless it is one too many. The log
+    /// has how it ended, and never what it printed.
+    fn one_more_end(&mut self, ended_with: &str) {
+        let now = Instant::now();
+        self.ends.one_more(now);
+        if self.ends.are_too_many() {
+            tracing::error!(ended_with, "journalctl ended too often; the agent ends");
+        } else {
+            tracing::warn!(ended_with, "journalctl ended; it is started again");
+            self.again_at = Some(now + AGAIN_AFTER);
+        }
+    }
+
+    /// Put what was told in the queue, which drops its oldest when it is full
+    /// and counts it.
+    fn tell(&mut self, told: Vec<LinuxLogon>) {
+        for logon in told {
+            self.queue.enqueue_or_drop(logon);
+        }
+        self.tally.accounts(self.reader.accounts_read());
+    }
+
+    /// End the running one, read what it had written, and tell what is held.
+    async fn end(mut self, buffer: &mut [u8]) {
+        if let Some(running) = &mut self.running {
+            let _ = running.process.start_kill();
+        }
+        let gone = Instant::now() + GONE_BOUND;
+        while let Ok(Ok(read @ 1..)) =
+            tokio::time::timeout_at(gone, read_from(&mut self.running, buffer)).await
+        {
+            let now = Instant::now().into_std();
+            let told = self.reader.read(&buffer[..read], now);
+            self.tell(told);
+        }
+        if let Some(running) = &mut self.running {
+            let _ = tokio::time::timeout_at(gone, running.process.wait()).await;
+        }
+        let told = self.reader.stop();
+        self.tell(told);
+    }
+}
+
+/// What the running one writes; nothing ever, without one.
+async fn read_from(running: &mut Option<Running>, buffer: &mut [u8]) -> io::Result<usize> {
+    match running {
+        Some(running) => running.output.read(buffer).await,
+        None => pending().await,
+    }
+}
+
+/// Resolves at `instant`; never, without one.
+async fn at(instant: Option<Instant>) {
+    match instant {
+        Some(instant) => sleep_until(instant).await,
+        None => pending().await,
+    }
+}
+
+/// When `journalctl` ended, the last times.
+#[derive(Default)]
+struct Ends(VecDeque<Instant>);
+
+impl Ends {
+    /// Count one more, at `now`.
+    fn one_more(&mut self, now: Instant) {
+        self.0.retain(|end| now.duration_since(*end) < WITHIN);
+        self.0.push_back(now);
+    }
+
+    fn are_too_many(&self) -> bool {
+        self.0.len() >= ENDS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fifth end within five minutes, whichever those are, and no earlier
+    /// one counts.
+    #[test]
+    fn linux_ac_010_five_ends_within_five_minutes() {
+        let start = Instant::now();
+        let given_up = |seconds: &[u64]| -> Vec<bool> {
+            let mut ends = Ends::default();
+            seconds
+                .iter()
+                .map(|second| {
+                    ends.one_more(start + Duration::from_secs(*second));
+                    ends.are_too_many()
+                })
+                .collect()
+        };
+        assert_eq!(
+            given_up(&[0, 1, 2, 3, 4]),
+            [false, false, false, false, true]
+        );
+        assert_eq!(
+            given_up(&[0, 100, 200, 299, 300]),
+            [false, false, false, false, false],
+            "the first is five minutes old"
+        );
+        assert_eq!(
+            given_up(&[0, 100, 200, 299, 300, 301, 302]),
+            [false, false, false, false, false, true, true]
+        );
+    }
+
+    /// linux_ac_009: at every level, no line of the log has any of what it
+    /// reads, nor what a `journalctl` prints.
+    #[test]
+    fn linux_ac_009_no_line_of_the_log_has_any_of_what_is_read() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = |name: &str| folder.path().join(name);
+        let line = serde_json::json!({
+            "__CURSOR": "a-cursor",
+            "__REALTIME_TIMESTAMP": "1798747646394501",
+            "_EXE": "/usr/sbin/sshd",
+            "_UID": "0",
+            "_PID": "7",
+            "SYSLOG_IDENTIFIER": "sshd",
+            "MESSAGE": "Accepted password for alice from 198.51.100.7 port 41612 ssh2",
+        });
+        std::fs::write(path("line"), format!("{line}\nwhat-it-printed\n")).expect("a line");
+        std::fs::write(path("passwd"), "alice:x:1001:1001::/:/bin/sh\n").expect("the accounts");
+        let script = path("journalctl");
+        let text = format!("#!/bin/sh\ncat {}\nexit 3\n", path("line").display());
+        std::fs::write(&script, text).expect("a script");
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&script, mode).expect("its mode");
+
+        let environment = Environment {
+            journalctl: script,
+            accounts: path("passwd"),
+            ..Environment::system()
+        };
+        let queue = Arc::new(EventRing::new(16));
+        let (told, lines) = crate::test_log::capture(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            runtime.block_on(async {
+                let last = can_be_read(&environment.journalctl).await;
+                let last = last.expect("a line of root's");
+                assert_eq!(last, "a-cursor");
+                let mut journal = Journal::follow(&environment, last, Arc::clone(&queue));
+                let lost = timeout(Duration::from_secs(20), journal.lost()).await;
+                lost.expect("it gives up at the fifth end");
+                journal.stop().await;
+            });
+            queue.len()
+        });
+        assert_eq!(told, 5, "one each time");
+        assert_eq!(lines.len(), 5, "{lines:#?}");
+        let log = serde_json::json!(lines).to_string();
+        for word in ["alice", "198.51", "Accepted", "what-it-printed", "a-cursor"] {
+            assert!(!log.contains(word), "{word} in {log}");
+        }
+    }
+}

@@ -16,6 +16,9 @@ pub struct Environment {
     /// The agent's own directory.
     pub state: PathBuf,
     pub systemctl: PathBuf,
+    pub journalctl: PathBuf,
+    /// The system's own list of accounts.
+    pub accounts: PathBuf,
 }
 
 impl Environment {
@@ -26,6 +29,8 @@ impl Environment {
             administrator: 0,
             state: PathBuf::from("/var/lib/cg-agent"),
             systemctl: PathBuf::from("/usr/bin/systemctl"),
+            journalctl: PathBuf::from("/usr/bin/journalctl"),
+            accounts: PathBuf::from("/etc/passwd"),
         }
     }
 

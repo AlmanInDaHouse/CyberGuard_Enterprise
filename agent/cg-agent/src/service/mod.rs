@@ -73,6 +73,9 @@ pub const EXIT_PURGE_LEFT: u8 = 15;
 /// Windows refused `--release-isolation` (SPEC-024's second Amendment
 /// 2026-12-25, point 5).
 pub const EXIT_RELEASE_REFUSED: u8 = 16;
+/// The agent of Linux cannot go on reading the journal, or it does not answer
+/// at the start (SPEC-043 §Operational §1 and §3).
+pub const EXIT_JOURNAL: u8 = 17;
 
 /// Item 2's line for `--service` without a start by the SCM.
 pub const STDERR_NOT_STARTED_BY_SCM: &str =
