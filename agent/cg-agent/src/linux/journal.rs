@@ -21,7 +21,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep_until, timeout, Instant};
+use tokio::time::{sleep_until, timeout, timeout_at, Instant};
 
 use super::line::{SSH_NAMES, SSH_PATHS, SUDO_NAMES, SUDO_PATHS};
 use super::logon::LinuxLogon;
@@ -189,8 +189,8 @@ impl Running {
         })
     }
 
-    /// What is in the pipe now, if anything is. It does not wait: the runtime
-    /// made the pipe so.
+    /// All that is in the pipe now, if anything is, since `buffer` is what a
+    /// pipe holds. It does not wait: the runtime made the pipe so.
     fn read_now(&mut self, buffer: &mut [u8]) -> usize {
         self.pipe.read(buffer).unwrap_or(0)
     }
@@ -319,19 +319,15 @@ impl Follower {
 
     /// End the running one, read what it had written, and tell what is held.
     async fn end(mut self, buffer: &mut [u8]) {
-        if let Some(running) = &mut self.running {
+        if let Some(mut running) = self.running.take() {
             let _ = running.process.start_kill();
-        }
-        let gone = Instant::now() + GONE_BOUND;
-        while let Ok(Ok(read @ 1..)) =
-            tokio::time::timeout_at(gone, read_from(&mut self.running, buffer)).await
-        {
-            let now = Instant::now().into_std();
-            let told = self.reader.read(&buffer[..read], now);
-            self.tell(told);
-        }
-        if let Some(running) = &mut self.running {
-            let _ = tokio::time::timeout_at(gone, running.process.wait()).await;
+            let gone = Instant::now() + GONE_BOUND;
+            while let Ok(Ok(read @ 1..)) = timeout_at(gone, running.output.read(buffer)).await {
+                let now = Instant::now().into_std();
+                let told = self.reader.read(&buffer[..read], now);
+                self.tell(told);
+            }
+            let _ = timeout_at(gone, running.process.wait()).await;
         }
         let told = self.reader.stop();
         self.tell(told);

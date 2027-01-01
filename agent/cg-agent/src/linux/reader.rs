@@ -99,10 +99,12 @@ impl Reader {
 
     /// `journalctl` ended. What it wrote of a line that it did not finish is
     /// dropped: the next one starts after [`Reader::cursor`], and writes that
-    /// line whole.
+    /// line whole. It may not be there before a refusal of sudo is due, so the
+    /// target of one that is held is not known.
     pub fn source_ended(&mut self) {
         self.piece = Vec::new();
         self.dropping = false;
+        self.tries.no_later_part_in_time();
     }
 
     /// The cursor of the last line that was read.

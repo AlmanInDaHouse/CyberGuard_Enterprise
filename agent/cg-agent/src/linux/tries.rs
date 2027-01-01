@@ -170,6 +170,12 @@ impl Tries {
         of_a_refusal
     }
 
+    /// The lines may have a gap in time now: no refusal that is held can wait
+    /// for the rest of its own.
+    pub fn no_later_part_in_time(&mut self) {
+        self.uses.iter_mut().for_each(Use::forget_the_target);
+    }
+
     /// Tell what is due at `now`.
     pub fn tell_due(&mut self, now: Instant, told: &mut Vec<LinuxLogon>) {
         self.connections.retain_mut(|connection| {
