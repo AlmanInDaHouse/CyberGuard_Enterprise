@@ -1,7 +1,7 @@
 //! SPEC-036 silent_ac_016 (its Amendment 2026-12-25, §1): `host_state` is in
 //! every body of the secure path, a console's included, read afresh at each
-//! attempt, and in none of the plain path's nor of a system that is not
-//! Windows.
+//! attempt, and in none of the plain path's nor of a system that is neither
+//! Windows nor Linux (SPEC-043 §Operational §6).
 
 mod common;
 
@@ -28,8 +28,8 @@ async fn silent_ac_016_the_plain_path_has_no_member() {
     }
 }
 
-/// Elsewhere than on Windows no body of the secure path has it either.
-#[cfg(not(windows))]
+/// Elsewhere no body of the secure path has it either.
+#[cfg(not(any(windows, target_os = "linux")))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn silent_ac_016_no_other_system_has_the_member() {
     let bodies = bodies_of_a_console_run().await;
@@ -55,8 +55,9 @@ async fn bodies_of_a_console_run() -> Vec<Value> {
 }
 
 /// Every body has it, with these members and no other, and only the last one
-/// says that the agent leaves: a console's Ctrl+C is a `stop`.
-#[cfg(windows)]
+/// says that the agent leaves: a console's Ctrl+C is a `stop`. On Linux the
+/// computer is a server.
+#[cfg(any(windows, target_os = "linux"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn silent_ac_016_every_body_has_the_member() {
     let bodies = bodies_of_a_console_run().await;
@@ -74,7 +75,7 @@ async fn silent_ac_016_every_body_has_the_member() {
     for body in &bodies {
         let state = &body["host_state"];
         assert!(
-            state["kind"] == "server" || state["kind"] == "workstation",
+            state["kind"] == "server" || (cfg!(windows) && state["kind"] == "workstation"),
             "{state}"
         );
         let windows = state["windows_seconds"].as_u64().expect("whole seconds");
@@ -85,7 +86,7 @@ async fn silent_ac_016_every_body_has_the_member() {
 }
 
 /// The names of the member's members, sorted.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn members(body: &Value) -> Vec<&str> {
     let state = body["host_state"].as_object();
     let state = state.unwrap_or_else(|| panic!("no host_state in {body}"));
@@ -96,7 +97,7 @@ fn members(body: &Value) -> Vec<&str> {
 
 /// A request retried is read again: the same request, two seconds later on
 /// both counts.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn silent_ac_016_a_retried_request_has_its_own_counts() {
     let pki = common::generate_test_pki("01934abc-def0-7000-89ab-0000000000d2");

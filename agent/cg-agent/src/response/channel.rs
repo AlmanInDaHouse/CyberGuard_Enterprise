@@ -81,6 +81,8 @@ pub enum Fault {
 
 /// What a channel is made of.
 pub struct Setup {
+    /// Whether the agent has a channel at all ([`Self::none`]).
+    present: bool,
     state: State,
     acts: Arc<dyn Acts>,
     /// Whether this agent isolates and releases: the service, not a console
@@ -95,6 +97,7 @@ pub struct Setup {
 impl Setup {
     fn new(state: State, acts: Arc<dyn Acts>, installed: bool) -> Self {
         Setup {
+            present: true,
             state,
             acts,
             installed,
@@ -122,6 +125,16 @@ impl Setup {
             }
         };
         Self::new(state, console_acts(), false)
+    }
+
+    /// None, for an agent that takes no orders (ADR-0025 §8): its bodies carry
+    /// no `command_state`, and an order in an answer is passed over.
+    pub fn none() -> Self {
+        let state = State::open(StateFile::memory());
+        Setup {
+            present: false,
+            ..Self::new(state, Arc::new(super::NotInstalled), false)
+        }
     }
 
     /// The installed service's, on its own state.
@@ -225,6 +238,7 @@ impl Inner {
 
 /// The response channel of a running agent.
 pub struct Channel {
+    present: bool,
     pub(super) agent_id: String,
     host: String,
     port: u16,
@@ -291,6 +305,7 @@ impl Channel {
             tracing::warn!(command_id, "an order was interrupted by the agent's stop");
         }
         let channel = Arc::new(Channel {
+            present: setup.present,
             agent_id: agent_id.to_string(),
             by_name: host.parse::<IpAddr>().is_err(),
             host,
@@ -330,6 +345,9 @@ impl Channel {
             connections: Connections::default(),
             halted: AtomicBool::new(false),
         });
+        if !channel.present {
+            return (Arc::clone(&channel), Guard(channel));
+        }
         channel.persist_or_warn();
         let worker = Arc::clone(&channel);
         if let Err(e) = std::thread::Builder::new()
@@ -437,6 +455,11 @@ impl Channel {
     }
 
     // The body.
+
+    /// Whether the agent has a channel, and so a state of one to tell.
+    pub fn is_present(&self) -> bool {
+        self.present
+    }
 
     /// `command_state`, and up to 16 `command_results`, the earliest first
     /// (§Data contracts §2).
@@ -585,6 +608,9 @@ impl Channel {
     /// without orders. One that waits, or is being obeyed, is not taken
     /// again; one the queue has no room for comes again.
     pub fn offer(&self, body: &[u8]) {
+        if !self.present {
+            return;
+        }
         let Ok(Value::Object(mut answer)) = serde_json::from_slice(body) else {
             return;
         };

@@ -615,7 +615,7 @@ pub async fn stop_overdue(mut stop: StopSignal) -> Duration {
 
 /// Run as the Windows service: hand the process to the SCM's dispatcher.
 /// Without a start by the SCM, exit 11 with item 2's line, before the
-/// configuration is read.
+/// configuration is read. The service of Linux is `crate::linux::service`.
 pub fn run(config_path: std::path::PathBuf) -> ExitCode {
     #[cfg(windows)]
     {

@@ -9,6 +9,8 @@
 //!   - `errors`   — Domain error enums.
 //!   - `delivery` — The secure path's at-least-once delivery loop
 //!     (SPEC-017).
+//!   - `linux`    — The agent on Linux: its service, its enrollment and its
+//!     files (SPEC-043).
 //!   - `host_state` — What the body says of the computer, and `power` —
 //!     its sleep, as the service hears of it (SPEC-036).
 //!   - `response` — The orders of the server's answers (SPEC-037).
@@ -27,6 +29,8 @@ pub mod etw;
 pub mod host_state;
 pub mod identity;
 pub mod instance_lock;
+#[cfg(any(target_os = "linux", test))]
+pub mod linux;
 pub mod logon;
 pub mod paths;
 pub mod power;

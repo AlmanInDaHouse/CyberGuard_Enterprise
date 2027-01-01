@@ -1,11 +1,12 @@
 //! What the heartbeat's body says of the computer (SPEC-036 Amendment
-//! 2026-12-25, §1): whether it is a server or a workstation, how long Windows
-//! and the agent have been running, and why the agent leaves, when it does.
+//! 2026-12-25, §1): whether it is a server or a workstation, how long the
+//! system and the agent have been running, and why the agent leaves, when it
+//! does.
 //!
-//! Both counts are of one clock, Windows' tick count, which goes on while the
-//! computer sleeps or hibernates and which no correction of the endpoint's
-//! time moves. Windows alone has a reading: elsewhere, and when Windows gives
-//! none, the body goes without the member.
+//! Both counts are of one clock, Windows' tick count or Linux's `/proc/uptime`
+//! (SPEC-043 §Operational §6), which goes on while the computer sleeps or
+//! hibernates and which no correction of the endpoint's time moves. Elsewhere,
+//! and when the system gives no reading, the body goes without the member.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -15,7 +16,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HostState {
     pub kind: HostKind,
-    /// Whole seconds since Windows started, the time asleep included.
+    /// Whole seconds since the system started, the time asleep included. The
+    /// wire's name is from when Windows was the only one.
     pub windows_seconds: u64,
     /// Whole seconds since the agent's process started, on the same count.
     pub agent_seconds: u64,
@@ -24,7 +26,8 @@ pub struct HostState {
     pub leaving: Option<Leaving>,
 }
 
-/// Windows' product type; a domain controller is a server.
+/// Windows' product type; a domain controller is a server, and so is every
+/// computer with Linux.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum HostKind {
@@ -38,13 +41,13 @@ pub enum HostKind {
 pub enum Leaving {
     /// The service was told to stop, or its log fails; a console's Ctrl+C.
     Stop,
-    /// Windows shuts down or restarts.
+    /// The system shuts down or restarts.
     Shutdown,
     /// The computer goes to sleep or hibernates.
     Suspend,
 }
 
-/// One reading of Windows, in the milliseconds of its tick count.
+/// One reading of the computer, in the milliseconds of its count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reading {
     pub kind: HostKind,
@@ -76,9 +79,9 @@ pub(crate) struct Host {
 impl Host {
     /// The computer the agent runs on.
     pub(crate) fn system() -> Self {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let read: Option<fn() -> Result<Reading, String>> = Some(read);
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         let read = None;
         Host {
             read,
@@ -109,12 +112,67 @@ impl Host {
 pub fn mark_start() {
     #[cfg(windows)]
     windows::started();
+    // One that fails is said by the first reading.
+    #[cfg(target_os = "linux")]
+    let _ = linux::started();
 }
 
+#[cfg(target_os = "linux")]
+use linux::read;
 #[cfg(windows)]
 pub(crate) use windows::build;
 #[cfg(windows)]
 pub use windows::{modern_standby, read};
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::sync::OnceLock;
+
+    use super::{HostKind, Reading};
+
+    const UPTIME: &str = "/proc/uptime";
+
+    static STARTED: OnceLock<Result<u64, String>> = OnceLock::new();
+
+    /// The agent's start, taken now if it was not yet.
+    pub(super) fn started() -> Result<u64, String> {
+        STARTED.get_or_init(uptime).clone()
+    }
+
+    /// Read the system now.
+    pub(super) fn read() -> Result<Reading, String> {
+        let started = started()?;
+        Ok(Reading {
+            kind: HostKind::Server,
+            now: uptime()?,
+            started,
+        })
+    }
+
+    fn uptime() -> Result<u64, String> {
+        let text = std::fs::read_to_string(UPTIME).map_err(|e| format!("{UPTIME}: {e}"))?;
+        milliseconds(&text).ok_or_else(|| format!("{UPTIME} has another form"))
+    }
+
+    /// The first of its two counts, seconds with two decimals: the time since
+    /// the system started, suspended or not.
+    fn milliseconds(text: &str) -> Option<u64> {
+        let (seconds, hundredths) = text.split_whitespace().next()?.split_once('.')?;
+        let (seconds, hundredths): (u64, u64) = (seconds.parse().ok()?, hundredths.parse().ok()?);
+        seconds.checked_mul(1000)?.checked_add(hundredths * 10)
+    }
+
+    /// linux_ac_005: the form the kernel writes, and no other.
+    #[cfg(test)]
+    #[test]
+    fn linux_ac_005_the_systems_count() {
+        assert_eq!(milliseconds("7261.05 28012.40\n"), Some(7_261_050));
+        assert_eq!(milliseconds("0.00 0.00\n"), Some(0));
+        for other in ["", "7261", "7261.x", "-1.00 2.00"] {
+            assert_eq!(milliseconds(other), None, "{other:?}");
+        }
+    }
+}
 
 #[cfg(windows)]
 mod windows {

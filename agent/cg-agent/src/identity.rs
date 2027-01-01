@@ -239,7 +239,7 @@ pub fn persist_identity(
     if !store.is_secure() {
         tracing::warn!(
             backend = store.backend_name(),
-            "persisting private key with a NON-SECURE backend (test-only build)"
+            "persisting private key with a backend that does not encrypt it"
         );
     }
     let sealed = store
@@ -484,9 +484,8 @@ mod win_acl {
     }
 }
 
-/// POSIX: mode `0600`. Parked for SPEC-003 Linux work (AC-012), but the
-/// test-only non-Windows build still applies it so artifacts are never
-/// world-readable.
+/// POSIX: mode `0600`, on a console's artifacts. The agent of Linux creates
+/// its own so (`crate::linux::custody`).
 #[cfg(unix)]
 fn harden(path: &Path) -> Result<(), EnrollmentError> {
     use std::os::unix::fs::PermissionsExt;

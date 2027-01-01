@@ -13,7 +13,8 @@
 //!
 //! The service writes with its custody (`custody`): files created with their
 //! final security, renames and deletions of objects opened without following
-//! a reparse point and checked first. The console, a development layout,
+//! a reparse point and checked first. So does the one of Linux, with its own
+//! (`linux::custody`). The console, a development layout,
 //! writes and restricts as its enrollment does (item 8).
 
 use std::ffi::OsString;
@@ -115,6 +116,10 @@ enum Custody {
         policy: crate::custody::Policy,
         file_sddl: String,
     },
+    /// The agent of Linux: owner and mode for SYSTEM's security, and a link
+    /// for a reparse point (SPEC-043 §Data contracts §1).
+    #[cfg(target_os = "linux")]
+    Linux(crate::linux::custody::Guard),
 }
 
 type Hook = Arc<dyn Fn(Step) -> Option<Fault> + Send + Sync>;
@@ -153,6 +158,24 @@ impl IdentitySets {
             custody: Custody::Console,
             fault: None,
         })
+    }
+
+    /// The sets in `identity`, the directory of the agent of Linux, which are
+    /// its user's alone (SPEC-043 §Data contracts §1).
+    #[cfg(target_os = "linux")]
+    pub fn on_linux(identity: &Path, user: u32) -> Self {
+        use crate::service::names;
+        let current = SetPaths {
+            cert: identity.join(names::CERT),
+            key: identity.join(names::KEY),
+            identity: identity.join(names::IDENTITY),
+        };
+        IdentitySets {
+            next: current.next(),
+            current,
+            custody: Custody::Linux(crate::linux::custody::Guard::Private(user)),
+            fault: None,
+        }
     }
 
     /// The service's sets in `identity\`, with its custody (item 1).
@@ -379,6 +402,8 @@ impl IdentitySets {
             Custody::Installed { .. } => {
                 crate::identity::installed::load_set(&set.cert, &set.key, &set.identity)
             }
+            #[cfg(target_os = "linux")]
+            Custody::Linux(_) => crate::linux::state::load_set(&set.cert, &set.key, &set.identity),
         }
     }
 
@@ -400,6 +425,8 @@ impl IdentitySets {
             Custody::Installed { file_sddl, .. } => {
                 crate::custody::create_new_file(path, file_sddl, bytes)
             }
+            #[cfg(target_os = "linux")]
+            Custody::Linux(_) => crate::linux::custody::create(path, bytes),
         }
     }
 
@@ -409,6 +436,8 @@ impl IdentitySets {
                 .map_err(|e| format!("replace {} with {}: {e}", to.display(), from.display())),
             #[cfg(windows)]
             Custody::Installed { policy, .. } => crate::custody::replace_checked(from, to, policy),
+            #[cfg(target_os = "linux")]
+            Custody::Linux(guard) => crate::linux::custody::replace(from, to, *guard),
         }
     }
 
@@ -423,6 +452,8 @@ impl IdentitySets {
             Custody::Installed { policy, .. } => {
                 crate::custody::delete_checked(path, policy).map(|_| ())
             }
+            #[cfg(target_os = "linux")]
+            Custody::Linux(guard) => crate::linux::custody::delete(path, *guard),
         }
     }
 }

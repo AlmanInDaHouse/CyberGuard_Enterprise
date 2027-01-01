@@ -15,3 +15,5 @@ pub use emit::{
     CgesAuthentication, CgesConnectionInfo, CgesEvent, CgesLogonSource, CgesLogonUser,
     CgesNetworkActivity, CgesNetworkEndpoint, CgesProcess, CgesProcessActivity, CgesProcessUser,
 };
+#[cfg(target_os = "linux")]
+pub use emit::{render_linux_logon, CgesLinuxLogon, CgesLogonService, CgesTargetUser};

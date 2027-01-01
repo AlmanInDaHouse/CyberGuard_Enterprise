@@ -1,22 +1,20 @@
 //! Non-Windows stub for `EtwSession`.
 //!
-//! Debug builds: provides a stub `EtwSession::open()` that returns
-//! `OpenError::Unsupported` — this build has no capture backend, and
-//! the secure path then sends heartbeats only (SPEC-017 §Operational §1).
-//! Linux developers can build + run the agent for non-ETW code paths
-//! without it crashing at the secure_storage hard-stop (debug builds
-//! tolerate non-Windows per `secure_storage.rs:16`
-//! `cfg(all(not(windows), not(debug_assertions)))`).
+//! Provides a stub `EtwSession::open()` that returns
+//! `OpenError::Unsupported` — this build has no ETW, and a console's
+//! secure path then sends heartbeats only (SPEC-017 §Operational §1).
+//! Linux's service does not ask for it: its source is the journal
+//! (SPEC-043).
 //!
-//! Release builds: compile_error per the `secure_storage.rs` precedent.
-//! Production deployments on non-Windows are not supported.
+//! Release builds for any other system: compile_error per the
+//! `secure_storage.rs` precedent. Production deployments there are not
+//! supported.
 
-#[cfg(all(not(windows), not(debug_assertions)))]
+#[cfg(all(not(any(windows, target_os = "linux")), not(debug_assertions)))]
 compile_error!(
-    "cg-agent has no production ETW backend on non-Windows targets. \
-     SPEC-005 explicitly scopes ETW capture to Windows per ADR-0011 \
-     Out-of-scope (Linux/macOS deferred). To build for Linux/macOS, \
-     use the debug profile (which stubs ETW out)."
+    "cg-agent has no production capture backend on this target: ETW is \
+     Windows' (SPEC-005, ADR-0011) and the journal is Linux's (SPEC-043). \
+     To build for another system, use the debug profile (which stubs it out)."
 );
 
 use std::sync::Arc;

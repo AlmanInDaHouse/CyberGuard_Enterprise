@@ -1,0 +1,39 @@
+//! The agent on Linux (SPEC-043, ADR-0025): a service of systemd, with an
+//! account of its own and no capability, that says that its server is alive
+//! and tells who enters by SSH and who uses sudo. The journal is not read yet.
+//!
+//!   - `environment` — where everything is, and how a check refuses.
+//!   - `custody`     — whose a file is, and how one is made, renamed and
+//!     deleted (§Data contracts §1).
+//!   - `config`      — the configuration's three keys and the trust anchor
+//!     (§Data contracts §2).
+//!   - `state`       — the agent's own directory: its lock and its identity.
+//!   - `process`     — who the process runs as.
+//!   - `systemd`     — what systemd is told and asked.
+//!   - `service`     — `--service`: the start, the run and the goodbye
+//!     (§Operational §1 and §5).
+//!   - `enroll`      — `--enroll` (§Operational §2).
+//!   - `logon`       — a logon as the journal's reader tells it. Compiled for
+//!     every platform's tests.
+
+pub mod logon;
+
+#[cfg(target_os = "linux")]
+pub mod config;
+#[cfg(target_os = "linux")]
+pub(crate) mod custody;
+#[cfg(target_os = "linux")]
+pub mod enroll;
+#[cfg(target_os = "linux")]
+mod environment;
+#[cfg(target_os = "linux")]
+mod process;
+#[cfg(target_os = "linux")]
+pub mod service;
+#[cfg(target_os = "linux")]
+pub mod state;
+#[cfg(target_os = "linux")]
+mod systemd;
+
+#[cfg(target_os = "linux")]
+pub use environment::{Environment, Refusal};

@@ -135,12 +135,20 @@ pub struct NetworkEvent {
 
 /// One event in the ring: a process, network or logon event (SPEC-019
 /// §Operational §5, SPEC-020 §Operational §5). Events of the three classes
-/// share one ring and leave it in the order they entered.
+/// share one ring and leave it in the order they entered. On Linux, a logon
+/// by SSH or with sudo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RingEvent {
     Process(CapturedEvent),
     Network(NetworkEvent),
     Logon(crate::logon::LogonEvent),
+    /// A logon by SSH or a use of sudo (SPEC-043), with the UUIDv7 it got as
+    /// it was told (ADR-0009 §1).
+    #[cfg(target_os = "linux")]
+    LinuxLogon {
+        event_id: String,
+        logon: crate::linux::logon::LinuxLogon,
+    },
 }
 
 impl RingEvent {
@@ -192,6 +200,16 @@ impl From<NetworkEvent> for RingEvent {
 impl From<crate::logon::LogonEvent> for RingEvent {
     fn from(event: crate::logon::LogonEvent) -> Self {
         RingEvent::Logon(event)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl From<crate::linux::logon::LinuxLogon> for RingEvent {
+    fn from(logon: crate::linux::logon::LinuxLogon) -> Self {
+        RingEvent::LinuxLogon {
+            event_id: uuid::Uuid::now_v7().to_string(),
+            logon,
+        }
     }
 }
 
