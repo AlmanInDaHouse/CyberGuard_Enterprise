@@ -408,8 +408,6 @@ mod tests {
     /// reads, nor what a `journalctl` prints.
     #[test]
     fn linux_ac_009_no_line_of_the_log_has_any_of_what_is_read() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let folder = tempfile::tempdir().expect("a folder");
         let path = |name: &str| folder.path().join(name);
         let line = serde_json::json!({
@@ -423,14 +421,18 @@ mod tests {
         });
         std::fs::write(path("line"), format!("{line}\nwhat-it-printed\n")).expect("a line");
         std::fs::write(path("passwd"), "alice:x:1001:1001::/:/bin/sh\n").expect("the accounts");
-        let script = path("journalctl");
-        let text = format!("#!/bin/sh\ncat {}\nexit 3\n", path("line").display());
-        std::fs::write(&script, text).expect("a script");
-        let mode = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(&script, mode).expect("its mode");
+        // Written by a process of its own: this one may not run what another
+        // thread's child still has open to write (ETXTBSY).
+        let text = "printf '#!/bin/sh\\ncat %s/line\\nexit 3\\n' \"$0\" > \"$0/journalctl\"
+                    chmod 755 \"$0/journalctl\"";
+        let written = std::process::Command::new("sh")
+            .args(["-c", text])
+            .arg(folder.path())
+            .status();
+        assert!(written.expect("run sh").success());
 
         let environment = Environment {
-            journalctl: script,
+            journalctl: path("journalctl"),
             accounts: path("passwd"),
             ..Environment::system()
         };

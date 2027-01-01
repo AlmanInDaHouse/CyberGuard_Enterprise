@@ -189,6 +189,8 @@ impl Machine {
         mode(&journal, 0o777);
         std::fs::write(journal.join("lines"), "").expect("the journal");
         mode(&journal.join("lines"), 0o644);
+        let text = format!("#!/bin/sh\ncd {}\n{WHO}\n. ./answers\n", journal.display());
+        program(&machine.environment.journalctl, &text);
         machine.journalctl(ONE_LINE, FOLLOW);
         machine
     }
@@ -281,19 +283,18 @@ impl Machine {
         self.root().join("journal")
     }
 
-    /// The script that stands for `journalctl`: `check` answers the question
-    /// of the start, for one line of root's, and `follow` the other, with the
-    /// line that it goes on after in `$from`. Its process is in `followers`
-    /// once it knows that line: what is written from then on is new to it.
+    /// What `journalctl` does: `check` answers the question of the start, for
+    /// one line of root's, and `follow` the other, with the line that it goes
+    /// on after in `$from`. Its process is in `followers` once it knows that
+    /// line: what is written from then on is new to it.
     pub fn journalctl(&self, check: &str, follow: &str) {
-        let path = &self.environment.journalctl;
-        let script = format!(
-            "#!/bin/sh\nJ={}\ncd \"$J\"\n{WHO}\ncase \" $* \" in\n\
-             *' --follow '*) {FROM}\necho $$ >> followers\n{follow}\n;;\n*) {check}\n;;\nesac\n",
-            self.journal().display()
+        let path = self.journal().join("answers");
+        let answers = format!(
+            "case \" $* \" in\n*' --follow '*) {FROM}\necho $$ >> followers\n{follow}\n;;\n\
+             *) {check}\n;;\nesac\n"
         );
-        std::fs::write(path, script).expect("the script");
-        mode(path, 0o755);
+        std::fs::write(&path, answers).expect("the answers");
+        mode(&path, 0o644);
     }
 
     /// Write lines in the journal, each with the next cursor.
@@ -455,6 +456,22 @@ impl Machine {
             log,
         }
     }
+}
+
+/// Write a program of the test's, by a process of its own. While this one has
+/// it open to write, a process that another test is starting has it too, and
+/// the system does not run it (ETXTBSY).
+fn program(path: &Path, text: &str) {
+    let mut shell = Command::new("sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("run sh");
+    let mut input = shell.stdin.take().expect("its input");
+    input.write_all(text.as_bytes()).expect("the program");
+    drop(input);
+    assert!(shell.wait().expect("its end").success());
 }
 
 /// What a `journalctl` was started with: its arguments, a line for each
