@@ -188,7 +188,7 @@ impl Machine {
         std::fs::create_dir(&journal).expect("the journal's");
         mode(&journal, 0o777);
         std::fs::write(journal.join("lines"), "").expect("the journal");
-        mode(&journal.join("lines"), 0o644);
+        mode(&journal.join("lines"), 0o666);
         let text = format!("#!/bin/sh\ncd {}\n{WHO}\n. ./answers\n", journal.display());
         program(&machine.environment.journalctl, &text);
         machine.journalctl(ONE_LINE, FOLLOW);
@@ -484,9 +484,9 @@ readlink /proc/$$/fd/0 /proc/$$/fd/2 > ends"#;
 /// The last line of the journal, which is root's.
 pub const ONE_LINE: &str = r#"echo "{\"__CURSOR\":\"$(wc -l < lines)\",\"_UID\":\"0\"}""#;
 
-/// The cursor that it is given, or the last line's.
-const FROM: &str = r#"from=$(wc -l < lines)
-for word in "$@"; do case $word in --after-cursor=*) from=${word#*=};; esac; done"#;
+/// The cursor that it is given.
+const FROM: &str =
+    r#"for word in "$@"; do case $word in --after-cursor=*) from=${word#*=};; esac; done"#;
 
 /// The lines after that one, as they come.
 pub const FOLLOW: &str = "exec tail -n +$((from + 1)) -f lines";
