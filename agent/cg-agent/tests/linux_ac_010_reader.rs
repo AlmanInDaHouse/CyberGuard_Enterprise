@@ -133,7 +133,8 @@ fn is_alive(pid: u32) -> bool {
 }
 
 /// §Data contracts §3: the two questions, with no shell, no input, their
-/// errors to nowhere and one variable.
+/// errors to nowhere and one variable. The second goes on from the line that
+/// answers the first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_010_what_is_asked_of_the_journal() {
     let server = Server::new(None).await;
@@ -143,7 +144,7 @@ async fn linux_ac_010_what_is_asked_of_the_journal() {
         server.machine.of_journalctl("asked"),
         [
             "--quiet --no-pager --lines=1 --output=json --output-fields=_UID _UID=0",
-            "--quiet --no-pager --follow --lines=0 --output=json \
+            "--quiet --no-pager --follow --after-cursor=0 --output=json \
              --output-fields=MESSAGE,_UID,_EXE,_PID,SYSLOG_IDENTIFIER,_SOURCE_REALTIME_TIMESTAMP \
              _EXE=/usr/sbin/sshd _EXE=/usr/lib/openssh/sshd-session \
              _EXE=/usr/lib/openssh/sshd-auth _EXE=/usr/bin/sudo _EXE=/usr/bin/sudo.ws \
@@ -167,6 +168,28 @@ async fn linux_ac_010_what_is_asked_of_the_journal() {
         "{}",
         service.text()
     );
+    service.signal("TERM");
+    server.ends(&mut service, 0);
+}
+
+/// What is written after the line that answers the question of the start, and
+/// before the first `journalctl` that follows is there, is told. What was
+/// written before that line is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linux_ac_010_nothing_is_lost_at_the_start() {
+    let server = Server::new(None).await;
+    let machine = &server.machine;
+    machine.write([accepted(1)]);
+    let mut late = accepted(2);
+    late["__CURSOR"] = "2".into();
+    std::fs::write(machine.journal().join("late"), format!("{late}\n")).expect("a line");
+    let check = format!("{ONE_LINE}\ncat late >> lines");
+    machine.journalctl(&check, FOLLOW);
+    let mut service = server.serve();
+    server.followers(1).await;
+    machine.write([accepted(3)]);
+    server.taken(2, &service).await;
+    assert_eq!(server.logons(), [2, 3]);
     service.signal("TERM");
     server.ends(&mut service, 0);
 }
@@ -216,7 +239,7 @@ async fn linux_ac_010_a_journalctl_that_ends_goes_on_from_its_last_line() {
 
     let asked = machine.of_journalctl("asked");
     assert_eq!(asked.len(), 4, "{asked:?}");
-    for (again, cursor) in asked[2..].iter().zip(["3", "5"]) {
+    for (again, cursor) in asked[1..].iter().zip(["3", "3", "5"]) {
         assert!(again.contains(" --follow --after-cursor="), "{again}");
         assert!(
             again.contains(&format!(" --after-cursor={cursor} ")),
@@ -330,10 +353,6 @@ async fn linux_ac_010_a_journal_that_cannot_be_read_is_refused() {
         assert!(!ended.stderr.contains("what-it-printed"), "{ended:?}");
         assert!(!ended.stderr.contains("No journal"), "{ended:?}");
     }
-    std::fs::remove_file(&server.machine.environment.journalctl).expect("removed");
-    let ended = server.machine.run("service", BY_SYSTEMD, "");
-    ended.refused(9, cannot);
-
     for check in ["sleep 60", "echo '{\"__CURSOR\":\"1\"}'; sleep 60"] {
         server.machine.journalctl(check, FOLLOW);
         let started = Instant::now();
@@ -345,6 +364,10 @@ async fn linux_ac_010_a_journal_that_cannot_be_read_is_refused() {
             "{took:?}"
         );
     }
+    std::fs::remove_file(&server.machine.environment.journalctl).expect("removed");
+    let ended = server.machine.run("service", BY_SYSTEMD, "");
+    ended.refused(9, cannot);
+
     assert_eq!(server.mock.connections(), 0, "nothing is sent");
     assert!(server.machine.of_journalctl("followers").is_empty());
 }

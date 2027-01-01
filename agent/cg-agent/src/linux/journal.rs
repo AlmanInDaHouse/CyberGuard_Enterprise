@@ -1,9 +1,10 @@
 //! `journalctl`, which the agent runs to read the journal (SPEC-043 §Data
 //! contracts §3). One question is the start's, whether it can be read at all
-//! (§Operational §1, check 5). The other follows it while the agent runs, and
-//! fills the queue with the logons that its lines tell. When `journalctl` ends
-//! another goes on from its last line, and when it has ended too often the
-//! agent gives up: it never goes on without reading (§Operational §3).
+//! (§Operational §1, check 5). The other follows it while the agent runs, from
+//! the line that answered the first, and fills the queue with the logons that
+//! its lines tell. When `journalctl` ends another goes on from its last line,
+//! and when it has ended too often the agent gives up: it never goes on without
+//! reading (§Operational §3).
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -122,8 +123,8 @@ pub(super) struct Journal {
 }
 
 impl Journal {
-    /// Follow it from now on, into `queue`. `last` is the cursor of its last
-    /// line, by [`can_be_read`].
+    /// Follow it, into `queue`, from the line after `last`, which is the one of
+    /// [`can_be_read`]: nothing written since that answer is lost.
     pub(super) fn follow(environment: &Environment, last: String, queue: Arc<EventRing>) -> Self {
         let (stop, stopped) = oneshot::channel();
         let (given_up, lost) = oneshot::channel();
@@ -138,7 +139,7 @@ impl Journal {
             again_at: None,
         };
         // Before this returns, so that it follows when the service is ready.
-        follower.start(&["--lines=0"]);
+        follower.start();
         let task = tokio::spawn(follower.run(stopped, given_up));
         Journal { stop, lost, task }
     }
@@ -162,8 +163,7 @@ struct Follower {
     reader: Reader,
     queue: Arc<EventRing>,
     tally: Tally,
-    /// The cursor that the next `journalctl` starts after, until a line is
-    /// read.
+    /// The cursor that a `journalctl` starts after, until a line is read.
     last: String,
     ends: Ends,
     running: Option<Running>,
@@ -235,11 +235,7 @@ impl Follower {
                     let told = self.reader.read(&buffer[..waits], now);
                     self.tell(told);
                 }
-                () = at(self.again_at) => {
-                    let last = self.reader.cursor().unwrap_or(&self.last);
-                    let after = format!("--after-cursor={last}");
-                    self.start(&[&after]);
-                }
+                () = at(self.again_at) => self.start(),
                 () = sleep_until(check_at) => {}
             }
             if self.ends.are_too_many() {
@@ -251,13 +247,14 @@ impl Follower {
         self.end(&mut buffer).await;
     }
 
-    /// Start a `journalctl` that follows, from where `from` says. One that
-    /// does not start has ended.
-    fn start(&mut self, from: &[&str]) {
+    /// Start a `journalctl` that follows, after the last line that was read.
+    /// One that does not start has ended.
+    fn start(&mut self) {
         self.again_at = None;
+        let last = self.reader.cursor().unwrap_or(&self.last);
         let started = journalctl(&self.program)
             .arg("--follow")
-            .args(from)
+            .arg(format!("--after-cursor={last}"))
             .args(["--output=json", FIELDS])
             .args(
                 SSH_PATHS
