@@ -2,15 +2,15 @@
 //! starts it (SPEC-043, the [L] criteria): the test gives it its folders, its
 //! user and a script for `systemctl`.
 //!
-//! The process is the test's own executable, which runs the library's service
-//! or its enrollment in [`agent_process`]. The test's user stands for root as
+//! The process is the test's own executable, which runs the library's service,
+//! its enrollment or one of its writes in [`agent_process`]. The test's user stands for root as
 //! the owner of the configuration. Where the test is root itself, the agent
 //! runs as another user, since it refuses root.
 #![allow(dead_code)]
 
 use std::fs::{File, Permissions};
 use std::io::Write as _;
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -18,12 +18,14 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use cg_agent::crypto::pubkey_fingerprint;
-use cg_agent::linux::{enroll, service, Environment};
+use cg_agent::enrollment::EnrolledIdentity;
+use cg_agent::identity::sets::IdentitySets;
+use cg_agent::linux::{enroll, service, state, Environment};
 use cg_agent::secure_storage::default_store;
 use cg_agent::service::anchor;
 use serde_json::{json, Value};
 
-/// Which of the two the process runs, and the folder that holds its own.
+/// What the process runs, and the folder that holds its own.
 const VERB: &str = "CG_LINUX_TEST_VERB";
 const ROOT: &str = "CG_LINUX_TEST_ROOT";
 const ADMINISTRATOR: &str = "CG_LINUX_TEST_ADMINISTRATOR";
@@ -47,12 +49,38 @@ fn agent_process() {
         administrator: administrator.parse().expect("a number"),
         ..environment_under(&root)
     };
-    let code = match verb.as_str() {
-        "service" => service::run(&environment),
-        "enroll" => enroll::run(&environment, std::io::stdin()),
-        other => panic!("no verb {other}"),
+    let words: Vec<&str> = verb.split(' ').collect();
+    let code = match words[..] {
+        ["service"] => service::run(&environment),
+        ["enroll"] => enroll::run(&environment, std::io::stdin()),
+        [write, certificate, date] => {
+            let size = |text: &str| text.parse().expect("a size");
+            write_identity(&environment, write, size(certificate), size(date))
+        }
+        _ => panic!("no verb {verb}"),
     };
     std::process::exit(code.into());
+}
+
+/// Write an identity as an enrollment does (`write`), or as a renewal does
+/// (`write_next`), with a certificate and a date of those sizes.
+fn write_identity(environment: &Environment, write: &str, certificate: usize, date: usize) -> u8 {
+    let identity = EnrolledIdentity {
+        agent_id: "web-01".to_string(),
+        client_certificate_pem: "c".repeat(certificate),
+        issued_at: "d".repeat(date),
+        expires_at: String::new(),
+        secret_seed: zeroize::Zeroizing::new([7; 32]),
+        public_key: [7; 32],
+    };
+    let written = match write {
+        "write" => state::write(environment, &identity).is_ok(),
+        "write_next" => IdentitySets::on_linux(&environment.state.join("identity"), me())
+            .write_next(&identity)
+            .is_ok(),
+        other => panic!("no write {other}"),
+    };
+    u8::from(!written)
 }
 
 fn environment_under(root: &Path) -> Environment {
@@ -143,6 +171,7 @@ impl Machine {
         mode(&anchor, 0o644);
         std::fs::create_dir(&machine.environment.state).expect("the state's");
         machine.give(&machine.environment.state, 0o700);
+        symlink("/bin/sh", &machine.environment.systemctl).expect("a shell");
         machine.systemctl("echo running");
         machine
     }
@@ -219,13 +248,14 @@ impl Machine {
         }
     }
 
-    /// The script that stands for `systemctl`. It fails unless it is asked
-    /// for the one thing the agent asks.
+    /// What `systemctl` does when it is asked for the one thing the agent
+    /// asks. It is the system's shell, which then reads the file of that name
+    /// where the agent runs, and no program that the test writes: while one is
+    /// open to be written, in a process that another test is starting too, the
+    /// system does not run it (ETXTBSY).
     pub fn systemctl(&self, answer: &str) {
-        let path = &self.environment.systemctl;
-        let script = format!("#!/bin/sh\n[ \"$*\" = is-system-running ] || exit 64\n{answer}\n");
-        std::fs::write(path, script).expect("the script");
-        mode(path, 0o755);
+        let script = format!("[ $# = 0 ] || exit 64\n{answer}\n");
+        std::fs::write(self.root().join("is-system-running"), script).expect("the script");
     }
 
     /// The command that starts `verb` as `start` says.
@@ -283,7 +313,10 @@ impl Machine {
             .map(String::from),
         );
         let mut command = Command::new(&words[0]);
-        command.args(&words[1..]).stdin(Stdio::null());
+        command
+            .args(&words[1..])
+            .current_dir(self.root())
+            .stdin(Stdio::null());
         command
     }
 

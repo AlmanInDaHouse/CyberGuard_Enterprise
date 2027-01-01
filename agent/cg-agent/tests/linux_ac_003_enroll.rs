@@ -114,23 +114,50 @@ async fn linux_ac_003_the_token_enrolls_once_and_is_kept_nowhere() {
     assert_eq!(key.len(), line.len() + 1 + 32);
 }
 
-/// A file has its mode when it is made and not a moment later: the process is
-/// ended by the system at its first byte, and what it made stays as it was.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn linux_ac_003_the_files_are_made_with_their_mode() {
-    let (_pki, _mock, machine) = not_enrolled().await;
-    let start = Start {
-        before: "umask 0; ulimit -c 0; ulimit -f 0",
-        ..BY_A_SHELL
-    };
-    let ended = machine.run("enroll", start, TOKEN);
-    assert_eq!(ended.code, None, "ended by a signal: {ended:?}");
-    assert_eq!(guard_of(&machine.identity()).1, 0o700);
-    let made = names_in(&machine.identity());
-    assert_eq!(made.len(), 1, "{made:?}");
-    let first = machine.identity().join(&made[0]);
-    assert_eq!(std::fs::metadata(&first).expect("there").len(), 0);
-    assert_eq!(guard_of(&first), (agent_uid(), 0o600, 1));
+/// Each file has its mode when it is made and not a moment later, at an
+/// enrollment and at a renewal. The system ends the process at the first byte
+/// that passes the limit of a file's size, so the last file it made stays as
+/// it was made; the sizes let the ones before it through.
+#[test]
+fn linux_ac_003_each_file_is_made_with_its_mode() {
+    const NO_BYTE: &str = "umask 0; ulimit -c 0; ulimit -f 0";
+    const ONE_BLOCK: &str = "umask 0; ulimit -c 0; ulimit -f 1";
+    let anchor = common::generate_test_pki(TEST_AGENT_ID).trust_anchor_pem;
+    for (write, before, made) in [
+        ("write 4000 0", NO_BYTE, &["cert.pem"][..]),
+        ("write 0 0", NO_BYTE, &["cert.pem", "key.dat"]),
+        ("write 0 4000", ONE_BLOCK, &SET),
+        ("write_next 4000 0", NO_BYTE, &["key.dat.next"]),
+        (
+            "write_next 4000 0",
+            ONE_BLOCK,
+            &["cert.pem.next", "key.dat.next"],
+        ),
+        (
+            "write_next 0 4000",
+            ONE_BLOCK,
+            &["cert.pem.next", "identity.json.next", "key.dat.next"],
+        ),
+    ] {
+        let machine = Machine::new("https://127.0.0.1:9", "https://127.0.0.1:9", &anchor);
+        let identity = machine.identity();
+        if write.starts_with("write_next") {
+            std::fs::create_dir(&identity).expect("identity/");
+            machine.give(&identity, 0o700);
+        }
+        let start = Start {
+            before,
+            ..BY_A_SHELL
+        };
+        let ended = machine.run(write, start, "");
+        assert_eq!(ended.code, None, "{write}: ended by a signal: {ended:?}");
+        assert_eq!(names_in(&identity), made, "{write}");
+        assert_eq!(guard_of(&identity).1, 0o700, "{write}");
+        for name in made {
+            let guard = guard_of(&identity.join(name));
+            assert_eq!(guard, (agent_uid(), 0o600, 1), "{write}: {name}");
+        }
+    }
 }
 
 /// A line's end after the token is not part of it.

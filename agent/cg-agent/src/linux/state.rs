@@ -145,7 +145,7 @@ pub(crate) fn load_set(
 
 /// Write the identity of an enrollment, `identity.json` last: a write that
 /// stops leaves one that the next start finds incomplete.
-pub(super) fn write(
+pub fn write(
     environment: &Environment,
     enrolled: &EnrolledIdentity,
 ) -> Result<(), EnrollmentError> {
