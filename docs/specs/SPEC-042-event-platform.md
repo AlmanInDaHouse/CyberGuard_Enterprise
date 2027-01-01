@@ -280,6 +280,15 @@ No requirement changes. What the text left open, or named short:
 6. **platform_ac_008 asks for no code,** as *Context* 6 says: it passes on part A, and stays to hold it.
 7. **platform_ac_010** brings up a stack of its own with the initialisation of ClickHouse as the version before has it, and takes from the stores what the version before did not have. Its images are the commit's: it is no evidence of an upgrade between two releases.
 
+## Amendment 2027-01-01: what the code of part C found
+
+No requirement changes. What the text left open, or named short:
+
+1. **§Operational §6,** the step of the api's view. *The api's ClickHouse user reads no command line*, the step that makes that view, has what a new installation has, so it gains the three columns too. On an installation that has the view already it grants them and leaves the view without them, and its check prints what a new installation prints. So the new step is needed there all the same, and its own check looks at the view. The statements were run on ClickHouse 24.8.14.39 on 2027-01-01: over a store as part B leaves it and over one as `main` left it, twice each; and over a new one. The rights and the view came out the same each time.
+2. **§Operational §6,** *without C's*. An incident's *Timeline* is refused as the explorer is, since its query is the same. So is a viewer's, whose query reads the service and the outcome.
+3. **§Operational §4,** the words that it leaves open. An accepted logon reads *Accepted*; a refused one *Refused:* and *no such account*, *wrong password or key*, *not allowed* or *reason not known*. What is `-` in a logon, as not known, is shown as a dash, or not at all when it is the name. An agent that enrolled as `other` reads *enrolled as another platform*, since the server keeps no text of it, and only once it says `windows` or `linux`: any other text is what it enrolled as.
+4. **Two tests that no criterion names.** The rows of §Operational §4 that are an event's are in `dashboard/test/platform-linux-logon.test.tsx`, and `enrolled_platform` in the agents' answers in `services/api/test/dashapi-ac-008-agents.test.ts`.
+
 ## References
 
 - [ADR-0025](../adr/0025-linux-agent.md), and the documents named above in [the ADR catalog](../adr/README.md) and [the SPEC catalog](README.md).
