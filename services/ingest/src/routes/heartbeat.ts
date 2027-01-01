@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import {
+  type AgentPlatform,
+  agentPlatform,
   agentRowText,
   authenticateAgentRequest,
   nextProcessStarts,
@@ -87,6 +89,17 @@ function stringNanosToChDateTime(nanos: string): string {
 }
 
 /**
+ * Whether an agent of `platform` may send `event` (SPEC-042 §Data contracts §3): one of `linux` the
+ * logons of Linux alone, one of `windows` all but those, and any other nothing. A user of digits
+ * alone is an account of Linux: Windows' is a SID.
+ */
+function maySend(platform: AgentPlatform, event: CgesEvent): boolean {
+  const linuxLogon = event.class_uid === 3002 && event.service !== undefined;
+  if (platform !== "windows") return platform === "linux" && linuxLogon;
+  return !linuxLogon && !(event.class_uid === 3002 && /^[0-9]+$/.test(event.user.uid));
+}
+
+/**
  * One `cges_events` row for one events[] element, by its class (SPEC-019 §Data
  * contracts). A Process Activity row sets the process columns, its line, its user's SID and
  * the three markers among them (SPEC-021 §Data contracts §4); a marker its element lacks is
@@ -94,19 +107,25 @@ function stringNanosToChDateTime(nanos: string): string {
  * keep their defaults. A Network Activity row sets the columns every class shares,
  * the process it belongs to (`process_uid` '' when the element has no uid, and
  * `process_name` '') and the six network columns; the other process columns keep
- * their defaults. Every column without a default is sent (§Operational §6).
+ * their defaults. Every column without a default is sent (§Operational §6), and the platform
+ * the agent enrolled as, on every class (SPEC-042 §Data contracts §2).
  */
 function cgesEventRow(
   agentId: string,
   orgId: string,
+  platform: AgentPlatform,
   cgesEvent: CgesEvent,
 ): Record<string, unknown> {
   if (cgesEvent.class_uid === 3002) {
     // SPEC-020 §Data contracts: the process columns without a default are set
-    // empty; the source's address goes to src_ip, beside SPEC-019's.
+    // empty; the source's address goes to src_ip, beside SPEC-019's. A logon of Linux has
+    // three columns of its own, and none of Windows' codes, token or host name (SPEC-042
+    // §Data contracts §4).
+    const ofLinux = cgesEvent.service !== undefined;
     return {
       agent_id: agentId,
       org_id: orgId,
+      platform,
       event_id: cgesEvent.event_id,
       class_uid: cgesEvent.class_uid,
       activity_id: cgesEvent.activity_id,
@@ -119,12 +138,15 @@ function cgesEventRow(
       user_domain: cgesEvent.user.domain,
       logon_type_id: cgesEvent.logon_type_id,
       status_id: cgesEvent.status_id,
-      status_code: cgesEvent.status_id === 2 ? cgesEvent.status_code : "",
-      status_detail: cgesEvent.status_id === 2 ? cgesEvent.status_detail : "",
+      status_code: cgesEvent.status_code ?? "",
+      status_detail: cgesEvent.status_detail ?? "",
       auth_protocol: cgesEvent.auth_protocol,
       auth_protocol_id: cgesEvent.auth_protocol_id,
-      src_hostname: cgesEvent.src_endpoint?.hostname ?? "",
-      elevated_token: cgesEvent.status_id === 1 ? (cgesEvent.cg_elevated_token ?? null) : null,
+      src_hostname: ofLinux ? "" : (cgesEvent.src_endpoint?.hostname ?? ""),
+      elevated_token: cgesEvent.cg_elevated_token ?? null,
+      logon_service: cgesEvent.service?.name ?? "",
+      logon_outcome: ofLinux ? (cgesEvent.cg_logon_outcome ?? "") : "",
+      logon_target_user: ofLinux ? (cgesEvent.cg_target_user?.name ?? "") : "",
       time: stringNanosToChDateTime(cgesEvent.time),
     };
   }
@@ -132,6 +154,7 @@ function cgesEventRow(
     return {
       agent_id: agentId,
       org_id: orgId,
+      platform,
       event_id: cgesEvent.event_id,
       class_uid: cgesEvent.class_uid,
       activity_id: cgesEvent.activity_id,
@@ -150,6 +173,7 @@ function cgesEventRow(
   return {
     agent_id: agentId,
     org_id: orgId,
+    platform,
     event_id: cgesEvent.event_id,
     class_uid: cgesEvent.class_uid,
     activity_id: cgesEvent.activity_id,
@@ -254,6 +278,23 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     if (checked === null) return reply;
     const { row, presented } = checked;
 
+    // SPEC-042 §Data contracts §3: an agent sends the events its platform may. One it may not refuses
+    // the request whole, before anything is written.
+    const refused = env.body.events.find((event) => !maySend(row.enrolled_platform, event));
+    if (refused !== undefined) {
+      req.log.warn(
+        {
+          agent_id: env.agent_id,
+          reason: "event_not_of_platform",
+          class_uid: refused.class_uid,
+          platform: row.enrolled_platform,
+          response_status: 400,
+        },
+        "heartbeat rejected",
+      );
+      return reply.code(400).send({ error: "invalid_request" });
+    }
+
     // SPEC-037 §Operational §3: the agent's state and its reports, then its orders, for a body of
     // an agent with the channel, before anything is inserted: a 2xx means that the reports it
     // answers are recorded, and an order reaches its host while ClickHouse is down.
@@ -324,7 +365,7 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
       let isolation: Isolation<number>;
       try {
         const rows = env.body.events.map((cgesEvent) =>
-          cgesEventRow(env.agent_id, row.org_id, cgesEvent),
+          cgesEventRow(env.agent_id, row.org_id, row.enrolled_platform, cgesEvent),
         );
         const indexes = env.body.events.map((_, i) => i);
         isolation = await insertIsolating(
@@ -486,6 +527,20 @@ export function registerHeartbeatRoutes(app: FastifyInstance, services: Services
     // failure here still returns 200 (SPEC-004 §Behavior cross-store, third fork).
     if (recorded && starts.interleaved && row.duplicate_signal === null) {
       await raiseCopySignal(pool, req.log, env.agent_id, "interleaved_process");
+    }
+    // SPEC-042 §Operational §2: said when what the agent says of its platform changes, which the row
+    // held until now, and not at every heartbeat. It refuses nothing.
+    const said = agentPlatform(agent.agent_platform);
+    const before = row.platform === null ? null : agentPlatform(row.platform);
+    if (recorded && said !== row.enrolled_platform && said !== before) {
+      req.log.warn(
+        {
+          agent_id: env.agent_id,
+          enrolled_platform: row.enrolled_platform,
+          said_platform: said,
+        },
+        "agent platform differs from its enrollment",
+      );
     }
 
     req.log.info(

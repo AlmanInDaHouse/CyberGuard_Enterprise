@@ -113,7 +113,11 @@ export function questionText(id: string): string {
   return QUESTIONS[id] ?? "A question that this version of the page does not know.";
 }
 
-/** Why an event was not rated (§Data contracts §2, and SPEC-038 §Data contracts §2's five). */
+/** The reason of an event that is not of Windows (SPEC-042 §Data contracts §6). */
+export const OTHER_PLATFORM = "other_platform";
+
+/** Why an event was not rated (§Data contracts §2; SPEC-038 §Data contracts §2; SPEC-042 §Data
+ *  contracts §6). */
 const REASONS: Readonly<Record<string, string>> = {
   cut: "The agent says that the command line may be cut, so it was not sent.",
   unavailable: "The agent sent no command line for this process, so nothing was sent.",
@@ -126,6 +130,7 @@ const REASONS: Readonly<Record<string, string>> = {
   waited_too_long: "It waited for more than 24 hours.",
   no_room: "Too many newer acts were waiting, and it was left out.",
   turned_off: "The AI was turned off before its turn came.",
+  [OTHER_PLATFORM]: "The AI rates the events of Windows alone. Nothing was sent.",
 };
 
 export function reasonText(reason: string | null): string {
@@ -141,6 +146,7 @@ const NEVER_LEFT = [
   "not_closed",
   "filter_failed",
   "refused_by_sender",
+  OTHER_PLATFORM,
 ];
 export function mayHaveLeft(mark: AiMark): boolean {
   return !NEVER_LEFT.includes(mark.reason ?? "");

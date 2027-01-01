@@ -7,7 +7,7 @@
 // named by CG_TEST_AGENT, and 012 gpg.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { X509Certificate, createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
+import { X509Certificate, createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, chownSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -24,6 +24,7 @@ import {
   clickhouseAnswer,
   commandLineTold,
   copyBundle,
+  enrolledAgent,
   freePort,
   freshCode,
   interactive,
@@ -150,67 +151,6 @@ function cookiesOf(res) {
 }
 
 const nonceOf = (csp) => /'nonce-([^']+)'/.exec(csp ?? "")?.[1];
-
-/** RFC 8785's form of `value`, whose strings are ASCII and whose numbers are integers. */
-function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  return `{${Object.keys(value).sort().map((name) => `${JSON.stringify(name)}:${canonical(value[name])}`).join(",")}}`;
-}
-
-/** A POST to one of ingest's published listeners, as an agent sends it: its status and body. */
-function postIngest(port, path, ca, payload, pair = {}) {
-  const body = JSON.stringify(payload);
-  return new Promise((resolve, reject) => {
-    const req = httpsRequest(
-      { host: "127.0.0.1", port, path, method: "POST", ca, ...pair, agent: false,
-        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } },
-      (res) => {
-        let text = "";
-        res.setEncoding("utf8").on("data", (d) => {
-          text += d;
-        });
-        res.on("end", () => resolve({ status: res.statusCode, body: text }));
-      },
-    );
-    req.on("error", reject);
-    req.end(body);
-  });
-}
-
-/** An agent of the test's own, enrolled with a new token (SPEC-002): a function that sends its
- *  heartbeat with `events` (SPEC-003, SPEC-017) and gives the answer. */
-async function enrolledAgent() {
-  const exported = ok("docker", composeArgs(["exec", "-T", "ingest", "node", "dist/cli/export-ca.js"]), { cwd: dir });
-  const ca = exported.slice(0, exported.lastIndexOf("\n") + 1);
-  const token = ok("docker", composeArgs(["exec", "-T", "ingest", "node", "dist/cli/issue-token.js"]), { cwd: dir });
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  const about = { agent_version: "0.1.0", agent_platform: "windows", agent_hostname: "BUNDLE-PROBE" };
-  const enrolled = await postIngest(ports.enroll, "/v1/agents/enroll", ca, {
-    envelope_version: "0.1.0",
-    enrollment_token: token,
-    agent_pubkey: publicKey.export({ format: "jwk" }).x,
-    ...about,
-  });
-  assert.equal(enrolled.status, 200, enrolled.body);
-  const { agent_id, client_certificate } = JSON.parse(enrolled.body);
-  const pair = { cert: client_certificate, key: privateKey.export({ type: "pkcs8", format: "pem" }) };
-  let sequence = 0;
-  return (events) => {
-    sequence += 1;
-    const sent_at = new Date().toISOString();
-    const region = {
-      outer_envelope_version: "0.1.0", agent_id, sequence_number: sequence, sent_at,
-      nonce: randomBytes(16).toString("base64url"),
-      body: {
-        envelope_version: "0.1.0", agent: { agent_id, ...about }, sequence_number: sequence, sent_at,
-        status: "online", uptime_seconds: 1, events,
-      },
-    };
-    const signature = sign(null, Buffer.from(canonical(region)), privateKey).toString("base64url");
-    return postIngest(ports.heartbeat, "/v1/agents/heartbeat", ca, { ...region, signature }, pair);
-  };
-}
 
 /** The certificate a TLS listener on a published port presents. */
 function peerCertificate(port) {
@@ -459,11 +399,14 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
   // SPEC-039 §Data contracts §3, and ADR-0015's Amendment 2026-12-26.
   test("triage_ac_004: a new installation has the AI's accounts as the upgrade's step leaves them; cg_ai reads the three classes in its view, and nothing else", () => {
     const upgrade = readFileSync(join(REPO, "docs/operations/upgrade.md"), "utf8").replaceAll("\r", "");
-    const check = /<!-- upgrade: ai-check -->\n\n```sh\n([\s\S]*?)```/.exec(upgrade)?.[1];
-    assert.ok(check, "the documented check");
-    const made = ok("sh", ["-eu", "-c", check], { cwd: dir,
-      env: { ...process.env, COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: "docker-compose.yml:docker-compose.test.yml" } });
-    assert.ok(upgrade.includes(`\n${made}\n`), made);
+    // The accounts' step, and the one that gives the view its platform (SPEC-042 platform_ac_010).
+    for (const id of ["ai-check", "clickhouse-ai-platform-check"]) {
+      const check = new RegExp(`<!-- upgrade: ${id} -->\n\n\`\`\`sh\n([\\s\\S]*?)\`\`\``).exec(upgrade)?.[1];
+      assert.ok(check, id);
+      const made = ok("sh", ["-eu", "-c", check], { cwd: dir,
+        env: { ...process.env, COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: "docker-compose.yml:docker-compose.test.yml" } });
+      assert.ok(upgrade.includes(`\n${made}\n`), made);
+    }
 
     const ids = { 1007: crypto.randomUUID(), 4001: crypto.randomUUID(), 3002: crypto.randomUUID(), 6003: crypto.randomUUID() };
     const rows = Object.entries(ids).map(([cls, id]) => `(generateUUIDv4(), '${id}', ${cls}, 1, 1, 'u', 'n', now64(9))`).join(", ");
@@ -1025,7 +968,7 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
         },
       };
     };
-    const post = await enrolledAgent();
+    const post = await enrolledAgent((args) => ok("docker", composeArgs(args), { cwd: dir }), ports);
 
     const stored = event(accepted);
     assert.equal((await post([stored])).status, 200);

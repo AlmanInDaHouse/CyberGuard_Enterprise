@@ -1138,6 +1138,8 @@ export function parseRule(raw: unknown): SigmaRule {
     id: r.id,
     title: r.title,
     level: r.level,
+    // A string: checkRuleMetadata refuses any product but the ones the engine reads.
+    product: r.logsource.product as string,
     logsourceCategory: category,
     blocks,
     condition: ast,
@@ -1310,12 +1312,16 @@ function matcherMatches(matcher: SigmaFieldMatcher, value: FieldValue): boolean 
 }
 
 /**
- * Each block's result for `event`, or null when `rule`'s category does not evaluate the event's
- * class and activity. Each block is the AND of its matchers (a matcher over an absent field is
+ * Each block's result for `event`, or null when the event is of another platform than `rule`'s
+ * product (SPEC-042 §Data contracts §5), or `rule`'s category does not evaluate the event's class
+ * and activity. Each block is the AND of its matchers (a matcher over an absent field is
  * false — the documented v0.1 unknown-parent case, which never suppresses — but `exists:
  * false`).
  */
 function blockResults(rule: SigmaRule, event: NormalizedEvent): Map<string, boolean> | null {
+  if (rule.product !== event.platform) {
+    return null;
+  }
   const read = fieldReader(rule.logsourceCategory, event);
   if (read === null) {
     return null;

@@ -41,6 +41,12 @@ const ACT = /^[0-9a-f]{64}$/;
  *  of the process have their turn after so long. */
 const TURN_MS = 50;
 
+/** The platform whose events the triage was examined over (SPEC-042 §Data contracts §6). */
+const EXAMINED = "windows";
+/** Why one of any other is not rated. It is the reader's word and not the filter's, which is not asked,
+ *  and whose own list of reasons is a part of what the exam is of. */
+const OTHER_PLATFORM = { sent: false, reason: "other_platform" } as const;
+
 type ReadEventFn = (orgId: string, event: AiEvent) => ReadEvent;
 
 export interface MarkInput {
@@ -62,13 +68,14 @@ export interface Marked {
   marks: number;
   /** New texts, `waiting`. */
   texts: number;
-  /** Events that SPEC-038 does not send, by reason, and those `waited_too_long`. */
+  /** Events that SPEC-038 does not send, by reason, those `waited_too_long` and those of
+   *  `other_platform`. */
   notRated: Record<string, number>;
   /** Texts that this batch left with no room. */
   noRoom: number;
 }
 
-/** An event with what the filter says of it. */
+/** An event with what the filter says of it, or why the filter was not asked. */
 interface Prepared {
   stored: StoredEvent;
   /** When it first arrived, as far as is known: its first copy of the batch or, for one that was read
@@ -76,7 +83,7 @@ interface Prepared {
   arrivedAt: string;
   /** The act of the text that its mark has, for one that was read before; else `null`. */
   markedAct: string | null;
-  read: ReadEvent;
+  read: ReadEvent | typeof OTHER_PLATFORM;
 }
 
 /** The text of an act as it stands, for a new event of the act. */
@@ -131,7 +138,8 @@ const keyOf = (agentId: string, eventId: string): string => `${agentId}/${eventI
 /**
  * The batch's events that get a mark, each once and as its last arrival says it: an agent that
  * resends an event within a batch has one mark, of what the event says now (§Operational §1.5) and
- * with its first arrival, as if the two copies had come in two batches.
+ * with its first arrival, as if the two copies had come in two batches. One of another platform than
+ * the examined one is told apart here, before the filter reads anything of it.
  */
 async function prepare(input: MarkInput): Promise<Prepared[]> {
   const readEvent = input.readEvent ?? filterReadEvent;
@@ -146,7 +154,10 @@ async function prepare(input: MarkInput): Promise<Prepared[]> {
   const prepared: Prepared[] = [];
   let turn = performance.now();
   for (const event of last.values()) {
-    const read = guarded(readEvent, input.org.orgId, event.stored.event);
+    const read =
+      event.stored.platform === EXAMINED
+        ? guarded(readEvent, input.org.orgId, event.stored.event)
+        : OTHER_PLATFORM;
     prepared.push({ ...event, markedAct: null, read });
     if (performance.now() - turn < TURN_MS) continue;
     await new Promise((next) => setImmediate(next));
@@ -361,10 +372,10 @@ const nothing = (events: number): Marked => ({
 });
 
 /**
- * Marks a batch and moves the cursor past it. An event that SPEC-038 does not send has its reason,
- * whatever its act has. One that is sent again and says the same act as its mark's text keeps that mark,
- * whatever has become of the text: it costs nothing and loses no rating (§Operational §1.5). Any other
- * takes its act's text when the act was asked (`TextInUse.usable`);
+ * Marks a batch and moves the cursor past it. An event that SPEC-038 does not send, or of another
+ * platform, has its reason, whatever its act has. One that is sent again and says the same act as its
+ * mark's text keeps that mark, whatever has become of the text: it costs nothing and loses no rating
+ * (§Operational §1.5). Any other takes its act's text when the act was asked (`TextInUse.usable`);
  * else the first of its act is written, `waiting`, and the others of the batch take that. An event
  * that first arrived more than 24 hours ago asks nothing: it takes a rating, and else reads
  * `waited_too_long`.
@@ -389,7 +400,10 @@ export async function markBatch(pool: pg.Pool, input: MarkInput): Promise<Marked
     const texts = new Map<string, NewText>();
     const sightings = new Map<string, Sighting>();
     const notRated: Record<string, number> = {};
-    const refuse = (event: Prepared, reason: NotSentReason | "waited_too_long") => {
+    const refuse = (
+      event: Prepared,
+      reason: NotSentReason | "waited_too_long" | typeof OTHER_PLATFORM.reason,
+    ) => {
       marks.push({ event, textId: null, newText: null, reason });
       notRated[reason] = (notRated[reason] ?? 0) + 1;
     };

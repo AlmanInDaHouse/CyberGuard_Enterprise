@@ -243,7 +243,7 @@ export async function makeStack() {
   });
   let cookies = "";
   Object.assign(stack, {
-    project, env,
+    project, env, ports,
     /** Overrides of the AI's services, by name: their image, their environment. */
     override(services) {
       writeFileSync(overrides, JSON.stringify({ services }));

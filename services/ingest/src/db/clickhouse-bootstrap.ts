@@ -32,7 +32,7 @@ const daysFromArrival = (days: number): string => `toDateTime(arrived_at) + toIn
 /**
  * The ClickHouse tables ingest writes and the statements that create them, in the
  * order they run: `heartbeats` (SPEC-004), `cges_events` (SPEC-005, with the
- * ALTERs of SPEC-018, SPEC-019, SPEC-020, SPEC-037, SPEC-021 and ADR-0019 §9) and
+ * ALTERs of SPEC-018, SPEC-019, SPEC-020, SPEC-037, SPEC-021, SPEC-042 and ADR-0019 §9) and
  * `cges_quarantine` (SPEC-017 Amendment 2026-12-08, the second). Idempotent. Ingest's
  * bootstrap (`migrate.ts`) runs it, and so does the api test harness, which reads
  * `cges_events` (SPEC-010) and keeps no copy of this DDL (debt #6).
@@ -178,6 +178,19 @@ export async function bootstrapClickHouseTables(
     `,
   });
   await expireCommandLine(ch);
+
+  // SPEC-042 §Data contracts §2 and §4 — the platform the event's agent enrolled as, and the service,
+  // the outcome and the target of a Linux logon, '' in every other row, by the same idempotent ALTER.
+  // Every row stored before is of Windows, and reads so with no part of the table rewritten.
+  await ch.command({
+    query: `
+      ALTER TABLE cges_events
+        ADD COLUMN IF NOT EXISTS platform          String DEFAULT 'windows',
+        ADD COLUMN IF NOT EXISTS logon_service     String DEFAULT '',
+        ADD COLUMN IF NOT EXISTS logon_outcome     String DEFAULT '',
+        ADD COLUMN IF NOT EXISTS logon_target_user String DEFAULT ''
+    `,
+  });
 
   // SPEC-017 Amendment 2026-12-08 (the second), item 4: the elements ClickHouse refused
   // alone, kept apart, each as its JSON text in base64; partitioned and ordered by the

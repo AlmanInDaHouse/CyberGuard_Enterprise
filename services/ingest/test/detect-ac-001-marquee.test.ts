@@ -13,6 +13,7 @@ import { type IngestServer, startIngest } from "../src/server.js";
 import { getAlerts, issueToken } from "./helpers/db.js";
 import { LINE_PROBE, runLineProbe } from "./helpers/line-probe.js";
 import { prepareAgent } from "./helpers/marquee-agent.js";
+import { storedPlatforms } from "./helpers/platform.js";
 
 // SPEC-006 detect_ac_001 — SC001 marquee, polyglot end-to-end. DEVELOPER-LOCAL
 // (Windows + Docker + elevated), skipIf non-win32. NOT run in CI: needs real
@@ -46,6 +47,8 @@ import { prepareAgent } from "./helpers/marquee-agent.js";
 // SPEC-040 cmdrule_ac_013: in the same window a second probe starts with a harmless line, read
 // from a file, that holds the words of one rule over the command line (helpers/line-probe.ts);
 // the agent captures the line itself, and the drain raises that rule's alert, once.
+//
+// SPEC-042 platform_ac_009: the rows of the run read `windows`, which the agent enrolled as.
 //
 // IMPORTANT: a green run here does NOT imply production coverage of the
 // already-running-Office case — the probe spawns the parent AFTER the agent
@@ -376,6 +379,8 @@ test.skipIf(process.platform !== "win32")(
     expect(overTheLine.map((a) => a.source_events)).toEqual([[lineLaunch.event_id]]);
     // NFR-006-005: probe spawn to alert readable in Postgres.
     expect(elapsedSeconds, "NFR-006-005 budget").toBeLessThanOrEqual(MARQUEE_BUDGET_SECONDS);
+    // SPEC-042 platform_ac_009.
+    expect(await storedPlatforms(config, agentId)).toEqual(["windows"]);
   },
   // NFR-006-005's 60 s run from the probe's spawn, asserted above; this also
   // covers enrollment and the 5 s before the probe.

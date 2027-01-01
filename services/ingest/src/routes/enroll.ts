@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { v7 as uuidv7 } from "uuid";
-import { agentRowText } from "../agent-request.js";
+import { agentPlatform, agentRowText } from "../agent-request.js";
 import { issueClientCert } from "../cert.js";
 import { EnrollmentLimiter } from "../rate-limit.js";
 import { EnrollRequestSchema } from "../schemas.js";
@@ -105,8 +105,9 @@ export function registerEnrollRoutes(app: FastifyInstance, services: Services): 
       const issued = await issueClientCert(ca, agentId, new Uint8Array(rawPubkey));
       await client.query(
         `INSERT INTO agents (agent_id, org_id, pubkey, cert_pem, enrolled_at, expires_at,
-                             enrolled_by_token_id, hostname, platform, agent_version)
-         VALUES ($1, $2, $3, $4, now(), $5, $6, $7, $8, $9)`,
+                             enrolled_by_token_id, hostname, platform, agent_version,
+                             enrolled_platform)
+         VALUES ($1, $2, $3, $4, now(), $5, $6, $7, $8, $9, $10)`,
         [
           agentId,
           token.org_id,
@@ -117,6 +118,7 @@ export function registerEnrollRoutes(app: FastifyInstance, services: Services): 
           agentRowText(body.agent_hostname),
           agentRowText(body.agent_platform),
           agentRowText(body.agent_version),
+          agentPlatform(body.agent_platform),
         ],
       );
       await client.query(

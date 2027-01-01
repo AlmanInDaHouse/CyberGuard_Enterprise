@@ -35,6 +35,9 @@ export interface StoredEvent {
   time: string;
   /** When it arrived: the same, to the millisecond. */
   arrivedAt: string;
+  /** What its agent enrolled as (SPEC-042 §Data contracts §2). Beside the event and never in it, which
+   *  is the filter's own declaration: one member more there ends what the triage's exam is of. */
+  platform: string;
   event: AiEvent;
 }
 
@@ -77,6 +80,7 @@ interface ReadRow {
   status_detail: string;
   auth_protocol: string;
   src_hostname: string;
+  platform: string;
   event_time: string;
   arrived_at: string;
 }
@@ -146,7 +150,7 @@ export async function readNewEvents(
                process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
                src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
                user_uid, user_name, user_domain, logon_type_id, status_id, status_code,
-               status_detail, auth_protocol, src_hostname,
+               status_detail, auth_protocol, src_hostname, platform,
                toString(time) AS event_time, arrived_at
         FROM cges_events
         WHERE org_id = {org:String}
@@ -192,6 +196,7 @@ function stored(row: ReadRow, parent: string | null, actor: Actor | null): Store
     agentId: row.agent_id,
     time: row.event_time,
     arrivedAt: row.arrived_at,
+    platform: row.platform,
   };
   const kind = { class_uid: row.class_uid, activity_id: row.activity_id };
   if (row.class_uid === PROCESS) {

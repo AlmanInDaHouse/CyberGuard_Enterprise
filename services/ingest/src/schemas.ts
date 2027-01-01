@@ -163,6 +163,8 @@ const CgesAuthenticationBase = {
       hostname: z.string().min(1).optional(),
     })
     .optional(),
+  /** What tells a logon of Linux from these (SPEC-042 §Data contracts §4). */
+  service: z.never().optional(),
 };
 
 /** A Windows status code as lowercase hexadecimal text (SPEC-020 §Data contracts). */
@@ -190,16 +192,81 @@ const CgesLogonFailureSchema = z.object({
   cg_elevated_token: z.never().optional(),
 });
 
+/** An account's number on Linux: 0 to 4294967294, the last that is one, in decimal digits. */
+const LinuxUidSchema = z
+  .string()
+  .regex(/^(?:0|[1-9][0-9]{0,9})$/)
+  .refine((v) => Number(v) <= 4_294_967_294);
+
+/** An account's name on Linux, `-` when it is not known, or `<withheld>`. */
+const LinuxAccountSchema = z.string().min(1).max(256);
+
+/** What every logon of Linux has, and the three members that are Windows' (SPEC-042 §Data contracts §4). */
+const CgesLinuxLogonBase = {
+  ...CgesAuthenticationBase,
+  user: z.object({
+    uid: z.union([LinuxUidSchema, z.literal("-")]),
+    name: LinuxAccountSchema,
+    domain: z.literal("-"),
+  }),
+  status_code: z.never().optional(),
+  status_detail: z.never().optional(),
+  cg_elevated_token: z.never().optional(),
+};
+
+/** A logon by SSH: its method as the server's program names it, and its address when there is one. */
+const SshLogon = {
+  ...CgesLinuxLogonBase,
+  service: z.object({ name: z.literal("ssh") }),
+  logon_type_id: z.literal(10),
+  auth_protocol: z.string().regex(/^[a-z0-9/-]{1,64}$/),
+  auth_protocol_id: z.literal(99),
+  src_endpoint: z.object({ ip: IpTextSchema }).optional(),
+  cg_target_user: z.never().optional(),
+};
+
+/** A use of sudo: the account it turns into, and no address. */
+const SudoUse = {
+  ...CgesLinuxLogonBase,
+  service: z.object({ name: z.literal("sudo") }),
+  logon_type_id: z.literal(99),
+  auth_protocol: z.literal("-"),
+  auth_protocol_id: z.literal(0),
+  src_endpoint: z.never().optional(),
+  cg_target_user: z.object({ name: LinuxAccountSchema }),
+};
+
+const LinuxAccepted = { status_id: z.literal(1), cg_logon_outcome: z.never().optional() };
+const LinuxRefused = {
+  status_id: z.literal(2),
+  cg_logon_outcome: z.enum(["no_such_account", "wrong_credential", "not_allowed", "unknown"]),
+};
+
+/**
+ * SPEC-042 §Data contracts §4 — a logon of Linux, by SSH or with sudo. The name of an account that
+ * does not exist is withheld, or the request is refused: people type passwords there.
+ */
+const CgesLinuxLogonSchema = z
+  .union([
+    z.object({ ...SshLogon, ...LinuxAccepted }),
+    z.object({ ...SshLogon, ...LinuxRefused }),
+    z.object({ ...SudoUse, ...LinuxAccepted }),
+    z.object({ ...SudoUse, ...LinuxRefused }),
+  ])
+  .refine((e) => e.cg_logon_outcome !== "no_such_account" || e.user.name === "<withheld>");
+
 /**
  * An events[] element: one of three classes, told apart by class_uid (SPEC-019,
- * SPEC-020); an Authentication element is one of two shapes, told apart by
- * status_id. Any other class is invalid.
+ * SPEC-020); an Authentication element is one of Windows' two shapes, told apart by
+ * status_id, or a logon of Linux, told from them by `service` (SPEC-042). Any other class is
+ * invalid.
  */
 const CgesEventSchema = z.union([
   CgesProcessActivitySchema,
   CgesNetworkActivitySchema,
   CgesLogonSuccessSchema,
   CgesLogonFailureSchema,
+  CgesLinuxLogonSchema,
 ]);
 export type CgesEvent = z.infer<typeof CgesEventSchema>;
 

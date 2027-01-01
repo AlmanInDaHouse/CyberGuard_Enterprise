@@ -42,7 +42,9 @@ schemas/cges/v0.1/
 │   ├── 06_incident_grouped.json         incident grouping alerts 04 and 05
 │   ├── 07_alert_built_in_rule.json      alert of a built-in rule (cg.agent_silent), with no source event
 │   ├── 08_process_start_command_line.json  class 1007, with its command line, its user's SID and the markers
-│   └── 09_auth_login_name_only.json     class 3002, whose user has a name and no uid
+│   ├── 09_auth_login_name_only.json     class 3002, whose user has a name and no uid
+│   ├── 10_auth_ssh_refused.json         class 3002 of Linux, a logon by SSH refused, its account's name withheld
+│   └── 11_auth_sudo.json                class 3002 of Linux, a use of sudo and the account it turns into
 └── examples-invalid/                    events the schema must refuse; CI fails if one validates
 ```
 

@@ -40,6 +40,8 @@ const CASES: [string, number][] = [
   ["08_process_start_command_line.json", 1007],
   ["02_network_connection.json", 4001],
   ["03_auth_login_success.json", 3002],
+  ["10_auth_ssh_refused.json", 3002],
+  ["11_auth_sudo.json", 3002],
 ];
 
 /** The example as the agent would send it. */

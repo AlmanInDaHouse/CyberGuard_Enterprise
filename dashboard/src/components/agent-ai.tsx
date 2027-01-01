@@ -1,14 +1,13 @@
 "use client";
 
 import { CountsByReason } from "@/components/ai-facts";
-import type { AgentNotRated } from "@/lib/api/ai";
+import { type AgentNotRated, OTHER_PLATFORM, reasonText } from "@/lib/api/ai";
 import { getJson } from "@/lib/client-post";
 import { useEffect, useState } from "react";
 
 /** Whether the events with no command line are so many that the agent is an old one: at least 10,
- *  and half of those not rated (SPEC-039 §Operational §11). */
-function oldAgent({ total, not_rated }: AgentNotRated): boolean {
-  const unavailable = not_rated.unavailable ?? 0;
+ *  and half of those that the page warns of (SPEC-039 §Operational §11). */
+function oldAgent(unavailable: number, total: number): boolean {
   return unavailable >= 10 && unavailable * 2 >= total;
 }
 
@@ -24,7 +23,9 @@ function isAnswer(body: unknown): body is AgentNotRated {
 
 /** SPEC-039 §Operational §11: the warning that events of this computer were not rated by the AI in
  *  the last 7 days, with why. It is asked for once the page is shown; until it comes, and when it
- *  does not, there is none. */
+ *  does not, there is none. The events of another platform than Windows say nothing against the
+ *  computer: they are out of the warning, and the page says so in a sentence of its own (SPEC-042
+ *  §Data contracts §6). */
 export function AgentAiWarning({ agentId }: { agentId: string }) {
   const [counts, setCounts] = useState<AgentNotRated | null>(null);
   useEffect(() => {
@@ -38,24 +39,30 @@ export function AgentAiWarning({ agentId }: { agentId: string }) {
       clearTimeout(timer);
     };
   }, [agentId]);
-  if (counts === null || counts.total === 0) return null;
-  const { total, days } = counts;
+  if (counts === null) return null;
+  const { [OTHER_PLATFORM]: ofAnother = 0, ...warned } = counts.not_rated;
+  const total = counts.total - ofAnother;
   return (
-    <div data-testid="agent-not-rated" className="cg-notice">
-      <p>
-        <strong>
-          The AI did not rate {total.toLocaleString("en-US")} event{total === 1 ? "" : "s"} of this
-          computer in the last {days} days.
-        </strong>{" "}
-        The rules read them all the same.
-      </p>
-      <CountsByReason counts={counts.not_rated} />
-      {oldAgent(counts) && (
-        <p>
-          So many with no command line say that this computer's agent is an old one: update it, and
-          the AI can rate what its programs do.
-        </p>
+    <>
+      {ofAnother > 0 && <p className="text-ink-muted">{reasonText(OTHER_PLATFORM)}</p>}
+      {total > 0 && (
+        <div data-testid="agent-not-rated" className="cg-notice">
+          <p>
+            <strong>
+              The AI did not rate {total.toLocaleString("en-US")} event{total === 1 ? "" : "s"} of
+              this computer in the last {counts.days} days.
+            </strong>{" "}
+            The rules read them all the same.
+          </p>
+          <CountsByReason counts={warned} />
+          {oldAgent(warned.unavailable ?? 0, total) && (
+            <p>
+              So many with no command line say that this computer's agent is an old one: update it,
+              and the AI can rate what its programs do.
+            </p>
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
 }

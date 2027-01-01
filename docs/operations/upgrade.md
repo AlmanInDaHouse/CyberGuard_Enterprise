@@ -267,7 +267,7 @@ GRANT SELECT(
   process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, src_hostname
+  auth_protocol, src_hostname, platform
 ) ON cyberguard.cges_events TO cg_ai_view;
 CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
   org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
@@ -280,7 +280,7 @@ CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
   net_protocol String, net_direction String,
   user_uid String, user_name String, user_domain String, logon_type_id UInt8,
   status_id UInt8, status_code String, status_detail String,
-  auth_protocol String, src_hostname String
+  auth_protocol String, src_hostname String, platform String
 ) DEFINER = cg_ai_view SQL SECURITY DEFINER AS SELECT
   org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
   process_pid, process_uid, process_name, image_file_name, process_parent_pid,
@@ -288,7 +288,7 @@ CREATE VIEW IF NOT EXISTS cyberguard_ai.cges_events (
   process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, src_hostname
+  auth_protocol, src_hostname, platform
 FROM cyberguard.cges_events;
 CREATE USER IF NOT EXISTS cg_ai IDENTIFIED WITH sha256_hash BY '$ai_hash' DEFAULT DATABASE cyberguard_ai SETTINGS readonly = 2;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_ai_limits SETTINGS max_execution_time = 60 MAX 60 TO cg_ai;
@@ -328,7 +328,7 @@ cg_ai_owner|t|f|t|t|t|t
 CREATE USER cg_ai IDENTIFIED WITH sha256_password DEFAULT DATABASE cyberguard_ai SETTINGS readonly = 2
 CREATE USER cg_ai_view IDENTIFIED WITH sha256_password HOST NONE
 GRANT SELECT ON cyberguard_ai.cges_events TO cg_ai
-GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, class_uid, dst_ip, dst_port, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, process_cmd_line_possibly_truncated, process_cmd_line_redacted, process_command_line, process_kernel_record_unavailable, process_name, process_parent_pid, process_pid, process_uid, process_user_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_ai_view
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, class_uid, dst_ip, dst_port, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, platform, process_cmd_line_possibly_truncated, process_cmd_line_redacted, process_command_line, process_kernel_record_unavailable, process_name, process_parent_pid, process_pid, process_uid, process_user_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_ai_view
 CREATE SETTINGS PROFILE `cg_ai_limits` SETTINGS max_execution_time = 60. MAX 60. TO cg_ai
 CREATE SETTINGS PROFILE `cg_ai_view_limits` SETTINGS additional_table_filters CONST, parallel_replicas_custom_key CONST TO cg_ai_view
 CREATE ROW POLICY cg_ai_event_classes ON cyberguard.cges_events FOR SELECT USING class_uid IN (1007, 4001, 3002) TO cg_ai_view
@@ -373,7 +373,7 @@ CREATE ROW POLICY cg_api_event_classes ON cyberguard.cges_events FOR SELECT USIN
 CREATE SETTINGS PROFILE `cg_api_limits` SETTINGS max_execution_time = 300. MAX 300. TO cg_api
 ```
 
-On an installation that already has [the step below](#the-apis-clickhouse-user-reads-no-command-line), the policy's line ends in `TO cg_api_view`, and on one that has [the last](#the-apis-clickhouse-user-reads-the-command-lines-in-a-second-view), `cg_api_line_events` is among the row policies. Stop if it prints anything else, and keep the writers stopped. Without this step the one below stops at the row policy it moves, and the api reads no event.
+On an installation that already has [the step below](#the-apis-clickhouse-user-reads-no-command-line), the policy's line ends in `TO cg_api_view`, and on one that has [the second view's](#the-apis-clickhouse-user-reads-the-command-lines-in-a-second-view), `cg_api_line_events` is among the row policies. Stop if it prints anything else, and keep the writers stopped. Without this step the one below stops at the row policy it moves, and the api reads no event.
 
 #### The api's ClickHouse user reads no command line
 
@@ -507,6 +507,63 @@ CREATE ROW POLICY cg_api_line_events ON cyberguard.cges_events FOR SELECT USING 
 ```
 
 Stop if it prints anything else, and keep the writers stopped. Without this step the newer release's api starts and answers `503` to each request for command lines, and nothing else changes. Before the upgrade, give the staff the notice of this release: it says that an analyst and an admin can read the command lines ([the template](../legal/employee-privacy-notice-template.md)).
+
+#### The AI's reader reads the platform of an event
+
+A bundle whose `clickhouse/initdb/10-users.sh` gives the view `cyberguard_ai.cges_events` the column `platform` has the AI's triage leave out the events of every computer but those of Windows, and say so (SPEC-042 §Data contracts §6). The column says what the event's agent enrolled as, `windows`, `linux` or `other`, and the migrations add it to the table; a view keeps the columns it was made with. On an upgrade to such a bundle, these statements grant the column to the view's user, `cg_ai_view`, and make the view again with it. They need the accounts that [the first step](#the-accounts-of-the-schema-ai-before-the-migrations) makes. Run them with the triage on or off:
+
+<!-- upgrade: clickhouse-ai-platform -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+GRANT SELECT(platform) ON cyberguard.cges_events TO cg_ai_view;
+CREATE OR REPLACE VIEW cyberguard_ai.cges_events (
+  org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
+  time DateTime64(9, 'UTC'), arrived_at DateTime64(3, 'UTC'),
+  process_pid UInt32, process_uid String, process_name String, image_file_name String,
+  process_parent_pid Nullable(UInt32), process_command_line String, process_user_uid String,
+  process_cmd_line_redacted Bool, process_cmd_line_possibly_truncated Bool,
+  process_kernel_record_unavailable Bool,
+  src_ip String, src_port UInt16, dst_ip String, dst_port UInt16,
+  net_protocol String, net_direction String,
+  user_uid String, user_name String, user_domain String, logon_type_id UInt8,
+  status_id UInt8, status_code String, status_detail String,
+  auth_protocol String, src_hostname String, platform String
+) DEFINER = cg_ai_view SQL SECURITY DEFINER AS SELECT
+  org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
+  process_pid, process_uid, process_name, image_file_name, process_parent_pid,
+  process_command_line, process_user_uid, process_cmd_line_redacted,
+  process_cmd_line_possibly_truncated, process_kernel_record_unavailable,
+  src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
+  user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
+  auth_protocol, src_hostname, platform
+FROM cyberguard.cges_events;
+SQL
+```
+
+It prints nothing. Then check what ClickHouse holds:
+
+<!-- upgrade: clickhouse-ai-platform-check -->
+
+```sh
+docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+SHOW GRANTS FOR cg_ai;
+SHOW GRANTS FOR cg_ai_view;
+SELECT extract(create_table_query, 'DEFINER = \w+ SQL SECURITY \w+') FROM system.tables WHERE database = 'cyberguard_ai' AND name = 'cges_events';
+SELECT count() FROM system.columns WHERE database = 'cyberguard_ai' AND table = 'cges_events' AND name = 'platform';
+SQL
+```
+
+It prints the right of the reader's user, which is the view, and those of the view's, with the columns in alphabetical order; whose rights the view reads with; and `1` for the column:
+
+```text
+GRANT SELECT ON cyberguard_ai.cges_events TO cg_ai
+GRANT SELECT(activity_id, agent_id, arrived_at, auth_protocol, class_uid, dst_ip, dst_port, event_id, image_file_name, logon_type_id, net_direction, net_protocol, org_id, platform, process_cmd_line_possibly_truncated, process_cmd_line_redacted, process_command_line, process_kernel_record_unavailable, process_name, process_parent_pid, process_pid, process_uid, process_user_uid, src_hostname, src_ip, src_port, status_code, status_detail, status_id, time, user_domain, user_name, user_uid) ON cyberguard.cges_events TO cg_ai_view
+DEFINER = cg_ai_view SQL SECURITY DEFINER
+1
+```
+
+Stop if it prints anything else, and keep the writers stopped. The check of the first step does not tell whether this one was run: on an installation that has the accounts already, that step grants the column and leaves the view as it was. Without this step the AI's reader, where the AI is on, ends with `cg-ai: fatal: the view cges_events of AI_CH_DB lacks the column platform (47): the upgrade's step that adds it was not run`; no event gets a mark, and nothing else changes. Run late, with the stack up, the step is enough: Docker starts the reader again by itself, and it goes on from where it was.
 
 ## Upgrading the agent on an endpoint
 

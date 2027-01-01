@@ -3,8 +3,9 @@
 // provided mode, Docker and Compose run for a result, and TOTP codes for the first admin.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpsRequest } from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -51,7 +52,8 @@ export const SECRETS = [
   "CG_BACKUP_PASSPHRASE",
 ];
 
-/** The columns of cges_events that the view the api's queries read does not have (SPEC-021 §Data contracts §7). */
+/** The columns of cges_events that the view the api's queries read does not have (SPEC-021 §Data contracts §7; SPEC-042 §Data contracts §7,
+ *  the last three until its part C). */
 export const API_EXCLUDED_COLUMNS = [
   "process_command_line",
   "process_user_uid",
@@ -59,6 +61,10 @@ export const API_EXCLUDED_COLUMNS = [
   "process_cmd_line_redacted",
   "process_cmd_line_possibly_truncated",
   "process_kernel_record_unavailable",
+  "platform",
+  "logon_service",
+  "logon_outcome",
+  "logon_target_user",
 ];
 
 /** What clickhouse-client answered in `r`: its output, or its error's name. */
@@ -290,6 +296,68 @@ export function tlsHandshake(port, servername) {
       else finish(undefined, error);
     });
   });
+}
+
+/** RFC 8785's form of `value`, whose strings are ASCII and whose numbers are integers. */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  return `{${Object.keys(value).sort().map((name) => `${JSON.stringify(name)}:${canonical(value[name])}`).join(",")}}`;
+}
+
+/** A POST to one of ingest's published listeners, as an agent sends it: its status and body. */
+function postIngest(port, path, ca, payload, pair = {}) {
+  const body = JSON.stringify(payload);
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(
+      { host: "127.0.0.1", port, path, method: "POST", ca, ...pair, agent: false,
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8").on("data", (d) => {
+          text += d;
+        });
+        res.on("end", () => resolve({ status: res.statusCode, body: text }));
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+/** An agent of the test's own, enrolled with a new token (SPEC-002) as of `platform`: a function that
+ *  sends its heartbeat with `events` (SPEC-003, SPEC-017) and gives the answer. `compose` runs a
+ *  command of docker compose on the stack and returns its output, and `ports` are ingest's two. */
+export async function enrolledAgent(compose, ports, platform = "windows") {
+  const exported = compose(["exec", "-T", "ingest", "node", "dist/cli/export-ca.js"]);
+  const ca = exported.slice(0, exported.lastIndexOf("\n") + 1);
+  const token = compose(["exec", "-T", "ingest", "node", "dist/cli/issue-token.js"]);
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const about = { agent_version: "0.1.0", agent_platform: platform, agent_hostname: "BUNDLE-PROBE" };
+  const enrolled = await postIngest(ports.enroll, "/v1/agents/enroll", ca, {
+    envelope_version: "0.1.0",
+    enrollment_token: token,
+    agent_pubkey: publicKey.export({ format: "jwk" }).x,
+    ...about,
+  });
+  assert.equal(enrolled.status, 200, enrolled.body);
+  const { agent_id, client_certificate } = JSON.parse(enrolled.body);
+  const pair = { cert: client_certificate, key: privateKey.export({ type: "pkcs8", format: "pem" }) };
+  let sequence = 0;
+  return (events) => {
+    sequence += 1;
+    const sent_at = new Date().toISOString();
+    const region = {
+      outer_envelope_version: "0.1.0", agent_id, sequence_number: sequence, sent_at,
+      nonce: randomBytes(16).toString("base64url"),
+      body: {
+        envelope_version: "0.1.0", agent: { agent_id, ...about }, sequence_number: sequence, sent_at,
+        status: "online", uptime_seconds: 1, events,
+      },
+    };
+    const signature = sign(null, Buffer.from(canonical(region)), privateKey).toString("base64url");
+    return postIngest(ports.heartbeat, "/v1/agents/heartbeat", ca, { ...region, signature }, pair);
+  };
 }
 
 /** RFC 6238 TOTP (SHA-1, 30 s, six digits) of a base32 secret, at `atMs`. */

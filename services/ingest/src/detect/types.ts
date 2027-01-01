@@ -196,6 +196,8 @@ export interface SigmaRule {
   id: string;
   title: string;
   level: string;
+  /** Its file's `logsource.product`: the platform whose events it reads (SPEC-042 §Data contracts §5). */
+  product: string;
   logsourceCategory: SigmaCategory;
   blocks: SigmaBlock[];
   condition: ConditionAst;
@@ -212,6 +214,8 @@ interface NormalizedEventBase {
   agentId: string;
   activityId: number;
   time: string;
+  /** What the event's agent enrolled as: `windows`, `linux` or `other` (SPEC-042 §Data contracts §2). */
+  platform: string;
 }
 
 /** A cges_events row of class 1007 normalized into the Sigma process_creation shape (SPEC-006 §Data contracts). */

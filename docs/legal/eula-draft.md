@@ -197,8 +197,8 @@ physical disconnection, and does not cut every virtual machine (`docs/security/t
 - On termination the Customer stops using the Software [and uninstalls it]. Customer Data stays
   with the Customer: the Vendor holds none. The Documentation describes removal of the Agent
   (`docs/operations/install.md:861-965`) and erasure of a whole installation
-  (`docs/operations/data-protection.md:357-372`), which is logical deletion, not a secure erasure
-  of media (`docs/security/data-inventory.md:434-436`).
+  (`docs/operations/data-protection.md:377-392`), which is logical deletion, not a secure erasure
+  of media (`docs/security/data-inventory.md:470-472`).
 - Surviving clauses: [§5, §6, §9-§12].
 
 ## 12. General
