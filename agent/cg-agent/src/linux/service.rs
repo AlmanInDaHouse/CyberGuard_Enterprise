@@ -1,16 +1,17 @@
 //! `cg-agent --service` on Linux (SPEC-043 §Operational §1 and §5): the
-//! checks of its start, each with its code; then `READY=1` and the secure
-//! path's run; and at SIGTERM or SIGINT the goodbye, which says whether the
-//! system stops or the service alone. Its log is its standard output, which
-//! the journal keeps.
+//! checks of its start, each with its code; then `READY=1`, the journal and
+//! the secure path's run; and at SIGTERM or SIGINT, or when the journal cannot
+//! be read any more, the goodbye, which says whether the system stops or the
+//! service alone. Its log is its standard output, which the journal keeps.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use tokio::sync::watch;
 use tokio::time::Instant;
 
+use super::journal::{self, Journal};
 use super::process::Credentials;
 use super::{config, state, systemd, Environment, Refusal};
 use crate::config::AgentConfig;
@@ -20,7 +21,9 @@ use crate::host_state::Leaving;
 use crate::identity::sets::IdentitySets;
 use crate::identity::Identity;
 use crate::response::Setup;
-use crate::service::{ServiceExit, EXIT_NOT_ELEVATED, EXIT_NOT_STARTED_BY_SCM, PENDING_UNKNOWN};
+use crate::service::{
+    ServiceExit, EXIT_JOURNAL, EXIT_NOT_ELEVATED, EXIT_NOT_STARTED_BY_SCM, PENDING_UNKNOWN,
+};
 use crate::shutdown::StopSignals;
 use crate::{Capture, SecureOptions, StopOutcome, StopRequest};
 
@@ -30,7 +33,8 @@ pub(super) const EXIT_WRONG_RIGHTS: u8 = EXIT_NOT_ELEVATED;
 /// The code of a `--service` that the system's service manager did not start.
 const EXIT_NOT_STARTED_BY_SYSTEMD: u8 = EXIT_NOT_STARTED_BY_SCM;
 
-/// From the signal to the end of the process (§5).
+/// From the signal, or the loss of the journal, to the end of the process
+/// (§5).
 const STOP_LIMIT: Duration = Duration::from_secs(10);
 /// The run's part of it, so that it says what it left undone before the
 /// watchdog ends it without knowing, and both before the limit.
@@ -65,10 +69,17 @@ pub fn run(environment: &Environment) -> u8 {
         .build();
     let exit = match runtime {
         Ok(runtime) => {
-            let exit = runtime.block_on(supervise(start, environment.systemctl.clone()));
+            let exit: Result<_, Refusal> = runtime.block_on(async {
+                // Check 5, the last.
+                let last = journal::can_be_read(&environment.journalctl).await?;
+                Ok(supervise(start, environment, last).await)
+            });
             // What the deadline cut short is not waited for.
             runtime.shutdown_background();
-            exit
+            match exit {
+                Ok(exit) => exit,
+                Err(refusal) => return refusal.said(),
+            }
         }
         Err(e) => failed(format!("cg-agent: the service runtime failed: {e}")),
     };
@@ -85,8 +96,7 @@ fn failed(line: String) -> ServiceExit {
     ServiceExit::Failed { code: 1, line }
 }
 
-/// §1's checks, in their order. Check 5, whether it can read the journal,
-/// comes with the reader.
+/// §1's checks but for the last, in their order.
 fn check(environment: &Environment) -> Result<(Start, state::Lock), Refusal> {
     if !systemd::started_this_process() {
         return Err(Refusal::new(
@@ -124,8 +134,9 @@ fn check(environment: &Environment) -> Result<(Start, state::Lock), Refusal> {
 }
 
 /// The run as a task of its own, beside the watchdog that ends it at the
-/// stop's limit whatever it is doing.
-async fn supervise(start: Start, systemctl: PathBuf) -> ServiceExit {
+/// stop's limit whatever it is doing. `last` is the cursor of the journal's
+/// last line.
+async fn supervise(start: Start, environment: &Environment, last: String) -> ServiceExit {
     let Start {
         config,
         identity,
@@ -146,12 +157,15 @@ async fn supervise(start: Start, systemctl: PathBuf) -> ServiceExit {
         heartbeat.interval_seconds = config.heartbeat.interval_seconds,
         "agent starting"
     );
-    tracing::info!("the journal is not read by this version; sending heartbeats only");
+    let queue = Arc::new(EventRing::new(QUEUE_EVENTS));
+    let journal = Journal::follow(environment, last, Arc::clone(&queue));
+    tracing::info!("reading the journal");
     if let Err(e) = systemd::ready() {
         tracing::error!(error = %e, "systemd could not be told that the service is ready");
     }
 
-    let (stopping, stopped) = oneshot::channel();
+    let (stopping, stopped) = watch::channel(None);
+    let systemctl = environment.systemctl.clone();
     let options = SecureOptions {
         sets: Some(sets),
         response: Setup::none(),
@@ -160,42 +174,70 @@ async fn supervise(start: Start, systemctl: PathBuf) -> ServiceExit {
     let mut run = tokio::spawn(crate::run_secure_with(
         config,
         identity,
-        // The journal's reader will fill it.
-        Capture::Ring(Arc::new(EventRing::new(QUEUE_EVENTS))),
-        goodbye(signals, stopping, systemctl),
+        Capture::Ring(queue),
+        goodbye(signals, journal, stopping, systemctl),
         options,
     ));
-    tokio::select! {
+    let exit = tokio::select! {
         biased;
         joined = &mut run => match joined {
             Ok(outcome) => ended(outcome),
             Err(_) => failed("cg-agent: the service run ended abnormally".to_string()),
         },
-        () = overdue(stopped) => ServiceExit::DeadlineExpired {
+        () = overdue(stopped.clone()) => ServiceExit::DeadlineExpired {
             deadline: STOP_LIMIT,
             pending: PENDING_UNKNOWN,
             undelivered: None,
         },
+    };
+    let stopping = *stopped.borrow();
+    match stopping {
+        // Whatever became of its goodbye, this is why it ends.
+        Some(Stopping {
+            journal_lost: true, ..
+        }) => ServiceExit::Failed {
+            code: EXIT_JOURNAL,
+            line: journal::LOST.to_string(),
+        },
+        _ => exit,
     }
 }
 
-/// §5: resolves once a signal has come and the system has said whether it is
-/// stopping, with the time that is left and the reason. The run goes on until
-/// then. Later signals change nothing.
+/// A stop of the run.
+#[derive(Clone, Copy)]
+struct Stopping {
+    since: Instant,
+    /// What began it was no signal.
+    journal_lost: bool,
+}
+
+/// §5: resolves once a signal has come, the system has said whether it is
+/// stopping, and what the journal's reader held is told; with the time that is
+/// left and the reason. The run goes on until then, and until the system has
+/// answered so does the reader. Later signals change nothing. The loss of the
+/// journal is a stop, and asks nothing (§3).
 async fn goodbye(
     mut signals: StopSignals,
-    stopping: oneshot::Sender<Instant>,
+    mut journal: Journal,
+    stopping: watch::Sender<Option<Stopping>>,
     systemctl: PathBuf,
 ) -> StopRequest {
-    let signal = signals.received().await;
+    let signal = tokio::select! {
+        signal = signals.received() => Some(signal),
+        () = journal.lost() => None,
+    };
     let since = Instant::now();
-    let _ = stopping.send(since);
-    let (leaving, reason) = if systemd::is_stopping(&systemctl).await {
+    stopping.send_replace(Some(Stopping {
+        since,
+        journal_lost: signal.is_none(),
+    }));
+    let (leaving, reason) = if signal.is_some() && systemd::is_stopping(&systemctl).await {
         (Leaving::Shutdown, "shutdown")
     } else {
         (Leaving::Stop, "stop")
     };
     tracing::info!(signal, reason, "service stop requested");
+    journal.stop().await;
     StopRequest {
         budget: Some(RUN_LIMIT.saturating_sub(since.elapsed())),
         leaving,
@@ -203,10 +245,14 @@ async fn goodbye(
 }
 
 /// Resolves when a stop has had all its time; never, without a stop.
-async fn overdue(stopped: oneshot::Receiver<Instant>) {
-    match stopped.await {
-        Ok(since) => tokio::time::sleep_until(since + WATCHDOG_LIMIT).await,
-        Err(_) => std::future::pending().await,
+async fn overdue(mut stopped: watch::Receiver<Option<Stopping>>) {
+    let since = match stopped.wait_for(Option::is_some).await {
+        Ok(stopping) => stopping.map(|stopping| stopping.since),
+        Err(_) => None,
+    };
+    match since {
+        Some(since) => tokio::time::sleep_until(since + WATCHDOG_LIMIT).await,
+        None => std::future::pending().await,
     }
 }
 
