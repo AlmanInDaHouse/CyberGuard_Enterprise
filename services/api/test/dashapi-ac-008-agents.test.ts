@@ -22,8 +22,9 @@ const ANALYST = "tok-dashapi008-analyst";
 const DEFAULT_ADMIN = "tok-dashapi008-default-admin";
 
 /** §1's `SELECT` grant on `agents`, `org_id` aside; `response`, what the agent says of the
- *  response channel (SPEC-037 §Data contracts §7; responseapi_ac_006); and the presence, the kind
- *  of computer and the admin's mark (SPEC-036 Amendment 2026-12-25 §5; silentapi_ac_001). */
+ *  response channel (SPEC-037 §Data contracts §7; responseapi_ac_006); the presence, the kind
+ *  of computer and the admin's mark (SPEC-036 Amendment 2026-12-25 §5; silentapi_ac_001); and the
+ *  platform of its enrollment (SPEC-042 §Data contracts §7). */
 const COLUMNS = [
   "agent_id",
   "agent_version",
@@ -32,6 +33,7 @@ const COLUMNS = [
   "duplicate_signal_at",
   "enrolled_at",
   "enrolled_by_token_id",
+  "enrolled_platform",
   "expires_at",
   "host_kind",
   "hostname",
@@ -179,6 +181,40 @@ describe("the inventory", () => {
       expect(text).not.toContain(PUBKEY.toString("hex"));
       expect(text).not.toContain("org_id");
       expect(text).not.toContain("process_started_at");
+    }
+  });
+
+  // SPEC-042 §Data contracts §7: what the agent enrolled as, beside the last text it sent.
+  test("platform_ac_005: the list and the detail show the platform of the enrollment beside the one the agent says", async () => {
+    const token = await seedToken(ORG);
+    const seeded = new Map<string, string[]>();
+    for (const [enrolled, says] of [
+      ["windows", "windows"],
+      ["windows", "linux"],
+      ["linux", "windows"],
+      ["other", "macos"],
+    ] as const) {
+      const id = await seedAgent(ORG, { token });
+      await pool.query(
+        "UPDATE ingest.agents SET enrolled_platform = $2, platform = $3 WHERE agent_id = $1",
+        [id, enrolled, says],
+      );
+      seeded.set(id, [enrolled, says]);
+    }
+    const res = await list(`?token_id=${token}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const { items } = res.json() as { items: Record<string, unknown>[] };
+    expect(new Map(items.map((a) => [a.agent_id, [a.enrolled_platform, a.platform]]))).toEqual(
+      seeded,
+    );
+    for (const [id, [enrolled]] of seeded) {
+      const detail = await apph.app.inject({
+        method: "GET",
+        url: `/v1/agents/${id}`,
+        cookies: { cgsess: ANALYST },
+      });
+      expect(detail.statusCode, detail.body).toBe(200);
+      expect(detail.json()).toMatchObject({ enrolled_platform: enrolled });
     }
   });
 

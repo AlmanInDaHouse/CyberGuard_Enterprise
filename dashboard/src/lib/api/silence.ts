@@ -39,7 +39,7 @@ const PRESENCES: Readonly<Record<string, Words>> = {
   },
   shut_down: {
     label: "Shut down",
-    note: "The agent said Windows was shutting down or restarting.",
+    note: "The agent said the computer was shutting down or restarting.",
   },
   stopped: {
     label: "Agent stopped",
@@ -66,15 +66,15 @@ export function presenceWords(presence: string): Words {
 const ENDINGS: Readonly<Record<string, Words>> = {
   reached_again: {
     label: "Back, with no restart seen",
-    note: "By the agent's own count, neither it nor Windows had started again. The computer may have been asleep or without a network; an agent that was paused, or ended and started again within a minute of its last heartbeat, reads the same.",
+    note: "By the agent's own count, neither it nor the computer had started again. The computer may have been asleep or without a network; an agent that was paused, or ended and started again within a minute of its last heartbeat, reads the same.",
   },
   windows_started: {
-    label: "Back after Windows started",
+    label: "Back after the computer started",
     note: "The computer had been off, or was restarted.",
   },
   agent_started: {
     label: "Back after the agent started again",
-    note: "Windows had not stopped, but the agent had: someone stopped it or ended it, it crashed, or it was updated.",
+    note: "The computer had not stopped, but the agent had: someone stopped it or ended it, it crashed, or it was updated.",
   },
   unknown: {
     label: "Back, not known how",
@@ -99,7 +99,7 @@ export function endingWords(
 
 const GOODBYES: Readonly<Record<string, string>> = {
   stop: "Said its service was stopping",
-  shutdown: "Said Windows was shutting down",
+  shutdown: "Said the computer was shutting down",
   suspend: "Said the computer was going to sleep",
 };
 

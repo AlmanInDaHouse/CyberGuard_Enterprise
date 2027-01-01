@@ -17,6 +17,7 @@ export function agentOf(over: Over = {}): AgentDetail {
     enrolled_by_token_id: null,
     hostname: "WS-FIN-014",
     platform: "windows",
+    enrolled_platform: "windows",
     agent_version: "1.1.0",
     revoked_at: null,
     revocation_reason: null,

@@ -15,12 +15,12 @@
 #   cg_api_view  the view's user, whose rights a query through the view reads with; nobody
 #                signs in as it (HOST NONE, and a hash no password is known for). SELECT on the
 #                columns of cyberguard.cges_events the api's queries read, named one by one: not a
-#                process's command line or user, nor the markers beside them. Rows of classes
-#                1007, 4001 and 3002 alone, the classes the api returns (SPEC-010, SPEC-012,
-#                SPEC-013, SPEC-032 §Data contracts §7). Its settings profile, cg_api_view_limits,
-#                fixes the two settings whose text ClickHouse adds to a query as a condition
-#                without checking its columns against the grant, which would tell what a column
-#                holds.
+#                process's command line or user, nor the markers beside them, nor an event's
+#                platform. Rows of classes 1007, 4001 and 3002 alone, the classes the api returns
+#                (SPEC-010, SPEC-012, SPEC-013, SPEC-032 §Data contracts §7). Its settings profile,
+#                cg_api_view_limits, fixes the two settings whose text ClickHouse adds to a query
+#                as a condition without checking its columns against the grant, which would tell
+#                what a column holds.
 #
 # Why a view (SPEC-021 §Data contracts §7, as its Amendment 2026-12-25 amends it): ClickHouse
 # 24.8 checks no profile on the settings written in a subquery, but it passes a query's settings
@@ -51,7 +51,8 @@ GRANT SELECT(
   process_exit_code, process_kernel_created_time,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token,
+  logon_service, logon_outcome, logon_target_user
 ) ON cyberguard.cges_events TO cg_api_view;
 CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events (
   org_id String, agent_id UUID, event_id UUID, class_uid UInt32, activity_id UInt8,
@@ -63,14 +64,16 @@ CREATE VIEW IF NOT EXISTS cyberguard_api.cges_events (
   net_protocol String, net_direction String,
   user_uid String, user_name String, user_domain String, logon_type_id UInt8,
   status_id UInt8, status_code String, status_detail String,
-  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool)
+  auth_protocol String, auth_protocol_id UInt8, src_hostname String, elevated_token Nullable(Bool),
+  logon_service String, logon_outcome String, logon_target_user String
 ) DEFINER = cg_api_view SQL SECURITY DEFINER AS SELECT
   org_id, agent_id, event_id, class_uid, activity_id, time, arrived_at,
   process_pid, process_uid, process_name, image_file_name, process_parent_pid,
   process_exit_code, process_kernel_created_time,
   src_ip, src_port, dst_ip, dst_port, net_protocol, net_direction,
   user_uid, user_name, user_domain, logon_type_id, status_id, status_code, status_detail,
-  auth_protocol, auth_protocol_id, src_hostname, elevated_token
+  auth_protocol, auth_protocol_id, src_hostname, elevated_token,
+  logon_service, logon_outcome, logon_target_user
 FROM cyberguard.cges_events;
 CREATE USER IF NOT EXISTS cg_api IDENTIFIED WITH sha256_hash BY '$api_hash' DEFAULT DATABASE cyberguard_api SETTINGS readonly = 2;
 CREATE SETTINGS PROFILE IF NOT EXISTS cg_api_limits SETTINGS max_execution_time = 300 MAX 300 TO cg_api;

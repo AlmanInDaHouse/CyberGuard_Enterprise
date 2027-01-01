@@ -140,7 +140,7 @@ describe("silentdash_ac_001 — an admin's form", () => {
     );
     expect(within(form).getAllByRole("listitem").map(text)).toEqual([
       "its agent is stopped and is not back in 5 minutes;",
-      "its agent comes back after 5 minutes or more and had started again while Windows had not, even if it had announced a shutdown or a sleep;",
+      "its agent comes back after 5 minutes or more and had started again while the computer had not, even if it had announced a shutdown or a sleep;",
       "it goes silent for 15 minutes without giving a reason, in the hour after an alert of a detection rule, Medium or higher and not suppressed;",
       "it goes silent for 15 minutes without giving a reason, within 2 minutes of others: 5 computers or more in all, and at least a tenth of those heard from in the last day.",
     ]);

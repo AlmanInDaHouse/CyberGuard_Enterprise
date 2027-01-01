@@ -4,7 +4,7 @@ import { HostOrders, LocalRelease } from "@/components/host-orders";
 import { IsolationMark, OrdersMark } from "@/components/response-state";
 import { PresenceMark, PresenceSince, SilencesTable } from "@/components/silences";
 import { Timestamp } from "@/components/ui/badges";
-import type { AgentDetail, AgentItem } from "@/lib/api/agents";
+import { type AgentDetail, type AgentItem, enrolledAs } from "@/lib/api/agents";
 import { isolationWords, whyNoOrders } from "@/lib/api/response";
 import { alwaysOnWords, kindLabel, presenceWords } from "@/lib/api/silence";
 import Link from "next/link";
@@ -12,8 +12,9 @@ import type { ReactNode } from "react";
 
 // SPEC-037 §Operational §10: a host's page, its facts and its response; and, since SPEC-036's
 // Amendment 2026-12-25 §5, whether its agent is there and its silences. What the endpoint sends, its
-// host name, platform, version, kind and goodbyes, is the endpoint's own choice, and what is shown
-// of its isolation is what its agent last said of it through the server (the threat model's R20).
+// host name, platform, version, kind and goodbyes, is the endpoint's own choice; the platform it
+// enrolled as was its choice then, and nothing changes it later (SPEC-042 §Data contracts §1). What is
+// shown of its isolation is what its agent last said of it through the server (the threat model's R20).
 
 /** A titled part of the page. */
 export function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -46,7 +47,12 @@ export function HostFacts({ agent }: { agent: AgentItem }) {
     <Section title="Host">
       <dl className="cg-panel grid grid-cols-[repeat(auto-fill,minmax(15.5rem,1fr))] gap-x-6 gap-y-4 p-4 text-[13px]">
         <Fact label="Agent id">{data(agent.agent_id)}</Fact>
-        <Fact label="Platform">{data(agent.platform)}</Fact>
+        <Fact label="Platform">
+          {data(agent.platform)}
+          {enrolledAs(agent) !== null && (
+            <span className="block text-[12px] text-ink-muted">{enrolledAs(agent)}</span>
+          )}
+        </Fact>
         <Fact label="Version">{data(agent.agent_version)}</Fact>
         <Fact label="Computer">{kindLabel(agent.host_kind)}</Fact>
         <Fact label="Last heartbeat">
@@ -131,9 +137,9 @@ export function HostSilences({ agent }: { agent: AgentDetail }) {
       <p data-testid="silences-kept" className="cg-quiet max-w-[60rem] text-[12px]">
         Kept here: a silence of 15 minutes or more that the agent gave no reason for, one of 5 or
         more after its service stopped, and any of 5 or more that ended with the agent started again
-        while Windows had not, announced or not. No other shutdown or sleep that the agent announced
-        is kept here. The last 20 are listed. One that raised no alert is deleted 30 days after it
-        ended or the agent was revoked, whichever came first.
+        while the computer had not, announced or not. No other shutdown or sleep that the agent
+        announced is kept here. The last 20 are listed. One that raised no alert is deleted 30 days
+        after it ended or the agent was revoked, whichever came first.
       </p>
     </Section>
   );

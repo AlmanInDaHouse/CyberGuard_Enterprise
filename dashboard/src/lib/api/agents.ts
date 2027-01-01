@@ -25,7 +25,11 @@ export interface AgentItem {
   last_seen: string | null;
   enrolled_by_token_id: string | null;
   hostname: string | null;
+  /** The last text the agent sent of its platform. */
   platform: string | null;
+  /** What it enrolled as (SPEC-042 §Data contracts §1): `windows`, `linux`, or `other` for any other
+   *  text, which the server does not keep. */
+  enrolled_platform: string;
   agent_version: string | null;
   revoked_at: string | null;
   revocation_reason: string | null;
@@ -42,6 +46,17 @@ export interface AgentItem {
 /** `GET /v1/agents/:id`'s answer: the item, and the agent's last 20 silences, the latest first. */
 export interface AgentDetail extends AgentItem {
   silences: SilenceItem[];
+}
+
+/** What the agent enrolled as, in words, when what it says now is another platform (SPEC-042
+ *  §Operational §2 and §4); else null. Its events are still judged by the one it enrolled as. */
+export function enrolledAs({
+  platform,
+  enrolled_platform: enrolled,
+}: Pick<AgentItem, "platform" | "enrolled_platform">): string | null {
+  const says = platform === "windows" || platform === "linux" ? platform : "other";
+  if (platform === null || says === enrolled) return null;
+  return `enrolled as ${enrolled === "other" ? "another platform" : enrolled}`;
 }
 
 /** The list's `state` filter, as the api reads it: active is not revoked. */

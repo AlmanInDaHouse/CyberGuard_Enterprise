@@ -284,7 +284,7 @@ describe("silentdash_ac_001 — the incident of a silence", () => {
           2,
           "WS-2",
           agentId(2),
-          /Back after Windows started.*An alert of a detection rule, Medium or higher, came in the hour before\.$/,
+          /Back after the computer started.*An alert of a detection rule, Medium or higher, came in the hour before\.$/,
         ],
       ] as const) {
         const row = rows[i] as HTMLElement;

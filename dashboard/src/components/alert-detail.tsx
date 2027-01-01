@@ -41,7 +41,7 @@ const ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
   parent_image: "Parent image",
   src_ip: "Source address",
   dst_ip: "Destination address",
-  user_uid: "User SID",
+  user_uid: "User id",
 };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

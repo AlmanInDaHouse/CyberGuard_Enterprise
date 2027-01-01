@@ -735,6 +735,16 @@ describe("the bundle's stack", { skip: !ENABLED && "set CG_TEST_STACK=1, as root
       assert.ok(upgrade.includes(`\n${lines.filter((line) => line !== second).join("\n")}\n`), rights);
     });
 
+    // SPEC-042 platform_ac_010 and deploy_ac_007: the view has the three of a Linux logon from the start.
+    test("platform_ac_010: a new installation has what the step of a Linux logon's columns leaves, as its check prints it", () => {
+      const upgrade = readFileSync(join(REPO, "docs/operations/upgrade.md"), "utf8").replaceAll("\r", "");
+      const check = /<!-- upgrade: clickhouse-api-linux-logons-check -->\n\n```sh\n([\s\S]*?)```/.exec(upgrade)?.[1];
+      assert.ok(check, "the documented check");
+      const made = ok("sh", ["-eu", "-c", check], { cwd: dir,
+        env: { ...process.env, COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: "docker-compose.yml:docker-compose.test.yml" } });
+      assert.ok(upgrade.includes(`\n${made}\n`), made);
+    });
+
     test("nobody signs in as the view's user", () => {
       assert.equal(clickhouseAnswer(clickhouse("cg_api_view", "", "SELECT 1")), "AUTHENTICATION_FAILED");
     });

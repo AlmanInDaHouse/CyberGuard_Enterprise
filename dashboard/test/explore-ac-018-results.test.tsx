@@ -43,6 +43,9 @@ const base = {
   status_id: null,
   auth_protocol_id: null,
   elevated_token: null,
+  logon_service: null,
+  logon_outcome: null,
+  logon_target_user: null,
 };
 
 const PROCESS = {

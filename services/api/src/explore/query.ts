@@ -6,7 +6,7 @@ import { type ExplorerParams, encodeCursor } from "./params.js";
 /**
  * SPEC-032 §Operational §3 — the explorer's one fixed query on `cges_events`. Its text depends
  * only on which parameters are present and on the role (a viewer's reads neither a logon's user
- * name nor its domain), never on their values: each value is a typed query parameter, the org the
+ * name, nor its domain, nor the account that sudo turned into), never on their values: each value is a typed query parameter, the org the
  * session's (ADR-0015 Amendment 2026-12-15, item 3).
  *
  * Two reads of the table in one statement. The inner one picks the page: the keys `(time,
@@ -51,6 +51,10 @@ export interface ExplorerEvent {
   status_id: number | null;
   auth_protocol_id: number | null;
   elevated_token: boolean | null;
+  /** A Linux logon's three, `null` when they do not apply (SPEC-042 §Data contracts §7). */
+  logon_service: string | null;
+  logon_outcome: string | null;
+  logon_target_user: string | null;
 }
 
 export interface ExplorerPage {
@@ -213,7 +217,13 @@ function filters(p: ExplorerParams, order: "asc" | "desc") {
 const member = (classes: string, column: string) =>
   `if(r_class_uid IN (${classes}), argMax(${column}, arrived_at), NULL) AS r_${column}`;
 
-/** The outer read's columns: a viewer's read neither a logon's user name nor its domain. */
+/** One of a Linux logon's columns, which holds `''` where it does not apply (SPEC-042 §Data
+ *  contracts §4): `NULL` then, as in another class's row. */
+const linuxMember = (column: string) =>
+  `if(r_class_uid = 3002, nullIf(argMax(${column}, arrived_at), ''), NULL) AS r_${column}`;
+
+/** The outer read's columns: a viewer's read neither a logon's user name, nor its domain, nor the
+ *  account that sudo turned into. */
 function projection(withUserName: boolean): string {
   return [
     "event_id",
@@ -244,6 +254,9 @@ function projection(withUserName: boolean): string {
     member("3002", "status_id"),
     member("3002", "auth_protocol_id"),
     member("3002", "elevated_token"),
+    linuxMember("logon_service"),
+    linuxMember("logon_outcome"),
+    ...(withUserName ? [linuxMember("logon_target_user")] : []),
   ].join(",\n           ");
 }
 
@@ -334,6 +347,9 @@ const MEMBERS = [
   "status_id",
   "auth_protocol_id",
   "elevated_token",
+  "logon_service",
+  "logon_outcome",
+  "logon_target_user",
 ] as const;
 
 function readable(row: unknown): row is Row {
@@ -353,6 +369,7 @@ function eventOf(row: Row, withUserName: boolean): ExplorerEvent {
   if (!withUserName) {
     members.user_name = null;
     members.user_domain = null;
+    members.logon_target_user = null;
   }
   return {
     event_id: row.event_id,
