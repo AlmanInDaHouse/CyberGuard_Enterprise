@@ -31,7 +31,11 @@ use super::service::EXIT_WRONG_RIGHTS;
 use super::tally::Tally;
 use super::{Environment, Refusal};
 use crate::etw::EventRing;
-use crate::service::EXIT_JOURNAL;
+
+/// The agent cannot go on reading the journal, or the journal does not answer
+/// at the start (§Operational §1 and §3). The codes before it are those of
+/// Windows' service, which its runbook lists.
+pub(super) const EXIT_JOURNAL: u8 = 17;
 
 /// How long the journal has to answer the question of the start.
 const ANSWER_BOUND: Duration = Duration::from_secs(10);

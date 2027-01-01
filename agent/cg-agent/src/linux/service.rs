@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::journal::{self, Journal};
+use super::journal::{self, Journal, EXIT_JOURNAL};
 use super::process::Credentials;
 use super::{config, state, systemd, Environment, Refusal};
 use crate::config::AgentConfig;
@@ -21,9 +21,7 @@ use crate::host_state::Leaving;
 use crate::identity::sets::IdentitySets;
 use crate::identity::Identity;
 use crate::response::Setup;
-use crate::service::{
-    ServiceExit, EXIT_JOURNAL, EXIT_NOT_ELEVATED, EXIT_NOT_STARTED_BY_SCM, PENDING_UNKNOWN,
-};
+use crate::service::{ServiceExit, EXIT_NOT_ELEVATED, EXIT_NOT_STARTED_BY_SCM, PENDING_UNKNOWN};
 use crate::shutdown::StopSignals;
 use crate::{Capture, SecureOptions, StopOutcome, StopRequest};
 
