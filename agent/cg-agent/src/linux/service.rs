@@ -52,6 +52,8 @@ struct Start {
 
 /// Run as the service, and give the code to end with.
 pub fn run(environment: &Environment) -> u8 {
+    // The agent's start, which its heartbeats count from.
+    crate::host_state::mark_start();
     // The lock is held to the end of the process, whatever becomes of the run.
     let (start, _lock) = match check(environment) {
         Ok(checked) => checked,

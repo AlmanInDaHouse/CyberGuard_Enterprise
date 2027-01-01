@@ -6,4 +6,4 @@ What builds the agent for Linux ([SPEC-043](../../docs/specs/SPEC-043-linux-agen
 docker build -f deploy/linux/recipe/Dockerfile --output <directory> .
 ```
 
-leaves `cg-agent`, one static executable for x86-64, in `<directory>`. `rust-ci` runs it. Its package, with the unit, comes with part C of SPEC-043.
+leaves `cg-agent`, one static executable for x86-64, in `<directory>`. It fails when that is not static, or takes anything but `--service` and `--enroll` ([`check.sh`](recipe/check.sh)). `rust-ci` runs it. Its package, with the unit, comes with part C of SPEC-043.

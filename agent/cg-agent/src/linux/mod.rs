@@ -13,11 +13,15 @@
 //!   - `service`     — `--service`: the start, the run and the goodbye
 //!     (§Operational §1 and §5).
 //!   - `enroll`      — `--enroll` (§Operational §2).
+//!   - `command_line` — what a release can be asked: those two and nothing
+//!     else (Amendment 2027-01-01, item 9).
 //!   - `logon`       — a logon as the journal's reader tells it. Compiled for
 //!     every platform's tests.
 
 pub mod logon;
 
+#[cfg(target_os = "linux")]
+pub mod command_line;
 #[cfg(target_os = "linux")]
 pub mod config;
 #[cfg(target_os = "linux")]

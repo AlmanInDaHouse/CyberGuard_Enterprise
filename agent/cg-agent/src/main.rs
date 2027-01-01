@@ -13,6 +13,10 @@
 //! `--service` is systemd's, and `--enroll` enrolls the server by hand
 //! (SPEC-043, `cg_agent::linux`).
 
+// A release for Linux has those two alone: `main` ends at its first line, and
+// what follows it is a debug build's (SPEC-043 Amendment 2027-01-01, item 9).
+#![cfg_attr(all(target_os = "linux", not(debug_assertions)), allow(unused))]
+
 use cg_agent::errors::AgentError;
 use cg_agent::instance_lock::{self, LockOutcome};
 use cg_agent::{
@@ -57,6 +61,9 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", not(debug_assertions)))]
+    return cg_agent::linux::command_line::run().into();
+
     // The agent's start, which its heartbeats count from (SPEC-036).
     cg_agent::host_state::mark_start();
     let cli = Cli::parse();

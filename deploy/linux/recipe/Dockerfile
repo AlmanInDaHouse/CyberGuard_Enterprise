@@ -21,6 +21,9 @@ RUN cargo build --locked --release -p cg-agent --target x86_64-unknown-linux-mus
  && cp target/x86_64-unknown-linux-musl/release/cg-agent /cg-agent \
  && readelf --program-headers --dynamic /cg-agent > /cg-agent.elf \
  && ! grep -E 'INTERP|NEEDED' /cg-agent.elf
+# It runs as the service or enrolls, and nothing else (SPEC-043 Amendment 2027-01-01, item 9).
+COPY deploy/linux/recipe/check.sh /check.sh
+RUN sh /check.sh /cg-agent
 
 # linux_ac_001: it uses no library of the system's. It runs where there is none.
 FROM scratch AS check

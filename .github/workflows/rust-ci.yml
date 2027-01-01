@@ -79,8 +79,8 @@ jobs:
         run: node .github/scripts/agent-version-matrix.mjs
 
   # SPEC-043 linux_ac_001: the release build of the agent for Linux, by the recipe that its
-  # package takes too, which fails unless the executable names no library and no loader and runs
-  # where there is no other file.
+  # package takes too, which fails unless the executable names no library and no loader, runs
+  # where there is no other file, and has no console run (deploy/linux/recipe/check.sh).
   linux-executable:
     name: the agent for Linux, one static executable
     runs-on: ubuntu-24.04
