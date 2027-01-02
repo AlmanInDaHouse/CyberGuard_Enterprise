@@ -180,20 +180,19 @@ fn is_method(text: &str) -> bool {
     (1..=64).contains(&text.len()) && text.bytes().all(of_a_method)
 }
 
-/// S1's `<n> from <a> port <p> ssh2`, and anything after: the first address
-/// of the line.
+/// S1's `<n> from <a> port <p> ssh2`, and anything after. Its address is at
+/// the first ` from `: one further on is of a certificate's own text.
 fn accepted<'a>(method: &'a str, rest: &'a str) -> Option<SshLine<'a>> {
-    rest.match_indices(FROM).find_map(|(at, _)| {
-        let (from, tail) = rest[at + FROM.len()..].split_once(' ')?;
-        let (number, tail) = tail.strip_prefix("port ")?.split_once(' ')?;
-        let whole = is_port(number) && tail.starts_with("ssh2");
-        Some(SshLine {
-            form: SshForm::Accepted,
-            method,
-            name: &rest[..at],
-            invalid: false,
-            address: Some(address(from).filter(|_| whole)?),
-        })
+    let (name, tail) = rest.split_once(FROM)?;
+    let (from, tail) = tail.split_once(' ')?;
+    let (number, tail) = tail.strip_prefix("port ")?.split_once(' ')?;
+    let whole = is_port(number) && tail.starts_with("ssh2");
+    Some(SshLine {
+        form: SshForm::Accepted,
+        method,
+        name,
+        invalid: false,
+        address: Some(address(from).filter(|_| whole)?),
     })
 }
 
@@ -398,8 +397,13 @@ pub fn sudo(message: &str) -> Reading<SudoLine<'_>> {
             return Reading::whole(rest.starts_with(';').then_some(SudoLine::WrongPassword));
         }
     }
-    // Nothing that PAM's modules write is a line of sudo's own.
-    if message.starts_with("pam_") {
+    // Nothing that PAM's modules write is a line of sudo's own. They begin it
+    // with their name and a parenthesis, where sudo has a space after the
+    // user's, which may be one like theirs.
+    let module = message
+        .strip_prefix("pam_")
+        .and_then(|rest| rest.split_once('('));
+    if module.is_some_and(|(module, _)| !module.contains(' ')) {
         return Reading::Other;
     }
     let Some(rest) = after_the_user(message) else {

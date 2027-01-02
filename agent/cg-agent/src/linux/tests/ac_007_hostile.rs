@@ -100,6 +100,27 @@ fn linux_ac_007_a_certificate_whose_text_imitates_an_address() {
     }
 }
 
+/// An acceptance has its address at the first ` from `, or none that is read.
+/// OpenSSH writes UNKNOWN when it cannot tell who is at the other end, and then
+/// the certificate's text gives neither an address nor a name.
+#[test]
+fn linux_ac_007_an_acceptance_from_an_address_that_is_not_known() {
+    for id in [
+        "x from 192.0.2.9 port 1 ssh2",
+        "x from 192.0.2.9 port 1 ssh2: ED25519 y",
+        "x",
+    ] {
+        for system in SYSTEMS {
+            let line = format!(
+                "Accepted publickey for alice from UNKNOWN port 65535 ssh2: ED25519-CERT {KEY} \
+                 ID {id} (serial 0) CA ED25519 {KEY}"
+            );
+            let (told, counts) = told_by(&[Entry::sshd(system, 1900, &line)]);
+            assert_eq!((told, counts.not_read), (vec![], 1), "{line}");
+        }
+    }
+}
+
 /// OpenSSH cuts what it gives the journal at 500 bytes (`log.c`, 9.6 and
 /// 10.2), so that whoever makes a long enough certificate chooses how the line
 /// of its refusal ends. It is written at the level VERBOSE and, after half of
