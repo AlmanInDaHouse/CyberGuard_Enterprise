@@ -1,5 +1,5 @@
 //! SPEC-043 linux_ac_010, the reader (§Operational §3): what is asked of the
-//! journal, the question of the start, a `journalctl` that ends and another
+//! journal, the questions of the start, a `journalctl` that ends and another
 //! that goes on from its last line, the fifth end, and the queue. What the log
 //! says of it (§Operational §9) never has a line of the journal in it
 //! (linux_ac_009). A script stands for `journalctl`, over a journal that is a
@@ -40,6 +40,19 @@ fn line(path: &str, name: &str, uid: u32, pid: u32, message: &str) -> Value {
 
 fn sshd(pid: u32, message: &str) -> Value {
     line("/usr/sbin/sshd", "sshd", 0, pid, message)
+}
+
+/// bob asks sudo for something, as `target`, and is refused.
+fn refused(target: &str) -> Value {
+    let message =
+        format!("     bob : user NOT in sudoers ; PWD=/tmp/x ; USER={target} ; COMMAND=/bin/true");
+    line("/usr/bin/sudo", "sudo", 1002, 8, &message)
+}
+
+/// The target of each refusal of sudo in `events`.
+fn targets(events: &[Value]) -> Vec<&str> {
+    let target = |event| Value::pointer(event, "/cg_target_user/name")?.as_str();
+    events.iter().filter_map(target).collect()
 }
 
 /// A logon of alice's from the `n`th address.
@@ -132,9 +145,9 @@ fn is_alive(pid: u32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}/stat")).exists()
 }
 
-/// §Data contracts §3: the two questions, with no shell, no input, their
-/// errors to nowhere and one variable. The second goes on from the line that
-/// answers the first.
+/// §Data contracts §3: the three questions, with no shell, no input, their
+/// errors to nowhere and one variable. The third goes on from the line that
+/// answers the second (Amendment 2027-01-02, item 1).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_010_what_is_asked_of_the_journal() {
     let server = Server::new(None).await;
@@ -144,6 +157,7 @@ async fn linux_ac_010_what_is_asked_of_the_journal() {
         server.machine.of_journalctl("asked"),
         [
             "--quiet --no-pager --lines=1 --output=json --output-fields=_UID _UID=0",
+            "--quiet --no-pager --lines=1 --output=json --output-fields=_UID",
             "--quiet --no-pager --follow --after-cursor=0 --output=json \
              --output-fields=MESSAGE,_UID,_EXE,_PID,SYSLOG_IDENTIFIER,_SOURCE_REALTIME_TIMESTAMP \
              _EXE=/usr/sbin/sshd _EXE=/usr/lib/openssh/sshd-session \
@@ -172,30 +186,43 @@ async fn linux_ac_010_what_is_asked_of_the_journal() {
     server.ends(&mut service, 0);
 }
 
-/// What is written after the line that answers the question of the start, and
+/// What is written after the journal's last line answers the start, and
 /// before the first `journalctl` that follows is there, is told. What was
-/// written before that line is not.
+/// written before is not, though root's last line is older: a use of sudo that
+/// came after it, while no agent ran or between the two questions.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn linux_ac_010_nothing_is_lost_at_the_start() {
+async fn linux_ac_010_what_is_told_begins_at_the_start() {
     let server = Server::new(None).await;
     let machine = &server.machine;
-    machine.write([accepted(1)]);
-    let mut late = accepted(2);
-    late["__CURSOR"] = "2".into();
-    std::fs::write(machine.journal().join("late"), format!("{late}\n")).expect("a line");
-    let check = format!("{ONE_LINE}\ncat late >> lines");
+    machine.write([accepted(1), refused("root")]);
+    for (name, cursor, line) in [
+        ("early", "3", refused("bob")),
+        ("late", "4", refused("alice")),
+    ] {
+        let mut line = line;
+        line["__CURSOR"] = cursor.into();
+        std::fs::write(machine.journal().join(name), format!("{line}\n")).expect("a line");
+    }
+    let check = format!(
+        "{ONE_LINE}
+case \" $* \" in *' _UID=0 '*) cat early >> lines;; *) cat late >> lines;; esac"
+    );
     machine.journalctl(&check, FOLLOW);
     let mut service = server.serve();
     server.followers(1).await;
-    machine.write([accepted(3)]);
+    machine.write([accepted(5)]);
     server.taken(2, &service).await;
-    assert_eq!(server.logons(), [2, 3]);
+    // The others would be told by now.
+    tokio::time::sleep(Duration::from_secs(3)).await;
     service.signal("TERM");
     server.ends(&mut service, 0);
+    let events = server.events();
+    assert_eq!(targets(&events), ["alice"], "{events:?}");
+    assert_eq!(server.logons(), [5]);
 }
 
 /// A `journalctl` that ends is started again a second later, from its last
-/// line or, when it gave none, from the one of the start. What was written
+/// line or, when it gave none, from the last one of the start. What was written
 /// before the start is not told, and nothing after it is lost or told twice.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_010_a_journalctl_that_ends_goes_on_from_its_last_line() {
@@ -238,8 +265,8 @@ async fn linux_ac_010_a_journalctl_that_ends_goes_on_from_its_last_line() {
     assert_eq!(server.logons(), [4, 5, 6, 7], "each once, and none before");
 
     let asked = machine.of_journalctl("asked");
-    assert_eq!(asked.len(), 4, "{asked:?}");
-    for (again, cursor) in asked[1..].iter().zip(["3", "3", "5"]) {
+    assert_eq!(asked.len(), 5, "{asked:?}");
+    for (again, cursor) in asked[2..].iter().zip(["3", "3", "5"]) {
         assert!(again.contains(" --follow --after-cursor="), "{again}");
         assert!(
             again.contains(&format!(" --after-cursor={cursor} ")),
@@ -335,17 +362,24 @@ async fn linux_ac_010_four_ends_are_not_the_agents() {
     server.ends(&mut service, 0);
 }
 
-/// Check 5: a `journalctl` that gives no line ends the start with 9, and one
-/// that does not answer with 17 after ten seconds.
+/// Check 5: a `journalctl` that gives no line, for either question, ends the
+/// start with 9, and answers that take more than ten seconds with 17.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_010_a_journal_that_cannot_be_read_is_refused() {
     let server = Server::new(None).await;
     let cannot = "the journal cannot be read";
+    let only = |question, otherwise: &str| {
+        format!("case \" $* \" in {question}) {ONE_LINE};; *) {otherwise};; esac")
+    };
+    let of_root = "*' _UID=0 '*";
     for check in [
         "echo 'No journal files were opened' >&2; exit 1",
         "exit 0",
         "echo; exit 0",
         "echo what-it-printed; exit 1",
+        &only(of_root, "exit 0"),
+        &only(of_root, "echo what-it-printed; exit 1"),
+        &only("*' --output-fields=_UID '", "exit 0"),
     ] {
         server.machine.journalctl(check, FOLLOW);
         let ended = server.machine.run("service", BY_SYSTEMD, "");
@@ -353,7 +387,13 @@ async fn linux_ac_010_a_journal_that_cannot_be_read_is_refused() {
         assert!(!ended.stderr.contains("what-it-printed"), "{ended:?}");
         assert!(!ended.stderr.contains("No journal"), "{ended:?}");
     }
-    for check in ["sleep 60", "echo '{\"__CURSOR\":\"1\"}'; sleep 60"] {
+    for check in [
+        "sleep 60",
+        "echo '{\"__CURSOR\":\"1\"}'; sleep 60",
+        &only(of_root, "sleep 60"),
+        // Ten for the two, and not for each.
+        &format!("sleep 6; {ONE_LINE}"),
+    ] {
         server.machine.journalctl(check, FOLLOW);
         let started = Instant::now();
         let ended = server.machine.run("service", BY_SYSTEMD, "");

@@ -1,10 +1,10 @@
 //! `journalctl`, which the agent runs to read the journal (SPEC-043 §Data
-//! contracts §3). One question is the start's, whether it can be read at all
-//! (§Operational §1, check 5). The other follows it while the agent runs, from
-//! the line that answered the first, and fills the queue with the logons that
-//! its lines tell. When `journalctl` ends another goes on from its last line,
-//! and when it has ended too often the agent gives up: it never goes on without
-//! reading (§Operational §3).
+//! contracts §3). Two questions are the start's: whether it can be read at all
+//! (§Operational §1, check 5), and which line is its last by then. The other
+//! follows it while the agent runs, from that line on, and fills the queue with
+//! the logons that its lines tell. When `journalctl` ends another goes on from
+//! its last line, and when it has ended too often the agent gives up: it never
+//! goes on without reading (§Operational §3).
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -37,7 +37,7 @@ use crate::etw::EventRing;
 /// Windows' service, which its runbook lists.
 pub(super) const EXIT_JOURNAL: u8 = 17;
 
-/// How long the journal has to answer the question of the start.
+/// How long the journal has to answer the two questions of the start.
 const ANSWER_BOUND: Duration = Duration::from_secs(10);
 /// From the end of a `journalctl` to the start of the next.
 const AGAIN_AFTER: Duration = Duration::from_secs(1);
@@ -74,33 +74,42 @@ fn journalctl(program: &Path) -> Command {
     command
 }
 
-/// Check 5: the journal gives one line of root's, its last, whose cursor this
-/// is. Code 9 without one, as for an account that may not read it, and 17
-/// when there is no answer in time.
+/// Check 5: the journal gives a line of root's, which an account that may not
+/// read it does not get, and then its last line, whose cursor this is. Root's
+/// would not do: it can be older than the start, and what came after it while
+/// no agent ran is not told (Amendment 2027-01-02, item 1). Code 9 without
+/// either, and 17 when the two do not come in time.
 pub(super) async fn can_be_read(program: &Path) -> Result<String, Refusal> {
+    let both = async {
+        last_line(program, Some("_UID=0")).await?;
+        last_line(program, None).await
+    };
+    timeout(ANSWER_BOUND, both).await.unwrap_or_else(|_| {
+        let reason = "journalctl has not answered in 10 seconds";
+        Err(Refusal::new(EXIT_JOURNAL, reason))
+    })
+}
+
+/// The cursor of the last line that the journal gives, of all or of those that
+/// `matching` says.
+async fn last_line(program: &Path, matching: Option<&str>) -> Result<String, Refusal> {
     let cannot = |reason: String| {
         let reason = format!("the journal cannot be read: {reason}");
         Refusal::new(EXIT_WRONG_RIGHTS, reason)
     };
     let asked = journalctl(program)
         .args(["--lines=1", "--output=json", "--output-fields=_UID"])
-        .arg("_UID=0")
+        .args(matching)
         .spawn()
         .map_err(|e| cannot(format!("{} does not run: {e}", program.display())))?;
-    match timeout(ANSWER_BOUND, asked.wait_with_output()).await {
-        Ok(Ok(output)) => cursor_of(&output.stdout).ok_or_else(|| {
-            let end = how_it_ended(output.status);
-            cannot(format!(
-                "journalctl gave no line ({end}); the unit gives the agent the group \
-                 systemd-journal"
-            ))
-        }),
-        Ok(Err(e)) => Err(cannot(e.to_string())),
-        Err(_) => Err(Refusal::new(
-            EXIT_JOURNAL,
-            "journalctl has not answered in 10 seconds",
-        )),
-    }
+    let output = asked.wait_with_output().await;
+    let output = output.map_err(|e| cannot(e.to_string()))?;
+    cursor_of(&output.stdout).ok_or_else(|| {
+        let end = how_it_ended(output.status);
+        cannot(format!(
+            "journalctl gave no line ({end}); the unit gives the agent the group systemd-journal"
+        ))
+    })
 }
 
 /// The cursor of the first line of `output`.

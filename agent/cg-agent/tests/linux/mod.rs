@@ -283,10 +283,11 @@ impl Machine {
         self.root().join("journal")
     }
 
-    /// What `journalctl` does: `check` answers the question of the start, for
-    /// one line of root's, and `follow` the other, with the line that it goes
-    /// on after in `$from`. Its process is in `followers` once it knows that
-    /// line: what is written from then on is new to it.
+    /// What `journalctl` does: `check` answers the two questions of the start,
+    /// for one line of root's and for the last, and `follow` the other, with
+    /// the line that it goes on after in `$from`. Its process is in
+    /// `followers` once it knows that line: what is written from then on is
+    /// new to it.
     pub fn journalctl(&self, check: &str, follow: &str) {
         let path = self.journal().join("answers");
         let answers = format!(
@@ -481,8 +482,10 @@ const WHO: &str = r#"echo "$*" >> asked
 tr '\0' '\n' < /proc/$$/environ > environment
 readlink /proc/$$/fd/0 /proc/$$/fd/2 > ends"#;
 
-/// The last line of the journal, which is root's.
-pub const ONE_LINE: &str = r#"echo "{\"__CURSOR\":\"$(wc -l < lines)\",\"_UID\":\"0\"}""#;
+/// The last line of the journal, whoever's it is. That of root's is older
+/// than any of its lines.
+pub const ONE_LINE: &str = r#"case " $* " in *' _UID=0 '*) last=0;; *) last=$(wc -l < lines);; esac
+echo "{\"__CURSOR\":\"$last\",\"_UID\":\"0\"}""#;
 
 /// The cursor that it is given.
 const FROM: &str =
