@@ -1,6 +1,6 @@
 //! The agent on Linux in a process of its own, as systemd or an operator
 //! starts it (SPEC-043, the [L] criteria): the test gives it its folders, its
-//! user and a script for `systemctl`.
+//! user, a list of accounts, and scripts for `systemctl` and `journalctl`.
 //!
 //! The process is the test's own executable, which runs the library's service,
 //! its enrollment or one of its writes in [`agent_process`]. The test's user stands for root as
@@ -89,8 +89,17 @@ fn environment_under(root: &Path) -> Environment {
         administrator: me(),
         state: root.join("var"),
         systemctl: root.join("systemctl"),
+        journalctl: root.join("journalctl"),
+        accounts: root.join("passwd"),
     }
 }
+
+/// The accounts of a server of these tests.
+pub const ACCOUNTS: &str = "\
+root:x:0:0:root:/root:/bin/bash
+alice:x:1001:1001:Alice,,,:/home/alice:/bin/bash
+bob:x:1002:1002:Bob,,,:/home/bob:/bin/bash
+";
 
 /// The user this test runs as.
 pub fn me() -> u32 {
@@ -173,6 +182,16 @@ impl Machine {
         machine.give(&machine.environment.state, 0o700);
         symlink("/bin/sh", &machine.environment.systemctl).expect("a shell");
         machine.systemctl("echo running");
+        std::fs::write(&machine.environment.accounts, ACCOUNTS).expect("the accounts");
+        mode(&machine.environment.accounts, 0o644);
+        let journal = machine.journal();
+        std::fs::create_dir(&journal).expect("the journal's");
+        mode(&journal, 0o777);
+        std::fs::write(journal.join("lines"), "").expect("the journal");
+        mode(&journal.join("lines"), 0o666);
+        let text = format!("#!/bin/sh\ncd {}\n{WHO}\n. ./answers\n", journal.display());
+        program(&machine.environment.journalctl, &text);
+        machine.journalctl(ONE_LINE, FOLLOW);
         machine
     }
 
@@ -256,6 +275,61 @@ impl Machine {
     pub fn systemctl(&self, answer: &str) {
         let script = format!("[ $# = 0 ] || exit 64\n{answer}\n");
         std::fs::write(self.root().join("is-system-running"), script).expect("the script");
+    }
+
+    /// The folder of what stands for the journal: `lines`, whose line `N` has
+    /// the cursor `N`, and what each `journalctl` was started with.
+    pub fn journal(&self) -> PathBuf {
+        self.root().join("journal")
+    }
+
+    /// What `journalctl` does: `check` answers the two questions of the start,
+    /// for one line of root's and for the last, and `follow` the other, with
+    /// the line that it goes on after in `$from`. Its process is in
+    /// `followers` once it knows that line: what is written from then on is
+    /// new to it.
+    pub fn journalctl(&self, check: &str, follow: &str) {
+        let path = self.journal().join("answers");
+        let answers = format!(
+            "case \" $* \" in\n*' --follow '*) {FROM}\necho $$ >> followers\n{follow}\n;;\n\
+             *) {check}\n;;\nesac\n"
+        );
+        std::fs::write(&path, answers).expect("the answers");
+        mode(&path, 0o644);
+    }
+
+    /// Write lines in the journal, each with the next cursor.
+    pub fn write(&self, lines: impl IntoIterator<Item = Value>) {
+        let mut cursor = self.of_journalctl("lines").len();
+        let mut bytes = Vec::new();
+        for mut line in lines {
+            cursor += 1;
+            line["__CURSOR"] = cursor.to_string().into();
+            bytes.extend_from_slice(format!("{line}\n").as_bytes());
+        }
+        self.write_bytes(&bytes);
+    }
+
+    pub fn write_bytes(&self, bytes: &[u8]) {
+        let path = self.journal().join("lines");
+        let mut file = File::options()
+            .append(true)
+            .open(path)
+            .expect("the journal");
+        file.write_all(bytes).expect("written");
+    }
+
+    /// What a file of [`Self::journal`] holds, a line each.
+    pub fn of_journalctl(&self, name: &str) -> Vec<String> {
+        let text = std::fs::read_to_string(self.journal().join(name)).unwrap_or_default();
+        text.lines().map(String::from).collect()
+    }
+
+    /// The process of the last `journalctl` that follows.
+    pub fn follower(&self) -> u32 {
+        let followers = self.of_journalctl("followers");
+        let last = followers.last().expect("a journalctl that follows");
+        last.parse().expect("a number")
     }
 
     /// The command that starts `verb` as `start` says.
@@ -371,6 +445,8 @@ impl Machine {
         let child = self
             .command("service", BY_SYSTEMD)
             .env("NOTIFY_SOCKET", &socket)
+            // Not what systemd gives: one to see that no other process gets.
+            .stdin(Stdio::piped())
             .stdout(output)
             .stderr(errors)
             .spawn()
@@ -382,6 +458,41 @@ impl Machine {
         }
     }
 }
+
+/// Write a program of the test's, by a process of its own. While this one has
+/// it open to write, a process that another test is starting has it too, and
+/// the system does not run it (ETXTBSY).
+fn program(path: &Path, text: &str) {
+    let mut shell = Command::new("sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("run sh");
+    let mut input = shell.stdin.take().expect("its input");
+    input.write_all(text.as_bytes()).expect("the program");
+    drop(input);
+    assert!(shell.wait().expect("its end").success());
+}
+
+/// What a `journalctl` was started with: its arguments, a line for each
+/// process, and the last one's environment and where its input and its errors
+/// go.
+const WHO: &str = r#"echo "$*" >> asked
+tr '\0' '\n' < /proc/$$/environ > environment
+readlink /proc/$$/fd/0 /proc/$$/fd/2 > ends"#;
+
+/// The last line of the journal, whoever's it is. That of root's is older
+/// than any of its lines.
+pub const ONE_LINE: &str = r#"case " $* " in *' _UID=0 '*) last=0;; *) last=$(wc -l < lines);; esac
+echo "{\"__CURSOR\":\"$last\",\"_UID\":\"0\"}""#;
+
+/// The cursor that it is given.
+const FROM: &str =
+    r#"for word in "$@"; do case $word in --after-cursor=*) from=${word#*=};; esac; done"#;
+
+/// The lines after that one, as they come.
+pub const FOLLOW: &str = "exec tail -n +$((from + 1)) -f lines";
 
 /// The next word for systemd, if one comes.
 fn received(notified: &UnixDatagram) -> Option<String> {

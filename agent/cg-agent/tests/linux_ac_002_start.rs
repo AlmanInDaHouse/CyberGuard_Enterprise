@@ -1,7 +1,8 @@
 //! SPEC-043 linux_ac_002, what the service refuses at its start (§Operational
 //! §1, checks 1 to 4): each fault alone ends it with its code and one line on
 //! standard error, before it tells systemd that it is ready and before it
-//! opens a connection. Check 5, whether it can read the journal, is part B's.
+//! opens a connection. Check 5, whether it can read the journal, is in
+//! `linux_ac_010_reader.rs`.
 //!
 //! The cases that need root run in rust-ci in a step of their own, by `sudo`.
 #![cfg(target_os = "linux")]
@@ -27,7 +28,7 @@ async fn enrolled() -> (common::TlsTestPki, common::TlsMockServer, Machine) {
 }
 
 /// A start with no fault: it says that it is ready, once, and sends its first
-/// heartbeat. Its log says what this version does not do.
+/// heartbeat. Its log says that it reads the journal.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_002_a_start_with_no_fault_is_ready_and_reports() {
     let (_pki, mock, machine) = enrolled().await;
@@ -42,9 +43,7 @@ async fn linux_ac_002_a_start_with_no_fault_is_ready_and_reports() {
     assert_eq!(starting["level"], "INFO");
     assert_eq!(starting["fields"]["agent.id"], AGENT_ID);
     assert!(
-        service
-            .line("the journal is not read by this version; sending heartbeats only")
-            .is_some(),
+        service.line("reading the journal").is_some(),
         "{}",
         service.text()
     );
