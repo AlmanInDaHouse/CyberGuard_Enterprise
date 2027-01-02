@@ -11,6 +11,12 @@ const ROOT: &str = "/run/cg-second-machine";
 const CONTAINER: &str = "cg-second-machine.service";
 /// What a start or an end of a whole system may take.
 const BOUND: Duration = Duration::from_secs(90);
+/// What waits for a network to be set up. The other system has this one's, which is, and sets up
+/// none.
+const WAITERS: [&str; 2] = [
+    "systemd-networkd-wait-online.service",
+    "NetworkManager-wait-online.service",
+];
 
 pub struct Second;
 
@@ -38,6 +44,11 @@ impl Second {
             target,
         )
         .expect("its target");
+        for waiter in WAITERS {
+            let unit = format!("{root}/etc/systemd/system/{waiter}");
+            let _ = std::fs::remove_file(&unit);
+            std::os::unix::fs::symlink("/dev/null", unit).expect("nothing in its place");
+        }
         run(&[
             "systemd-run",
             "--quiet",
@@ -54,6 +65,11 @@ impl Second {
             "--unit=cg-second.target",
         ])
         .ok();
+        let runs = || {
+            let asked = ["systemctl", "is-active", "--quiet", UNIT];
+            second.leader().is_some() && second.run(&asked).code == Some(0)
+        };
+        assert!(wait_until(BOUND, runs), "it does not run: {}", second.log());
         second
     }
 

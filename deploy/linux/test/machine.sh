@@ -9,6 +9,8 @@
 # and deletes accounts. It installs nothing on this computer. At the end it removes the container and
 # its image, and leaves the packages in target/linux-packages. With CG_TEST_PACKAGES set to a folder
 # that has both already, it builds none.
+#
+# The container has more rights than one has by itself, as README.md says. It needs Docker 28.
 set -euo pipefail
 # Git Bash on Windows would take a container's paths for its own.
 export MSYS_NO_PATHCONV=1
@@ -31,8 +33,15 @@ commit=$(cd "$packages" && ls cyberguard-agent_0.0.0~*_amd64.deb)
 machine=cg-linux-machine-$system
 trap 'docker rm --force --volumes "$machine" > /dev/null 2>&1 || true; docker rmi "$machine" > /dev/null 2>&1 || true' EXIT
 docker build -f deploy/linux/test/Dockerfile --build-arg UBUNTU="$system" -t "$machine" .
-# Its systemd needs the rights of a machine, and has them over this container alone.
-docker run --detach --name "$machine" --hostname web-01 --privileged --cgroupns=private \
+# What its systemd needs, and a second one inside it: to mount, its own control groups to write, /proc
+# and /sys uncovered, and no filter of calls; and the journal, to read the path of another user's
+# program. They are not `--privileged`, which adds the devices of the machine where Docker runs and
+# every other right. They are not a wall either: whoever is root in a container that may mount, with no
+# filter, can come to be root of that machine.
+docker run --detach --name "$machine" --hostname web-01 --cgroupns=private \
+  --cap-add SYS_ADMIN --cap-add SYS_PTRACE \
+  --security-opt writable-cgroups=true --security-opt systempaths=unconfined \
+  --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock "$machine" > /dev/null
 docker exec "$machine" systemctl is-system-running --wait || true
 docker exec "$machine" mkdir /packages

@@ -16,9 +16,23 @@ use std::time::{Duration, Instant};
 
 use machine::{
     apt, field, package, processes, run, shell, show, Machine, ACCOUNT, CONFIGURATION, PACKAGE,
-    STATE, TOKEN, UNIT,
+    STATE, UNIT,
 };
 
+/// The package's own files (§Data contracts §1).
+const FILES: [&str; 5] = [
+    "/usr/bin/cg-agent",
+    "/usr/lib/systemd/system/cg-agent.service",
+    "/usr/lib/sysusers.d/cyberguard-agent.conf",
+    "/usr/share/cyberguard-agent/agent.toml",
+    "/usr/share/doc/cyberguard-agent/copyright",
+];
+/// The folders that are for nothing but those.
+const FOLDERS: [&str; 2] = [
+    "/usr/share/cyberguard-agent",
+    "/usr/share/doc/cyberguard-agent",
+];
+/// systemd's link to the unit, while it is enabled.
 const LINK: &str = "/etc/systemd/system/multi-user.target.wants/cg-agent.service";
 /// The system's lists of accounts and groups, and the copies that its tools keep of them.
 const LISTS: [&str; 4] = ["passwd", "group", "shadow", "gshadow"];
@@ -93,15 +107,18 @@ async fn linux_ac_012_what_the_package_says_of_itself() {
 /// What is known of a path without reading it: its kind, its owner, its mode, and for what is not a
 /// folder when it last changed in any way, which nobody can set.
 type Entry = (u32, u32, u32, Option<(i64, i64, u64)>);
+type Disk = BTreeMap<PathBuf, Entry>;
 
 /// Everything of the system's own disk, but for what `apt`, `dpkg` and systemd keep of any package
-/// or service, the logs, and what a runner's own programs keep.
-fn files() -> BTreeMap<PathBuf, Entry> {
+/// or service, the logs, and the folders of a runner's own programs, its checkout and cargo's among
+/// them.
+fn disk() -> Disk {
     const NOT_READ: &[&str] = &[
         "/var/lib/apt",
         "/var/cache/apt",
         "/var/lib/dpkg",
         "/var/cache/debconf",
+        "/var/lib/update-notifier",
         "/var/lib/systemd",
         "/var/log",
         "/var/tmp",
@@ -115,7 +132,7 @@ fn files() -> BTreeMap<PathBuf, Entry> {
         "/var/lib/containerd",
         "/var/lib/snapd",
     ];
-    fn read(folder: &Path, disk: u64, found: &mut BTreeMap<PathBuf, Entry>) {
+    fn read(folder: &Path, disk: u64, found: &mut Disk) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             return;
         };
@@ -147,8 +164,8 @@ fn files() -> BTreeMap<PathBuf, Entry> {
 }
 
 /// The paths that are new, changed or gone.
-fn changed(before: &BTreeMap<PathBuf, Entry>, after: &BTreeMap<PathBuf, Entry>) -> Vec<String> {
-    let of = |map: &BTreeMap<PathBuf, Entry>, other: &BTreeMap<PathBuf, Entry>| {
+fn changed(before: &Disk, after: &Disk) -> Vec<String> {
+    let of = |map: &Disk, other: &Disk| {
         let differ = map
             .iter()
             .filter(|(path, entry)| other.get(*path) != Some(*entry));
@@ -167,6 +184,41 @@ fn changed(before: &BTreeMap<PathBuf, Entry>, after: &BTreeMap<PathBuf, Entry>) 
         .collect();
     paths.retain(|path| !lists.contains(path));
     paths
+}
+
+/// Between the two, the paths of `expected` changed and no other. Should there be another, it is the
+/// system's when it changes again in a minute in which nobody does anything and the agent is held
+/// still, or is in a folder where others come and go: a runner's own programs write where they like.
+#[track_caller]
+fn assert_changed<'a>(
+    what: &str,
+    before: &Disk,
+    after: &Disk,
+    expected: impl IntoIterator<Item = &'a str>,
+) {
+    let mut expected: Vec<&str> = expected.into_iter().collect();
+    expected.sort_unstable();
+    let mut paths = changed(before, after);
+    if paths != expected {
+        let _ = run(&["systemctl", "freeze", UNIT]);
+        let (still, started) = (disk(), Instant::now());
+        std::thread::sleep(Duration::from_secs(60));
+        let then = disk();
+        let _ = run(&["systemctl", "thaw", UNIT]);
+        let others = changed(&still, &then);
+        println!("[evidence] {what}: with nobody doing anything these change: {others:?}");
+        let others: Vec<&Path> = others.iter().map(Path::new).collect();
+        let come_and_go = |folder: &Path| {
+            let mut within = others.iter().filter(|other| other.parent() == Some(folder));
+            within.any(|other| still.contains_key(*other) != then.contains_key(*other))
+        };
+        paths.retain(|path| {
+            let (known, path) = (expected.contains(&&**path), Path::new(path));
+            known || !(others.contains(&path) || path.parent().is_some_and(come_and_go))
+        });
+        println!("[evidence] it took {:?} to know", started.elapsed());
+    }
+    assert_eq!(paths, expected, "{what}");
 }
 
 /// The lines of the system's lists of accounts and groups.
@@ -206,22 +258,18 @@ fn guarded(path: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_012_an_installation_and_a_purge_change_nothing_else() {
     let machine = Machine::take().await;
-    let (before, lists_before) = (files(), lists());
+    let started = Instant::now();
+    let (before, lists_before) = (disk(), lists());
+    let (paths, took) = (before.len(), started.elapsed());
+    println!("[evidence] {paths} paths of the disk read in {took:?}");
     machine.install();
-    let (installed, lists_installed) = (files(), lists());
-    assert_eq!(
-        changed(&before, &installed),
-        [
-            "/etc/cyberguard",
-            "/usr/bin/cg-agent",
-            "/usr/lib/systemd/system/cg-agent.service",
-            "/usr/lib/sysusers.d/cyberguard-agent.conf",
-            "/usr/share/cyberguard-agent",
-            "/usr/share/cyberguard-agent/agent.toml",
-            "/usr/share/doc/cyberguard-agent",
-            "/usr/share/doc/cyberguard-agent/copyright",
-            "/var/lib/cg-agent",
-        ]
+    let (installed, lists_installed) = (disk(), lists());
+    let own = [CONFIGURATION, STATE];
+    assert_changed(
+        "the installation",
+        &before,
+        &installed,
+        FILES.into_iter().chain(FOLDERS).chain(own),
     );
     for expected in [
         "/etc/cyberguard root root 755 directory",
@@ -265,16 +313,19 @@ async fn linux_ac_012_an_installation_and_a_purge_change_nothing_else() {
 
     // Enabled, it is one link more, and its own files.
     machine.configure();
-    machine.enroll(TOKEN).ok();
+    machine.enroll(&machine.token).ok();
     machine.starts().await;
-    let running: Vec<_> = changed(&installed, &files())
-        .into_iter()
-        .filter(|path| !path.starts_with(CONFIGURATION) && !path.starts_with(STATE))
-        .collect();
-    assert_eq!(running, [LINK]);
+    // What the operator put in its folder, and the agent in its own.
+    let put = ["agent.toml", "server-ca.pem"].map(|name| format!("{CONFIGURATION}/{name}"));
+    let identity = ["", "/cert.pem", "/identity.json", "/key.dat"];
+    let kept = identity.map(|name| format!("{STATE}/identity{name}"));
+    let lock = format!("{STATE}/lock");
+    let theirs = put.iter().chain(&kept).chain([&lock]);
+    let expected = theirs.map(|path| &**path).chain([LINK]);
+    assert_changed("the first start", &installed, &disk(), expected);
 
     apt(&["purge", PACKAGE]).ok();
-    assert_eq!(changed(&before, &files()), [""; 0]);
+    assert_changed("the purge", &before, &disk(), []);
     assert_eq!(lists(), lists_installed, "the account stays");
     assert_eq!(processes(), [""; 0]);
     let state = run(&[
@@ -309,11 +360,13 @@ fn enrolled(machine: &Machine) -> usize {
 async fn linux_ac_012_an_upgrade_restarts_an_agent_that_was_running() {
     let machine = Machine::running().await;
     let (files, asked, pid) = (kept(), enrolled(&machine), show("MainPID"));
+    let before = disk();
     let started = Instant::now();
     let release = package("CG_TEST_DEB_NEXT");
     let said = machine.reports_after(|| apt(&["install", &release])).await;
     assert_eq!(said.code, Some(0), "{said:?}");
     assert!(started.elapsed() < Duration::from_secs(60));
+    assert_changed("the upgrade", &before, &disk(), FILES);
     assert_eq!(show("ActiveState"), "active");
     assert_ne!(show("MainPID"), pid);
     assert_eq!(run(&["systemctl", "is-enabled", UNIT]).out, "enabled");
@@ -364,7 +417,10 @@ async fn linux_ac_012_an_upgrade_leaves_stopped_one_that_was_not() {
 async fn linux_ac_012_a_removal_keeps_what_a_second_installation_goes_on_with() {
     let machine = Machine::running().await;
     let (files, asked) = (kept(), enrolled(&machine));
+    let before = disk();
     apt(&["remove", PACKAGE]).ok();
+    let gone = FILES.into_iter().chain(FOLDERS).chain([LINK]);
+    assert_changed("the removal", &before, &disk(), gone);
     assert_eq!(processes(), [""; 0]);
     let last = machine.bodies().pop().expect("its goodbye");
     assert_eq!(last["host_state"]["leaving"], "stop");

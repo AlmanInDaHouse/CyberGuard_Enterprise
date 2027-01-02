@@ -18,7 +18,7 @@ use machine::people::{in_words, password_of, sudos, By, People, Sudo};
 use machine::second::Second;
 use machine::{
     field, measured, processes, run, run_with, shell, show, wait_until, Machine, ACCOUNT,
-    CONFIGURATION, SOON, STATE, TOKEN, UNIT,
+    CONFIGURATION, SOON, STATE, UNIT,
 };
 use serde_json::Value;
 
@@ -30,7 +30,8 @@ fn linux_ac_011_these_tests_act_nowhere_else() {
 }
 
 /// §Operational §7, line by line: what the package gives systemd is the SPEC's unit and no more,
-/// and systemd has no complaint about it.
+/// and systemd has no complaint about it. It may have some about the units that this one names,
+/// which are the system's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_011_the_unit_is_the_specs() {
     const LINES: &[&str] = &[
@@ -106,11 +107,13 @@ async fn linux_ac_011_the_unit_is_the_specs() {
     };
     let values = ["MemoryMax=64M", "MemoryMax=128M", "MemoryMax=256M"];
     assert!(values.contains(&ceiling), "{ceiling}");
-    let verified = run(&["systemd-analyze", "verify", UNIT]);
-    assert_eq!(
-        (verified.code, &*verified.out, &*verified.err),
-        (Some(0), "", "")
-    );
+    let verified = run(&["systemd-analyze", "verify", "--recursive-errors=no", UNIT]);
+    let said = format!("{}\n{}", verified.out, verified.err);
+    let own: Vec<_> = said
+        .lines()
+        .filter(|line| line.contains("cg-agent"))
+        .collect();
+    assert_eq!((verified.code, own), (Some(0), Vec::new()), "{said}");
 }
 
 /// §Operational §1 under the unit: each fault alone fails `systemctl start`, ends the agent with
@@ -121,7 +124,7 @@ async fn linux_ac_002_each_fault_ends_the_start_with_its_code() {
     let machine = Machine::take().await;
     machine.install();
     machine.configure();
-    machine.enroll(TOKEN).ok();
+    machine.enroll(&machine.token).ok();
     let sound = machine.keep();
     let another = common::generate_test_pki(common::TEST_AGENT_ID);
     let one_more = machine.work().join("one-more.pem");
@@ -296,7 +299,8 @@ async fn linux_ac_003_the_operators_line_enrolls_once() {
     machine.install();
     machine.configure();
 
-    let root = run_with(Command::new("cg-agent").arg("--enroll"), TOKEN);
+    let token = &*machine.token;
+    let root = run_with(Command::new("cg-agent").arg("--enroll"), token);
     assert_eq!(root.code, Some(9), "{root:?}");
     nothing_is_written("root");
     let empty = machine.enroll("");
@@ -319,7 +323,7 @@ async fn linux_ac_003_the_operators_line_enrolls_once() {
     nothing_is_written("a terminal");
     assert_eq!(machine.enroll.connections(), 0, "none of them asks");
     machine.enroll.set_enroll_plan(vec![401]);
-    let refused = machine.enroll(TOKEN);
+    let refused = machine.enroll(token);
     assert_eq!(refused.code, Some(3), "{refused:?}");
     nothing_is_written("a token that is refused");
 
@@ -327,13 +331,14 @@ async fn linux_ac_003_the_operators_line_enrolls_once() {
     machine.enroll.reset_enroll();
     machine.enroll.set_enroll_plan(vec![503, 503]);
     let enrolled = std::thread::scope(|scope| {
-        let enrolling = scope.spawn(|| machine.enroll(TOKEN));
+        let enrolling = scope.spawn(|| machine.enroll(token));
         assert!(
             wait_until(SOON, || machine.enroll.enroll_received_count() > 0),
             "a request"
         );
         assert_eq!(processes().len(), 1, "it is there to be seen");
-        assert_eq!(with_in_sight(TOKEN), [""; 0]);
+        assert!(!with_in_sight("--enroll").is_empty(), "the search finds");
+        assert_eq!(with_in_sight(token), [""; 0]);
         enrolling.join().expect("the operator's line")
     });
     assert_eq!(enrolled.code, Some(0), "{enrolled:?}");
@@ -356,19 +361,26 @@ async fn linux_ac_003_the_operators_line_enrolls_once() {
         );
     }
 
+    // One file that has it, to see that the search finds what there is.
+    let planted = "/var/tmp/cg-machine-planted";
+    std::fs::write(planted, token).expect("a file");
     let places = ["/etc", "/var/lib", "/var/log", "/var/tmp", "/root", "/home"];
     let search = [
         "grep",
         "--recursive",
         "--files-with-matches",
         "--no-messages",
+        "--fixed-strings",
         "--",
-        TOKEN,
+        token,
     ];
     let found = run(&[&search[..], &places].concat()).out;
+    std::fs::remove_file(planted).expect("the file");
     let found: Vec<_> = found.lines().collect();
-    assert_eq!(found, [""; 0], "no file has it");
-    assert!(!machine.journal().contains(TOKEN), "no line has it");
+    assert_eq!(found, [planted], "no other file has it");
+    let journal = machine.journal();
+    assert!(journal.contains("--enroll"), "sudo's line is there");
+    assert!(!journal.contains(token), "no line has it");
 
     let connections = machine.enroll.connections();
     let again = machine.enroll("zz-another-token");
@@ -492,14 +504,25 @@ async fn linux_ac_011_one_that_cannot_read_any_more_stays_ended() {
         .await;
 }
 
-/// What the agent told, in the tests' words.
+/// What the agent told, in the tests' words. What another account of the system did with sudo
+/// meanwhile, as a runner's own may, is true and is not of the tests.
 fn told(machine: &Machine) -> Vec<String> {
+    let of_others = |words: &String| {
+        let mut words = words.split(' ');
+        words.next() == Some("sudo")
+            && words
+                .nth(1)
+                .is_some_and(|who| machine.others.iter().any(|other| other == who))
+    };
     let bodies = machine.bodies();
     let events = bodies
         .iter()
         .filter_map(|body| body["events"].as_array())
         .flatten();
-    events.map(in_words).collect()
+    events
+        .map(in_words)
+        .filter(|words| !of_others(words))
+        .collect()
 }
 
 /// Everything that somebody does on the machine, and what the agent has to tell of it.
@@ -606,7 +629,7 @@ async fn linux_ac_011_each_logon_arrives_and_nothing_else() {
     let people = People::arrive(machine.work());
     machine.install();
     machine.configure();
-    machine.enroll(TOKEN).ok();
+    machine.enroll(&machine.token).ok();
     // Before the start, which is not told.
     people.enter("alice", "127.0.0.9", By::Key).ok();
     machine.starts().await;
@@ -728,6 +751,8 @@ async fn linux_ac_011_each_logon_arrives_and_nothing_else() {
         day.uses(sudo, "bob", &["-u", "carol", "/usr/bin/true"], 1, bobs);
         let fays = classic(&["not_allowed fay root"]);
         day.uses(sudo, "fay", &["/usr/bin/true"], 1, fays);
+        let gils = classic(&["not_allowed gil root"]);
+        day.uses(sudo, "gil", &["/usr/bin/true"], 1, gils);
         let withheld = classic(&["unknown alice <withheld>"]);
         let words = &["-u", "Typed-Password-9", "/usr/bin/true"];
         day.uses(sudo, "alice", words, 1, withheld);
@@ -759,7 +784,10 @@ async fn linux_ac_011_each_logon_arrives_and_nothing_else() {
     day.enters("alice", By::Key, &["accepted publickey alice @"]);
 
     let mut expected = day.expected;
-    let _ = wait_until(SOON, || told(&machine).len() >= expected.len());
+    // A notice waits for the end of its connection, and for 130 seconds when the journal does not
+    // know that line's program (§Operational §4).
+    let held = Duration::from_secs(130) + SOON;
+    let _ = wait_until(held, || told(&machine).len() >= expected.len());
     // Longer than a refusal is held and a batch waits.
     std::thread::sleep(Duration::from_secs(8));
     let mut told = told(&machine);
@@ -781,7 +809,7 @@ async fn linux_ac_011_each_logon_arrives_and_nothing_else() {
     }
     let log = machine.said().join("\n");
     for word in [
-        "alice", "bob", "carol", "eva", "fay", "127.0.1", "127.0.2", "sudoers",
+        "alice", "bob", "carol", "eva", "fay", "gil", "127.0.1", "127.0.2", "sudoers",
     ] {
         assert!(!log.contains(word), "{word} is in its log");
     }
@@ -799,7 +827,7 @@ async fn linux_ac_011_a_line_just_after_a_start_arrives() {
     let people = People::arrive(machine.work());
     machine.install();
     machine.configure();
-    machine.enroll(TOKEN).ok();
+    machine.enroll(&machine.token).ok();
     let mut expected = Vec::new();
     for round in 1..=3 {
         let (before, after) = (format!("127.0.4.{round}"), format!("127.0.5.{round}"));
@@ -888,34 +916,40 @@ fn write_as_sshd(lines: u32) {
     .ok();
 }
 
-/// Bob writes one message of 60 MB under sudo's name, as any user can, and what the journal did
-/// with it is said: 24.04's keeps it, and 26.04's refuses it (SPEC-043, Context 3).
+/// Bob writes one message of 60 MB under sudo's name, as any user can, and a short one after it, by
+/// the same way so that they arrive in that order. How many bytes of the two the journal has.
 #[track_caller]
-fn write_60_mb(folder: &Path) -> &'static str {
-    let path = folder.join("message");
-    let text = format!(
-        "SYSLOG_IDENTIFIER=sudo\nMESSAGE={}\n",
-        "x".repeat(60_000_000)
-    );
-    std::fs::write(&path, text).expect("the message");
-    let (folder, path) = (folder.display(), path.display());
-    shell(&format!("chmod a+x {folder}; chmod a+r {path}")).ok();
-    let journald = format!("--journald={path}");
-    run(&["runuser", "-u", "bob", "--", "logger", &journald]).ok();
-    let number = run(&["id", "--user", "bob"]).ok();
-    let (name, user) = ("SYSLOG_IDENTIFIER=sudo", format!("_UID={number}"));
-    let read = || {
-        // Without `--all` a message so long is `null` (§Data contracts §3).
-        let journalctl = ["journalctl", "--no-pager", "-o", "json"];
-        let said = run(&[&journalctl[..], &["--output-fields=MESSAGE", name, &user]].concat());
-        said.ok().contains("\"MESSAGE\":null")
-    };
-    if wait_until(Duration::from_secs(10), read) {
-        "the journal kept it"
-    } else {
-        "the journal refused it"
+fn write_60_mb(machine: &Machine) -> usize {
+    let folder = machine.work();
+    shell(&format!("chmod a+x {}", folder.display())).ok();
+    for (name, length) in [("long", LONG), ("short", SHORT)] {
+        let path = folder.join(name);
+        let text = format!("SYSLOG_IDENTIFIER=sudo\nMESSAGE={}\n", "x".repeat(length));
+        std::fs::write(&path, text).expect("the message");
+        let path = path.display();
+        run(&["chmod", "a+r", &path.to_string()]).ok();
+        let journald = format!("--journald={path}");
+        run(&["runuser", "-u", "bob", "--", "logger", &journald]).ok();
     }
+    // Counted where they are read, each with its line's end.
+    let count = format!(
+        "journalctl --no-pager --all -o cat '{}' SYSLOG_IDENTIFIER=sudo _UID=$(id -u bob) | wc -c",
+        machine.since()
+    );
+    let mut bytes = 0;
+    let both = || {
+        bytes = shell(&count).ok().trim().parse().expect("a number");
+        [SHORT + 1, LONG + SHORT + 2].contains(&bytes)
+    };
+    assert!(
+        wait_until(SOON, both),
+        "the short one has not arrived: {bytes}"
+    );
+    bytes
 }
+
+const LONG: usize = 60_000_000;
+const SHORT: usize = 100;
 
 /// ADR-0025 §9, measured under the unit: the processor it takes at rest, how fast it reads, and
 /// the most memory it ever had, with its server out of reach, its queue full and a message of 60 MB
@@ -928,9 +962,14 @@ async fn linux_ac_011_what_it_costs() {
     let people = People::arrive(machine.work());
     machine.install();
     machine.configure();
-    machine.enroll(TOKEN).ok();
+    machine.enroll(&machine.token).ok();
     machine.starts().await;
     let pid = show("MainPID");
+    shell(
+        "mkdir -p /var/log/journal; systemd-tmpfiles --create --prefix /var/log/journal; \
+         journalctl --flush",
+    )
+    .ok();
 
     let before = measured("CPUUsageNSec");
     tokio::time::sleep(REST).await;
@@ -955,13 +994,20 @@ async fn linux_ac_011_what_it_costs() {
         measured("MemoryPeak")
     );
 
-    // Its server out of reach, and more than the queue holds.
+    // Its server out of reach, and more than the queue holds. In memory the journal keeps less, so it
+    // is on the disk, as Ubuntu has it.
     let port = machine.server.base_url.rsplit(':').next().expect("a port");
     let port: u16 = port.parse().expect("a number");
     machine.server.stop();
     write_as_sshd(12_000);
-    let big = write_60_mb(machine.work());
-    println!("[evidence] the message of 60 MB: {big}");
+    let kept = write_60_mb(&machine);
+    println!("[evidence] of a message of 60 MB and one of {SHORT} bytes the journal has {kept}");
+    // 24.04's keeps it whole, and 26.04's refuses it (SPEC-043, Context 3).
+    let expected = match &*machine::system() {
+        "24.04" => LONG + SHORT + 2,
+        _ => SHORT + 1,
+    };
+    assert_eq!(kept, expected);
     tokio::time::sleep(Duration::from_secs(45)).await;
     println!(
         "[evidence] out of reach, {} bytes at its peak and {} tasks",
@@ -1017,7 +1063,7 @@ async fn linux_ac_011_a_release_says_its_version() {
         format!("cg-agent {version}")
     );
     machine.configure();
-    machine.enroll(TOKEN).ok();
+    machine.enroll(&machine.token).ok();
     machine.starts().await;
     let body = machine.bodies().pop().expect("a heartbeat");
     assert_eq!(body["agent"]["agent_version"], version, "{body}");

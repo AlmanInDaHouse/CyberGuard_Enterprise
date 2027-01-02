@@ -47,4 +47,6 @@ leaves `cg-agent`, one static executable for x86-64, in `<directory>`. It fails 
   bash deploy/linux/test/machine.sh 26.04
   ```
 
+  **Its container is not a wall.** A systemd needs rights that a container does not have by itself: to mount, to write its own control groups, and no filter of its calls. [`machine.sh`](test/machine.sh) gives those and not `--privileged`, so it has none of the devices of the machine where Docker runs, which on Windows and macOS is Docker Desktop's and not the computer. But whoever is root in it could come to be root of that machine. So it runs the tests of this repository and nothing of anybody else's, and it is removed at the end. From the network the tests take the system's own packages, from Ubuntu's servers, and nothing else: the CyberGuard that the agent talks to is in the container, and no port of it is open outside. It needs Docker 28 or later.
+
 - **Of the recipe,** in `package-ci`: `node --test "deploy/linux/test/*.test.mjs"`. Those that need `dpkg-deb` or a package that was built skip without it.

@@ -26,7 +26,6 @@ pub const UNIT: &str = "cg-agent.service";
 pub const ACCOUNT: &str = "cg-agent";
 pub const CONFIGURATION: &str = "/etc/cyberguard";
 pub const STATE: &str = "/var/lib/cg-agent";
-pub const TOKEN: &str = "zz-distinctive-token-of-the-machine";
 
 /// What a start, a stop or a heartbeat may take.
 pub const SOON: Duration = Duration::from_secs(30);
@@ -94,8 +93,10 @@ pub fn add(packages: &[&str]) {
 pub fn apt(words: &[&str]) -> Said {
     let mut command = Command::new("apt-get");
     command
-        // What the system may be doing with its packages by itself is waited for.
+        // What the system may be doing with its packages by itself is waited for, and a file of its
+        // configuration that somebody has changed stays as it is.
         .args(["-y", "-o", "DPkg::Lock::Timeout=300"])
+        .args(["-o", "Dpkg::Options::=--force-confold"])
         .args(words)
         .env("DEBIAN_FRONTEND", "noninteractive")
         // It restarts services by itself after an installation, where the system has it.
@@ -165,6 +166,11 @@ pub struct Machine {
     pub pki: TlsTestPki,
     pub enroll: TlsEnrollMock,
     pub server: TlsMockServer,
+    /// The enrollment token. It is made as the test runs, so that no source, no executable and no
+    /// log has it: where one of them is, a search for it would find them.
+    pub token: String,
+    /// The accounts that were here before the test's people, but for root.
+    pub others: Vec<String>,
     work: TempDir,
     /// The journal's last line before the test.
     since: String,
@@ -184,6 +190,8 @@ impl Machine {
             pki,
             enroll,
             server,
+            token: format!("zz-{}", uuid::Uuid::now_v7()),
+            others: others(),
             work: tempfile::tempdir().expect("a folder"),
             since: last_cursor(),
         }
@@ -195,7 +203,7 @@ impl Machine {
         let machine = Self::take().await;
         machine.install();
         machine.configure();
-        machine.enroll(TOKEN).ok();
+        machine.enroll(&machine.token).ok();
         machine.starts().await;
         machine
     }
@@ -277,9 +285,14 @@ impl Machine {
         done
     }
 
+    /// For `journalctl`: what was written during the test.
+    pub fn since(&self) -> String {
+        format!("--after-cursor={}", self.since)
+    }
+
     /// What the agent wrote in the journal during the test, a line each.
     pub fn said(&self) -> Vec<String> {
-        let after = format!("--after-cursor={}", self.since);
+        let after = self.since();
         let words = ["journalctl", "--no-pager", "-o", "cat", &after];
         let said = run(&[&words[..], &["SYSLOG_IDENTIFIER=cg-agent"]].concat());
         said.ok().lines().map(String::from).collect()
@@ -287,7 +300,7 @@ impl Machine {
 
     /// Everything that the journal took during the test, and all it knows of each line.
     pub fn journal(&self) -> String {
-        let after = format!("--after-cursor={}", self.since);
+        let after = self.since();
         run(&["journalctl", "--no-pager", "--all", "-o", "json", &after]).ok()
     }
 
@@ -349,6 +362,15 @@ impl Kept {
         run(&["systemctl", "daemon-reload"]).ok();
         let _ = run(&["systemctl", "reset-failed", UNIT]);
     }
+}
+
+fn others() -> Vec<String> {
+    let list = std::fs::read_to_string("/etc/passwd").expect("the accounts");
+    let names = list.lines().filter_map(|line| line.split(':').next());
+    names
+        .filter(|name| *name != "root")
+        .map(String::from)
+        .collect()
 }
 
 fn last_cursor() -> String {

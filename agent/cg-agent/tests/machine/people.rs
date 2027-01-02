@@ -12,8 +12,9 @@ use serde_json::Value;
 use super::{add, run, run_with, shell, system, wait_until, Said};
 
 /// Who there is. Carol is kept out by the server's configuration, Eva's account has expired, Bob is
-/// not in sudo's rules, and Fay may run one program with it. Nobody is called Dave.
-const PEOPLE: [&str; 5] = ["alice", "bob", "carol", "eva", "fay"];
+/// not in sudo's rules, Fay may run one program with it, and Gil may use it on another computer.
+/// Nobody is called Dave.
+const PEOPLE: [&str; 6] = ["alice", "bob", "carol", "eva", "fay", "gil"];
 const RULES: &str = "/etc/sudoers.d/cg-machine";
 const SERVER: &str = "cg-machine-sshd.service";
 const PORT: &str = "2222";
@@ -62,6 +63,9 @@ pub struct People {
     folder: PathBuf,
 }
 
+/// Where a folder that has a name of its own is made.
+const FOLDERS: &str = "/var/tmp/cg-machine-folders";
+
 impl People {
     /// Make them, and start a server of SSH.
     #[track_caller]
@@ -92,7 +96,7 @@ impl People {
         run(&["chage", "--expiredate", "2020-01-01", "eva"]).ok();
         std::fs::write(
             RULES,
-            "alice ALL=(ALL:ALL) ALL\nfay ALL=(root) /usr/bin/id\n",
+            "alice ALL=(ALL:ALL) ALL\nfay ALL=(root) /usr/bin/id\ngil elsewhere=(ALL:ALL) ALL\n",
         )
         .expect("sudo's rules");
         std::fs::set_permissions(RULES, std::fs::Permissions::from_mode(0o440)).expect("its mode");
@@ -214,8 +218,8 @@ impl People {
 
     /// A folder with a name, where everybody may be.
     pub fn folder(&self, name: &str) -> PathBuf {
-        let path = Path::new("/var/tmp").join(name);
-        let _ = std::fs::create_dir(&path);
+        let path = Path::new(FOLDERS).join(name);
+        std::fs::create_dir_all(&path).expect("a folder");
         path
     }
 
@@ -231,6 +235,7 @@ impl People {
         let _ = run(&["systemctl", "stop", SERVER]);
         let _ = run(&["systemctl", "reset-failed", SERVER]);
         let _ = std::fs::remove_file(RULES);
+        let _ = std::fs::remove_dir_all(FOLDERS);
         for who in PEOPLE {
             let _ = run(&["userdel", "--remove", "--force", who]);
         }
