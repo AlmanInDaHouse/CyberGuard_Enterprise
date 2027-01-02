@@ -480,6 +480,45 @@ fn linux_ac_006_other_lines_give_nothing() {
     }
 }
 
+/// An account may have a name that begins as those of PAM's modules, and
+/// classic sudo writes no space before one of eight letters or more. What a
+/// module writes is passed over, whatever it says.
+#[test]
+fn linux_ac_006_an_account_called_as_a_module_of_pams() {
+    let mut bench = Bench::new();
+    let accounts = format!("{PASSWD}pam_jones:x:1004:1004::/home/pam_jones:/bin/bash\n");
+    std::fs::write(&bench.passwd, accounts).expect("the accounts");
+    for path in [NOBLE.sudo, RESOLUTE.sudo] {
+        let before = bench.counts();
+        let told = bench.all(&[
+            "pam_jones : user NOT in sudoers ; PWD=/tmp ; USER=root ; COMMAND=/usr/bin/true",
+            "pam_jones : command not allowed ; PWD=/tmp/pam_x(y ; USER=bob ; COMMAND=/bin/true",
+            "pam_jones : TTY=pts/0 ; PWD=/tmp ; USER=root ; COMMAND=/usr/bin/true",
+            "pam_unix(sudo:session): session opened for user root(uid=0) by pam_jones(uid=1004)",
+            "pam_krb5(sudo:auth): pam_jones : user NOT in sudoers ; PWD=/ ; USER=root ; \
+             COMMAND=/usr/bin/true",
+            "pam_krb5(sudo:auth): pam_jones : TTY=pts/0 ; PWD=/tmp ; USER=root ;",
+        ]
+        .map(|message| Entry::new(path, "sudo", 1004, PID, message)));
+        assert_eq!(
+            told,
+            [
+                sudo("pam_jones", "1004", "root", ACCEPTED),
+                sudo("pam_jones", "1004", "root", NOT_ALLOWED),
+                sudo("pam_jones", "1004", "bob", NOT_ALLOWED),
+            ]
+        );
+        assert_eq!(
+            bench.counts(),
+            Counts {
+                sudo_accepted: before.sudo_accepted + 1,
+                sudo_sessions: before.sudo_sessions + 1,
+                ..before
+            }
+        );
+    }
+}
+
 /// A line that begins as a form of the table and does not match it whole is
 /// counted as not read: that is how an update that changes a line is seen.
 #[test]
