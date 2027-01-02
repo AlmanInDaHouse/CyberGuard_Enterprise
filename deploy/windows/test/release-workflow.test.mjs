@@ -1,9 +1,10 @@
 // SPEC-024 Amendment 2026-11-14, points 1, 5, 6 and 7, with the Amendment 2026-11-19, point 11
 // (cg-setup.exe an asset of its own) and SPEC-029 §Data contracts §1 (the Windows notices, an
-// asset of their own) and §4 (the image-sources asset): what release.yml itself must hold, read
-// from its text. Its nine payload assets in SHA256SUMS and in the publish step; each job's
+// asset of their own) and §4 (the image-sources asset), and SPEC-043 §Operational §10, point 5 (the
+// package for Linux and its notices): what release.yml itself must hold, read
+// from its text. Its eleven payload assets in SHA256SUMS and in the publish step; each job's
 // permissions; each job that pushes or attests waiting for the licence check, directly or through
-// another job; the images job, and the bundle after it, waiting for the agent job (Amendment
+// another job; the images job, and the bundle after it, waiting for the agent's two jobs (Amendment
 // 2026-11-17, point 2); no step passing the MSI's test-build define, using an action outside the list it
 // may use or one not pinned by its commit, or naming a cache, and Rust installed through rustup
 // before the build; the Windows assets made by the script package-ci's dry run runs, into the same
@@ -76,6 +77,7 @@ test("each job of release.yml has the permissions it uses alone", () => {
     licences: ["contents: read"],
     images: ["contents: read", "packages: write", "id-token: write", "attestations: write"],
     agent: ["contents: read", "id-token: write", "attestations: write"],
+    "agent-linux": ["contents: read", "id-token: write", "attestations: write"],
     bundle: ["contents: read", "id-token: write", "attestations: write"],
     publish: ["contents: write"],
   };
@@ -94,17 +96,20 @@ test("each job that pushes, attests or publishes waits for the licence check", (
 
 // SPEC-024 Amendment 2026-11-17, point 2 (debt #162): a failed Windows build leaves no image
 // pushed or attested and no bundle attested, so the images job, and the bundle after it, wait
-// for the agent job.
+// for the agent job; and for the same reason for the one of its package for Linux.
 function orderProblems(all) {
-  return ["images", "bundle"].filter((name) => !dependsOn(all, name, "agent")).map((name) => `${name} does not wait for the agent job`);
+  return ["agent", "agent-linux"].flatMap((target) =>
+    ["images", "bundle"].filter((name) => !dependsOn(all, name, target)).map((name) => `${name} does not wait for the ${target} job`),
+  );
 }
 
-test("the images job, and the bundle after it, wait for the agent job", () => {
+test("the images job, and the bundle after it, wait for the agent's two jobs", () => {
   assert.deepEqual(orderProblems(releaseJobs), []);
-  const images = "  images:\n    name: The five images, pushed and attested\n    needs: [licences, agent]\n";
-  assert.ok(release.includes(images), "the images job needs the licence check and the agent job");
-  const alongside = jobs(release.replace(images, () => images.replace("[licences, agent]", "licences")));
-  assert.deepEqual(orderProblems(alongside), ["images does not wait for the agent job", "bundle does not wait for the agent job"]);
+  const images = "  images:\n    name: The five images, pushed and attested\n    needs: [licences, agent, agent-linux]\n";
+  assert.ok(release.includes(images), "the images job needs the licence check and the agent's two jobs");
+  const alongside = (needs) => orderProblems(jobs(release.replace(images, () => images.replace("[licences, agent, agent-linux]", needs))));
+  assert.deepEqual(alongside("[licences, agent-linux]"), ["images does not wait for the agent job", "bundle does not wait for the agent job"]);
+  assert.deepEqual(alongside("[licences, agent]"), ["images does not wait for the agent-linux job", "bundle does not wait for the agent-linux job"]);
 });
 
 test("the agent job makes the Windows assets with the dry run's script, then attests and keeps them", () => {
@@ -121,7 +126,7 @@ test("the agent job makes the Windows assets with the dry run's script, then att
   assert.match(workflow("package-ci.yml"), /node \.github\/scripts\/release-windows\.mjs build --version "\$CG_FIXTURE_VERSION"/);
 });
 
-test("the release publishes nine payload assets, each in SHA256SUMS, and SHA256SUMS", () => {
+test("the release publishes eleven payload assets, each in SHA256SUMS, and SHA256SUMS", () => {
   const publish = releaseJobs.get("publish").text.join("\n");
   for (const asset of [
     '"cyberguard-deploy-$V.tar.gz"',
@@ -133,15 +138,17 @@ test("the release publishes nine payload assets, each in SHA256SUMS, and SHA256S
     '"licences-$V.md"',
     '"${SOURCES[0]}"',
     '"cyberguard-image-sources-$V.tar"',
+    '"cyberguard-agent_${V}_amd64.deb"',
+    '"cyberguard-agent-$V-amd64-third-party-notices.txt"',
   ]) {
     assert.ok(publish.includes(asset), asset);
   }
   assert.match(publish, /SOURCES=\(wix-\*-source\.tar\.gz\)\n\s+test "\$\{#SOURCES\[@\]\}" -eq 1/, "one source archive");
   assert.match(publish, /sha256sum "\$\{ASSETS\[@\]\}" > SHA256SUMS/);
   assert.match(publish, /"\$\{ASSETS\[@\]\}" SHA256SUMS\s*$/);
-  // Nine names in the ASSETS array.
+  // Eleven names in the ASSETS array.
   const array = /ASSETS=\(([\s\S]*?)\)\n/.exec(publish)?.[1] ?? "";
-  assert.equal(array.match(/"[^"]+"/g)?.length, 9, array);
+  assert.equal(array.match(/"[^"]+"/g)?.length, 11, array);
 });
 
 /** The actions a release job may use, each pinned by its commit's SHA. */
@@ -285,7 +292,7 @@ test("the release build cannot mint an OIDC token, and the licence report is fet
   assert.match(licencesPathProblems(agentJob.replace("path: ${{ runner.temp }}/licences", "path: assets/licences")).join(), /downloaded to assets\/licences/);
 });
 
-test("the release's notes name its nine assets and SHA256SUMS, and the dry run builds into the same relative directory", () => {
+test("the release's notes name its eleven assets and SHA256SUMS, and the dry run builds into the same relative directory", () => {
   const publish = releaseJobs.get("publish").text.join("\n");
   const notes = /--notes "([^"\\]*(?:\\.[^"\\]*)*)"/.exec(publish)?.[1] ?? "";
   for (const asset of [
@@ -298,6 +305,8 @@ test("the release's notes name its nine assets and SHA256SUMS, and the dry run b
     "licences-$V.md",
     "${SOURCES[0]}",
     "cyberguard-image-sources-$V.tar",
+    "cyberguard-agent_${V}_amd64.deb",
+    "cyberguard-agent-$V-amd64-third-party-notices.txt",
     "SHA256SUMS",
   ]) {
     assert.ok(notes.includes(asset), `the notes name ${asset}: ${notes}`);

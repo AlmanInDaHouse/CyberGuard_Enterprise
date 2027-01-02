@@ -12,12 +12,20 @@ name: package-ci
 # Amendment 2026-11-14, point 6), so release.yml and every script the release runs are too. The
 # bundle job's scenarios run in shards (the Amendment 2026-12-05), so the shards' runner and gate,
 # .github/ci/test-shards.mjs, and the bundle's manifest are too.
+#
+# The last two jobs are of the agent's package for Linux (SPEC-043 §Operational §10, point 4, and its
+# Harness): one builds it by the recipe, and the other installs it on a runner of each system. They
+# are why the workflow also runs every Monday on main: they install the system's OpenSSH and sudo at
+# their last update, whose lines the agent reads, and an update that changes one shows there. The
+# jobs for Windows run then too: the gate of the setup's shards runs whatever they concluded, and
+# fails without them.
 
 on:
   push:
     branches: [main]
     paths:
       - "deploy/windows/**"
+      - "deploy/linux/**"
       - "agent/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -31,6 +39,7 @@ on:
   pull_request:
     paths:
       - "deploy/windows/**"
+      - "deploy/linux/**"
       - "agent/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -41,6 +50,9 @@ on:
       - ".github/workflows/release.yml"
       - ".github/ci/test-shards.mjs"
       - ".github/ci/shards/package_bundle_host.json"
+  schedule:
+    # Mondays, 07:11 UTC.
+    - cron: "11 7 * * 1"
 
 permissions:
   contents: read
@@ -484,3 +496,100 @@ jobs:
           cargo build --locked -p cg-agent -p cg-setup
           node deploy/windows/test/release-check-matrix.mjs "$GITHUB_WORKSPACE/assets/cg-agent-$V-x86_64-pc-windows-msvc.exe" \
             "$RUNNER_TEMP/release-work/cg-setup.exe" "$V" target/debug/cg-agent.exe target/debug/cg-setup.exe
+
+  # SPEC-043 linux_ac_012, [B]: the package by the recipe that the release takes, twice: as the one
+  # that is built from a commit of main, and as a release's, which is later. Then what put it together
+  # and its notices are tested, and the release's own check is run on the second and is seen refusing
+  # what is not it. Nothing is attested or published.
+  linux-package:
+    name: The agent's package for Linux, built and checked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # The fixture release version, as the release takes it from its tag.
+      CG_FIXTURE_VERSION: "1.2.3"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Build the package, from the commit and as a release
+        run: |
+          set -eu
+          DATE="$(git show -s --format=%ct HEAD)"
+          docker build -f deploy/linux/recipe/Dockerfile --target package --output commit \
+            --build-arg SOURCE_DATE_EPOCH="$DATE" --build-arg CG_COMMIT="$(git rev-parse HEAD)" .
+          docker build -f deploy/linux/recipe/Dockerfile --target package --output release \
+            --build-arg SOURCE_DATE_EPOCH="$DATE" --build-arg CG_RELEASE_VERSION="$CG_FIXTURE_VERSION" .
+          sha256sum commit/* release/*
+
+      # The notices are read against cargo's own list, with the toolchain rust-toolchain.toml pins.
+      - name: The package's tests
+        run: |
+          set -eu
+          rustup toolchain install
+          export CG_REQUIRE_PACKAGE=1
+          export CG_TEST_RELEASE="$PWD/release" CG_TEST_RELEASE_VERSION="$CG_FIXTURE_VERSION"
+          export CG_TEST_NOTICES="$PWD/release/cyberguard-agent-$CG_FIXTURE_VERSION-amd64-third-party-notices.txt"
+          node --test "deploy/linux/test/*.test.mjs"
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages-attempt-${{ github.run_attempt }}
+          path: |
+            commit/*.deb
+            release/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  # SPEC-043 linux_ac_011 and linux_ac_012, and the [M] halves of linux_ac_002, 003 and 004: the
+  # package installed on this disposable machine with systemd, its OpenSSH and its sudos, by tests that
+  # build only with cg-agent's test-only `machine-tests` feature, here alone, and fail without acting
+  # anywhere else but in the container of deploy/linux/test. They are root's, one at a time.
+  linux-machine:
+    name: The agent's package on ${{ matrix.system }}
+    needs: linux-package
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 60
+    strategy:
+      # Each system to its end, so that each leaves its evidence.
+      fail-fast: false
+      matrix:
+        system: ["ubuntu-24.04", "ubuntu-26.04"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain (reads rust-toolchain.toml)
+        # v1.17.0, by its commit.
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          rustflags: ""
+          # Saved only by a push to main whose job succeeded; restored everywhere.
+          cache-on-failure: "false"
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: The packages of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packages
+
+      # `[evidence]` lines: what linux_ac_011 measures of the processor and the memory.
+      - name: "cargo test, the package on this machine (machine-tests)"
+        run: |
+          set -eu
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sudo env GITHUB_ACTIONS=$GITHUB_ACTIONS \
+            RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT CG_TEST_DEB=$(ls "$RUNNER_TEMP"/packages/commit/*.deb) \
+            CG_TEST_DEB_NEXT=$(ls "$RUNNER_TEMP"/packages/release/*.deb)"
+          cargo test -p cg-agent --features machine-tests --no-fail-fast --test linux_ac_011_machine --test linux_ac_012_package -- --test-threads=1 --nocapture

@@ -28,6 +28,12 @@ scm-tests = []
 # development host and never in the elevated gate. No code of the library or
 # the executable reads this feature.
 response-tests = []
+# Test-only (SPEC-043, Harness): enables the test targets that install the
+# agent's package on a real system, make accounts and end services, as root.
+# They run in package-ci, on disposable GitHub-hosted runners, and in the
+# container of `deploy/linux/test`. Anywhere else they fail before they do
+# anything. No code of the library or the executable reads this feature.
+machine-tests = []
 
 [[test]]
 name = "install_ac_007_service"
@@ -64,6 +70,14 @@ required-features = ["response-tests"]
 [[test]]
 name = "response_ac_018_wsl_on_a_runner"
 required-features = ["response-tests"]
+
+[[test]]
+name = "linux_ac_011_machine"
+required-features = ["machine-tests"]
+
+[[test]]
+name = "linux_ac_012_package"
+required-features = ["machine-tests"]
 
 # --- Runtime dependencies ---
 #
