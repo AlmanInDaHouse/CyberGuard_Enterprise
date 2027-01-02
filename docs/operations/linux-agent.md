@@ -30,7 +30,7 @@ What the agent sends is data about people: who entered, from where, when, and wh
 
 ## What the server needs
 
-- Ubuntu 24.04 LTS or 26.04 LTS on x86-64, on a physical or a virtual machine and not in a container. The package needs systemd 255 or later, which both have, and no other package.
+- Ubuntu 24.04 LTS or 26.04 LTS on x86-64, on a physical or a virtual machine and not in a container. The package needs systemd 255.4 or later, which both have, and no other package.
 - OpenSSH and sudo as Ubuntu brings them, whichever of its sudos is in use, with SSH at its default level of detail or a higher one and `pam_unix` in sudo's sessions.
 - An account that may use sudo, and bash.
 - A route to the CyberGuard server's two ports for agents, 8444 and 8443 unless its `.env` sets others, by a name of its `CG_AGENT_SERVER_NAMES` ([install.md](install.md#names-ports-and-the-firewall)). The agent opens no port.
@@ -196,7 +196,7 @@ Upgrade the CyberGuard server first ([upgrade.md](upgrade.md#upgrading-to-a-newe
 sudo apt install ./cyberguard-agent_<version>_amd64.deb
 ```
 
-It keeps the identity and the configuration, and asks nothing. A running agent is stopped for seconds, whose logons are not told, and started again as the same agent; a stopped one stays stopped. Check that `agent starting` names the newer version ([See that it works](#see-that-it-works)).
+It keeps the identity and the configuration, and asks nothing. A running agent is stopped for seconds, whose logons are not told, and started again as the same agent; a stopped one stays stopped. Check that `agent starting` names the newer version ([See that it works](#see-that-it-works)). When `apt` prints `Job for cg-agent.service failed`, the newer package is installed and its agent did not start: [the table of codes](#when-it-ends-with-a-code) says why.
 
 Nothing upgrades it by itself, and this document gives no way back to an older version.
 

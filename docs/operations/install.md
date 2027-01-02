@@ -74,7 +74,7 @@ From the release `v<version>` on the repository's releases page, `https://github
 - `cg-agent-<version>-x86_64-pc-windows-msvc.exe`, the agent's executable, which the setup carries: its line in `SHA256SUMS` is the digest the installed agent is checked against;
 - `SHA256SUMS`, the SHA-256 of the release's eleven payload assets, in `sha256sum`'s format.
 
-The release also carries the agent's package for a Linux server, `cyberguard-agent_<version>_amd64.deb`, which [linux-agent.md](linux-agent.md) installs, with its third-party notices (SPEC-043); `licences-<version>.md`, the licence report of its dependencies, with the
+The release also carries the agent's package for a Linux server, `cyberguard-agent_<version>_amd64.deb`, which [linux-agent.md](linux-agent.md) installs, and its third-party notices, `cyberguard-agent-<version>-amd64-third-party-notices.txt`, byte-identical to the `copyright` that it installs (SPEC-043); `licences-<version>.md`, the licence report of its dependencies, with the
 notices and MS-RL's text of the WiX files the setup carries; `cyberguard-agent-<version>-x64.msi`,
 the MSI the setup carries, published to be verified and not as a way to install: run on its own, it refuses to
 install (1603), and only the setup installs it with the agent's configuration and starts the service;

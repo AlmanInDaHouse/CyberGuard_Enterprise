@@ -134,7 +134,7 @@ Act, which cannot be excluded by contract; counsel to word.]
 ## 7. Support, updates and security fixes
 
 - **Updates.** The Vendor publishes releases as GitHub Releases with `SHA256SUMS` and
-  build-provenance attestations (`.github/workflows/release.yml:338-345`;
+  build-provenance attestations (`.github/workflows/release.yml:382-390`;
   `docs/operations/install.md:92-107`). The Agent does not update itself: the Customer runs the
   newer setup on each endpoint (`docs/operations/upgrade.md:378-380`), and upgrades the Server as
   `docs/operations/upgrade.md` says.

@@ -324,11 +324,11 @@ datum by datum, is in [data-inventory.md](data-inventory.md#what-leaves-for-the-
 | Control | State at this commit | Basis |
 |---|---|---|
 | Dependency audit | `pnpm audit` over production dependencies fails on moderate or worse, over every dependency on critical; `cargo audit` fails on any vulnerability; the Windows package's NuGet pins are checked against NuGet's feed; on each change and every Monday | `docs/security/dependency-review.md:11-40`; `.github/workflows/dependency-audit.yml:51-53` |
-| Licences | The production pnpm dependencies, the agent's runtime crates and the setup's NuGet pins against an allowlist, in CI and in the release | `.github/scripts/check-licences.mjs`; `.github/workflows/release.yml:60-96` |
+| Licences | The production pnpm dependencies, the agent's runtime crates and the setup's NuGet pins against an allowlist, in CI and in the release | `.github/scripts/check-licences.mjs`; `.github/workflows/release.yml:62-98` |
 | Actions | Every third-party action of every workflow pinned by commit SHA | debt #113 closed (`docs/debts.md`, *Closed*) |
 | Base images | Pinned by digest; the bundle names every image by digest | `docs/adr/0022-single-node-production-deployment.md:66`, `:154` |
-| Images | Built in CI for linux/amd64 with BuildKit's SBOM and provenance attestations, pushed to GHCR, and attested | `.github/workflows/release.yml:9-11`, `:99-207` |
-| Agent's assets | For Windows, the agent's executable, `cg-setup`, the MSI and the setup built on a pinned runner, checked against each other; for Linux, the package, built by one recipe in a container with the pinned toolchain; each attested, and listed with the other assets in `SHA256SUMS` | `.github/workflows/release.yml:209-269`, `:345`; `docs/security/threat-model.md:461`; SPEC-043 §Operational §10 |
+| Images | Built in CI for linux/amd64 with BuildKit's SBOM and provenance attestations, pushed to GHCR, and attested | `.github/workflows/release.yml:10-12`, `:101-209` |
+| Agent's assets | For Windows, the agent's executable, `cg-setup`, the MSI and the setup built on a pinned runner, checked against each other; for Linux, the package, built by one recipe in a container with the pinned toolchain; each attested, and listed with the other assets in `SHA256SUMS` | `.github/workflows/release.yml:211-313`, `:390`; `docs/security/threat-model.md:461`; SPEC-043 §Operational §10 |
 | WiX | The tool and its packages pinned at one release and checked against recorded SHA-512 hashes before use | `docs/security/threat-model.md:463`, `:468`; `docs/security/dependency-review.md:104` |
 | Third-party notices and corresponding source | In each image, in the MSI and the setup, and as release assets; the package for Linux carries its own notices | SPEC-029; SPEC-043 §Operational §10 |
 | Release guard | A repository ruleset freezes version tags until the owner approves a release | `docs/security/release-protection.md:9-39` |
