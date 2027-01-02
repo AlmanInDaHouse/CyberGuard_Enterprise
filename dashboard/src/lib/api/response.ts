@@ -131,14 +131,22 @@ const REFUSALS: Readonly<Record<string, string>> = {
     "The order could not be recorded, or the server does not know whether it was. Look at the orders before you order it again.",
 };
 
-export function refusalText(code: string): string {
+/** The same code for an agent that enrolled as `linux`, which takes no order in any version (ADR-0025
+ *  §8): the words above would send the reader to upgrade it. */
+const NO_CHANNEL_ON_LINUX = "The agent of a Linux server takes no orders.";
+
+/** Why, in words; `agent` is the one that was not ordered, where the page knows it. */
+export function refusalText(code: string, agent?: Pick<AgentItem, "enrolled_platform">): string {
+  if (code === "no_channel" && agent?.enrolled_platform === "linux") return NO_CHANNEL_ON_LINUX;
   return REFUSALS[code] ?? "The server did not take the order.";
 }
 
 /** Why an agent's host takes no order now, or null when it does. */
-export function whyNoOrders(agent: Pick<AgentItem, "revoked_at" | "response">): string | null {
+export function whyNoOrders(
+  agent: Pick<AgentItem, "revoked_at" | "response" | "enrolled_platform">,
+): string | null {
   if (agent.revoked_at !== null) return refusalText("agent_revoked");
-  return agent.response.status === "ready" ? null : refusalText(agent.response.status);
+  return agent.response.status === "ready" ? null : refusalText(agent.response.status, agent);
 }
 
 /** A process's start, as the incident's events and the explorer's both have it. */

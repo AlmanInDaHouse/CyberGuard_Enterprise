@@ -127,7 +127,7 @@ function Answer({
   items: HostItem[];
   onClose: () => void;
 }) {
-  const names = new Map(hosts.map((h) => [h.agent_id, nameOf(h)]));
+  const known = new Map(hosts.map((h) => [h.agent_id, h]));
   const ordered = items.filter((i) => i.refused === null);
   const sorted = [...items.filter((i) => i.refused !== null), ...ordered];
   return (
@@ -139,6 +139,7 @@ function Answer({
       <ul className="flex flex-col gap-1.5">
         {sorted.map((item) => {
           const refused = item.refused;
+          const host = known.get(item.agent_id);
           const Glyph = refused === null ? CircleCheck : CircleSlash;
           return (
             <li
@@ -152,14 +153,14 @@ function Answer({
             >
               <Glyph aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.25} />
               <span>
-                <HostName>{names.get(item.agent_id) ?? item.agent_id}</HostName>
+                <HostName>{host ? nameOf(host) : item.agent_id}</HostName>
                 {refused === null ? (
                   <>
                     {": Ordered. It waits for the host until "}
                     <Timestamp value={item.order?.expires_at ?? "—"} />.
                   </>
                 ) : (
-                  `: ${refused === "unavailable" ? "" : "Not ordered. "}${refusalText(refused)}`
+                  `: ${refused === "unavailable" ? "" : "Not ordered. "}${refusalText(refused, host)}`
                 )}
               </span>
             </li>
