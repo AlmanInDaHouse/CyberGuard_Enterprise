@@ -153,9 +153,10 @@ test("a pins file with nothing carried fails the command; the repository's pins 
     const pnpm = { MIT: [{ name: "left-pad", versions: ["1.3.0"], license: "MIT" }] };
     writeFileSync(join(dir, "pnpm.json"), JSON.stringify(pnpm));
     writeFileSync(join(dir, "cargo.json"), JSON.stringify(workspaceMetadata()));
+    writeFileSync(join(dir, "linux.json"), JSON.stringify(workspaceMetadata()));
     writeFileSync(join(dir, "pins.json"), JSON.stringify({ packages: [{ id: "wix", version: "7.0.1", carried: false }] }));
     const script = join(REPO, ".github", "scripts", "check-licences.mjs");
-    const base = [script, "--pnpm", join(dir, "pnpm.json"), "--cargo", join(dir, "cargo.json")];
+    const base = [script, "--pnpm", join(dir, "pnpm.json"), "--cargo", join(dir, "cargo.json"), "--cargo-linux", join(dir, "linux.json")];
     const r = spawnSync(process.execPath, [...base, "--nuget", join(dir, "pins.json")], { encoding: "utf8" });
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stderr, /no nuget packages read/);

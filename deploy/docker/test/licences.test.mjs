@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { admitted, cargoPackages, pnpmPackages, refused } from "../../../.github/scripts/check-licences.mjs";
+import { admitted, cargoPackages, LINUX_ROOTS, pnpmPackages, refused } from "../../../.github/scripts/check-licences.mjs";
 import { REPO, run } from "./lib.mjs";
 
 const ALLOWED = new Set(["MIT", "Apache-2.0", "BSD-3-Clause"]);
@@ -45,6 +45,8 @@ test("the agent's and the setup's crates are their normal dependencies, transiti
     },
   };
   assert.deepEqual(cargoPackages(json).map((p) => p.name).sort(), ["pem", "serde", "serde_derive"]);
+  // On Linux there is no setup (SPEC-043 §Operational §10, point 6).
+  assert.deepEqual(cargoPackages(json, LINUX_ROOTS).map((p) => p.name).sort(), ["serde", "serde_derive"]);
 });
 
 test("a package the allowlist names is admitted under its licence too, and under no other outside the list", () => {
@@ -103,21 +105,48 @@ test("the checker fails on a fixture with a licence outside the list, naming the
         ],
       },
     };
+    // What the agent takes for Linux: the same crate, and one that Windows has not.
+    const linux = {
+      packages: [
+        { id: "cg-agent 0.1.0", name: "cg-agent", version: "0.1.0", license: "Apache-2.0" },
+        { id: "agpl-crate 0.3.0", name: "agpl-crate", version: "0.3.0", license: "AGPL-3.0-only" },
+        { id: "inotify-thing 0.2.0", name: "inotify-thing", version: "0.2.0", license: "LGPL-2.1-only" },
+      ],
+      resolve: {
+        nodes: [
+          {
+            id: "cg-agent 0.1.0",
+            deps: ["agpl-crate 0.3.0", "inotify-thing 0.2.0"].map((pkg) => ({ pkg, dep_kinds: [{ kind: null, target: "cfg(unix)" }] })),
+          },
+          { id: "agpl-crate 0.3.0", deps: [] },
+          { id: "inotify-thing 0.2.0", deps: [] },
+        ],
+      },
+    };
     writeFileSync(join(dir, "pnpm.json"), JSON.stringify(pnpm));
     writeFileSync(join(dir, "cargo.json"), JSON.stringify(cargo));
-    const r = run(process.execPath, [join(REPO, ".github", "scripts", "check-licences.mjs"), "--pnpm", join(dir, "pnpm.json"), "--cargo", join(dir, "cargo.json"), "--report", join(dir, "report.md")]);
+    writeFileSync(join(dir, "linux.json"), JSON.stringify(linux));
+    const both = ["--cargo", join(dir, "cargo.json"), "--cargo-linux", join(dir, "linux.json")];
+    const r = run(process.execPath, [join(REPO, ".github", "scripts", "check-licences.mjs"), "--pnpm", join(dir, "pnpm.json"), ...both, "--report", join(dir, "report.md")]);
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stderr, /licence not admitted: npm copyleft-thing@2\.0\.0: GPL-3\.0-only/);
     assert.match(r.stderr, /licence not admitted: crate agpl-crate@0\.3\.0: AGPL-3\.0-only/);
+    assert.match(r.stderr, /licence not admitted: crate inotify-thing@0\.2\.0: LGPL-2\.1-only/);
+    assert.equal(r.stderr.split("agpl-crate@0.3.0").length, 2, "a crate of both systems, once");
     assert.doesNotMatch(r.stderr, /left-pad/);
     // An input that yields no package of an ecosystem fails rather than passes.
     writeFileSync(join(dir, "none.json"), "{}");
-    const none = run(process.execPath, [join(REPO, ".github", "scripts", "check-licences.mjs"), "--pnpm", join(dir, "none.json"), "--cargo", join(dir, "cargo.json")]);
+    const none = run(process.execPath, [join(REPO, ".github", "scripts", "check-licences.mjs"), "--pnpm", join(dir, "none.json"), ...both]);
     assert.equal(none.status, 1);
     assert.match(none.stderr, /no npm packages read/);
+    writeFileSync(join(dir, "linux.json"), JSON.stringify({ ...linux, resolve: { nodes: [] } }));
+    const noLinux = run(process.execPath, [join(REPO, ".github", "scripts", "check-licences.mjs"), "--pnpm", join(dir, "pnpm.json"), ...both]);
+    assert.equal(noLinux.status, 1);
+    assert.match(noLinux.stderr, /no crates for Linux read/);
     const report = readFileSync(join(dir, "report.md"), "utf8");
     assert.ok(report.includes("| npm | left-pad | 1.3.0 | MIT |"), report);
     assert.ok(report.includes("| crate | agpl-crate | 0.3.0 | AGPL-3.0-only |"), report);
+    assert.ok(report.includes("| crate | inotify-thing | 0.2.0 | LGPL-2.1-only |"), report);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

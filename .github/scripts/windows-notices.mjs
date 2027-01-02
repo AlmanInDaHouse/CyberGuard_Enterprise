@@ -17,7 +17,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_TARGET, runtimeCrates } from "./check-licences.mjs";
+import { AGENT_ROOTS, AGENT_TARGET, runtimeCrates } from "./check-licences.mjs";
 import { BURN_ENTRY, defaultPackagesFolder, noticesAssetName, readPinnedPackage, readVersionInfo } from "./release-windows.mjs";
 
 export { noticesAssetName };
@@ -116,6 +116,72 @@ const rule = (title) => `${"=".repeat(78)}${NL}${title}${NL}${"=".repeat(78)}`;
 const textHeading = (id) => `---------- [${id}] ----------`;
 
 /**
+ * A file of notices as it is written, for Windows and for Linux (linux-notices.mjs). Each text that
+ * `refer` is given is numbered once, where it is first carried, as [Tn], and named by that number
+ * everywhere else; `give` writes the ones that are new since the last.
+ */
+export class NoticesWriter {
+  #ids = new Map();
+  #fresh = [];
+  #lines = [];
+
+  write(...lines) {
+    this.#lines.push(...lines);
+  }
+
+  section(title) {
+    this.write("", rule(title), "");
+  }
+
+  refer(text) {
+    let id = this.#ids.get(text);
+    if (id === undefined) {
+      id = `T${this.#ids.size + 1}`;
+      this.#ids.set(text, id);
+      this.#fresh.push([id, text]);
+    }
+    return `[${id}]`;
+  }
+
+  give() {
+    for (const [id, text] of this.#fresh) this.write("", textHeading(id), text.replace(/\n+$/, ""));
+    this.#fresh = [];
+  }
+
+  /** CyberGuard's own `licence` and `notice`. */
+  cyberguard({ licence, notice }) {
+    this.section("1. CyberGuard");
+    this.write("CyberGuard's LICENSE:", "", licence.replace(/\n+$/, ""), "", "CyberGuard's NOTICE:", "", notice.replace(/\n+$/, ""));
+  }
+
+  /** The `crates` of the executables, each with its files, and their texts. */
+  crates(title, crates) {
+    this.section(title);
+    this.write(`${crates.length} crates, each with its declared licence and its licence and notice files:`, "");
+    const sorted = [...crates].sort((a, b) => (a.name !== b.name ? (a.name < b.name ? -1 : 1) : compareVersions(a.version, b.version)));
+    for (const c of sorted) this.write(`${c.name} ${c.version} (${c.licence}): ${c.files.map((f) => `${f.name} ${this.refer(f.text)}`).join(", ")}`);
+    this.give();
+  }
+
+  /** The standard library of the toolchain. `built` says what is built with it, up to "The toolchain's". */
+  rust(title, built, rust) {
+    this.section(title);
+    this.write(built, "COPYRIGHT-library.html reads:", "");
+    for (const part of rust.copyright) {
+      if (part.text !== undefined) this.write(this.refer(part.text), "");
+      else if (part.prose !== "") this.write(part.prose, "");
+    }
+    this.write("The licences' texts the toolchain carries (share/doc/rust/licenses):", "");
+    for (const l of rust.licences) this.write(`${l.name} ${this.refer(l.text)}`);
+    this.give();
+  }
+
+  text() {
+    return this.#lines.join(NL);
+  }
+}
+
+/**
  * The file, from its inputs: `crates` ({ name, version, licence, files: [{ name, text }] }),
  * `rust` ({ version, copyright: copyrightParts, licences: [{ name, text }] }), `wix` ({ release,
  * commit, licence, eula, engine: { CompanyName, ... }, archive }), CyberGuard's `licence` and
@@ -123,22 +189,8 @@ const textHeading = (id) => `---------- [${id}] ----------`;
  * carried, as [Tn], and referred to by that name everywhere else.
  */
 export function windowsNotices({ version, licence, notice, crates, rust, wix }) {
-  const ids = new Map();
-  const ref = (text) => {
-    let id = ids.get(text);
-    const fresh = id === undefined;
-    if (fresh) {
-      id = `T${ids.size + 1}`;
-      ids.set(text, id);
-    }
-    return { id, fresh };
-  };
-  const out = [];
-  const texts = (fresh) => {
-    for (const [id, text] of fresh) out.push("", textHeading(id), text.replace(/\n+$/, ""));
-  };
-
-  out.push(
+  const out = new NoticesWriter();
+  out.write(
     `CyberGuard ${version}: third-party notices for the Windows binaries`,
     "",
     `This file names the third-party software that cg-agent.exe, cg-setup.exe, the agent's MSI and its`,
@@ -147,63 +199,17 @@ export function windowsNotices({ version, licence, notice, crates, rust, wix }) 
     `the setup carries it inside its MSI, and the release publishes it as`,
     `${noticesAssetName(version)}. A text carried by more than one component is given once, as`,
     "[Tn], and referred to by that name.",
-    "",
-    rule("1. CyberGuard"),
-    "",
-    "CyberGuard's LICENSE:",
-    "",
-    licence.replace(/\n+$/, ""),
-    "",
-    "CyberGuard's NOTICE:",
-    "",
-    notice.replace(/\n+$/, ""),
-    "",
-    rule("2. Rust crates in cg-agent.exe and cg-setup.exe"),
-    "",
-    `${crates.length} crates, each with its declared licence and its licence and notice files:`,
-    "",
   );
-  const sorted = [...crates].sort((a, b) => (a.name !== b.name ? (a.name < b.name ? -1 : 1) : compareVersions(a.version, b.version)));
-  const fresh = [];
-  for (const c of sorted) {
-    const files = c.files.map((f) => {
-      const r = ref(f.text);
-      if (r.fresh) fresh.push([r.id, f.text]);
-      return `${f.name} [${r.id}]`;
-    });
-    out.push(`${c.name} ${c.version} (${c.licence}): ${files.join(", ")}`);
-  }
-  texts(fresh);
-
-  out.push("", rule("3. The Rust standard library"), "", `cg-agent.exe and cg-setup.exe are built with Rust ${rust.version}, whose standard library they carry. The toolchain's`);
-  out.push("COPYRIGHT-library.html reads:", "");
-  const rustFresh = [];
-  for (const part of rust.copyright) {
-    if (part.prose !== undefined) {
-      if (part.prose !== "") out.push(part.prose, "");
-      continue;
-    }
-    const r = ref(part.text);
-    if (r.fresh) rustFresh.push([r.id, part.text]);
-    out.push(`[${r.id}]`, "");
-  }
-  out.push("The licences' texts the toolchain carries (share/doc/rust/licenses):", "");
-  for (const l of rust.licences) {
-    const r = ref(l.text);
-    if (r.fresh) rustFresh.push([r.id, l.text]);
-    out.push(`${l.name} [${r.id}]`);
-  }
-  texts(rustFresh);
-
-  out.push(
-    "",
-    rule("4. The C runtime"),
-    "",
+  out.cyberguard({ licence, notice });
+  out.crates("2. Rust crates in cg-agent.exe and cg-setup.exe", crates);
+  out.rust("3. The Rust standard library", `cg-agent.exe and cg-setup.exe are built with Rust ${rust.version}, whose standard library they carry. The toolchain's`, rust);
+  out.section("4. The C runtime");
+  out.write(
     "cg-agent.exe and cg-setup.exe link Microsoft's Visual C++ runtime statically (.cargo/config.toml).",
     "It is distributed under the terms of the Microsoft Visual Studio licence for distributable code.",
-    "",
-    rule("5. WiX Toolset"),
-    "",
+  );
+  out.section("5. WiX Toolset");
+  out.write(
     `The setup, cyberguard-agent-${version}-x64-setup.exe, is built with WiX Toolset ${wix.release}, commit`,
     `${wix.commit}. As a file, the setup is distributed under the Microsoft Reciprocal License`,
     "(MS-RL), whose text WiX's LICENSE.TXT gives below. It carries these files of WiX:",
@@ -237,7 +243,7 @@ export function windowsNotices({ version, licence, notice, crates, rust, wix }) 
     wix.eula.replace(/\n+$/, ""),
     "",
   );
-  return out.join(NL);
+  return out.text();
 }
 
 /** A crate's files, or its declared licence's standard texts when it carries none (§1, *A crate with no such file*). */
@@ -259,24 +265,26 @@ export function eulaText(packages) {
   return normalizedText(Buffer.from([...texts][0], "latin1"), "OSMFEULA.txt");
 }
 
-/** The file's inputs, read from the repository, the toolchain and the pinned packages. */
-export function gatherInputs({ version, packages = defaultPackagesFolder(), repo = REPO }) {
+/** The crates that `roots` take for `target`, the licence check's set, each with its texts. */
+export function gatherCrates(target, roots, repo = REPO) {
   const metadata = JSON.parse(
-    execFileSync("cargo", ["metadata", "--locked", "--format-version", "1", "--manifest-path", join(repo, "Cargo.toml"), "--filter-platform", AGENT_TARGET], {
+    execFileSync("cargo", ["metadata", "--locked", "--format-version", "1", "--manifest-path", join(repo, "Cargo.toml"), "--filter-platform", target], {
       cwd: repo,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
     }),
   );
   const standardTexts = join(repo, ".github", "scripts", "licence-texts");
-  const crates = runtimeCrates(metadata).map((p) => ({
+  return runtimeCrates(metadata, roots).map((p) => ({
     name: p.name,
     version: p.version,
     licence: p.license ?? (p.license_file ? `see ${p.license_file}` : "Unknown"),
     files: crateTexts(p, dirname(p.manifest_path), standardTexts),
   }));
+}
 
-  // The toolchain rust-toolchain.toml pins, by its version.
+/** What the toolchain that rust-toolchain.toml pins says of its standard library, and where the toolchain is. */
+export function gatherRust(repo = REPO) {
   const channel = /^\s*channel\s*=\s*"([^"]+)"/m.exec(readFileSync(join(repo, "rust-toolchain.toml"), "utf8"))?.[1];
   const rustc = execFileSync("rustc", ["--version"], { cwd: repo, encoding: "utf8" }).trim();
   if (!channel || !rustc.startsWith(`rustc ${channel} `)) throw new Error(`the toolchain is ${rustc}, not the pinned ${channel}`);
@@ -285,7 +293,21 @@ export function gatherInputs({ version, packages = defaultPackagesFolder(), repo
   const licences = readdirSync(join(doc, "licenses"))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .map((name) => ({ name, text: normalizedText(readFileSync(join(doc, "licenses", name)), `the toolchain's licenses/${name}`) }));
+  return { version: channel, copyright: copyrightParts(readFileSync(join(doc, "COPYRIGHT-library.html"), "utf8")), licences, sysroot };
+}
 
+/** CyberGuard's own licence and notice. */
+export function gatherOwn(repo = REPO) {
+  return {
+    licence: normalizedText(readFileSync(join(repo, "LICENSE")), "LICENSE"),
+    notice: normalizedText(readFileSync(join(repo, "NOTICE")), "NOTICE"),
+  };
+}
+
+/** The file's inputs, read from the repository, the toolchain and the pinned packages. */
+export function gatherInputs({ version, packages = defaultPackagesFolder(), repo = REPO }) {
+  const crates = gatherCrates(AGENT_TARGET, AGENT_ROOTS, repo);
+  const rust = gatherRust(repo);
   const pins = JSON.parse(readFileSync(join(repo, "deploy", "windows", "pins", "pins.json"), "utf8"));
   const pinned = pins.packages.map((p) => readPinnedPackage(p.id, packages, pins));
   const burn = readVersionInfo(readPinnedPackage("wix", packages, pins).read(BURN_ENTRY));
@@ -295,10 +317,9 @@ export function gatherInputs({ version, packages = defaultPackagesFolder(), repo
 
   return {
     version,
-    licence: normalizedText(readFileSync(join(repo, "LICENSE")), "LICENSE"),
-    notice: normalizedText(readFileSync(join(repo, "NOTICE")), "NOTICE"),
+    ...gatherOwn(repo),
     crates,
-    rust: { version: channel, copyright: copyrightParts(readFileSync(join(doc, "COPYRIGHT-library.html"), "utf8")), licences },
+    rust,
     wix: {
       release: pins.wixRelease,
       commit: pins.wixCommit,
