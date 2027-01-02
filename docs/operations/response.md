@@ -37,7 +37,7 @@ Codes refused that you did not type mean that someone else is using your session
 
 ## Which hosts take orders
 
-An agent takes orders only from the server whose command key its endpoint's administrator gave it. Until then it takes none. **Agents** says of each host **Takes orders** or **Takes no orders** and why:
+An agent takes orders only from the server whose command key its endpoint's administrator gave it. Until then it takes none. The agent of a Linux server takes none in any version, and its page says so: that server is cut off at its network, by hand. **Agents** says of each host **Takes orders** or **Takes no orders** and why:
 
 | Why | What to do |
 |---|---|

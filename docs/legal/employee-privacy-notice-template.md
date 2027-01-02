@@ -4,7 +4,7 @@
 of the owner. Written at commit `63cab32` (`main`, 2026-12-18); the description of what CyberGuard
 collects cites the repository at that commit, and what it says of the orders to a device is restated
 with SPEC-037's code, of a device that stops reporting with SPEC-036's, of a program's command line and
-account with SPEC-021's and SPEC-041's, and of the AI triage with SPEC-039's; a later release can change it: the customer
+account with SPEC-021's and SPEC-041's, of the AI triage with SPEC-039's, and of a Linux server with SPEC-043's; a later release can change it: the customer
 re-reads [`docs/security/data-inventory.md`](../security/data-inventory.md) at the release it
 installs. The customer is the controller and issues this notice in its own name
 (`docs/operations/data-protection.md:3`); the vendor supplies the product facts only. Text in
@@ -46,7 +46,7 @@ Also for each customer's counsel.
 ### 1. What this is
 
 [Customer] uses CyberGuard Enterprise, a security monitoring system, to detect and investigate
-cyber attacks on its Windows computers and servers. A program, the CyberGuard agent, runs on
+cyber attacks on its Windows computers and servers[, and on its Linux servers]. A program, the CyberGuard agent, runs on
 [the devices listed in §3] and sends security events to a server that [Customer] operates on its
 own infrastructure. The supplier of the software does not receive these events
 (`docs/adr/0004-agent-server-protocol.md:98`; `docs/security/data-inventory.md:25-47`).
@@ -65,12 +65,12 @@ commits to.]
 
 ### 3. Which devices
 
-[All Windows devices owned by [Customer] / the devices listed in [policy]]. [State whether
+[All Windows devices owned by [Customer] / the devices listed in [policy]]. [The Linux servers: [list].] [State whether
 personal devices are excluded; the agent is installed by an administrator on each device.]
 
 ### 4. What is collected
 
-When you use a monitored device, the agent records:
+When you use a monitored Windows device, the agent records[ (for a Linux server, see below)]:
 
 - **Sign-ins to the device**, successful and failed: your account's identifier (SID), user name
   and domain, the type of sign-in, the method, and for a sign-in over the network the source
@@ -103,6 +103,18 @@ email or chat; browser history, or web addresses other than one a program was st
 keystrokes, clipboard, screenshots, screen, camera or microphone recordings; location; file activity;
 installed software or settings. The system cannot open your files, see your screen, or run programs or commands on your device
 (`docs/security/security-overview.md`, *Privilege model*).
+
+**On a Linux server.** [Keep this paragraph only if the agent is on one of §3.] If you have an account on
+a Linux server of §3, the agent there records your logons by SSH and your uses of sudo, accepted or
+refused: your account's name and number, the time, for SSH the address you came from and the method (a
+key, a password), and for sudo the account that you turned into. When one is refused it records one word
+that says why, and when the account does not exist, the name that was typed is not kept, in case it was a
+password. The accounts of services are recorded too, and so is the address of whoever tries to enter and
+is refused. It also records the server's name, and that it is on. It does not record the command given to
+sudo, its directory or its terminal, the fingerprint of your key, the programs you run, the files you
+open, the connections you make, or the rest of the server's journal
+(`docs/security/data-inventory.md`, *A logon of a Linux server*). From this system nobody can cut that
+server off the network or end a program on it.
 
 **What the security staff can do on your device.** [Keep this paragraph only if [Customer] enables it
 on the devices of §3: an endpoint takes no order until its administrator gives the agent the server's

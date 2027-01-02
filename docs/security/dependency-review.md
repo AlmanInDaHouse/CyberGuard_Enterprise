@@ -124,9 +124,9 @@ test asserts that release (nodemailer, soar_ac_006, debt #75).
 
 ## What is not covered
 
-- **The C runtime in the agent's Windows binaries.** `.cargo/config.toml` links
-  it statically, so a fix to it reaches an endpoint only in a release built
-  after the build image took the fix: Windows Update does not reach it,
+- **The C runtime in the agent's binaries.** `.cargo/config.toml` links Windows'
+  statically, and the agent for Linux carries musl inside, so a fix to either reaches an endpoint only in a release built
+  after the build image took the fix: Windows Update and `apt` do not reach it,
   `cargo audit` does not read it, and the licence check reads crates and nuget
   pins.
 - **The pnpm development dependencies** (the test tooling, the linters) fail
@@ -158,7 +158,7 @@ test asserts that release (nodemailer, soar_ac_006, debt #75).
   checks a release's provenance.
 - **Licences** beyond the checked ones. `check-licences.mjs` reads the
   production pnpm dependencies as CI installs them (on Linux with glibc), the
-  agent's and cg-setup's runtime crates for their Windows target and the nuget pins marked
+  agent's runtime crates for its Windows and its Linux target, cg-setup's for its Windows one, and the nuget pins marked
   `carried`, which it admits by name alone. What an image ships
   beyond them is not checked: its base image's packages, and the musl build
   of a native package the image installs. Each released image's index carries BuildKit's SBOM attestation, which lists the operating-system and Node packages installed in the image, and each image carries its third-party notices (SPEC-023 Amendment 2026-10-26, items 2 and 4; debt #112); neither checks a licence.

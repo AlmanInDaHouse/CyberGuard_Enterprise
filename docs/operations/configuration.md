@@ -635,7 +635,7 @@ Ingest answers `GET /health` on `CG_ENROLL_PORT`, over TLS with its server certi
 
 ## The agent's tuning
 
-The agent reads its configuration from `agent.toml`, in `C:\ProgramData\CyberGuard\agent`, at each start of its service. The agent's setup writes it ([install.md](install.md)) with none of these keys, so each has the default shown. These keys tune it. Each is optional.
+The agent reads its configuration from `agent.toml`, in `C:\ProgramData\CyberGuard\agent`, at each start of its service. The agent's setup writes it ([install.md](install.md)) with none of these keys, so each has the default shown. These keys tune it. Each is optional. A Linux server's `agent.toml` is another, with three keys and none of these ([linux-agent.md](linux-agent.md#the-configuration)).
 
 | Key | Default | Meaning |
 |---|---|---|

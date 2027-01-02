@@ -120,17 +120,17 @@ On an endpoint, before a purge or a reinstallation, as an elevated administrator
 
 The agent's key is sealed with DPAPI at machine scope on its endpoint: a copy of that endpoint's
 disk, an image taken after the setup, an unencrypted volume read offline, or a dump of the agent's
-process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`).
+process yields it (R18, `docs/security/threat-model.md:643-653`; `:655-660`). On a Linux server it is a file in clear: root, a backup, a snapshot or an image of the disk yields it (R28).
 
 1. **Revoke** the agent on the dashboard's agents page, with a reason
    (`docs/operations/agent-identity.md:61-71`). Ingest refuses every request under that identity,
    from the original and every copy, and stores none of their events.
 2. **Re-enroll** each endpoint that held the identity: purge it, then run the setup with a new
-   token (`docs/operations/agent-identity.md:86`). A revocation cannot be undone in the product
+   token (`docs/operations/agent-identity.md:86`); a Linux server, as `docs/operations/linux-agent.md`, *Enroll a server again*, says. A revocation cannot be undone in the product
    (`docs/operations/agent-identity.md:73-75`).
 3. **Review** what the identity sent: its events stay on the server, with no mark of which copy
    sent which.
-4. Endpoints are imaged before the setup runs, never after; the system volume's encryption is the
+4. Endpoints are imaged before the setup runs, and a Linux server before its enrollment, never after; the system volume's encryption is the
    deployment's control against an offline read.
 
 ### A stolen operator account or session
