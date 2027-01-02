@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::journal::{self, Journal, EXIT_JOURNAL};
+use super::journal::{self, Journal};
 use super::process::Credentials;
 use super::{config, state, systemd, Environment, Refusal};
 use crate::config::AgentConfig;
@@ -194,7 +194,7 @@ async fn supervise(start: Start, environment: &Environment, last: String) -> Ser
         Some(Stopping {
             journal_lost: true, ..
         }) => ServiceExit::Failed {
-            code: EXIT_JOURNAL,
+            code: journal::EXIT_LOST,
             line: journal::LOST.to_string(),
         },
         _ => exit,

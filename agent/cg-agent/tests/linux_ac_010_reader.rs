@@ -285,7 +285,8 @@ async fn linux_ac_010_a_journalctl_that_ends_goes_on_from_its_last_line() {
 }
 
 /// At the fifth end within five minutes the agent says goodbye with `stop`,
-/// with what it held, and ends with 17. The log has the code of each end, and
+/// with what it held, and ends with 18, which its unit does not start again
+/// (Amendment 2027-01-02, item 3). The log has the code of each end, and
 /// nothing that it printed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_010_the_fifth_end_is_the_agents() {
@@ -299,7 +300,7 @@ echo what-it-printed; echo its-error >&2; exit 3";
     server
         .machine
         .write([sshd(48, "Invalid user dave from 198.51.100.7 port 48548")]);
-    server.ends(&mut service, 17);
+    server.ends(&mut service, 18);
     let took = started.elapsed();
     assert!(
         took >= Duration::from_secs(4) && took < Duration::from_secs(15),
@@ -323,12 +324,12 @@ echo what-it-printed; echo its-error >&2; exit 3";
         assert!(!text.contains(printed), "{text}");
     }
     assert!(
-        text.contains("the service stopped with code 17: cg-agent: journalctl ended 5 times"),
+        text.contains("the service stopped with code 18: cg-agent: journalctl ended 5 times"),
         "{text}"
     );
 }
 
-/// It ends with 17 too, and in the time of any goodbye, when its server does
+/// It ends with 18 too, and in the time of any goodbye, when its server does
 /// not answer that one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_ac_010_the_fifth_end_with_a_server_that_does_not_answer() {
@@ -342,7 +343,7 @@ async fn linux_ac_010_the_fifth_end_with_a_server_that_does_not_answer() {
     let said = || service.line(gives_up).is_some();
     assert!(common::wait_until(BOUND, said).await, "{}", service.text());
     let gave_up = Instant::now();
-    server.ends(&mut service, 17);
+    server.ends(&mut service, 18);
     let took = gave_up.elapsed();
     assert!(took < Duration::from_secs(10), "{took:?}");
 }
