@@ -110,9 +110,10 @@ refused: your account's name and number, the time, for SSH the address you came 
 key, a password), and for sudo the account that you turned into. When one is refused it records one word
 that says why, and when the account does not exist, the name that was typed is not kept, in case it was a
 password. The accounts of services are recorded too, and so is the address of whoever tries to enter and
-is refused. It also records the server's name, and that it is on. It does not record the command given to
-sudo, its directory or its terminal, the fingerprint of your key, the programs you run, the files you
-open, the connections you make, or the rest of the server's journal
+is refused. It also records the server's name, that it is on, and when it shuts down or the agent is
+stopped. No rule raises an alert on a logon there: they are kept for an investigation. It does not
+record the command given to sudo, its directory or its terminal, the fingerprint of your key, the
+programs you run, the files you open, the connections you make, or the rest of the server's journal
 (`docs/security/data-inventory.md`, *A logon of a Linux server*). From this system nobody can cut that
 server off the network or end a program on it.
 
@@ -182,7 +183,7 @@ and why, and nobody can delete that record in the current version.
   and never longer than the event's own period (`docs/security/data-inventory.md`, *What leaves for the AI*).
 - The times a device stopped reporting without saying why, for 15 minutes or more; those of 5 or
   more after the agent was stopped; and those of 5 or more after which the agent had started again
-  while Windows had not: when each began and ended, and how. One that raised no alert is deleted 30
+  while its system had not: when each began and ended, and how. One that raised no alert is deleted 30
   days after it ended, or after the device was withdrawn from the system; one that raised an alert is
   kept with it, with no automatic deletion in the current version. No other shutdown or sleep that the
   device announced is in this list (`docs/security/data-inventory.md:402`).

@@ -96,7 +96,7 @@ On Windows, the agent opens four sources and no other:
   events written after it opens, and keeps no position on disk
   (`docs/adr/0019-cges-authentication-v0-1.md:89`).
 - On a Linux server the agent opens one source and no other, the system's journal, of which it asks for the
-  lines of SSH and of sudo alone (`agent/cg-agent/src/linux/journal.rs`; ADR-0025 §2). It reads the list of accounts, `/etc/passwd`, to know
+  lines of SSH and of sudo alone (`agent/cg-agent/src/linux/journal.rs`; ADR-0025 §2). At its start it also asks for one line of root's and for the last line, and takes their place in the journal and not their text. It reads the list of accounts, `/etc/passwd`, to know
   an account's number and whether it is there; for its heartbeats, how long the system has been running; and it always says that the computer is a server.
   What it makes of them is [below](#a-logon-of-a-linux-server).
 - **[Owner]** The agent has no setting that turns one of the four sources off: its configuration

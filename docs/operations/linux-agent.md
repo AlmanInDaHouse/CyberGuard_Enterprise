@@ -118,7 +118,7 @@ The first says `active (running)`. In the second, the agent's lines are JSON, wi
 | `secure heartbeat retry` | The CyberGuard server does not answer on `heartbeat_url`, or answers with an error. The agent goes on trying, and keeps the last 8,192 logons for it. |
 | `signed envelope rejected by server`, `response_status` 422 | The two clocks are more than 5 minutes apart. |
 | The same, 403 or 401 | The agent is revoked, its identity is older than the server's record or in use elsewhere, or the CyberGuard server does not know it. `reason` says which ([agent-identity.md](agent-identity.md#reading-a-refusal)). |
-| `captured events dropped` | The CyberGuard server was away for so long that the oldest logons were lost. The line counts them. |
+| `captured events dropped` | Logons were lost, and the line counts them: the CyberGuard server was away for so long that the oldest went, or it refused what it was sent, which the lines of above then say. |
 | `uses of sudo were not told` | sudo wrote more accepted uses than the agent could tell. Either `pam_unix` is not in sudo's sessions, or a user hid what sudo writes or imitated it: then find out who. |
 | `lines of the journal that gave no event` | Ordinary, since any user can write a line that says it is sudo's, and SSH leaves some. But if `not_read` grows after an update of SSH or sudo, logons may be going untold: tell whoever supports your installation. |
 | `journalctl ended; it is started again` | It goes on from the last line that it read, and no logon is lost. |
@@ -130,7 +130,7 @@ No line has an account, an address that somebody came from or a piece of the jou
 
 1. On the dashboard, **Agents** (an admin or an analyst) lists the server by the name it calls itself: **Reporting**, platform `linux`, **Server**. It says **Takes no orders**, *The agent of a Linux server takes no orders*, which is right.
 2. Enter the server in another SSH session, and run `sudo true` there.
-3. On **Events**, choose this agent, **Logon** and *Last 15 minutes*, and search. Within seconds there are two new rows, **SSH** and **sudo**, both **Accepted**. An admin and an analyst read the names, and a viewer the account's number alone.
+3. On **Events**, choose this agent, **Logon** and *Last 15 minutes*, and search. Within seconds there are two more rows, **SSH** and **sudo**, both **Accepted**, among those of what you did there before. An admin and an analyst read the names, and a viewer the account's number alone.
 
 A refused logon can take a little over two minutes to arrive, since the agent waits for the end of its connection. What happened before the agent started is not told.
 
@@ -210,7 +210,7 @@ Nothing upgrades it by itself, and this document gives no way back to an older v
 sudo apt remove cyberguard-agent
 ```
 
-It stops the agent, which no longer starts with the system, and keeps `/var/lib/cg-agent` and `/etc/cyberguard`, so a later installation goes on as the same agent, unless it was revoked.
+It stops the agent, which no longer starts with the system, and keeps `/var/lib/cg-agent` and `/etc/cyberguard`, so a later installation goes on as the same agent, unless it was revoked, once you start it with `sudo systemctl enable --now cg-agent`.
 
 ### Purge it
 

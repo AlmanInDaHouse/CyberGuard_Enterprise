@@ -334,7 +334,7 @@ datum by datum, is in [data-inventory.md](data-inventory.md#what-leaves-for-the-
 | Release guard | A repository ruleset freezes version tags until the owner approves a release | `docs/security/release-protection.md:9-39` |
 | Verification by the operator | `sha256sum` and `gh attestation verify` before installation | `docs/operations/install.md:92-107` |
 | Code signing | **None.** The setup, the MSI and the executables are not Authenticode-signed; SmartScreen may warn, and the elevation prompt names no verified publisher | `docs/adr/0022-single-node-production-deployment.md:67`, `:167` |
-| SBOM of the Windows assets | **None published** | `docs/specs/SPEC-029-third-party-notices-and-sources.md:54` |
+| SBOM of the Windows assets and of the package for Linux | **None published** | `docs/specs/SPEC-029-third-party-notices-and-sources.md:54` |
 | Protection of `main` | **None**: no branch protection or ruleset; the CI gate before `main` is a written procedure | debt #181 (`docs/debts.md`, *Open debts*) |
 
 ## Risks the owner has accepted
@@ -383,7 +383,7 @@ amendments). The main ones for a buyer:
 | Penetration test | **[Owner]** Not yet done (`docs/product/roadmap.md:803-806`, `:882-883`) |
 | Validation on isolated machines, Windows 10 and Server 2019 included | In preparation: roadmap step 7 (`docs/product/validation-plan.md:17-36`; debt #59) |
 | Protection of `main` | Open: debt #181, before the first release |
-| SBOM of the Windows assets | **[Owner]** Not published; Manuel's to decide |
+| SBOM of the Windows assets and of the package for Linux | **[Owner]** Not published; Manuel's to decide |
 | A signed mirror of the audit log, a vault, TLS to the stores, high availability | Not in the MVP (`docs/adr/0022-single-node-production-deployment.md:163`) |
 | Certifications (ISO 27001, SOC 2), FIPS | **[Owner]** None claimed |
 
