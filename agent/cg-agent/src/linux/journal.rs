@@ -26,7 +26,7 @@ use tokio::time::{sleep_until, timeout, timeout_at, Instant};
 
 use super::line::{SSH_NAMES, SSH_PATHS, SUDO_NAMES, SUDO_PATHS};
 use super::logon::LinuxLogon;
-use super::reader::Reader;
+use super::reader::{Reader, PIPE};
 use super::service::EXIT_WRONG_RIGHTS;
 use super::tally::Tally;
 use super::{Environment, Refusal};
@@ -49,8 +49,6 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 /// What a `journalctl` that has closed its output, or was ended, may take to
 /// be gone. None takes it: it is for a pipe that somebody else holds.
 const GONE_BOUND: Duration = Duration::from_millis(500);
-/// How much is read at once: what a pipe holds.
-const BUFFER: usize = 64 * 1024;
 
 /// Why the agent ends when it gives up.
 pub(super) const LOST: &str =
@@ -207,13 +205,19 @@ impl Running {
     fn read_now(&mut self, buffer: &mut [u8]) -> usize {
         self.pipe.read(buffer).unwrap_or(0)
     }
+
+    /// Whether it has ended. Its pipe does not say so while there is something
+    /// in it to read.
+    fn has_ended(&mut self) -> bool {
+        !matches!(self.process.try_wait(), Ok(None))
+    }
 }
 
 impl Follower {
     /// Until `stop`, or until whoever would send it is gone.
     async fn run(mut self, mut stop: oneshot::Receiver<()>, given_up: oneshot::Sender<()>) {
         let mut given_up = Some(given_up);
-        let mut buffer = vec![0; BUFFER];
+        let mut buffer = vec![0; PIPE];
         let mut check_at = Instant::now() + CHECK_EVERY;
         self.tell(Vec::new());
         loop {
@@ -228,11 +232,7 @@ impl Follower {
                 biased;
                 _ = &mut stop => break,
                 read = read_from(&mut self.running, &mut buffer) => match read {
-                    Ok(read @ 1..) => {
-                        let now = Instant::now().into_std();
-                        let told = self.reader.read(&buffer[..read], now);
-                        self.tell(told);
-                    }
+                    Ok(read @ 1..) => self.arrived(&buffer[..read]),
                     Ok(0) | Err(_) => self.ended().await,
                 },
                 () = at(due) => {
@@ -244,9 +244,7 @@ impl Follower {
                         Some(running) => running.read_now(&mut buffer),
                         None => 0,
                     };
-                    let now = Instant::now().into_std();
-                    let told = self.reader.read(&buffer[..waits], now);
-                    self.tell(told);
+                    self.arrived(&buffer[..waits]);
                 }
                 () = at(self.again_at) => self.start(),
                 () = sleep_until(check_at) => {}
@@ -258,6 +256,17 @@ impl Follower {
             }
         }
         self.end(&mut buffer).await;
+    }
+
+    /// Read what arrived, and tell what it says and what is due. When the
+    /// running one has ended that may not have been heard of yet, and what is
+    /// due has no target by then (Amendment 2027-01-02, item 2).
+    fn arrived(&mut self, bytes: &[u8]) {
+        if self.running.as_mut().is_some_and(Running::has_ended) {
+            self.reader.no_later_part_in_time();
+        }
+        let told = self.reader.read(bytes, Instant::now().into_std());
+        self.tell(told);
     }
 
     /// Start a `journalctl` that follows, after the last line that was read.
@@ -327,8 +336,10 @@ impl Follower {
         self.tally.accounts(self.reader.accounts_read());
     }
 
-    /// End the running one, read what it had written, and tell what is held.
+    /// End the running one, read what it had written, and tell what is held. A
+    /// refusal of sudo has no target then: the rest of it may not have come.
     async fn end(mut self, buffer: &mut [u8]) {
+        self.reader.no_later_part_in_time();
         if let Some(mut running) = self.running.take() {
             let _ = running.process.start_kill();
             let gone = Instant::now() + GONE_BOUND;
@@ -379,6 +390,65 @@ impl Ends {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::etw::RingEvent;
+
+    /// A stop finds a refusal of sudo that is due and a last line to read, and
+    /// the `journalctl` that wrote it has ended, which nobody has heard of: the
+    /// rest of the refusal may never have come.
+    #[test]
+    fn linux_ac_010_a_stop_after_an_end_that_was_not_heard_of() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = |name: &str| folder.path().join(name);
+        let line = |message: &str| {
+            let line = serde_json::json!({
+                "__CURSOR": "a-cursor",
+                "__REALTIME_TIMESTAMP": "1798747646394501",
+                "_EXE": "/usr/bin/sudo",
+                "_UID": "1002",
+                "_PID": "8",
+                "SYSLOG_IDENTIFIER": "sudo",
+                "MESSAGE": message,
+            });
+            format!("{line}\n")
+        };
+        let accounts = "root:x:0:0::/:/bin/sh\nbob:x:1002:1002::/:/bin/sh\n";
+        std::fs::write(path("passwd"), accounts).expect("the accounts");
+        std::fs::write(path("line"), line("bob : TTY=pts/0 ;")).expect("a line");
+        let queue = Arc::new(EventRing::new(16));
+        let mut follower = Follower {
+            program: PathBuf::new(),
+            reader: Reader::new(path("passwd")),
+            queue: Arc::clone(&queue),
+            tally: Tally::default(),
+            last: String::new(),
+            ends: Ends::default(),
+            running: None,
+            again_at: None,
+        };
+        let refused = line("bob : user NOT in sudoers ; PWD=/ ; USER=root ; COMMAND=/bin/true");
+        let before = Instant::now().into_std() - Duration::from_secs(3);
+        assert!(follower.reader.read(refused.as_bytes(), before).is_empty());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let process = Command::new("cat")
+                .arg(path("line"))
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("run cat");
+            let mut running = Running::of(process).expect("its pipe");
+            running.process.wait().await.expect("its end");
+            follower.running = Some(running);
+            follower.end(&mut vec![0; PIPE]).await;
+        });
+        let told = queue.drain_events();
+        let [RingEvent::LinuxLogon { logon, .. }] = &told[..] else {
+            panic!("one: {told:?}");
+        };
+        assert_eq!(logon.target_user, None);
+    }
 
     /// The fifth end within five minutes, whichever those are, and no earlier
     /// one counts.

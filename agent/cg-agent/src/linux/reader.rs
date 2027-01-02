@@ -14,6 +14,11 @@ use crate::logon::NO_VALUE;
 /// The longest line that is read (§Operational §3).
 pub const MAX_LINE: usize = 256 * 1024;
 
+/// What a pipe holds, which is read at once. One that takes no more may have
+/// pages that are not full, but any two in a row have more than a page between
+/// them: it has half of this at least.
+pub const PIPE: usize = 64 * 1024;
+
 /// What the log counts (§Operational §9), since the start. A line is in one
 /// of them at most.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -67,6 +72,11 @@ impl Reader {
     }
 
     /// Read `bytes`, which arrived at `now`, and then give what is told by then.
+    ///
+    /// When they are so many that `journalctl` may have waited to write more,
+    /// or end inside a line, it may be behind, and the rest of a refusal of
+    /// sudo with it: one that is due has no target (Amendment 2027-01-02, item
+    /// 2).
     #[must_use]
     pub fn read(&mut self, bytes: &[u8], now: Instant) -> Vec<LinuxLogon> {
         let mut told = Vec::new();
@@ -80,7 +90,8 @@ impl Reader {
             rest = &rest[end + 1..];
         }
         self.keep(rest);
-        self.tries.tell_due(now, &mut told);
+        let behind = bytes.len() >= PIPE / 2 || self.dropping || !self.piece.is_empty();
+        self.tries.tell_due(now, behind, &mut told);
         told
     }
 
@@ -97,13 +108,19 @@ impl Reader {
         told
     }
 
-    /// `journalctl` ended. What it wrote of a line that it did not finish is
-    /// dropped: the next one starts after [`Reader::cursor`], and writes that
-    /// line whole. It may not be there before a refusal of sudo is due, so the
-    /// target of one that is held is not known.
+    /// `journalctl` ended, and all that it wrote is read. What there is of a
+    /// line that it did not finish is dropped: the next one starts after
+    /// [`Reader::cursor`], and writes that line whole.
     pub fn source_ended(&mut self) {
         self.piece = Vec::new();
         self.dropping = false;
+        self.no_later_part_in_time();
+    }
+
+    /// `journalctl` ended, though there may be something of it to read. The
+    /// next one may not be there before a refusal of sudo is due, so the
+    /// target of one that is held is not known.
+    pub fn no_later_part_in_time(&mut self) {
         self.tries.no_later_part_in_time();
     }
 
