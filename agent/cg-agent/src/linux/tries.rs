@@ -176,8 +176,9 @@ impl Tries {
         self.uses.iter_mut().for_each(Use::forget_the_target);
     }
 
-    /// Tell what is due at `now`.
-    pub fn tell_due(&mut self, now: Instant, told: &mut Vec<LinuxLogon>) {
+    /// Tell what is due at `now`. A refusal of sudo has no target when the
+    /// lines are `behind`: the rest of its own may be on its way.
+    pub fn tell_due(&mut self, now: Instant, behind: bool, told: &mut Vec<LinuxLogon>) {
         self.connections.retain_mut(|connection| {
             told.extend(
                 connection
@@ -190,8 +191,11 @@ impl Tries {
             let holds = connection.held.is_some() || connection.notice.is_some();
             holds || !connection.is_over(now)
         });
-        while self.uses.front().is_some_and(|held| held.due <= now) {
-            told.extend(self.uses.pop_front().map(|held| held.logon));
+        while let Some(mut held) = self.uses.pop_front_if(|held| held.due <= now) {
+            if behind {
+                held.forget_the_target();
+            }
+            told.push(held.logon);
         }
     }
 

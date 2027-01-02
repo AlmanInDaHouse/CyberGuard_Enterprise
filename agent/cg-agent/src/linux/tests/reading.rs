@@ -101,6 +101,55 @@ fn linux_ac_007_the_source_ends_inside_a_line() {
     assert_eq!(bench.counts().too_long, 1);
 }
 
+/// Half a pipe or more at once, or a line that is not whole yet, says that
+/// `journalctl` may be behind, and the rest of a refusal of sudo with it: one
+/// that is due by then has no target. One that is not due goes on waiting.
+#[test]
+fn linux_ac_007_more_may_be_on_its_way() {
+    let refused = Entry::sudo(
+        &NOBLE,
+        1002,
+        353,
+        "     bob : user NOT in sudoers ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/true",
+    );
+    let of_bob = |target| sudo("bob", "1002", target, NOT_ALLOWED);
+    let half_a_pipe = 32 * 1024;
+    let two = [entry(8).bytes(), entry(9).bytes()].concat();
+    for (arrives, target) in [
+        (&[][..], "root"),
+        (&two, "root"),
+        (&two[..two.len() - 1], "-"),
+        (&two[..1], "-"),
+        (&padded(half_a_pipe - 2), "root"),
+        (&padded(half_a_pipe - 1), "-"),
+    ] {
+        let mut bench = Bench::new();
+        assert_eq!(bench.at(0, &refused), []);
+        let now = bench.instant(5_000);
+        let told = bench.reader.read(arrives, now);
+        let length = arrives.len();
+        assert_eq!(told.last(), Some(&of_bob(target)), "{length} bytes");
+
+        let mut bench = Bench::new();
+        assert_eq!(bench.at(0, &refused), []);
+        let now = bench.instant(1_999);
+        let told = bench.reader.read(arrives, now);
+        assert!(!told.contains(&of_bob(target)), "{length} bytes");
+        let told = bench.reader.read(b"\n", bench.instant(2_000));
+        assert_eq!(told.last(), Some(&of_bob("root")), "{length} bytes");
+    }
+
+    // And inside a line that is too long, which is not kept.
+    let mut bench = Bench::new();
+    assert_eq!(bench.at(0, &refused), []);
+    let now = bench.instant(1_000);
+    assert_eq!(
+        bench.reader.read(&padded(MAX_LINE + 1)[..=MAX_LINE], now),
+        []
+    );
+    assert_eq!(bench.wait(2_000), [of_bob("-")]);
+}
+
 /// The cursor is of the last line, whatever it says and whoever wrote it.
 #[test]
 fn linux_ac_007_every_line_moves_the_cursor() {

@@ -464,31 +464,67 @@ async fn linux_ac_010_a_stop_tells_what_is_held() {
     assert!(!is_alive(follower), "no journalctl is left");
 }
 
-/// What arrived is read before what is due is told (Amendment 2027-01-01, item
-/// 6): an agent that was kept from running for longer than a refusal of sudo
-/// waits does not tell the target that the rest of its line takes away.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn linux_ac_010_an_agent_that_was_held_up_reads_first() {
+/// The rest of [`refused`], with another target.
+fn the_rest() -> Value {
+    let message = "     bob : (command continued) y ; USER=alice ; COMMAND=/bin/true";
+    line("/usr/bin/sudo", "sudo", 1002, 8, message)
+}
+
+/// The target that is told of a refusal of sudo by an agent that is kept from
+/// running for longer than it waits, while `meanwhile` happens.
+async fn the_target_after(meanwhile: impl FnOnce(&Machine)) -> String {
     let server = Server::new(None).await;
     let mut service = server.serve();
     server.followers(1).await;
-    let of_bob = |message: &str| line("/usr/bin/sudo", "sudo", 1002, 8, message);
-    server.machine.write([of_bob(
-        "     bob : user NOT in sudoers ; PWD=/tmp/x ; USER=root ; COMMAND=x",
-    )]);
+    server.machine.write([refused("root")]);
+    // `tail` may look once a second.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
     service.signal("STOP");
-    server.machine.write([of_bob(
-        "     bob : (command continued) y ; USER=alice ; COMMAND=/bin/true",
-    )]);
+    meanwhile(&server.machine);
     tokio::time::sleep(Duration::from_secs(3)).await;
     service.signal("CONT");
-    server.taken(1, &service).await;
-    let events = server.events();
-    assert_eq!(events.len(), 1, "{events:?}");
-    assert_eq!(events[0]["cg_target_user"]["name"], "-", "{events:?}");
+    let told = || !targets(&server.events()).is_empty();
+    assert!(common::wait_until(BOUND, told).await, "{}", service.text());
     service.signal("TERM");
     server.ends(&mut service, 0);
+    let events = server.events();
+    assert_eq!(targets(&events).len(), 1, "once: {events:?}");
+    targets(&events)[0].to_string()
+}
+
+/// What arrived is read before what is due is told (Amendment 2027-01-01, item
+/// 6): an agent that was held up does not tell the target that the rest of its
+/// line takes away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linux_ac_010_an_agent_that_was_held_up_reads_first() {
+    assert_eq!(the_target_after(|_| {}).await, "root", "nothing came");
+    let target = the_target_after(|machine| machine.write([the_rest()])).await;
+    assert_eq!(target, "-");
+}
+
+/// Nor when more than a pipe holds stands before it (Amendment 2027-01-02,
+/// item 2): `journalctl` waited too, and is behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linux_ac_010_an_agent_that_was_held_up_with_more_than_a_pipe_behind() {
+    let target = the_target_after(|machine| {
+        machine.write((1..=1_000).map(accepted).chain([the_rest()]));
+    });
+    assert_eq!(target.await, "-");
+}
+
+/// Nor the target of one whose `journalctl` ended meanwhile, which the agent
+/// has not heard of when it goes on, be there a last line to read or not (the
+/// same item).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linux_ac_010_an_agent_that_was_held_up_while_its_journalctl_ended() {
+    let end = |machine: &Machine| linux::signal(machine.follower(), "KILL");
+    assert_eq!(the_target_after(end).await, "-", "with nothing to read");
+    let target = the_target_after(|machine| {
+        machine.write([accepted(1)]);
+        std::thread::sleep(Duration::from_millis(1_500));
+        end(machine);
+    });
+    assert_eq!(target.await, "-", "with a line to read");
 }
 
 /// The queue holds 8,192 events beside the request on its way. One more
