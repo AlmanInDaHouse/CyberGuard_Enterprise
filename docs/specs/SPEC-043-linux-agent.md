@@ -354,6 +354,20 @@ What the whole of part B found, on systems of 24.04 and 26.04 with systemd. Wher
 5. **`--enroll` beside an agent that runs ends with 10,** and not with §Operational §2's 5, since the lock is taken before the identity is looked at. Nothing is sent in either case.
 6. **What follows from these.** linux_ac_010 has 18 for the fifth end, and the second question's cursor where it says check 5's; linux_ac_011 sees a line written just after a start arrive. §Effect on other documents has 18 among the codes.
 
+## Amendment 2027-01-02 (second): the package, and what it costs
+
+What the package found, on systems of 24.04 and 26.04 with systemd. Where the texts differ, this one holds.
+
+1. **An installation also makes `/etc/cyberguard`,** root's, `0755`, with nothing in it: the second command of §Operational §2 puts the operator's two files there. The account has no folder of its own (its home is `/`), so that no other program leaves in the agent's a file that check 3 would refuse.
+2. **An upgrade whose agent does not start again is an upgrade all the same.** `apt` shows systemd's line that the start failed, the package stays installed, and the journal says why, as at any start. Otherwise a fault in the configuration would leave the server's packages half configured.
+3. **A version from a commit has the commit's date to the second,** in UTC, and its whole SHA: `0.0.0~20270102093011.<40 digits>`. With the day alone, two commits of one day would be ordered by their SHA.
+4. **The † values.** `MemoryMax=256M`; `CPUQuota=20%` and `TasksMax=64` stay. The highest peak was 69.3 MiB, on 24.04: some 12 with the queue full, and the rest is the message of 60 MB, which `journalctl` holds whole though it writes `null` for it. The longest message that 24.04's journal keeps by default is just under 128 MiB, and with it `journalctl` alone took 121: with a ceiling of 128 any local user could have ended the agent. 26.04's journal refuses the message, and the peak there was 12.3 MiB. At rest both took some 0.3 seconds of processor in five minutes, and 10,000 lines were told in 9.
+5. **What the toolchain puts in the executable** (§Operational §10, point 6) is Rust's own library, musl, LLVM's libunwind, and GCC's `crtbegin` and `crtend`, which are under GPL-3.0-or-later with GCC's runtime exception. The texts of musl and libunwind are in the repository for the version that the toolchain has, and a toolchain with another fails the build until its text is read.
+6. **The weekly run is of the whole of `package-ci`,** since the gate of its Windows shards fails when they do not run (SPEC-024 Amendment 2026-12-05).
+7. **The machine that is turned off** (Harness) is a container of `systemd-nspawn` that starts from the files of the system where the tests run, on a runner as on the development computer. The development computer's own container has a mark, `/etc/cyberguard-test-machine`, without which the tests act in none.
+8. **The release's two assets** are `cyberguard-agent_X.Y.Z_amd64.deb` and `cyberguard-agent-X.Y.Z-amd64-third-party-notices.txt`, which is the package's `copyright`, byte for byte.
+9. **The page's words** (SPEC-037 §Operational §10, by scope). An agent that enrolled as `linux` and has no channel reads *The agent of a Linux server takes no orders.*, in the list, on its page, in the form and in the answer, where the words of an old agent of Windows would send the reader to upgrade it.
+
 ## References
 
 - [ADR-0025](../adr/0025-linux-agent.md), and the documents named above in [the ADR catalog](../adr/README.md) and [the SPEC catalog](README.md).
