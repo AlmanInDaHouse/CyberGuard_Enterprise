@@ -32,10 +32,14 @@ use super::tally::Tally;
 use super::{Environment, Refusal};
 use crate::etw::EventRing;
 
-/// The agent cannot go on reading the journal, or the journal does not answer
-/// at the start (§Operational §1 and §3). The codes before it are those of
-/// Windows' service, which its runbook lists.
-pub(super) const EXIT_JOURNAL: u8 = 17;
+/// The journal does not answer at the start (§Operational §1, check 5), and
+/// systemd starts the agent again. The codes before it are those of Windows'
+/// service, which its runbook lists.
+const EXIT_NO_ANSWER: u8 = 17;
+/// The agent cannot go on reading the journal. Its unit does not start it
+/// again with this one: each start sends a heartbeat, so the server would
+/// never raise the alert of its silence (Amendment 2027-01-02, item 3).
+pub(super) const EXIT_LOST: u8 = 18;
 
 /// How long the journal has to answer the two questions of the start.
 const ANSWER_BOUND: Duration = Duration::from_secs(10);
@@ -84,7 +88,7 @@ pub(super) async fn can_be_read(program: &Path) -> Result<String, Refusal> {
     };
     timeout(ANSWER_BOUND, both).await.unwrap_or_else(|_| {
         let reason = "journalctl has not answered in 10 seconds";
-        Err(Refusal::new(EXIT_JOURNAL, reason))
+        Err(Refusal::new(EXIT_NO_ANSWER, reason))
     })
 }
 
