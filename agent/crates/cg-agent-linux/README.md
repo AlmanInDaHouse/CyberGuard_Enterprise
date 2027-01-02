@@ -1,15 +1,7 @@
 # cg-agent-linux
 
-Linux-specific platform support for the CyberGuard agent.
+Empty, and it stays so ([ADR-0025](../../../docs/adr/0025-linux-agent.md) §1). The agent for Linux is `cg-agent` itself, since what enrolls, signs and delivers is already there: its code for Linux is in [`agent/cg-agent/src/linux/`](../../cg-agent/src/linux/), and what builds its package is in [`deploy/linux/`](../../../deploy/linux/) ([SPEC-043](../../../docs/specs/SPEC-043-linux-agent.md)).
 
-Populated by SPEC-XXX-cg-agent-linux. Until then this folder is a placeholder.
+It reads the logons by SSH and the uses of sudo in the system's journal. Starts of programs and connections wait for a test and an ADR of their own (ADR-0025 §10).
 
-Expected responsibilities:
-
-- Process telemetry via auditd and `/proc`.
-- Network telemetry via eBPF or NFLOG (decision deferred to SPEC).
-- File telemetry via fanotify.
-- Private key custody via Linux keyring.
-- systemd unit installer hooks.
-
-The MVP narrative targets the Windows agent; the Linux crate is staged for a post-MVP iteration.
+Its operator's guide is [`docs/operations/linux-agent.md`](../../../docs/operations/linux-agent.md).

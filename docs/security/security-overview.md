@@ -4,8 +4,8 @@
 ADRs, SPECs and threat model at that commit, its lines on detection, the suppressions, the
 explorer, the overview and the webhook restated with v1's code (SPEC-030 to SPEC-033, SPEC-014's
 Amendment 2026-12-15), its lines on the orders to an agent with SPEC-037's, its lines on the
-command line and the user of a process with SPEC-021's and SPEC-041's, and its lines on the AI triage
-with SPEC-039's; a later commit can make a line untrue. No release has
+command line and the user of a process with SPEC-021's and SPEC-041's, its lines on the AI triage
+with SPEC-039's, and its lines on the agent of a Linux server with SPEC-043's; a later commit can make a line untrue. No release has
 been published: the release-tag freeze is active (`docs/security/release-protection.md:9-39`).
 Lines marked **[Owner]** wait for Manuel's decision, and lines marked **[Counsel]** for his
 lawyer's reading. It is a summary for a buyer's security lead: the authority is the
@@ -19,7 +19,7 @@ CyberGuard is a self-hosted SOC/XDR platform with two parts:
 - **The agent**, `cg-agent`, a Rust program that runs on Windows endpoints as the service
   `CyberGuardAgent`, under LocalSystem (`docs/specs/SPEC-024-agent-installer-service.md:144-152`),
   installed by a setup, `cyberguard-agent-<version>-x64-setup.exe`, that carries an MSI and the
-  setup's own elevated helper, `cg-setup` (`docs/operations/install.md:72-83`).
+  setup's own elevated helper, `cg-setup` (`docs/operations/install.md:72-83`). On a Linux server it is the service `cg-agent`, which says that the server is alive and tells who enters by SSH and who uses sudo, installed by a package, `cyberguard-agent_<version>_amd64.deb` ([ADR-0025](../adr/0025-linux-agent.md); [linux-agent.md](../operations/linux-agent.md)).
 - **The server**, a Docker Compose bundle on one Linux host
   (`docs/adr/0022-single-node-production-deployment.md:27-29`): a TLS reverse proxy (Caddy), the
   Next.js dashboard, the `api` and `ingest` services (TypeScript), PostgreSQL, ClickHouse and
@@ -44,7 +44,7 @@ The data the agent collects and the server keeps is in [data-inventory.md](data-
 | Server to outside | Ingest, on the `agents` network, and the proxy, on `public`: as installed, the two networks with a route off the host | Ingest's code connects out only to the operator's SMTP relay and webhook receiver, the receiver over HTTPS with its certificate verified, no redirect followed and no proxy; the proxy's outbound requests are below. The api, the dashboard and the stores are on internal networks alone and have no egress (`docs/adr/0022-single-node-production-deployment.md:42-43`; `deploy/docker/docker-compose.yml:429-446`) |
 | Server to an AI vendor | The AI's sender, on `ai-net`, which exists only with a key of the operator's; the vendor that the client chose | HTTPS to the one address of `.env`, with its certificate checked, no redirect and no proxy. The sender has no route to the stores and no event: it gets filtered texts from the reader, which has no route off the host, and checks each again. Nothing passes while the triage is off, and in this version it cannot be turned on ([The AI triage](#the-ai-triage)) |
 | Host administration | Root on the server host, or anyone who can use its Docker daemon | Trusted: such a person holds every secret. The threat model accepts the insider at server-administrator level (`docs/security/threat-model.md:220`). |
-| Endpoint administration | Elevated administrators and SYSTEM on an endpoint | Trusted: "elevated administrative maintenance ... is not a threat boundary" (`docs/specs/SPEC-024-agent-installer-service.md:106-107`) |
+| Endpoint administration | Elevated administrators and SYSTEM on an endpoint; root on a Linux server, and whoever may give orders to its Docker, which is the same | Trusted: "elevated administrative maintenance ... is not a threat boundary" (`docs/specs/SPEC-024-agent-installer-service.md:106-107`) |
 
 The production compose publishes only the proxy's ports and ingest's agent ports
 (`docs/adr/0022-single-node-production-deployment.md:150`).
@@ -67,7 +67,7 @@ test of the repository reads the proxy's outbound traffic.
 | Enrollment | Over TLS 1.3 only, trusting the configured anchor alone, never the public web roots. The agent generates its Ed25519 key pair on the endpoint and sends the public key; the private key never leaves the endpoint. The server checks the token's hash, scope, org, uses, withdrawal and expiry under a row lock before the CA signs anything. | `docs/adr/0004-agent-server-protocol.md:197`, `:207-208`; `docs/adr/0022-single-node-production-deployment.md:155` |
 | Rate limit | Once ten enrollments from one address have been refused for their tokens within 15 minutes, that address is refused for 15 minutes | `docs/operations/install.md:342`; `services/ingest/src/rate-limit.ts:9-11`; `services/ingest/src/routes/enroll.ts:52-61`, the one place a failure is counted |
 | Certificate | X.509, `CN` = the agent's id, 90 days, never past the CA's end | `docs/adr/0004-agent-server-protocol.md:209` |
-| Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99` |
+| Key custody | DPAPI at machine scope; the identity directory SYSTEM's alone with a protected DACL, written so from its creation. On a Linux server, a file that the agent's own account alone reads, `0600` in a folder `0700`, made so and **not encrypted** (R28) | `agent/cg-agent/src/secure_storage.rs:55-89`; `docs/security/threat-model.md:292`; `docs/specs/SPEC-024-agent-installer-service.md:99`; ADR-0025 §6 |
 | Each heartbeat | Mutual TLS; the envelope's agent id equals the certificate's `CN`; the agent is not revoked; the certificate is the agent's or its pending one; the send time is within 5 minutes of the server's clock; the nonce is new (kept 10 minutes in Valkey); the Ed25519 signature over the JCS-canonical envelope verifies | `docs/adr/0004-agent-server-protocol.md:63-69`, `:211`; `services/ingest/src/agent-request.ts:18-21`, `:285-294`; `agent/cg-agent/src/canonical.rs:1-3` |
 | Renewal | From 45 days before the end, the agent sends a new public key, signed by its current key and by the new one. The old certificate stops being accepted at the first accepted request under the new one. | `docs/adr/0004-agent-server-protocol.md:208`, `:210`; `agent/cg-agent/src/renewal.rs:31` |
 | Revocation | An admin revokes an agent on the dashboard with a reason; the revocation is write-once in the database, checked on every request, and refuses every endpoint holding that key | `docs/adr/0004-agent-server-protocol.md:211`; `docs/operations/agent-identity.md:61-71` |
@@ -87,8 +87,8 @@ test of the repository reads the proxy's outbound traffic.
 - **The agent's service runs as LocalSystem** (`docs/specs/SPEC-024-agent-installer-service.md:144-152`),
   because opening its kernel ETW sessions needs an elevated token
   (`docs/adr/0010-agent-privilege-model-mvp.md:22-26`). Only SYSTEM and elevated Administrators may
-  change, start, stop or delete the service.
-- **The agent takes three orders and no other**: isolate its host, release it, end one process
+  change, start, stop or delete the service. **On a Linux server it runs as an account of its own, with no capability,** which nobody signs in as and which is given the group that reads the journal and nothing else; it refuses to run as root. Its unit leaves the system read-only to it but for its own folder (ADR-0025 §5; SPEC-043 §Operational §7).
+- **The agent takes three orders and no other**, and on a Linux server none (ADR-0025 §8): isolate its host, release it, end one process
   (`agent/cg-agent/src/response/command.rs`; [ADR-0023](../adr/0023-response-channel-v1-1.md)). It
   opens every connection itself and nothing listens on the endpoint: an order comes in the answer to
   its own request. An order holds typed values, never a command line, a path to run or code: there is
@@ -160,7 +160,7 @@ test of the repository reads the proxy's outbound traffic.
   (`docs/security/threat-model.md:219`).
 - **On the endpoint**: the agent's key is sealed with DPAPI at machine scope, so a copy of the
   system volume unseals it; the system volume's encryption, such as BitLocker, is the deployment's
-  control (R18, `docs/security/threat-model.md:643-653`). The server's public command key, which
+  control (R18, `docs/security/threat-model.md:643-653`). On a Linux server the key is in a file that is not encrypted, which root reads, and so does whoever has a backup, a snapshot or an image of the disk, or hosts the machine; a revocation stops it at once (R28). The server's public command key, which
   decides whose orders the agent takes, is in `response.json`, which SYSTEM alone reads and writes.
 - **[Owner]** No vault or HSM integration exists; the threat model reserves it for a later SPEC
   (`docs/security/threat-model.md:200`), and an HSM-backed CA is deferred
@@ -175,7 +175,7 @@ test of the repository reads the proxy's outbound traffic.
 | Internal CA, agent certificates, ingest's own server certificate | Ed25519 X.509, the CA a 10-year root with no intermediate and no scheduled rotation | `services/ingest/src/ca.ts:20-23`; `docs/adr/0004-agent-server-protocol.md:213` |
 | Agent to ingest | TLS 1.3 only, two AEAD suites | `agent/cg-agent/src/tls.rs:30-50`; `services/ingest/src/server.ts:23` |
 | Canonical form of what is signed | JCS, RFC 8785 | `agent/cg-agent/src/canonical.rs:1-3` |
-| Agent key at rest | DPAPI, machine scope | `agent/cg-agent/src/secure_storage.rs:55-89` |
+| Agent key at rest | DPAPI, machine scope; on a Linux server, none | `agent/cg-agent/src/secure_storage.rs:55-89`; ADR-0025 §6 |
 | Passwords | Argon2id, the library's defaults, a random salt per password | `services/api/src/auth/password.ts:3-11` |
 | Second factor | TOTP, RFC 6238, 30 s, 6 digits, one step of tolerance, each accepted code refused again for 90 s | `services/api/src/auth/totp.ts:5-9`; `docs/operations/data-protection.md:230` |
 | Sessions | An opaque random token held server-side | `services/api/src/auth/session.ts:3-8` |
@@ -328,9 +328,9 @@ datum by datum, is in [data-inventory.md](data-inventory.md#what-leaves-for-the-
 | Actions | Every third-party action of every workflow pinned by commit SHA | debt #113 closed (`docs/debts.md`, *Closed*) |
 | Base images | Pinned by digest; the bundle names every image by digest | `docs/adr/0022-single-node-production-deployment.md:66`, `:154` |
 | Images | Built in CI for linux/amd64 with BuildKit's SBOM and provenance attestations, pushed to GHCR, and attested | `.github/workflows/release.yml:9-11`, `:99-207` |
-| Windows assets | The agent's executable, `cg-setup`, the MSI and the setup built on a pinned runner, checked against each other, attested, and listed with the other assets in `SHA256SUMS` | `.github/workflows/release.yml:209-269`, `:345`; `docs/security/threat-model.md:461` |
+| Agent's assets | For Windows, the agent's executable, `cg-setup`, the MSI and the setup built on a pinned runner, checked against each other; for Linux, the package, built by one recipe in a container with the pinned toolchain; each attested, and listed with the other assets in `SHA256SUMS` | `.github/workflows/release.yml:209-269`, `:345`; `docs/security/threat-model.md:461`; SPEC-043 §Operational §10 |
 | WiX | The tool and its packages pinned at one release and checked against recorded SHA-512 hashes before use | `docs/security/threat-model.md:463`, `:468`; `docs/security/dependency-review.md:104` |
-| Third-party notices and corresponding source | In each image, in the MSI and the setup, and as release assets | SPEC-029 |
+| Third-party notices and corresponding source | In each image, in the MSI and the setup, and as release assets; the package for Linux carries its own notices | SPEC-029; SPEC-043 §Operational §10 |
 | Release guard | A repository ruleset freezes version tags until the owner approves a release | `docs/security/release-protection.md:9-39` |
 | Verification by the operator | `sha256sum` and `gh attestation verify` before installation | `docs/operations/install.md:92-107` |
 | Code signing | **None.** The setup, the MSI and the executables are not Authenticode-signed; SmartScreen may warn, and the elevation prompt names no verified publisher | `docs/adr/0022-single-node-production-deployment.md:67`, `:167` |
@@ -344,7 +344,8 @@ amendments). The main ones for a buyer:
 
 | Risk | Where |
 |---|---|
-| Root, or an elevated administrator, on an endpoint defeats the agent's key custody | `docs/security/threat-model.md:214`, `:655-674` |
+| Root, or an elevated administrator, on an endpoint defeats the agent's key custody; on a Linux server so does a copy of the disk or of the agent's files, since the key is in clear (R28) | `docs/security/threat-model.md:214`, `:655-674`, and its Amendment 2026-12-31 (ADR-0025) |
+| A Linux server is watched in part (R29): an attack on a web application is not seen, sudo-rs writes nothing of whoever is not allowed to use it, a user can hide its own use of sudo, and what happens while the agent is stopped is lost. A server can be taken while its page shows nothing | `docs/security/threat-model.md`, its Amendment 2026-12-31 (ADR-0025); [linux-agent.md](../operations/linux-agent.md#its-limits) |
 | One CA, a 10-year root with no scheduled rotation, in ingest's process; its compromise lets its holder pose as the server to agents anchored on it; the remedy is a new installation with every endpoint enrolled anew | `docs/security/threat-model.md:713`; `docs/operations/agent-identity.md:99-115` |
 | A defect in ingest's listeners can reach the CA's key (R6), for the first release; the CA's separation comes before general availability | `docs/security/threat-model.md:916-926` |
 | A compromised ingest can rewrite evidence before an export (R7) | `docs/security/threat-model.md:927-931` |
@@ -376,7 +377,7 @@ amendments). The main ones for a buyer:
 | R21, an isolation is not a physical disconnection | Open: names asked of the host's resolvers, a virtual machine bridged to the network, one with a hardware address of its own in the three cases of the runbook (`docs/operations/response.md`, *Virtual machines, WSL and containers*), a kernel driver and another product's filters can still carry traffic; the filters do not cut WSL with its mirrored networking, as read on a real machine (`docs/product/validation-plan.md`, *Results of the lab of 2026-12-26*, E15), so an isolation turns WSL off with Microsoft's policy, and a host where that policy is not set to off, or where WSL's machine still runs, reads *Partly isolated*; WSL's own containers, the virtual machines of other products than Hyper-V but for a bridged VirtualBox one, which is not cut, and what the start of Windows lets through are not read (`docs/security/threat-model.md:1409-1424`, `:1590-1618`) |
 | R12, not every dependency is audited to the same bar | Open: development dependencies fail only on critical; one allowed `cargo audit` warning (`docs/security/threat-model.md:327`; debts #110, #159) |
 | R13, the dashboard–api leg is plain HTTP | Open, on an internal single-host network; TLS when a deployment spans hosts (`docs/security/threat-model.md:328`) |
-| R18, an imaged or cloned enrolled endpoint carries its identity | Open: detected by the copy flag, not prevented; to be read on the isolated machines (`docs/security/threat-model.md:643-653`, `:708`) |
+| R18, an imaged or cloned enrolled endpoint carries its identity, and on a Linux server a copy of the agent's files alone does (R28) | Open: detected by the copy flag, not prevented; to be read on the isolated machines (`docs/security/threat-model.md:643-653`, `:708`) |
 | The CA inside ingest (debt #99) and no CA replacement (debt #173) | Accepted for the first release; an ADR separating the CA before general availability |
 | Authenticode signing | **[Owner]** Not yet: Manuel chose to buy it before the release (`docs/product/roadmap.md:878-879`) |
 | Penetration test | **[Owner]** Not yet done (`docs/product/roadmap.md:803-806`, `:882-883`) |

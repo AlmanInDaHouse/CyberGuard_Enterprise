@@ -950,13 +950,13 @@ What the repository holds for it, and what it does not:
   been released: the freeze of version tags stands until Manuel lifts it
   ([release protection](../security/release-protection.md)), so a first installation of his own takes images
   built from `main`, or waits for that word.
-- **The agent captures on Windows alone.** On any other system its release build stops with an error
-  (`agent/cg-agent/src/etw/session_stub.rs`, `secure_storage.rs`), `rules/linux/` is a README, and the
-  Blueprint has a Linux agent as an optional second target of its Phase 3. His three servers run Linux, so
-  they cannot be watched before there is a Linux agent: what it captures and how, where it keeps its key, its
-  package and service, its rules. It is a new collector, so it needs an ADR that he ratifies. The server has
-  to tell a Linux event from a Windows one before that: today it refuses a user that is no SID, and would
-  read the rules of Windows over the rest.
+- **The agent for Linux** (ADR-0025, SPEC-043) says that its server is alive and tells who enters it by SSH and who
+  uses sudo, which the server has told apart from Windows' events since SPEC-042. It comes as a package, and its guide
+  is [linux-agent.md](../operations/linux-agent.md). It has not been on a server of his: linux_ac_014, a machine from
+  nothing by that guide, comes first, and then the order below. What it does not see is starts of programs and
+  connections (steps 3 and 4), `rules/linux/` is a README, so no logon of Linux raises an alert, and the AI's triage
+  leaves Linux out. On any other system than Windows and Linux a release build stops with an error
+  (`agent/cg-agent/src/etw/session_stub.rs`, `secure_storage.rs`).
 - **People's data.** A server that others use has their data in its events: the notices and the records of
   [data protection](../operations/data-protection.md) come before its agent.
 

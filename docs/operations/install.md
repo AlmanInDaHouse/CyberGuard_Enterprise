@@ -1,10 +1,10 @@
 # Installing CyberGuard
 
-This document installs CyberGuard Enterprise on one Linux host from the bundle a release publishes, creates its first admin, installs a first agent on a Windows endpoint with the agent's setup, and removes an agent from an endpoint (SPEC-023, SPEC-024, ADR-0022). `<version>` is the release's version, whose tag is `v<version>`.
+This document installs CyberGuard Enterprise on one Linux host from the bundle a release publishes, creates its first admin, installs a first agent on a Windows endpoint with the agent's setup, and removes an agent from an endpoint (SPEC-023, SPEC-024, ADR-0022). The agent of a Linux server has a guide of its own, [linux-agent.md](linux-agent.md). `<version>` is the release's version, whose tag is `v<version>`.
 
 Each command on the server runs as root in the bundle's directory unless its step says otherwise. The bundle's `.env` is mode `0600` and owned by root, and `docker compose` reads it there, so `docker compose` runs as root too.
 
-On the endpoint the setup installs the agent as the Windows service `CyberGuardAgent`, which runs as LocalSystem and starts with Windows. The product supports the agent the setup installs, and nothing else. An earlier version of this document installed the agent by hand, its files directly in `C:\ProgramData\CyberGuard\agent`: that console installation is a development layout, which no release of the setup writes and the product neither adopts nor migrates. It exists only on a development host, which is formatted, not migrated, before the product is installed on it; the setup refuses it (code 28), and the agent run by hand on an endpoint, the installed executable's console mode included, is outside support. On an endpoint the setup installed, its names are another account's or an administrator's ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)).
+On the endpoint the setup installs the agent as the Windows service `CyberGuardAgent`, which runs as LocalSystem and starts with Windows. On Windows the product supports the agent the setup installs, and nothing else. An earlier version of this document installed the agent by hand, its files directly in `C:\ProgramData\CyberGuard\agent`: that console installation is a development layout, which no release of the setup writes and the product neither adopts nor migrates. It exists only on a development host, which is formatted, not migrated, before the product is installed on it; the setup refuses it (code 28), and the agent run by hand on an endpoint, the installed executable's console mode included, is outside support. On an endpoint the setup installed, its names are another account's or an administrator's ([Repair with the custody verb, and no removal by hand](#repair-with-the-custody-verb-and-no-removal-by-hand)).
 
 ## Before you start
 
@@ -72,9 +72,9 @@ From the release `v<version>` on the repository's releases page, `https://github
 - `cyberguard-deploy-<version>.tar.gz`, the bundle;
 - `cyberguard-agent-<version>-x64-setup.exe`, the agent's setup, which installs it on the endpoint;
 - `cg-agent-<version>-x86_64-pc-windows-msvc.exe`, the agent's executable, which the setup carries: its line in `SHA256SUMS` is the digest the installed agent is checked against;
-- `SHA256SUMS`, the SHA-256 of the release's nine payload assets, in `sha256sum`'s format.
+- `SHA256SUMS`, the SHA-256 of the release's eleven payload assets, in `sha256sum`'s format.
 
-The release also carries `licences-<version>.md`, the licence report of its dependencies, with the
+The release also carries the agent's package for a Linux server, `cyberguard-agent_<version>_amd64.deb`, which [linux-agent.md](linux-agent.md) installs, with its third-party notices (SPEC-043); `licences-<version>.md`, the licence report of its dependencies, with the
 notices and MS-RL's text of the WiX files the setup carries; `cyberguard-agent-<version>-x64.msi`,
 the MSI the setup carries, published to be verified and not as a way to install: run on its own, it refuses to
 install (1603), and only the setup installs it with the agent's configuration and starts the service;
@@ -1151,6 +1151,7 @@ Each container's log is rotated at 10 MB, five files per container, and `docker 
 ## Next
 
 - [Configuration](configuration.md): the bundle's variables, the project name and the start-up checks.
+- [The agent on a Linux server](linux-agent.md): its package, its enrollment, its alerts and its removal.
 - [Backup and restore](backup-and-restore.md): the two encrypted files `backup.sh` writes, and their restore with the `.env` kept apart.
 - [Upgrade](upgrade.md): moving the installation to a newer bundle, and the agent on an endpoint to a newer setup.
 - [Data protection](data-protection.md): the personal data the installation holds, for the data protection officer.

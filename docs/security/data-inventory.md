@@ -8,13 +8,13 @@ alerts, the suppressions, the explorer, the period report and the webhook restat
 image restated for an end (SPEC-017's second Amendment 2026-12-24), its lines on the orders to
 an agent written with SPEC-037's code, its lines on the silent agents with SPEC-036's, its
 lines on the command line and the user of a process with SPEC-021's, SPEC-040's and SPEC-041's, its lines on the AI triage
-with SPEC-038's and SPEC-039's, and its lines on the platform of an agent and of an event, and on a logon of Linux, with SPEC-042's; a later commit can make a line
+with SPEC-038's and SPEC-039's, and its lines on the platform of an agent and of an event, and on a logon of Linux, with SPEC-042's and, on what the agent of a Linux server reads and keeps, SPEC-043's; a later commit can make a line
 untrue, and the commit that changes what the product collects or keeps changes this document too. Lines marked **[Owner]** wait for
 Manuel's decision, and lines marked **[Counsel]** for his lawyer's reading. Nothing here is legal
 advice, and nothing here is a contractual commitment until counsel has turned it into one.
 
 This document is for a buyer's data-protection officer and security lead. It lists, datum by
-datum, what `cg-agent` reads on a Windows endpoint, what it sends, what the server stores, for how
+datum, what `cg-agent` reads on a Windows endpoint and on a Linux server, what it sends, what the server stores, for how
 long, and who can read it. The installation's own record of processing, written for the operator
 who runs the bundle, is [`docs/operations/data-protection.md`](../operations/data-protection.md);
 where the two overlap this document cites it, and where they differ the code wins and both are to
@@ -54,8 +54,8 @@ be corrected.
 
 ## How the data moves
 
-1. On the endpoint, the agent reads four Windows sources (below) and keeps what it captures in
-   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:642`), sent in
+1. On the endpoint, the agent reads four Windows sources, or on a Linux server its journal (below), and keeps what it captures in
+   memory only, in one ring of at most 65 536 events (`agent/cg-agent/src/lib.rs:642`), 8 192 on Linux (`agent/cg-agent/src/linux/service.rs`), sent in
    batches of at most 1024 events (`agent/cg-agent/src/delivery.rs:93`). It writes no event to
    disk (`docs/operations/data-protection.md:45`): ADR-0004's encrypted disk buffer is superseded
    by the in-memory ring of ADR-0009 and not built (`docs/adr/0004-agent-server-protocol.md:167`).
@@ -76,7 +76,7 @@ be corrected.
 
 ## What the agent reads on the endpoint
 
-The agent opens four sources and no other:
+On Windows, the agent opens four sources and no other:
 
 | Source | What it delivers | Where the code opens it |
 |---|---|---|
@@ -95,10 +95,10 @@ The agent opens four sources and no other:
 - A logon written while the agent is not running is not reported: the subscription takes only
   events written after it opens, and keeps no position on disk
   (`docs/adr/0019-cges-authentication-v0-1.md:89`).
-- These four are the agent for Windows, the one agent there is. The one for Linux is decided and not
-  built (`docs/adr/0025-linux-agent.md`): it reads the logons by SSH and the uses of sudo in the
-  server's journal, and nothing else. The server already takes what that agent will send
-  ([below](#a-logon-of-a-linux-server)).
+- On a Linux server the agent opens one source and no other, the system's journal, of which it asks for the
+  lines of SSH and of sudo alone (`agent/cg-agent/src/linux/journal.rs`; ADR-0025 §2). It reads the list of accounts, `/etc/passwd`, to know
+  an account's number and whether it is there; for its heartbeats, how long the system has been running; and it always says that the computer is a server.
+  What it makes of them is [below](#a-logon-of-a-linux-server).
 - **[Owner]** The agent has no setting that turns one of the four sources off: its configuration
   holds the server, the identity, the heartbeat, the log, enrollment, TLS and envelope sections
   alone (`agent/cg-agent/src/config.rs:8-42`). A buyer who wants processes without logons,
@@ -241,8 +241,8 @@ What the agent leaves out before anything leaves the endpoint
 
 What the server takes from an agent that enrolled as `linux`, and nothing else but its heartbeats: a
 logon by SSH or a use of sudo, accepted or refused (SPEC-042 §Data contracts §4,
-`services/ingest/src/schemas.ts:195-256`; what the agent may send, ADR-0025 §3). No agent for Linux
-exists yet, so no installation holds one.
+`services/ingest/src/schemas.ts:195-256`; what the agent may send, ADR-0025 §3). An installation with no agent
+on a Linux server holds none.
 
 | Wire field | Column | What it holds |
 |---|---|---|
@@ -259,7 +259,7 @@ exists yet, so no installation holds one.
 
 - **What is never sent** (ADR-0025 §3): the command given to sudo, its directory and its terminal, the
   fingerprint of a key, the source port, and any other line of the journal.
-- **All accounts are reported,** those of services too.
+- **All accounts are reported,** those of services too. An account of a directory (LDAP, SSSD) is told by half: by its name from SSH and by its number from sudo.
 - **Purpose.** Who entered a server, from where, and who became whom. In this version no detection
   rule reads it, since each rule reads the events of its own platform alone, so no alert cites one. The
   explorer and an incident's timeline show its number, its service and its outcome to every role, and
@@ -274,9 +274,9 @@ exists yet, so no installation holds one.
 | Datum | Where it is stored | Retention |
 |---|---|---|
 | Each heartbeat that passes the server's checks: agent id, sequence number, the agent's two send times, its status, its uptime, its nonce and its arrival | ClickHouse `heartbeats` (`services/ingest/src/db/clickhouse-bootstrap.ts:47-59`) | `CG_RETENTION_HEARTBEAT_DAYS`, 30 days by default |
-| The endpoint's host name, its platform (`windows`) and the agent's version, sent at enrollment and with every heartbeat; and, apart, the platform it said when it enrolled: `windows`, `linux`, or `other` for any other text. Nothing changes that one later: the server takes from an agent that enrolled as `windows` the three classes of events, from one that enrolled as `linux` its logons, and from any other its heartbeats alone, and ingest's log names an agent that says another platform in a heartbeat it takes, and the agents' pages show both | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:476-483`); the platform of the enrollment as that word alone (`enrolled_platform`) | No period |
-| What the agent says of the computer with every heartbeat (`host_state`): whether it is a server or a workstation (`host_kind`), and, when it may not be heard again, why: a stop of its service, a shutdown of Windows or a suspend (`leaving`). The whole seconds since Windows and since the agent's process started come with them, are compared on arrival and are not kept | The agent's row in Postgres, the last values only (`services/ingest/src/silence/reading.ts`) | No period |
-| The agent's last silence of 5 minutes or more: when it began and ended, what the agent had said before it, how it ended (Windows had restarted, the agent had, neither, or not known), and whether the scan for silent agents took it (`last_silence_*`) | The agent's row in Postgres, the last one only | No period |
+| The endpoint's host name, its platform (`windows` or `linux`) and the agent's version, sent at enrollment and with every heartbeat; and, apart, the platform it said when it enrolled: `windows`, `linux`, or `other` for any other text. Nothing changes that one later: the server takes from an agent that enrolled as `windows` the three classes of events, from one that enrolled as `linux` its logons, and from any other its heartbeats alone, and ingest's log names an agent that says another platform in a heartbeat it takes, and the agents' pages show both | The agent's row in Postgres, the last values only, each cut to 255 characters (`services/ingest/src/routes/heartbeat.ts:476-483`); the platform of the enrollment as that word alone (`enrolled_platform`) | No period |
+| What the agent says of the computer with every heartbeat (`host_state`): whether it is a server or a workstation (`host_kind`), and, when it may not be heard again, why: a stop of its service, a shutdown of the system or, on Windows alone, a suspend (`leaving`). The whole seconds since the system and since the agent's process started come with them, are compared on arrival and are not kept | The agent's row in Postgres, the last values only (`services/ingest/src/silence/reading.ts`) | No period |
+| The agent's last silence of 5 minutes or more: when it began and ended, what the agent had said before it, how it ended (the system had restarted, the agent had, neither, or not known), and whether the scan for silent agents took it (`last_silence_*`) | The agent's row in Postgres, the last one only | No period |
 | Whether an admin marked the computer as always on or not (`always_on`), and the silence last listed in each part of the daily summary (`summary_*_since`) | The agent's row in Postgres | No period |
 | The start of the agent's process, from its last heartbeats, for the copy signal | The agent's row in Postgres | No period |
 | What the agent says of the orders it takes: the id of the command key it was given (`command_key_id`), the last order it accepted (`command_sequence`), whether its host is isolated (`isolation`) and since when (`isolation_since`); with the time the server last recorded a change of these (`command_state_at`), and when the agent last refused an order for its signature (`command_signature_refused_at`) | The agent's row in Postgres, the last values only | No period |
@@ -350,7 +350,7 @@ No product role reads heartbeats or events kept apart.
 ## What the agent does not collect
 
 Based on the four sources above and the fields the agent renders
-(`agent/cg-agent/src/cges/emit.rs:53-59`, `:261-317`):
+(`agent/cg-agent/src/cges/emit.rs:53-59`, `:261-317`); on a Linux server, none of this either, nor any process or connection (ADR-0025 §1):
 
 - the name and the domain of the account a process runs as, whose SID alone is sent, and the text of
   a command line past its first 1024 units;
@@ -373,21 +373,21 @@ The server cannot ask the agent for more. Since SPEC-037 it can order it three t
 host, to release it and to end a process, each given by a person, and none of them collects anything:
 the agent answers with how the order ended and with the state of the isolation, in words of a closed
 list, and with no path, name or address (`docs/specs/SPEC-037-response-channel.md`, §Data contracts §2).
-It takes no order until its endpoint's administrator gives it the server's command key.
+It takes no order until its endpoint's administrator gives it the server's command key, and on a Linux server it takes none (ADR-0025 §8).
 
 ## Data the agent keeps on the endpoint
 
 | Datum | Where | Who can read it |
 |---|---|---|
-| The agent's private key (Ed25519), sealed with DPAPI at machine scope, its certificate and identity file | `%ProgramData%\CyberGuard\agent\identity\` | SYSTEM alone (`docs/specs/SPEC-024-agent-installer-service.md:94-100`) |
-| The configuration, and the enrollment token until the agent has enrolled and removed it | `%ProgramData%\CyberGuard\agent\agent.toml` | SYSTEM and Administrators |
+| The agent's private key (Ed25519), sealed with DPAPI at machine scope, its certificate and identity file | `%ProgramData%\CyberGuard\agent\identity\`. On a Linux server, `/var/lib/cg-agent/identity/`, where the key is not encrypted (ADR-0025 §6) | SYSTEM alone (`docs/specs/SPEC-024-agent-installer-service.md:94-100`). On a Linux server, the agent's own account and root, and with it whoever may give orders to its Docker, hosts it or holds a copy of its disk |
+| The configuration, and the enrollment token until the agent has enrolled and removed it; on a Linux server, the configuration alone, since the token is in no file there | `%ProgramData%\CyberGuard\agent\agent.toml`; `/etc/cyberguard/agent.toml` | SYSTEM and Administrators; every account of the Linux server, since it holds no secret |
 | What the response channel remembers: the server's public command key; the last orders the agent took, by id and sequence, with how each ended; the host's isolation, with the server's addresses and the host's resolvers; no process, path or account | `%ProgramData%\CyberGuard\agent\response.json` | SYSTEM alone (`docs/specs/SPEC-037-response-channel.md`, §Operational §7). An agent run from a console, for development and tests, keeps it in the file that the `[response]` table of its own configuration names (`state_path`, beside `command_key`), with the access that file's directory gives it; the service refuses a configuration with that table |
-| The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes, when the computer went to sleep and was back, and each order taken or refused, by its id, with what it asked and how it ended; no process or path of an order; no command line and no user of a process; no user, SID, domain, workstation or logon address | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:45`) |
+| The agent's log: host name, server URL, agent id, key fingerprint, certificate end, heartbeat outcomes, when the computer went to sleep and was back, and each order taken or refused, by its id, with what it asked and how it ended; no process or path of an order; no command line and no user of a process; no user, SID, domain, workstation or logon address; on a Linux server, its name, the server URL, the agent id, a renewed certificate's end, the heartbeat outcomes and counts of the journal's lines that gave no event; no account, no logon address and no line of the journal | `%ProgramData%\CyberGuard\agent\logs\agent.jsonl`, at most five archives of about 10 MiB; on a Linux server, its journal | SYSTEM writes, elevated Administrators read (`docs/operations/data-protection.md:45`); on a Linux server, whoever may read its journal |
 | The service's starts and stops | The Application event log, source `CyberGuardAgent` | The host's interactive users |
 
 What a default uninstallation and the purge leave behind is in
 `docs/operations/data-protection.md:45` and `docs/operations/install.md`, *What the purge is
-not*.
+not*; on a Linux server, in `docs/operations/linux-agent.md`, *Take the agent away*.
 
 ## Records the server derives from the events
 
@@ -399,7 +399,7 @@ not*.
 | Suppressions | Their rule and conditions, each optional: an agent, an image path or its parent's, a source or destination address or network, a logon's user name, which a viewer never reads; a reason, free text every role reads; the admins who created and revoked them, as user ids | Postgres `ingest.alert_suppressions`, no period; each applies at most 90 days after its creation |
 | Rules' states | A rule disabled or enabled again for the org, with the last change's reason and the admin, as a user id | Postgres `ingest.rule_states`, no period |
 | Detection controls' history | Each change of a rule's state, with its reason, and each creation, change of expiry and revocation of a suppression, with the Postgres role that made it; no condition's value | Postgres `ingest.detection_control_history`, no period; the database refuses to change or delete a row |
-| Agents' silences (SPEC-036) | When a computer stopped being heard and when it came back, which can say when its user was at it: each silence of 15 minutes the agent had not announced, each of 5 after its service was told to stop, and each that ended with the agent started again while Windows had not restarted; with what the agent had said, how it ended, whether an alert came before it, and the alert and the incident it raised. An announced shutdown or suspend has none otherwise. An admin or an analyst reads an agent's last 20 and those of an incident's agents; a viewer reads none | Postgres `ingest.agent_silences`: without an alert, deleted 30 days after it ended or the agent was revoked; with one, no period |
+| Agents' silences (SPEC-036) | When a computer stopped being heard and when it came back, which can say when its user was at it: each silence of 15 minutes the agent had not announced, each of 5 after its service was told to stop, and each that ended with the agent started again while the system had not restarted; with what the agent had said, how it ended, whether an alert came before it, and the alert and the incident it raised. An announced shutdown or suspend has none otherwise. An admin or an analyst reads an agent's last 20 and those of an incident's agents; a viewer reads none | Postgres `ingest.agent_silences`: without an alert, deleted 30 days after it ended or the agent was revoked; with one, no period |
 | The daily summary's record | Nothing: the org, the day and whether it was sent | Postgres `ingest.silence_summaries`, no period |
 | The record of the AI's notices | Nothing: a notice's number, when its email was first and last tried, a failure's code, and when it was sent or given up | Postgres `ingest.ai_notice_sends`, no period |
 | Playbook records | Each step's outcome, an isolation's always in dry run; a dry-run email step stores its rendered subject | Postgres `ingest.playbook_executions`, no period |
