@@ -31,6 +31,7 @@ use super::service::EXIT_WRONG_RIGHTS;
 use super::tally::Tally;
 use super::{Environment, Refusal};
 use crate::etw::EventRing;
+use crate::service::ServiceExit;
 
 /// The journal does not answer at the start (§Operational §1, check 5), and
 /// systemd starts the agent again. The codes before it are those of Windows'
@@ -39,7 +40,7 @@ const EXIT_NO_ANSWER: u8 = 17;
 /// The agent cannot go on reading the journal. Its unit does not start it
 /// again with this one: each start sends a heartbeat, so the server would
 /// never raise the alert of its silence (Amendment 2027-01-02, item 3).
-pub(super) const EXIT_LOST: u8 = 18;
+const EXIT_LOST: u8 = 18;
 
 /// How long the journal has to answer the two questions of the start.
 const ANSWER_BOUND: Duration = Duration::from_secs(10);
@@ -54,9 +55,32 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 /// be gone. None takes it: it is for a pipe that somebody else holds.
 const GONE_BOUND: Duration = Duration::from_millis(500);
 
-/// Why the agent ends when it gives up.
-pub(super) const LOST: &str =
-    "cg-agent: journalctl ended 5 times within 5 minutes: the journal is not read";
+/// Why the agent reads the journal no more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Loss {
+    /// The fifth end within five minutes: a person has to put it right.
+    TooManyEnds,
+    /// What reads it ended by itself, which is a fault of the agent's own.
+    Fault,
+}
+
+impl Loss {
+    /// What the agent ends with. After its own fault systemd starts it again,
+    /// as after any other of its run.
+    pub(super) fn exit(self) -> ServiceExit {
+        let (code, line) = match self {
+            Loss::TooManyEnds => (
+                EXIT_LOST,
+                "cg-agent: journalctl ended 5 times within 5 minutes: the journal is not read",
+            ),
+            Loss::Fault => (1, "cg-agent: what reads the journal ended abnormally"),
+        };
+        ServiceExit::Failed {
+            code,
+            line: line.to_string(),
+        }
+    }
+}
 
 const FIELDS: &str =
     "--output-fields=MESSAGE,_UID,_EXE,_PID,SYSLOG_IDENTIFIER,_SOURCE_REALTIME_TIMESTAMP";
@@ -159,10 +183,12 @@ impl Journal {
         Journal { stop, lost, task }
     }
 
-    /// Resolves when the agent cannot go on reading it.
-    pub(super) async fn lost(&mut self) {
-        // A task that ended by itself does not read either.
-        let _ = (&mut self.lost).await;
+    /// Resolves when the agent does not go on reading it, with the reason.
+    pub(super) async fn lost(&mut self) -> Loss {
+        match (&mut self.lost).await {
+            Ok(()) => Loss::TooManyEnds,
+            Err(_) => Loss::Fault,
+        }
     }
 
     /// End `journalctl`, and tell what is held.
@@ -452,6 +478,39 @@ mod tests {
             panic!("one: {told:?}");
         };
         assert_eq!(logon.target_user, None);
+    }
+
+    /// A fault of the reader's own is not `journalctl`'s: its line says so,
+    /// and its code is one that systemd starts again.
+    #[test]
+    fn linux_ac_010_a_fault_of_the_reader_is_not_a_fifth_end() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        let lost = |gives_up: bool| {
+            let (stop, _stopped) = oneshot::channel();
+            let (given_up, lost) = oneshot::channel();
+            runtime.block_on(async {
+                let task = tokio::spawn(async move {
+                    // What is not sent is dropped with its task, as by a panic.
+                    let given_up = given_up;
+                    if gives_up {
+                        let _ = given_up.send(());
+                    }
+                });
+                Journal { stop, lost, task }.lost().await.exit()
+            })
+        };
+        let code_and_line = |exit| match exit {
+            ServiceExit::Failed { code, line } => (code, line),
+            other => panic!("{other:?}"),
+        };
+        let (code, line) = code_and_line(lost(true));
+        assert_eq!(code, 18);
+        assert!(line.contains("journalctl ended 5 times"), "{line}");
+        let (code, line) = code_and_line(lost(false));
+        assert_eq!(code, 1);
+        assert!(!line.contains("journalctl"), "{line}");
     }
 
     /// The fifth end within five minutes, whichever those are, and no earlier

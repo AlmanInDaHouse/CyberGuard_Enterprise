@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::journal::{self, Journal};
+use super::journal::{self, Journal, Loss};
 use super::process::Credentials;
 use super::{config, state, systemd, Environment, Refusal};
 use crate::config::AgentConfig;
@@ -192,11 +192,8 @@ async fn supervise(start: Start, environment: &Environment, last: String) -> Ser
     match stopping {
         // Whatever became of its goodbye, this is why it ends.
         Some(Stopping {
-            journal_lost: true, ..
-        }) => ServiceExit::Failed {
-            code: journal::EXIT_LOST,
-            line: journal::LOST.to_string(),
-        },
+            loss: Some(loss), ..
+        }) => loss.exit(),
         _ => exit,
     }
 }
@@ -205,8 +202,8 @@ async fn supervise(start: Start, environment: &Environment, last: String) -> Ser
 #[derive(Clone, Copy)]
 struct Stopping {
     since: Instant,
-    /// What began it was no signal.
-    journal_lost: bool,
+    /// What began it, when it was no signal.
+    loss: Option<Loss>,
 }
 
 /// §5: resolves once a signal has come, the system has said whether it is
@@ -220,15 +217,12 @@ async fn goodbye(
     stopping: watch::Sender<Option<Stopping>>,
     systemctl: PathBuf,
 ) -> StopRequest {
-    let signal = tokio::select! {
-        signal = signals.received() => Some(signal),
-        () = journal.lost() => None,
+    let (signal, loss) = tokio::select! {
+        signal = signals.received() => (Some(signal), None),
+        loss = journal.lost() => (None, Some(loss)),
     };
     let since = Instant::now();
-    stopping.send_replace(Some(Stopping {
-        since,
-        journal_lost: signal.is_none(),
-    }));
+    stopping.send_replace(Some(Stopping { since, loss }));
     let (leaving, reason) = if signal.is_some() && systemd::is_stopping(&systemctl).await {
         (Leaving::Shutdown, "shutdown")
     } else {
