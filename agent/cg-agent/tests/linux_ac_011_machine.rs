@@ -984,14 +984,16 @@ async fn linux_ac_011_what_it_costs() {
         machine::system()
     );
 
+    // In two halves: all at once are more than the queue holds, and its oldest may go before the first
+    // request does (§Operational §3).
     let started = Instant::now();
-    write_as_sshd(10_000);
-    let written = started.elapsed();
-    let all = || told(&machine).len() >= 10_000;
-    let arrived = wait_until(Duration::from_secs(120), all);
+    let arrived = [5_000, 10_000].into_iter().all(|lines| {
+        write_as_sshd(5_000);
+        wait_until(Duration::from_secs(60), || told(&machine).len() >= lines)
+    });
     let read = started.elapsed();
     println!(
-        "[evidence] 10,000 lines written in {written:?}, and told in {read:?} ({})",
+        "[evidence] 10,000 lines told in {read:?} ({})",
         told(&machine).len()
     );
     println!(
