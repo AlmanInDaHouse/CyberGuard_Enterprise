@@ -754,6 +754,10 @@ async fn linux_ac_011_each_logon_arrives_and_nothing_else() {
         day.uses(sudo, "fay", &["/usr/bin/true"], 1, fays);
         let gils = classic(&["not_allowed gil root"]);
         day.uses(sudo, "gil", &["/usr/bin/true"], 1, gils);
+        // The event is Bob's, and the reason another one.
+        let reason = "gil : user NOT authorized on host ;";
+        let written = || machine.journal().contains(reason);
+        assert!(!sudo.classic || wait_until(SOON, written), "{}", sudo.path);
         let withheld = classic(&["unknown alice <withheld>"]);
         let words = &["-u", "Typed-Password-9", "/usr/bin/true"];
         day.uses(sudo, "alice", words, 1, withheld);
