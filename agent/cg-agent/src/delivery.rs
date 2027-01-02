@@ -51,10 +51,11 @@
 //! they were. The end of the host's isolation, whichever it is, does not wait
 //! for a retry either (SPEC-037 Amendment 2026-12-29): it cuts the wait short
 //! once and starts the backoff again. The attempt counts as any other does. An
-//! end that an attempt's body told of only starts the backoff again.
+//! end that an attempt's body told of only starts the backoff again. An agent
+//! with no channel tells no state of one and takes no order (`Setup::none`).
 //!
-//! Every body on Windows says what the computer is and how long it and the
-//! agent have been running, and the last ones why the agent leaves (SPEC-036
+//! Every body on Windows or Linux says what the computer is and how long it and
+//! the agent have been running, and the last ones why the agent leaves (SPEC-036
 //! Amendment 2026-12-25, §1; `crate::host_state`). A computer going to sleep
 //! asks for one POST at once (`crate::power`), which waits for nothing:
 //!
@@ -974,7 +975,7 @@ impl<'a> Delivery<'a> {
         inner.host_state = self.host.state(leaving);
         inner.events = batch.events.clone();
         let (state, results) = self.channel.body();
-        inner.command_state = Some(state);
+        inner.command_state = self.channel.is_present().then_some(state);
         inner.command_results.clone_from(&results);
         let sent_at = inner.sent_at.clone();
         let outer = crate::signing::seal_envelope(
@@ -1025,6 +1026,10 @@ fn render(event: &RingEvent, agent_id: &str, paths: &DevicePathMap) -> CgesEvent
         }
         RingEvent::Network(event) => CgesEvent::Network(render_network_activity(event, agent_id)),
         RingEvent::Logon(event) => CgesEvent::Authentication(render_authentication(event)),
+        #[cfg(target_os = "linux")]
+        RingEvent::LinuxLogon { event_id, logon } => {
+            CgesEvent::LinuxLogon(crate::cges::render_linux_logon(event_id, logon))
+        }
     }
 }
 

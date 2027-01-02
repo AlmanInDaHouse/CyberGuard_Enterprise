@@ -1,7 +1,7 @@
 //! CGES event emission — translates `CapturedEvent` to `CgesProcessActivity`,
-//! `NetworkEvent` to `CgesNetworkActivity` (SPEC-019) and `LogonEvent` to
-//! `CgesAuthentication` (SPEC-020); the envelope carries each as a
-//! `CgesEvent`.
+//! `NetworkEvent` to `CgesNetworkActivity` (SPEC-019), `LogonEvent` to
+//! `CgesAuthentication` (SPEC-020) and, on Linux, `LinuxLogon` to
+//! `CgesLinuxLogon` (SPEC-042); the envelope carries each as a `CgesEvent`.
 //!
 //! Renders the full SPEC-005 wire shape per the cges_events ClickHouse
 //! table DDL (Phase 3.5.E γ), once per event, when its batch is formed
@@ -43,6 +43,10 @@ use serde::{Deserialize, Serialize};
 
 use super::redact::render_command_line;
 use crate::etw::{ActivityId, CapturedEvent, Direction, NetworkEvent};
+#[cfg(target_os = "linux")]
+use crate::linux::logon::{LinuxLogon, LogonResult, Outcome, Service};
+#[cfg(target_os = "linux")]
+use crate::logon::NO_VALUE;
 use crate::logon::{hex_code, LogonEvent, LogonStatus};
 use crate::paths::{base_name, DevicePathMap};
 
@@ -55,6 +59,9 @@ use crate::paths::{base_name, DevicePathMap};
 pub enum CgesEvent {
     Process(CgesProcessActivity),
     Network(CgesNetworkActivity),
+    /// Before Windows' shape, which reads this one too and loses `service`.
+    #[cfg(target_os = "linux")]
+    LinuxLogon(CgesLinuxLogon),
     Authentication(CgesAuthentication),
 }
 
@@ -282,6 +289,92 @@ pub fn render_authentication(event: &LogonEvent) -> CgesAuthentication {
         status_code: failure.then(|| hex_code(event.status_code.unwrap_or(0))),
         status_detail: failure.then(|| hex_code(event.status_detail.unwrap_or(0))),
         cg_elevated_token: if failure { None } else { event.elevated_token },
+    }
+}
+
+/// A logon by SSH or a use of sudo, CGES's third shape of class 3002 (SPEC-042
+/// §Data contracts §4): `service` tells it from Windows' two. Exactly these
+/// members; the optional ones are absent when they do not apply.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CgesLinuxLogon {
+    pub event_id: String,
+    pub class_uid: u32,
+    pub category_uid: u32,
+    pub activity_id: u32,
+    /// String-encoded integer nanoseconds since Unix epoch, UTC strict.
+    pub time: String,
+    /// `1` accepted, `2` refused.
+    pub status_id: u32,
+    pub service: CgesLogonService,
+    pub user: CgesLogonUser,
+    pub logon_type_id: u8,
+    pub auth_protocol: String,
+    pub auth_protocol_id: u8,
+    /// SSH's alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src_endpoint: Option<CgesLogonSource>,
+    /// Refusals only. This and the next are CGES extensions (ADR-0006).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cg_logon_outcome: Option<Outcome>,
+    /// sudo's alone, and always there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cg_target_user: Option<CgesTargetUser>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CgesLogonService {
+    pub name: Service,
+}
+
+/// The account sudo turns into: its name, `-`, or `<withheld>`.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CgesTargetUser {
+    pub name: String,
+}
+
+/// Render a logon on Linux as the agent sends it.
+#[cfg(target_os = "linux")]
+pub fn render_linux_logon(event_id: &str, logon: &LinuxLogon) -> CgesLinuxLogon {
+    let no_value = || NO_VALUE.to_string();
+    // OCSF's Remote Interactive and Other; its Other and Unknown protocols.
+    let (logon_type_id, auth_protocol_id, auth_protocol) = match logon.service {
+        Service::Ssh => (10, 99, logon.method.clone()),
+        Service::Sudo => (99, 0, no_value()),
+    };
+    let src_ip = logon.src_ip.filter(|_| logon.service == Service::Ssh);
+    let (status_id, cg_logon_outcome) = match logon.result {
+        LogonResult::Accepted => (1, None),
+        LogonResult::Refused(outcome) => (2, Some(outcome)),
+    };
+    CgesLinuxLogon {
+        event_id: event_id.to_string(),
+        class_uid: CGES_AUTHENTICATION_CLASS_UID,
+        category_uid: CGES_IAM_CATEGORY_UID,
+        activity_id: AUTHENTICATION_LOGON,
+        time: (i128::from(logon.time_unix_ms) * 1_000_000).to_string(),
+        status_id,
+        service: CgesLogonService {
+            name: logon.service,
+        },
+        user: CgesLogonUser {
+            uid: logon.user_uid.clone(),
+            name: logon.user_name.clone(),
+            domain: no_value(),
+        },
+        logon_type_id,
+        auth_protocol,
+        auth_protocol_id,
+        src_endpoint: src_ip.map(|ip| CgesLogonSource {
+            ip: ip.to_string(),
+            hostname: None,
+        }),
+        cg_logon_outcome,
+        cg_target_user: (logon.service == Service::Sudo).then(|| CgesTargetUser {
+            name: logon.target_user.clone().unwrap_or_else(no_value),
+        }),
     }
 }
 

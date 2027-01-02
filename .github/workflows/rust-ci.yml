@@ -18,6 +18,8 @@ on:
       - ".github/ci/isolation-watch.ps1"
       # cg-setup reads the endpoint runbook bootstrap file (install_ac_002_setup_runbook.rs).
       - "docs/operations/install.md"
+      # The recipe that builds the agent for Linux, and its package's sources (SPEC-043).
+      - "deploy/linux/**"
   pull_request:
     paths:
       - "agent/**"
@@ -34,6 +36,8 @@ on:
       - ".github/ci/isolation-watch.ps1"
       # cg-setup reads the endpoint runbook bootstrap file (install_ac_002_setup_runbook.rs).
       - "docs/operations/install.md"
+      # The recipe that builds the agent for Linux, and its package's sources (SPEC-043).
+      - "deploy/linux/**"
 
 permissions:
   contents: read
@@ -64,10 +68,58 @@ jobs:
       - name: cargo test
         run: cargo test --all
 
+      # SPEC-043 linux_ac_002 and 003: the agent of Linux refuses root, a capability and a file of
+      # another user's. The tests start it so by sudo, which here asks for no password.
+      - name: "cargo test, the #[ignore]d tests of the agent of Linux that need root"
+        run: cargo test -p cg-agent --no-fail-fast --test linux_ac_002_start --test linux_ac_003_enroll -- --ignored
+
       # SPEC-024 install_ac_014 (debt #131): the build-time version, malformed inputs
       # refused, and a rebuild that sets, changes and removes it in one target directory.
       - name: agent version matrix
         run: node .github/scripts/agent-version-matrix.mjs
+
+  # SPEC-043 linux_ac_001: the release build of the agent for Linux, by the recipe that its
+  # package takes too, which fails unless the executable names no library and no loader, runs
+  # where there is no other file, and has no console run (deploy/linux/recipe/check.sh).
+  linux-executable:
+    name: the agent for Linux, one static executable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Build it, by the recipe
+        run: docker build -f deploy/linux/recipe/Dockerfile --output "$RUNNER_TEMP/linux" .
+
+      - name: It says its version here too
+        run: |
+          set -eu
+          ls -l "$RUNNER_TEMP/linux"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' agent/cg-agent/Cargo.toml | head -n 1)
+          said=$("$RUNNER_TEMP/linux/cg-agent" --version)
+          echo "$said"
+          test "$said" = "cg-agent $version-dev"
+
+      # What has no custody for the key and no capture is not built for use. The compiler meets the
+      # crate's two errors before it looks for its dependencies, so none is built for macOS.
+      - name: The release build for macOS still stops, and Linux's does not
+        run: |
+          set -eu
+          rustup toolchain install
+          rustup target add x86_64-apple-darwin x86_64-unknown-linux-musl
+          stops() {
+            rustc --edition 2021 --crate-type lib --emit metadata --out-dir "$RUNNER_TEMP" \
+              --target "$1" -C debug-assertions=off agent/cg-agent/src/lib.rs 2>&1 \
+              | grep -c '^error: cg-agent has no production' || true
+          }
+          macos=$(stops x86_64-apple-darwin)
+          linux=$(stops x86_64-unknown-linux-musl)
+          echo "errors for macOS: $macos; for Linux: $linux"
+          test "$macos" = 2
+          test "$linux" = 0
 
   # SPEC-017 capture_ac_013: the agent's Windows code (ETW session,
   # side-channel helpers, DPAPI, path translation) is compiled, linted and

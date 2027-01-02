@@ -237,7 +237,7 @@ fn default_enrollment_backoff_factor() -> f64 {
 
 /// A TOML error, with the parser's 1-based line and column when it gives
 /// a span.
-fn parse_error(content: &str, error: &toml::de::Error) -> ConfigError {
+pub(crate) fn parse_error(content: &str, error: &toml::de::Error) -> ConfigError {
     let position = error.span().map(|span| {
         let before = content.get(..span.start).unwrap_or(content);
         let line = before.matches('\n').count() + 1;

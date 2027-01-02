@@ -33,8 +33,9 @@ pub struct HeartbeatEnvelope {
     /// The reports of orders no `2xx` answered yet, absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command_results: Vec<crate::response::CommandResult>,
-    /// What Windows says of the computer (SPEC-036 Amendment 2026-12-25, §1),
-    /// in the secure path's bodies; absent on another system.
+    /// What the system says of the computer (SPEC-036 Amendment 2026-12-25,
+    /// §1), in the secure path's bodies; absent where it is neither Windows nor
+    /// Linux.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_state: Option<crate::host_state::HostState>,
 }

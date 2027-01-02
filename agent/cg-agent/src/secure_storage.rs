@@ -2,22 +2,22 @@
 //! See SPEC-002 §Security considerations.
 //!
 //! The Windows implementation uses DPAPI at `CRYPTPROTECT_LOCAL_MACHINE`
-//! scope (machine-bound, survives a service-account change). The
-//! non-Windows implementation is **test-only** and provides NO
-//! confidentiality — it exists so the integration harness can run on
-//! Linux CI. A release build for a non-Windows target fails to compile
-//! (see the guard below): there is no production secure-storage backend
-//! off Windows in the MVP.
+//! scope (machine-bound, survives a service-account change). On Linux the
+//! key is a file that only the agent reads, not encrypted, which its first
+//! line says: what guards it, and from whom, is ADR-0025 §6. Any other
+//! implementation is **test-only** and provides NO confidentiality. A
+//! release build for such a target fails to compile (see the guard below).
 
-// Hard stop: no production secure storage off Windows. debug_assertions
-// is on for `cargo test` / dev / CI (all of which run in debug), and
-// off for `cargo build --release`. So this only fires on a non-Windows
-// RELEASE build, which must not exist until a real backend lands.
-#[cfg(all(not(windows), not(debug_assertions)))]
+// Hard stop: no production secure storage but on Windows and Linux.
+// debug_assertions is on for `cargo test` / dev / CI (all of which run in
+// debug), and off for `cargo build --release`. So this only fires on a
+// RELEASE build for another system, which must not exist until a real
+// backend lands.
+#[cfg(all(not(any(windows, target_os = "linux")), not(debug_assertions)))]
 compile_error!(
-    "cg-agent has no production secure-storage backend on non-Windows targets. \
-     Build for Windows (DPAPI) or implement a real SecureStore (e.g. libsecret) \
-     before producing a non-Windows release build."
+    "cg-agent has no production secure-storage backend on this target. \
+     Build for Windows (DPAPI) or Linux (a file of the agent's alone), or \
+     implement a real SecureStore before producing a release build for it."
 );
 
 use crate::errors::SecureStoreError;
@@ -34,8 +34,8 @@ pub trait SecureStore {
     /// Backend identifier for structured logs. Never includes secrets.
     fn backend_name(&self) -> &'static str;
 
-    /// Whether this backend actually protects data at rest. `false`
-    /// for the test-only non-Windows backend; callers log a warning.
+    /// Whether this backend encrypts what it seals. `false` for Linux's and
+    /// for the test-only one; the console logs a warning.
     fn is_secure(&self) -> bool;
 }
 
@@ -45,7 +45,11 @@ pub fn default_store() -> Box<dyn SecureStore> {
     {
         Box::new(DpapiSecureStore)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(KeyFileStore)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Box::new(InsecureDevStore)
     }
@@ -176,15 +180,47 @@ impl SecureStore for DpapiSecureStore {
 }
 
 // ---------------------------------------------------------------------
-// Non-Windows: TEST-ONLY plaintext store. NOT secure. Exists so the
-// harness runs on Linux CI. Never reachable in a release build (the
-// compile_error guard above prevents non-Windows release builds).
+// Linux: the key's bytes after a line that says that they are not
+// encrypted (SPEC-043 §Data contracts §1). Who can read the file is its
+// writer's to see to (`linux::custody`).
 // ---------------------------------------------------------------------
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+const KEY_FILE_LINE: &[u8] = b"CyberGuard agent key, not encrypted\n";
+
+#[cfg(target_os = "linux")]
+pub struct KeyFileStore;
+
+#[cfg(target_os = "linux")]
+impl SecureStore for KeyFileStore {
+    fn seal(&self, plaintext: &[u8]) -> Result<Vec<u8>, SecureStoreError> {
+        Ok([KEY_FILE_LINE, plaintext].concat())
+    }
+
+    fn unseal(&self, blob: &[u8]) -> Result<Vec<u8>, SecureStoreError> {
+        blob.strip_prefix(KEY_FILE_LINE)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| SecureStoreError::Unseal("its first line is another".to_string()))
+    }
+
+    fn backend_name(&self) -> &'static str {
+        "file-not-encrypted"
+    }
+
+    fn is_secure(&self) -> bool {
+        false
+    }
+}
+
+// ---------------------------------------------------------------------
+// Elsewhere: TEST-ONLY plaintext store. NOT secure. Never reachable in a
+// release build (the compile_error guard above prevents one).
+// ---------------------------------------------------------------------
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct InsecureDevStore;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl SecureStore for InsecureDevStore {
     fn seal(&self, plaintext: &[u8]) -> Result<Vec<u8>, SecureStoreError> {
         // No encryption. The blob is the plaintext verbatim, framed with

@@ -9,7 +9,13 @@
 //! `[enrollment]`), and graceful shutdown on `Ctrl+C`. With `--service` it
 //! runs as the Windows service instead (SPEC-024, `cg_agent::service`), and
 //! with `--release-isolation` it lifts an isolation of this host and ends
-//! (SPEC-037 §Operational §9, `cg_agent::response::release`).
+//! (SPEC-037 §Operational §9, `cg_agent::response::release`). On Linux
+//! `--service` is systemd's, and `--enroll` enrolls the server by hand
+//! (SPEC-043, `cg_agent::linux`).
+
+// A release for Linux has those two alone: `main` ends at its first line, and
+// what follows it is a debug build's (SPEC-043 Amendment 2027-01-01, item 9).
+#![cfg_attr(all(target_os = "linux", not(debug_assertions)), allow(unused))]
 
 use cg_agent::errors::AgentError;
 use cg_agent::instance_lock::{self, LockOutcome};
@@ -31,8 +37,22 @@ struct Cli {
 
     /// Run as the Windows service; only the service control manager starts
     /// it (SPEC-024 §Data contracts §3).
-    #[arg(long)]
+    #[cfg_attr(not(target_os = "linux"), arg(long))]
+    #[cfg_attr(
+        target_os = "linux",
+        arg(
+            long,
+            exclusive = true,
+            help = "Run as the service; only systemd starts it"
+        )
+    )]
     service: bool,
+
+    /// Enroll this server with the token on standard input, as the agent's
+    /// account, and exit.
+    #[cfg(target_os = "linux")]
+    #[arg(long, exclusive = true)]
+    enroll: bool,
 
     /// Lift an isolation of this host, as administrator, and exit. It takes
     /// no other option and needs neither the service nor the server.
@@ -41,15 +61,27 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", not(debug_assertions)))]
+    return cg_agent::linux::command_line::run().into();
+
     // The agent's start, which its heartbeats count from (SPEC-036).
     cg_agent::host_state::mark_start();
     let cli = Cli::parse();
     if cli.release_isolation {
         return cg_agent::response::release::run();
     }
+    #[cfg(target_os = "linux")]
+    if cli.enroll {
+        let environment = cg_agent::linux::Environment::system();
+        return cg_agent::linux::enroll::run(&environment, std::io::stdin()).into();
+    }
     // SPEC-024 second Amendment 2026-11-01, item 2: `--service` runs only
-    // under the SCM, which is checked before the configuration.
+    // under the SCM, which is checked before the configuration. On Linux,
+    // only under systemd (SPEC-043 §Operational §1).
     if cli.service {
+        #[cfg(target_os = "linux")]
+        return cg_agent::linux::service::run(&cg_agent::linux::Environment::system()).into();
+        #[cfg(not(target_os = "linux"))]
         return cg_agent::service::run(cli.config);
     }
     match tokio::runtime::Builder::new_multi_thread()
