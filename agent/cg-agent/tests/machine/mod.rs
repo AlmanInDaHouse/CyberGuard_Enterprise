@@ -12,8 +12,10 @@ pub mod people;
 pub mod second;
 
 use std::io::Write as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -47,20 +49,35 @@ impl Said {
     }
 }
 
-/// Run a command to its end, with `input` on its standard input.
+/// What any command may take, the installation of packages among them. One that does not end would
+/// hold the whole run.
+const COMMAND_BOUND: Duration = Duration::from_secs(10 * 60);
+
+/// Run a command to its end, with `input` on its standard input. Past [`COMMAND_BOUND`] it is ended
+/// by force with whatever it started, and then has no code.
 #[track_caller]
 pub fn run_with(command: &mut Command, input: &str) -> Said {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .process_group(0)
         .spawn()
         .unwrap_or_else(|e| panic!("{command:?} does not run: {e}"));
     let mut stdin = child.stdin.take().expect("its input");
     // One that ends early may close its input before it is written.
     let _ = stdin.write_all(input.as_bytes());
     drop(stdin);
+    let (ended, end) = channel::<()>();
+    let group = format!("-{}", child.id());
+    let watch = std::thread::spawn(move || {
+        if end.recv_timeout(COMMAND_BOUND) == Err(RecvTimeoutError::Timeout) {
+            let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
+        }
+    });
     let output = child.wait_with_output().expect("its end");
+    drop(ended);
+    watch.join().expect("the watch ends");
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim_end().to_string();
     Said {
         code: output.status.code(),

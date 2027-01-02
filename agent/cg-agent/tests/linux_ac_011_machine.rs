@@ -306,13 +306,14 @@ async fn linux_ac_003_the_operators_line_enrolls_once() {
     let empty = machine.enroll("");
     assert_eq!(empty.code, Some(2), "{empty:?}");
     nothing_is_written("an empty input");
-    // `script` gives it a terminal, and ends with its code.
+    // `script` gives it a terminal, and ends with its code. It is not through sudo, which puts a
+    // terminal of its own in between, and once did not end though what it ran had.
     let terminal = run(&[
         "script",
         "--quiet",
         "--return",
         "--command",
-        "sudo -u cg-agent cg-agent --enroll",
+        "runuser -u cg-agent -- cg-agent --enroll",
         "/dev/null",
     ]);
     assert_eq!(terminal.code, Some(2), "{terminal:?}");
