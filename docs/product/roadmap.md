@@ -967,11 +967,14 @@ that whoever enters one of the three cannot turn off what watches it.
 confirmed first, in which the first Linux agent had the starts of programs and the connections already, and the three
 servers waited for them:
 
-1. **The server,** with the Windows computers he already has, so that it runs for days on real use.
+1. **The server,** with the Windows computers he already has, so that it runs for days on real use. *S130:* it is bought, and still
+   empty; the installation is ready, from `main` at the private version 0.0.1 (`docs/handoff-session-130.md`).
 2. **The first Linux agent:** that a server is alive, who enters it by SSH and who uses sudo. Before it, the server
    learns to tell Linux from Windows (SPEC-042), and the agent gets its SPEC, on what was read on 2026-12-31 on a
    machine of each system. It goes on CyberGuard's own server and then, once it has been quiet there for a week, on
-   the three servers, one at a time. The first rules over those logons are ADR-0025's Open question 8.
+   the three servers, one at a time. The first rules over those logons are ADR-0025's Open question 8. *S130:* SPEC-042 is
+   whole on `main`, and so are SPEC-043's parts A and B, the service and the journal. Its part C, the package and its
+   guide, waits on its branch, and no server gets an agent before it lands.
 3. **The test of programs and connections** on a throwaway machine (ADR-0025 §10), and then an ADR of their own.
 4. **Programs and connections,** as that ADR decides.
 
