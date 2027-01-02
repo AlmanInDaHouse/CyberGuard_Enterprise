@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPEC-043 §Operational §8: a removal keeps the identity and the configuration, and a purge deletes
+# them. The account stays, so that no other gets its number.
+set -e
+
+if [ "$1" = purge ]; then
+    rm -rf /etc/cyberguard /var/lib/cg-agent
+fi
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi

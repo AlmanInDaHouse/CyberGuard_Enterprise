@@ -1,0 +1,71 @@
+# The unit of the CyberGuard agent. What each line is for: SPEC-043 §Operational §7.
+# A change of your own goes in a file beside it: systemctl edit cg-agent
+
+[Unit]
+Description=CyberGuard agent
+Wants=network-online.target
+# At a shutdown it is stopped before what it says goodbye through.
+After=network-online.target dbus.service systemd-journald.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/cg-agent --service
+TimeoutStartSec=30
+# The signal reaches the agent alone, which has 10 seconds to say goodbye.
+KillMode=mixed
+TimeoutStopSec=15
+# What a person has to put right is not tried again.
+Restart=on-failure
+RestartSec=60
+RestartPreventExitStatus=2 5 6 7 8 9 11 18
+SyslogIdentifier=cg-agent
+
+# Its one right is to read the journal, and only here: the account does not have the group.
+User=cg-agent
+Group=cg-agent
+SupplementaryGroups=systemd-journal
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+# It writes in its own folder alone, and sees no home folder, device or other program.
+StateDirectory=cg-agent
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+
+# What it never needs.
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+KeyringMode=private
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+# It cannot take the server with it, and its key goes to no swap and no core file. It has some 12 MB;
+# the ceiling is for journalctl, which holds a message whole, and any user can write a long one.
+MemoryMax=256M
+MemorySwapMax=0
+LimitCORE=0
+CPUQuota=20%
+TasksMax=64
+OOMScoreAdjust=900
+
+[Install]
+WantedBy=multi-user.target

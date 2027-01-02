@@ -1,0 +1,16 @@
+# An example of the configuration of the CyberGuard agent, /etc/cyberguard/agent.toml. It has these
+# three keys and takes no other. One file serves every server that reports to the same CyberGuard.
+# It is root's, with no permission to write for anybody else, as server-ca.pem is beside it:
+#
+#   sudo install -m 0644 agent.toml server-ca.pem /etc/cyberguard/
+
+[server]
+# Where a server is enrolled, and where an enrolled one reports.
+url = "https://cyberguard.example.org:8444"
+heartbeat_url = "https://cyberguard.example.org:8443"
+
+[setup]
+# The SHA-256 of each certificate of server-ca.pem, in lowercase:
+#
+#   openssl x509 -in server-ca.pem -outform DER | sha256sum
+trust_anchor_sha256 = ["sha256:<64 hexadecimal digits>"]

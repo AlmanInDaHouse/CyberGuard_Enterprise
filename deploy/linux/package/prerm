@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPEC-043 §Operational §8: a removal stops the agent and disables it.
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl disable --now cg-agent.service
+fi
