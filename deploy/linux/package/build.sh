@@ -63,7 +63,7 @@ Version: $version
 Architecture: amd64
 Maintainer: The CyberGuard Authors
 Installed-Size: $size
-Depends: systemd (>= 255)
+Depends: systemd (>= 255.4)
 Section: admin
 Priority: optional
 Homepage: https://github.com/AlmanInDaHouse/CyberGuard_Enterprise

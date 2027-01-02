@@ -790,6 +790,52 @@ async fn linux_ac_011_each_logon_arrives_and_nothing_else() {
     }
 }
 
+/// Amendment 2027-01-02, items 1 and 6: what somebody does as soon as the agent has started is told,
+/// once, though the journal's last line was then of a program that the agent does not ask for; and
+/// what was done a moment before is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn linux_ac_011_a_line_just_after_a_start_arrives() {
+    let machine = Machine::take().await;
+    let people = People::arrive(machine.work());
+    machine.install();
+    machine.configure();
+    machine.enroll(TOKEN).ok();
+    let mut expected = Vec::new();
+    for round in 1..=3 {
+        let (before, after) = (format!("127.0.4.{round}"), format!("127.0.5.{round}"));
+        people.enter("alice", &before, By::Key).ok();
+        people.write("bob", "another-program", &["a line of its own"]);
+        machine.start().ok();
+        // The first line of a key that is accepted is the one that is told.
+        people.enter("alice", &after, By::Key).ok();
+        expected.push(format!("ssh accepted publickey alice {after}"));
+
+        let program = program_of_the_last_line();
+        assert!(
+            !["sshd", "sshd-session", "sshd-auth", "sudo"].contains(&&*program),
+            "round {round}: the last line was {program}'s"
+        );
+        let arrived = wait_until(SOON, || told(&machine).len() >= expected.len());
+        assert!(arrived, "round {round}: {:?}", told(&machine));
+        run(&["systemctl", "stop", "cg-agent"]).ok();
+        // Nothing is held after a stop, so one too many would be here.
+        assert_eq!(told(&machine), expected, "round {round}");
+    }
+}
+
+/// Who wrote the line that the running `journalctl` goes on after, by the name in the journal.
+#[track_caller]
+fn program_of_the_last_line() -> String {
+    let running = processes();
+    let mut words = running.iter().flat_map(|line| line.split(' '));
+    let cursor = words.find_map(|word| word.strip_prefix("--after-cursor="));
+    let cursor = format!("--cursor={}", cursor.expect("a journalctl that follows"));
+    let line = run(&["journalctl", "--no-pager", "-o", "json", "-n", "1", &cursor]).ok();
+    let line: Value = serde_json::from_str(&line).expect("a line");
+    let name = line["SYSLOG_IDENTIFIER"].as_str();
+    name.expect("its name").to_string()
+}
+
 /// How many lines [`many_lines_of_sshd`] writes.
 const LINES: &str = "CG_MACHINE_LINES";
 

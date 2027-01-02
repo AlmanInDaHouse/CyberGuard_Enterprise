@@ -17,7 +17,7 @@ refuse() {
 there=$(ls -A "$directory" | LC_ALL=C sort | tr '\n' ' ')
 [ "$there" = "$notices $deb " ] || refuse "the directory has $there"
 
-for field in Package=cyberguard-agent "Version=$version" Architecture=amd64 'Depends=systemd (>= 255)'; do
+for field in Package=cyberguard-agent "Version=$version" Architecture=amd64 'Depends=systemd (>= 255.4)'; do
   said=$(dpkg-deb --field "$directory/$deb" "${field%%=*}")
   [ "$said" = "${field#*=}" ] || refuse "the package's ${field%%=*} is $said"
 done

@@ -38,13 +38,27 @@ async fn linux_ac_012_what_the_package_says_of_itself() {
     for (path, version) in [(&commit, &of_commit), (&release, &of_release)] {
         assert_eq!(field(path, "Package"), PACKAGE);
         assert_eq!(field(path, "Architecture"), "amd64");
-        // It needs no other package, nor asks for one.
-        assert_eq!(field(path, "Depends"), "systemd (>= 255)");
+        // It needs no other package, nor asks for one. The `journalctl` of a 255 before 255.4 skips
+        // the first line after a cursor (Amendment 2027-01-02, item 1).
+        assert_eq!(field(path, "Depends"), "systemd (>= 255.4)");
         for name in ["Pre-Depends", "Recommends", "Suggests", "Conflicts"] {
             assert_eq!(field(path, name), "", "{name}");
         }
         let name = Path::new(path).file_name().expect("its name");
         assert_eq!(name, &*format!("cyberguard-agent_{version}_amd64.deb"));
+    }
+
+    // 24.04's and 26.04's are enough, as `dpkg` reads their versions, and what came before is not.
+    for (version, enough) in [
+        ("255.4-1ubuntu8", true),
+        ("255.10-1", true),
+        ("259.9-0ubuntu0.1", true),
+        ("255.3-1ubuntu1", false),
+        ("255-1", false),
+        ("249.11-0ubuntu3", false),
+    ] {
+        let said = run(&["dpkg", "--compare-versions", version, "ge", "255.4"]);
+        assert_eq!(said.code == Some(0), enough, "{version}");
     }
 
     // 0.0.0~<the commit's date>.<its SHA>.
